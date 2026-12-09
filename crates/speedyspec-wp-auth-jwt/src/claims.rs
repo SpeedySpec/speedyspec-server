@@ -24,7 +24,7 @@ pub(crate) struct Claims {
 
 impl Claims {
     /// The claims as the token's payload.
-    pub(crate) fn to_json(&self) -> Vec<u8> {
+    pub(crate) fn to_value(&self) -> Value {
         let (amr, apw) = match &self.method {
             SessionMethod::Password => (PASSWORD, None),
             SessionMethod::ApplicationPassword { uuid } => (APPLICATION_PASSWORD, Some(uuid)),
@@ -43,14 +43,13 @@ impl Claims {
         if let (Some(uuid), Some(map)) = (apw, claims.as_object_mut()) {
             map.insert("apw".to_owned(), Value::String(uuid.clone()));
         }
-        claims.to_string().into_bytes()
+        claims
     }
 
     /// The claims in `payload`; [`TokenRejected::Malformed`] when it is not a JSON object with every claim, each of
     /// the type this crate issues.
-    pub(crate) fn parse(payload: &[u8]) -> Result<Claims, TokenRejected> {
-        let value: Value = serde_json::from_slice(payload).map_err(|_| TokenRejected::Malformed)?;
-        let map = value.as_object().ok_or(TokenRejected::Malformed)?;
+    pub(crate) fn parse(payload: &Value) -> Result<Claims, TokenRejected> {
+        let map = payload.as_object().ok_or(TokenRejected::Malformed)?;
         let method = match strings(map, "amr")?.as_slice() {
             [amr] if amr == PASSWORD && !map.contains_key("apw") => SessionMethod::Password,
             [amr] if amr == APPLICATION_PASSWORD => SessionMethod::ApplicationPassword {

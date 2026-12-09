@@ -24,6 +24,9 @@ use speedyspec_wp_hooks_contracts::{HookValue, Key};
 use speedyspec_wp_options_contracts::{Options, OptionsError};
 use speedyspec_wp_screen_contracts::{ScreenInfo, Screens};
 use speedyspec_wp_scripts_contracts::DependencyKind;
+use speedyspec_wp_settings_contracts::{
+    AllowedGroups, AllowedOptions, SettingsApiError, SettingsErrors,
+};
 use speedyspec_wp_users_contracts::{Nonces, UserError, UserId, UserProfiles};
 
 use crate::{i18n_support, meta_support};
@@ -333,6 +336,36 @@ impl Options for FakeOptions {
     }
 }
 
+/// The `settings` area: the allowed options (`allowed_options` logged) and the settings errors.
+pub struct FakeSettings {
+    pub allowed: RefCell<AllowedGroups>,
+    /// `allowed_options()` fails (a plugin's `allowed_options` filter died or threw).
+    pub fails: Cell<bool>,
+    pub errors: RefCell<Vec<SettingsError>>,
+}
+
+impl AllowedOptions for FakeSettings {
+    fn allowed_options(&self) -> Result<AllowedGroups, SettingsApiError> {
+        log("allowed_options");
+        if self.fails.get() {
+            return Err(SettingsApiError::Hook("allowed_options failed".into()));
+        }
+        Ok(self.allowed.borrow().clone())
+    }
+    fn classic_allowed_options(&self) -> Result<AllowedGroups, SettingsApiError> {
+        unimplemented!("options.php reads wp_get_allowed_options()")
+    }
+}
+
+impl SettingsErrors for FakeSettings {
+    fn add(&self, error: SettingsError) {
+        self.errors.borrow_mut().push(error);
+    }
+    fn all(&self) -> Vec<SettingsError> {
+        self.errors.borrow().clone()
+    }
+}
+
 /// A nonce is valid for its action when it is `nonce-{action}`.
 pub struct FakeNonces;
 
@@ -412,9 +445,7 @@ impl ShellHooks for FakeHooks {
 pub struct FakeHelpers {
     pub world: RefCell<Option<std::rc::Weak<World>>>,
     pub admin_init_owed: Cell<bool>,
-    pub settings_errors: RefCell<Vec<SettingsError>>,
     pub transients: RefCell<BTreeMap<String, HookValue>>,
-    pub allowed: RefCell<Vec<(String, Vec<String>)>>,
     pub exit_answers: RefCell<Vec<Option<ScreenExitAnswer>>>,
     pub failure: RefCell<Option<ShellFailure>>,
     /// The request's admin base (`X-SS-Admin-Base`), behind `admin_url()` when set.
@@ -621,22 +652,6 @@ impl ShellHelpers for FakeHelpers {
         self.transients.borrow_mut().insert(name.to_owned(), value);
         true
     }
-    fn wp_get_allowed_options(&self) -> Vec<(String, Vec<String>)> {
-        self.php("wp_get_allowed_options");
-        log("wp_get_allowed_options");
-        self.allowed.borrow().clone()
-    }
-    fn add_settings_error(&self, setting: &str, code: &str, message: &str, kind: &str) {
-        self.settings_errors.borrow_mut().push(SettingsError {
-            setting: setting.into(),
-            code: code.into(),
-            message: message.into(),
-            kind: kind.into(),
-        });
-    }
-    fn get_settings_errors(&self) -> Vec<SettingsError> {
-        self.settings_errors.borrow().clone()
-    }
     fn load_default_textdomain(&self, locale: &str) -> bool {
         log(format!("load_default_textdomain {locale}"));
         true
@@ -700,6 +715,9 @@ pub struct World {
     pub classic: FakeClassic,
     pub helpers: Rc<FakeHelpers>,
     pub options: Rc<FakeOptions>,
+    /// The `settings` area: the allowed options and the settings errors.
+    pub settings: Rc<FakeSettings>,
+    pub settings_bound: Cell<bool>,
     pub caps: RefCell<Vec<String>>,
     pub filters: RefCell<HashMap<String, Value>>,
     pub nonces_bound: Cell<bool>,
@@ -715,17 +733,21 @@ impl World {
             helpers: Rc::new(FakeHelpers {
                 world: RefCell::new(None),
                 admin_init_owed: Cell::new(true),
-                settings_errors: RefCell::new(Vec::new()),
                 transients: RefCell::new(BTreeMap::new()),
-                allowed: RefCell::new(vec![
-                    ("acme".into(), vec!["acme_color".into(), "acme_list".into()]),
-                    ("options".into(), Vec::new()),
-                ]),
                 exit_answers: RefCell::new(Vec::new()),
                 failure: RefCell::new(None),
                 admin_base: RefCell::new(None),
             }),
             options: Rc::new(FakeOptions::default()),
+            settings: Rc::new(FakeSettings {
+                allowed: RefCell::new(vec![
+                    ("acme".into(), vec!["acme_color".into(), "acme_list".into()]),
+                    ("options".into(), Vec::new()),
+                ]),
+                fails: Cell::new(false),
+                errors: RefCell::new(Vec::new()),
+            }),
+            settings_bound: Cell::new(true),
             caps: RefCell::new(vec!["manage_options".into()]),
             filters: RefCell::new(HashMap::new()),
             nonces_bound: Cell::new(true),
@@ -767,6 +789,14 @@ impl World {
                 .get()
                 .then(|| Rc::new(FakeNonces) as Rc<dyn Nonces>),
             sites: None,
+            settings_allowed: self
+                .settings_bound
+                .get()
+                .then(|| self.settings.clone() as Rc<dyn AllowedOptions>),
+            settings_errors: self
+                .settings_bound
+                .get()
+                .then(|| self.settings.clone() as Rc<dyn SettingsErrors>),
             text_domains: None,
             translation_files: Rc::new(i18n_support::UnusedFiles),
             screens: (!self.classic.unbound.get()).then(|| Rc::new(FakeScreens) as Rc<dyn Screens>),
@@ -781,6 +811,7 @@ impl World {
             multisite: self.multisite.get(),
             runtime_version: "0.0.0-test",
             database: Rc::new(Unused),
+            members: None,
         }
     }
 

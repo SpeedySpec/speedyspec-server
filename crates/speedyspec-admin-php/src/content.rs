@@ -23,7 +23,7 @@ use speedyspec_wp_meta_contracts::Metadata;
 use speedyspec_wp_options_contracts::Options;
 
 use crate::AdminArea;
-use crate::answers::PhpAnswerBuilders;
+use crate::answers::PhpContentAnswerBuilders;
 use crate::bulk_actions::PhpBulkActions;
 use crate::classic::PhpClassicEnvironment;
 use crate::convert::{from_php, to_php};
@@ -237,7 +237,7 @@ pub(crate) fn ports(
         write_scope: Rc::new(PhpWriteScope),
         die_capture: Rc::new(PhpDieCapture),
         bulk: Rc::new(PhpBulkActions::new(classic.clone())),
-        answers: Rc::new(PhpAnswerBuilders),
+        answers: Rc::new(PhpContentAnswerBuilders),
         pages: area.pages(),
         classic,
         classic_admin: Rc::new(area.classic_admin()),
@@ -272,7 +272,7 @@ mod tests {
     fn adapters_fit_their_ports() {
         _object_safe(
             &PhpContentHelpers::new(PhpShellHelpers::new(crate::AdminHosting::default())),
-            &PhpAnswerBuilders,
+            &PhpContentAnswerBuilders,
             &PhpDieCapture,
         );
     }

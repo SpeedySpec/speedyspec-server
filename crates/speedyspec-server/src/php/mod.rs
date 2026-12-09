@@ -4,11 +4,13 @@
 pub mod calls;
 pub mod cron;
 pub mod handler;
+pub mod live;
 pub mod pool;
 pub mod runtime;
 pub mod runtime_kind;
 
 pub use handler::{InternalError, PhpRequestHandler, WakeSink};
+pub use live::FastCgiLiveRelay;
 pub use pool::{EmbeddedPhpPool, PoolSettings};
 pub use runtime::PhpRuntime;
 pub use speedyspec_runtime_contract::WorkerSpec;

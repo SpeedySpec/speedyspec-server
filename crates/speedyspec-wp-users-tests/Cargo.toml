@@ -1,6 +1,6 @@
 [package]
 name = "speedyspec-wp-users-tests"
-version = "0.1.1"
+version = "0.1.4"
 publish = false
 description = "Replays compat/users-read through speedyspec-wp-users's read rules with the Rust Hook API, object cache, metadata API, text API and the in-memory user repository. A crate of its own so speedyspec-wp-users depends on contracts only."
 edition.workspace = true

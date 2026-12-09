@@ -1,0 +1,169 @@
+{
+  "name": "plugins-information-directory",
+  "enabled": false,
+  "note": "needs extension-directory",
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/plugins/information",
+  "method": "GET",
+  "query": [
+    [
+      "slug",
+      "hello-dolly"
+    ],
+    [
+      "section",
+      "changelog"
+    ]
+  ],
+  "user": "administrator",
+  "plugins": [
+    "parity-directory",
+    "parity-api-args"
+  ],
+  "watch": {
+    "hooks": [
+      "plugins_api_args",
+      "plugins_api"
+    ],
+    "headers": [
+      "X-Parity-Api-Args"
+    ]
+  },
+  "mask": [
+    {
+      "pattern": "(_wpnonce|_error_nonce)(=|%3D)[0-9a-f]{10}",
+      "replace": "$1$2{nonce}"
+    },
+    {
+      "pattern": "scheduled in [^.<]+",
+      "replace": "scheduled in {time}"
+    },
+    {
+      "pattern": "\":1[0-9]{9}",
+      "replace": "\":{time}"
+    },
+    {
+      "pattern": "[0-9]+ (second|min|minute|hour|day|week|month|year)s? ago",
+      "replace": "{time} ago"
+    },
+    {
+      "pattern": "(https?(://|%3A%2F%2F))?localhost((:|%3A)[0-9]+)?",
+      "replace": "{site}"
+    },
+    {
+      "pattern": "/var/www/src/",
+      "replace": "{abspath}/"
+    }
+  ],
+  "expect": {
+    "status": 200,
+    "body": {
+      "banners": null,
+      "button": {
+        "action": "install",
+        "ariaLabel": null,
+        "disabled": true,
+        "file": null,
+        "label": "Install Now",
+        "request": null
+      },
+      "contributors": [],
+      "facts": {
+        "activeInstalls": "1,000+",
+        "author": "<a href=\"https://example.org/parity\">Parity &amp; Co</a>",
+        "donate": null,
+        "homepage": "https://example.org/parity",
+        "lastUpdated": "{time} ago",
+        "requires": "5.0 or higher",
+        "requiresPhp": "7.4 or higher",
+        "tested": "7.2",
+        "version": "9.9",
+        "wporgUrl": null
+      },
+      "name": "Parity Directory Plugin",
+      "notices": [],
+      "rating": {
+        "based": "(based on 10 ratings)",
+        "breakdown": [
+          {
+            "count": 9,
+            "countText": "9",
+            "label": "Reviews with 5 stars: 9. Opens in a new tab.",
+            "stars": 5,
+            "text": "5 stars",
+            "url": "https://wordpress.org/support/plugin/hello-dolly/reviews/?filter=5",
+            "width": 82.8
+          },
+          {
+            "count": 1,
+            "countText": "1",
+            "label": "Reviews with 4 stars: 1. Opens in a new tab.",
+            "stars": 4,
+            "text": "4 stars",
+            "url": "https://wordpress.org/support/plugin/hello-dolly/reviews/?filter=4",
+            "width": 9.2
+          },
+          {
+            "count": 0,
+            "countText": "0",
+            "label": "Reviews with 3 stars: 0. Opens in a new tab.",
+            "stars": 3,
+            "text": "3 stars",
+            "url": "https://wordpress.org/support/plugin/hello-dolly/reviews/?filter=3",
+            "width": 0
+          },
+          {
+            "count": 0,
+            "countText": "0",
+            "label": "Reviews with 2 stars: 0. Opens in a new tab.",
+            "stars": 2,
+            "text": "2 stars",
+            "url": "https://wordpress.org/support/plugin/hello-dolly/reviews/?filter=2",
+            "width": 0
+          },
+          {
+            "count": 0,
+            "countText": "0",
+            "label": "Reviews with 1 star: 0. Opens in a new tab.",
+            "stars": 1,
+            "text": "1 star",
+            "url": "https://wordpress.org/support/plugin/hello-dolly/reviews/?filter=1",
+            "width": 0
+          }
+        ],
+        "count": 10,
+        "empty": 0,
+        "full": 4,
+        "half": 1,
+        "label": "4.5 rating based on 10 ratings",
+        "value": 4.5
+      },
+      "section": "changelog",
+      "sections": [
+        {
+          "html": "<p>The description.</p>",
+          "name": "description",
+          "title": "Description"
+        },
+        {
+          "html": "<h4>9.9</h4><ul><li>Changed.</li></ul>",
+          "name": "changelog",
+          "title": "Changelog"
+        }
+      ],
+      "slug": "hello-dolly"
+    },
+    "headers": [
+      [
+        "X-Parity-Api-Args",
+        "[\"plugin_information\",{\"slug\":\"hello-dolly\",\"locale\":\"en_US\",\"wp_version\":\"7.2\"}]"
+      ]
+    ],
+    "hooks": [
+      "plugins_api_args",
+      "plugins_api"
+    ],
+    "db_changes": []
+  }
+}

@@ -6,9 +6,10 @@ use std::sync::{Arc, Mutex};
 
 use semver::Version;
 use speedyspec_server_domain::{AppId, AppRuntime, Prepared, ReleaseManifest};
-use speedyspec_server_presentation::{AppHandle, LiveApps};
+use speedyspec_server_presentation::{AppHandle, LiveApps, LiveEndpoint};
 
 use super::handler::PhpRequestHandler;
+use super::live::FastCgiLiveRelay;
 use super::pool::{EmbeddedPhpPool, PoolSettings, prepare_socket_dir};
 use super::runtime_kind::{RuntimeBinaries, check_contracts};
 use crate::config::PhpConfig;
@@ -39,15 +40,15 @@ pub struct PhpRuntime {
     wake_sinks: Arc<Mutex<HashMap<AppId, super::handler::WakeSink>>>,
 }
 
-/// The paths of a php release only the server calls: its health probes, a gate app's revocation feed, its migration,
-/// its cron path, and the extra paths it lists as internal.
+/// The paths of a php release only the server calls: a gate app's revocation feed, its migration, its cron path, and
+/// the extra paths it lists as internal. Its health probes are not among them: a probe is public (a load balancer or a
+/// monitor calls it too) unless the release lists it in `internal` itself.
 fn internal_paths(manifest: &ReleaseManifest) -> Vec<String> {
     let section = manifest.php_section().unwrap_or_default();
     section
-        .health
+        .gate
         .iter()
-        .flat_map(|health| [health.live.clone(), health.ready.clone()])
-        .chain(section.gate.iter().map(|gate| gate.changes.clone()))
+        .map(|gate| gate.changes.clone())
         .chain(section.switch_.iter().map(|switch| switch.migrate.clone()))
         .chain(section.cron.iter().map(|cron| cron.path.clone()))
         .chain(section.internal.iter().cloned())
@@ -310,7 +311,9 @@ impl AppRuntime for PhpRuntime {
             .insert((prepared.app.clone(), prepared.version.clone()), ready.pool);
         self.live
             .set_internal_paths(&prepared.app, internal_paths(&ready.manifest));
-        let access = ready.manifest.php_section().unwrap_or_default().access;
+        let section = ready.manifest.php_section().unwrap_or_default();
+        let declares_live = section.live.is_some();
+        let access = section.access;
         if let Ok(rules) = speedyspec_server_gate::AccessRules::compile(&access) {
             self.live.set_rules(&prepared.app, rules);
         }
@@ -323,7 +326,15 @@ impl AppRuntime for PhpRuntime {
             .lock()
             .unwrap()
             .insert(prepared.app.clone(), handler.clone());
-        self.live.swap(&prepared.app, AppHandle::Php(handler));
+        let live = declares_live
+            .then(|| Arc::new(FastCgiLiveRelay::new(handler.clone())) as Arc<dyn LiveEndpoint>);
+        self.live.swap(
+            &prepared.app,
+            AppHandle::Php {
+                endpoint: handler,
+                live,
+            },
+        );
         // A reactivation of the live version (or a runtime switch) replaces its pool: the old one drains, only once
         // new requests already go to the new one.
         if let Some(old) = replaced {
@@ -355,7 +366,22 @@ mod tests {
         .unwrap();
         assert_eq!(
             internal_paths(&manifest),
-            ["/live", "/ready", "/cron.php", "/wp-cron.php", "/other"]
+            ["/cron.php", "/wp-cron.php", "/other"]
         );
+    }
+
+    #[test]
+    fn health_paths_are_not_internal() {
+        let manifest = ReleaseManifest::parse(
+            br#"{"app":"admin-api","version":"1.0.0","kind":"php","php":{"health":{"live":"/healthz","ready":"/readyz"},"gate":{"version":1,"site":"/ss-admin-api/v1/gate/site","session":"/ss-admin-api/v1/gate/session","changes":"/ss-admin-api/v1/gate/changes"}}}"#,
+        )
+        .unwrap();
+        assert_eq!(internal_paths(&manifest), ["/ss-admin-api/v1/gate/changes"]);
+        // A release that wants a probe private says so.
+        let private = ReleaseManifest::parse(
+            br#"{"app":"admin-api","version":"1.0.0","kind":"php","php":{"health":{"live":"/healthz","ready":"/readyz"},"internal":["/readyz"]}}"#,
+        )
+        .unwrap();
+        assert_eq!(internal_paths(&private), ["/readyz"]);
     }
 }

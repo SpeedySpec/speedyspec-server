@@ -1,4 +1,4 @@
-//! The content routes' PHP adapters, in a booted PHP: [`PhpAnswerBuilders`] (the
+//! The content routes' PHP adapters, in a booted PHP: [`PhpContentAnswerBuilders`] (the
 //! `wp_admin_{post,term,comment}_answer_builders` filters and a plugin's builder), [`PhpDieCapture`]
 //! (`_wp_admin_die_as_error()`), [`PhpContentHelpers`] (the WordPress helpers the content routes still call, hook
 //! arguments loaded as WordPress objects) and `AdminArea::content_ports` (every area port resolved from the
@@ -18,8 +18,8 @@ use speedyspec_admin_contracts::{
     AdminError, AnswerBuilders, AnswerFamily, BuiltAnswer, CoreBuilder, DieCapture,
 };
 use speedyspec_admin_php::{
-    AdminArea, AdminHosting, PhpAnswerBuilders, PhpContentHelpers, PhpDieCapture, PhpOptions,
-    PhpShellHelpers, PhpShellHooks,
+    AdminArea, AdminHosting, PhpContentAnswerBuilders, PhpContentHelpers, PhpDieCapture,
+    PhpOptions, PhpShellHelpers, PhpShellHooks,
 };
 use speedyspec_admin_shell::{ShellFailure, ShellHooks};
 use speedyspec_container::Container;
@@ -169,11 +169,11 @@ fn handler(code: &str, message: &str, status: u16) -> AdminError {
 fn case_answer_builders_core_kept(php: &Php, _env: &Env) -> Result<(), String> {
     let before = reset(php)?;
     // The core builders are Rust: no PHP function of that name exists, and the entry is kept anyway.
-    let screens = PhpAnswerBuilders.screens(AnswerFamily::Post, POST_CORE);
+    let screens = PhpContentAnswerBuilders.screens(AnswerFamily::Post, POST_CORE);
     check(screens == Ok(vec!["edit-posts".into()]), || {
         format!("{screens:?}")
     })?;
-    let built = PhpAnswerBuilders.build(
+    let built = PhpContentAnswerBuilders.build(
         AnswerFamily::Post,
         POST_CORE,
         "edit-posts",
@@ -185,7 +185,7 @@ fn case_answer_builders_core_kept(php: &Php, _env: &Env) -> Result<(), String> {
         || format!("{built:?}"),
     )?;
     // A screen with no builder falls back to the route's own.
-    let built = PhpAnswerBuilders.build(
+    let built = PhpContentAnswerBuilders.build(
         AnswerFamily::Term,
         TERM_CORE,
         "nowhere",
@@ -196,7 +196,7 @@ fn case_answer_builders_core_kept(php: &Php, _env: &Env) -> Result<(), String> {
         built == Ok(BuiltAnswer::Core("wp_admin_terms_list_answer")),
         || format!("{built:?}"),
     )?;
-    let screens = PhpAnswerBuilders.screens(AnswerFamily::Term, TERM_CORE);
+    let screens = PhpContentAnswerBuilders.screens(AnswerFamily::Term, TERM_CORE);
     check(
         screens == Ok(vec!["edit-tags".into(), "term".into()]),
         || format!("{screens:?}"),
@@ -215,12 +215,12 @@ fn case_answer_builders_plugin_screen(php: &Php, _env: &Env) -> Result<(), Strin
             return $builders;
         });",
     )?;
-    let screens = PhpAnswerBuilders.screens(AnswerFamily::Post, POST_CORE);
+    let screens = PhpContentAnswerBuilders.screens(AnswerFamily::Post, POST_CORE);
     check(
         screens == Ok(vec!["edit-posts".into(), "acme".into(), "objects".into()]),
         || format!("{screens:?}"),
     )?;
-    let built = PhpAnswerBuilders.build(
+    let built = PhpContentAnswerBuilders.build(
         AnswerFamily::Post,
         POST_CORE,
         "acme",
@@ -236,7 +236,7 @@ fn case_answer_builders_plugin_screen(php: &Php, _env: &Env) -> Result<(), Strin
         || format!("{built:?}"),
     )?;
     // The non-callable entry is dropped: its screen falls back.
-    let built = PhpAnswerBuilders.build(
+    let built = PhpContentAnswerBuilders.build(
         AnswerFamily::Post,
         POST_CORE,
         "broken",
@@ -248,7 +248,7 @@ fn case_answer_builders_plugin_screen(php: &Php, _env: &Env) -> Result<(), Strin
         || format!("{built:?}"),
     )?;
     // `(array)` of an object is its properties.
-    let built = PhpAnswerBuilders.build(
+    let built = PhpContentAnswerBuilders.build(
         AnswerFamily::Post,
         POST_CORE,
         "objects",
@@ -276,7 +276,7 @@ fn case_answer_builders_plugin_replaces_core(php: &Php, _env: &Env) -> Result<()
             return $builders;
         });",
     )?;
-    let built = PhpAnswerBuilders.build(
+    let built = PhpContentAnswerBuilders.build(
         AnswerFamily::Post,
         POST_CORE,
         "edit-posts",
@@ -300,7 +300,7 @@ fn case_answer_builders_plugin_replaces_core(php: &Php, _env: &Env) -> Result<()
             return $builders;
         });",
     )?;
-    let built = PhpAnswerBuilders.build(
+    let built = PhpContentAnswerBuilders.build(
         AnswerFamily::Post,
         POST_CORE,
         "acme-list",
@@ -330,7 +330,7 @@ fn case_answer_builders_plugin_failures(php: &Php, _env: &Env) -> Result<(), Str
         function: "_wp_admin_dashboard_comment_answer",
     }];
     // Outside a die capture: a die is WordPress's JSON die answer, a throw its fatal error.
-    let built = PhpAnswerBuilders.build(
+    let built = PhpContentAnswerBuilders.build(
         AnswerFamily::Comment,
         core,
         "dies",
@@ -341,7 +341,7 @@ fn case_answer_builders_plugin_failures(php: &Php, _env: &Env) -> Result<(), Str
         built == Err(handler("wp_die", "<i>Builder</i> refused", 409)),
         || format!("{built:?}"),
     )?;
-    let built = PhpAnswerBuilders.build(
+    let built = PhpContentAnswerBuilders.build(
         AnswerFamily::Comment,
         core,
         "throws",
@@ -360,7 +360,7 @@ fn case_answer_builders_plugin_failures(php: &Php, _env: &Env) -> Result<(), Str
     restored(php, &before)?;
     // Inside the route's die capture, a die is the capture's error, as the reference's `_wp_admin_die_as_error()`.
     let got = PhpDieCapture.run("admin_inline_save_refused", 400, &mut || {
-        PhpAnswerBuilders
+        PhpContentAnswerBuilders
             .build(
                 AnswerFamily::Comment,
                 core,
@@ -533,7 +533,7 @@ fn case_die_capture_hooked_dies_read_as_direct(php: &Php, _env: &Env) -> Result<
         });",
     )?;
     let got = PhpDieCapture.run(code, 400, &mut || {
-        PhpAnswerBuilders
+        PhpContentAnswerBuilders
             .build(
                 AnswerFamily::Post,
                 POST_CORE,

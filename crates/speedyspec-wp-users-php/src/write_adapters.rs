@@ -258,6 +258,10 @@ impl RequestValues for PhpRequestValues {
     fn set_global(&self, name: &str, value: &HookValue) -> Result<(), UserError> {
         call_helper("set_global", &[word(name), live(value)?]).map(|_| ())
     }
+
+    fn request(&self, key: &str) -> Result<Option<PhpValue>, UserError> {
+        present(crate::keys_adapters::request_value(key)?)
+    }
 }
 
 /// wp-admin/includes/misc.php's `wp_admin_notice()`; nothing printed when it isn't declared.
@@ -511,6 +515,9 @@ impl RequestValues for Resolved<dyn RequestValues> {
     }
     fn set_global(&self, name: &str, value: &HookValue) -> Result<(), UserError> {
         self.port().set_global(name, value)
+    }
+    fn request(&self, key: &str) -> Result<Option<PhpValue>, UserError> {
+        self.port().request(key)
     }
 }
 

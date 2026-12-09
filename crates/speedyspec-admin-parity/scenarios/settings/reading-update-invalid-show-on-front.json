@@ -1,0 +1,41 @@
+{
+  "name": "reading-update-invalid-show-on-front",
+  "enabled": true,
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/settings/reading",
+  "method": "POST",
+  "body": {
+    "show_on_front": "bogus"
+  },
+  "user": null,
+  "mask": [
+    {
+      "pattern": "(https?(://|%3A%2F%2F))?localhost((:|%3A)[0-9]+)?",
+      "replace": "{site}"
+    }
+  ],
+  "expect": {
+    "status": 400,
+    "body": {
+      "code": "rest_invalid_param",
+      "data": {
+        "details": {
+          "show_on_front": {
+            "code": "rest_not_in_enum",
+            "data": null,
+            "message": "show_on_front is not one of posts and page."
+          }
+        },
+        "params": {
+          "show_on_front": "show_on_front is not one of posts and page."
+        },
+        "status": 400
+      },
+      "message": "Invalid parameter(s): show_on_front"
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}

@@ -1,8 +1,13 @@
-//! WordPress's roles, capability and user read suites (tests/php/wordpress/users, from 7.2-RC2) run with PHPUnit
-//! inside the embedded PHP, over the native roles, `map_meta_cap()`, `WP_User` and user read functions beside the
-//! native post, meta, options and taxonomy functions, single site and multisite, each run in a process of its own. A
-//! test marked `@group documented-break` must be listed in compat/users-capabilities/breaks.json,
-//! compat/users-read/breaks.json, compat/users-current/breaks.json or compat/users-query/breaks.json.
+//! WordPress's users suites (tests/php/wordpress/users, from 7.2-RC2) run with PHPUnit inside the embedded PHP, over
+//! the native roles, `map_meta_cap()`, `WP_User`, user read, query, write and current-user functions, and the native
+//! salts, hashes, nonces and referer checks (auth.php, functions/wpHash.php, pluggable/signatures.php), beside the
+//! native post, meta, options and taxonomy functions, single site and multisite, each run in a process of its own. The
+//! Secrets area runs on memory storage with a fixed test master key (support's `boot_with`), so `wp_salt()` seals the
+//! keys it generates. The harness defines no salt constants at all (WordPress's test configuration's `put your unique
+//! phrase here` ones are never loaded); compat/users-keys' `keys_default_phrase` scenario covers the default phrase.
+//! A test marked `@group documented-break` must be listed in compat/users-capabilities/breaks.json,
+//! compat/users-read/breaks.json, compat/users-current/breaks.json, compat/users-query/breaks.json,
+//! compat/users-keys/breaks.json or compat/users-write/breaks.json.
 //!
 //! Needs MySQL (`SPEEDYSPEC_TEST_MYSQL_URL`) and fetches the pinned PHPUnit phar once; without MySQL the test reports
 //! that it was skipped.
@@ -103,6 +108,10 @@ struct Run {
     multisite: bool,
     exclude_groups: &'static [&'static str],
     min_tests: i64,
+    /// The skips the run must have, pinned: Tests_User's
+    /// `test_default_do_not_propagate_network_user_spam_to_blogs_on_multisite` skips itself on a single site ("This
+    /// test is for multisite only.").
+    skipped: i64,
 }
 
 /// The suite's directory, its config and testsuite, and the compat areas whose breaks.json files list its breaks.
@@ -114,6 +123,8 @@ const AREAS: &[&str] = &[
     "users-read",
     "users-current",
     "users-query",
+    "users-write",
+    "users-keys",
 ];
 
 /// Tests the stub test case cannot run (none so far): a PHPUnit `--exclude-filter` pattern, or empty for none.
@@ -124,13 +135,15 @@ const RUNS: &[Run] = &[
         name: "single_site",
         multisite: false,
         exclude_groups: &["documented-break", "ms-required"],
-        min_tests: 1131,
+        min_tests: 1345,
+        skipped: 1,
     },
     Run {
         name: "multisite",
         multisite: true,
         exclude_groups: &["documented-break", "ms-excluded"],
-        min_tests: 1187,
+        min_tests: 1401,
+        skipped: 0,
     },
 ];
 
@@ -251,8 +264,12 @@ fn run_one(run: &Run, url: &str) {
     );
     if !check(
         &format!("wordpress_users_{}_tests_pass", run.name),
-        matches!(status, Ok(0)) && tests >= run.min_tests && failures == 0 && errors == 0,
-        (&status, tests, failures, errors),
+        matches!(status, Ok(0))
+            && tests >= run.min_tests
+            && failures == 0
+            && errors == 0
+            && skipped == run.skipped,
+        (&status, tests, failures, errors, skipped),
     ) {
         std::process::exit(1);
     }

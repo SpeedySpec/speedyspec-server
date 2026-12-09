@@ -1,0 +1,17 @@
+{
+  "name": "members-list-administrator-empty",
+  "enabled": false,
+  "note": "Authentication is not bound: the admin API signs no one in until the users lane binds it, so the replay cannot sign in as this user. The list is empty: no installation is connected.",
+  "origin": "design",
+  "mount": "rest",
+  "route": "/members",
+  "method": "GET",
+  "user": "administrator",
+  "expect": {
+    "status": 200,
+    "body": [],
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}

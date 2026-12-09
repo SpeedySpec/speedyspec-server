@@ -242,7 +242,7 @@ impl SecretsApi {
     /// One read-modify-write: loads the record, asks `change` for its replacement (`None` writes nothing), and
     /// stores it with compare-and-swap. On [`SecretsError::Conflict`] it reloads and asks again, up to
     /// [`WRITE_ATTEMPTS`] times. Returns the record it replaced.
-    fn swap(
+    pub(crate) fn swap(
         &self,
         scope: &Scope,
         name: &SecretName,
@@ -263,6 +263,22 @@ impl SecretsApi {
             }
         }
         Err(SecretsError::Conflict)
+    }
+
+    pub(crate) fn keyring(&self) -> &dyn Keyring {
+        &*self.keyring
+    }
+
+    pub(crate) fn cipher(&self) -> &dyn Cipher {
+        &*self.cipher
+    }
+
+    pub(crate) fn hooks(&self) -> &dyn HookApi {
+        &*self.hooks
+    }
+
+    pub(crate) fn clock(&self) -> &dyn Clock {
+        &*self.clock
     }
 
     /// CURRENT, opened and resealed for the PREVIOUS slot under a fresh data key; its time and fingerprint stay.

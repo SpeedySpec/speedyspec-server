@@ -1,0 +1,97 @@
+{
+  "name": "plugins-bulk-deactivate-selected",
+  "enabled": false,
+  "note": "needs plugins",
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/plugins/bulk",
+  "method": "POST",
+  "body": {
+    "action": "deactivate-selected",
+    "plugins": [
+      "hello.php",
+      "parity-doomed/parity-doomed.php"
+    ]
+  },
+  "user": "administrator",
+  "setup": [
+    [
+      "active_plugins",
+      [
+        "hello.php",
+        "parity-doomed/parity-doomed.php"
+      ]
+    ],
+    [
+      "recently_activated",
+      []
+    ],
+    [
+      "auto_update_plugins",
+      []
+    ]
+  ],
+  "watch": {
+    "hooks": [
+      "activate_plugin",
+      "activated_plugin",
+      "deactivate_plugin",
+      "deactivated_plugin",
+      "resume_plugin",
+      "handle_bulk_actions-plugins",
+      "delete_plugin",
+      "deleted_plugin",
+      "upgrader_process_complete",
+      "wp_redirect",
+      "plugins_api_args",
+      "plugins_api"
+    ],
+    "options": [
+      "active_plugins",
+      "recently_activated",
+      "auto_update_plugins"
+    ]
+  },
+  "mask": [
+    {
+      "pattern": "(_wpnonce|_error_nonce)(=|%3D)[0-9a-f]{10}",
+      "replace": "$1$2{nonce}"
+    },
+    {
+      "pattern": "scheduled in [^.<]+",
+      "replace": "scheduled in {time}"
+    },
+    {
+      "pattern": "\":1[0-9]{9}",
+      "replace": "\":{time}"
+    },
+    {
+      "pattern": "[0-9]+ (second|min|minute|hour|day|week|month|year)s? ago",
+      "replace": "{time} ago"
+    },
+    {
+      "pattern": "(https?(://|%3A%2F%2F))?localhost((:|%3A)[0-9]+)?",
+      "replace": "{site}"
+    },
+    {
+      "pattern": "/var/www/src/",
+      "replace": "{abspath}/"
+    }
+  ],
+  "expect": {
+    "status": 200,
+    "body": {
+      "location": null,
+      "redirect": "plugins.php?deactivate-multi=true&plugin_status=all&paged=1&s="
+    },
+    "headers": [],
+    "hooks": [
+      "deactivate_plugin",
+      "deactivated_plugin"
+    ],
+    "db_changes": [
+      "option active_plugins = []",
+      "option recently_activated = {\"hello.php\":{time},\"parity-doomed\\/parity-doomed.php\":{time}}"
+    ]
+  }
+}

@@ -1,0 +1,59 @@
+{
+  "name": "privacy-bulk-unknown-action",
+  "enabled": true,
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/privacy/requests/bulk",
+  "method": "POST",
+  "body": {
+    "action": "nope",
+    "ids": [
+      5
+    ],
+    "type": "export_personal_data"
+  },
+  "user": "administrator",
+  "watch": {
+    "rows": [
+      {
+        "table": "posts",
+        "key": "ID",
+        "where": "post_type = 'user_request'",
+        "mask": [
+          "post_date",
+          "post_date_gmt",
+          "post_modified",
+          "post_modified_gmt",
+          "post_password"
+        ]
+      },
+      {
+        "table": "postmeta",
+        "key": "meta_id",
+        "where": "post_id IN (SELECT ID FROM wp_posts WHERE post_type = 'user_request')",
+        "mask": [
+          "meta_value"
+        ]
+      }
+    ]
+  },
+  "mask": [
+    {
+      "pattern": "(https?(://|%3A%2F%2F))?localhost((:|%3A)[0-9]+)?",
+      "replace": "{site}"
+    }
+  ],
+  "expect": {
+    "status": 400,
+    "body": {
+      "code": "privacy_bulk_unknown",
+      "data": {
+        "status": 400
+      },
+      "message": "Invalid personal data action."
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}

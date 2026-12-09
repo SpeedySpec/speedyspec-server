@@ -15,13 +15,12 @@ use speedyspec_wp_meta_contracts::Metadata;
 use speedyspec_wp_options_contracts::Options;
 use speedyspec_wp_screen_contracts::Screens;
 use speedyspec_wp_scripts_contracts::{Dependencies, DependencyKind, ScriptModules};
+use speedyspec_wp_settings_contracts::{AllowedOptions, SettingsErrors};
 use speedyspec_wp_sites_contracts::MySites;
 use speedyspec_wp_users_contracts::{
     Authentication, Capabilities, Nonces, SessionChanges, SessionTokens, Sites, UserId,
     UserProfiles, Users,
 };
-
-use crate::settings::SettingsError;
 
 /// Everything a shell route reads through, resolved for one request.
 #[derive(Clone)]
@@ -50,6 +49,11 @@ pub struct ShellPorts {
     pub changes: Option<Rc<dyn SessionChanges>>,
     pub nonces: Option<Rc<dyn Nonces>>,
     pub sites: Option<Rc<dyn MySites>>,
+    /// The `settings` area's allowed options (`wp_get_allowed_options()`): with it or [`Self::settings_errors`]
+    /// unbound, a Settings API save (`options.php`) answers 501.
+    pub settings_allowed: Option<Rc<dyn AllowedOptions>>,
+    /// The `settings` area's settings errors (`add_settings_error()`, `get_settings_errors()`).
+    pub settings_errors: Option<Rc<dyn SettingsErrors>>,
     /// `$wp_textdomain_registry`: where plugin and theme text domains keep their files.
     pub text_domains: Option<Rc<dyn TextDomainDirectories>>,
     /// Reads translation files (`WP_Translation_File::create()`); always bound.
@@ -68,6 +72,8 @@ pub struct ShellPorts {
     pub runtime_version: &'static str,
     /// Whether the database answers, for `/readyz`.
     pub database: Rc<dyn DatabaseHealth>,
+    /// The connected installations `My Sites` lists; `None` when the members area is unbound.
+    pub members: Option<Rc<dyn MemberSites>>,
 }
 
 /// Builds the answer of a request whose page data callback (or a classic screen's hook) exited: the HTTP status and
@@ -81,6 +87,54 @@ pub type ScreenExitAnswer = Rc<dyn Fn(&[(String, String)]) -> (u16, Value)>;
 
 /// Puts back the globals a [`ShellHelpers::snapshot_globals`] call kept.
 pub type RestoreGlobals = Box<dyn FnOnce()>;
+
+/// One connected installation as `My Sites` lists it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MemberSite {
+    /// The hub's id for the member.
+    pub id: u64,
+    /// Its display name.
+    pub name: String,
+    /// Its home URL.
+    pub home: String,
+    /// Its own REST root, for information only.
+    pub rest_root: String,
+    /// `installation`, `network` or `token`.
+    pub kind: &'static str,
+    /// `read-write`, `read-only` or `token`.
+    pub access: &'static str,
+    /// Where the hub serves the member's admin API.
+    pub admin_root: String,
+}
+
+/// Why the member listing failed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MemberSitesError {
+    /// The area behind the listing is not bound; the answer names it in `X-SS-Admin-Unavailable`.
+    Unavailable {
+        /// The area.
+        area: &'static str,
+    },
+    /// Anything else; the caller answers 500 without saying what.
+    Failed,
+}
+
+/// The connected installations a hub user may enter (a port owned by the shell, implemented where the members area
+/// is composed).
+pub trait MemberSites {
+    /// The members visible to `user`, ascending by id: all of them for a super admin, else those they hold a grant
+    /// for. `admin_base` is the hub's `{rest url}ss-admin-api/v1/`, which each row's `admin_root` extends.
+    ///
+    /// # Errors
+    ///
+    /// [`MemberSitesError::Unavailable`] when the member area is not bound, else [`MemberSitesError::Failed`].
+    fn visible_to(
+        &self,
+        user: u64,
+        super_admin: bool,
+        admin_base: &str,
+    ) -> Result<Vec<MemberSite>, MemberSitesError>;
+}
 
 /// Whether the database answers right now: a trivial query on the connection, never a cached value (`/readyz`).
 pub trait DatabaseHealth {
@@ -232,14 +286,6 @@ pub trait ShellHelpers: RedirectHelpers {
     fn sanitize_text_field(&self, text: &str) -> String;
     /// `set_transient( $name, $value, $expiration )`: whether it was set.
     fn set_transient(&self, name: &str, value: HookValue, expiration: i64) -> bool;
-    /// `wp_get_allowed_options()` (its `allowed_options` filter included): each options group with its option names,
-    /// in order.
-    fn wp_get_allowed_options(&self) -> Vec<(String, Vec<String>)>;
-    /// `add_settings_error( $setting, $code, $message, $type )`.
-    fn add_settings_error(&self, setting: &str, code: &str, message: &str, kind: &str);
-    /// `get_settings_errors()`: the settings errors of this request (and the `settings_errors` transient's, as it
-    /// reads them).
-    fn get_settings_errors(&self) -> Vec<SettingsError>;
     /// `load_default_textdomain( $locale )`: whether the text domain loaded.
     fn load_default_textdomain(&self, locale: &str) -> bool;
     /// `wp_get_referer()`: `$_REQUEST['_wp_http_referer']` (else the `Referer` header) when it is not the request's

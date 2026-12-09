@@ -1,5 +1,32 @@
 # Changelog
 
+## [1.10.0](https://github.com/SpeedySpec/speedyspec-server/compare/speedyspec-php-runtime-v1.9.1...speedyspec-php-runtime-v1.10.0) (2026-12-07)
+
+
+### Features
+
+* **admin:** connected installations at the hub: members, grants, My Sites ([#211](https://github.com/SpeedySpec/speedyspec-server/issues/211)) ([aebf12e](https://github.com/SpeedySpec/speedyspec-server/commit/aebf12ef3b2c5051adc2cf0a6dfc0b9fa9cec85d))
+* **admin:** live transports for the admin API (WebSocket and WebTransport) ([#218](https://github.com/SpeedySpec/speedyspec-server/issues/218)) ([8233f01](https://github.com/SpeedySpec/speedyspec-server/commit/8233f01922eedc11faee8a251eeffe41efdfa78f))
+* **admin:** the extension routes (plugins, themes, directory, uploads, file editor) ([#215](https://github.com/SpeedySpec/speedyspec-server/issues/215)) ([9d15a1a](https://github.com/SpeedySpec/speedyspec-server/commit/9d15a1a0867e97972c4f612a15c1bbc82cda8b41))
+* **users:** keys and nonces native (users port, phase 6) ([#217](https://github.com/SpeedySpec/speedyspec-server/issues/217)) ([745dc9c](https://github.com/SpeedySpec/speedyspec-server/commit/745dc9cef6c8e1c2cd954bf8cf9b65c749b06dfa))
+
+
+### Bug Fixes
+
+* **admin:** register the members crates for release and keep their seams ([#214](https://github.com/SpeedySpec/speedyspec-server/issues/214)) ([3c128c5](https://github.com/SpeedySpec/speedyspec-server/commit/3c128c59060cab9f4afe59307893b106545d809d))
+* **php-runtime:** restore the admin shell dependencies a stale release PR dropped ([#208](https://github.com/SpeedySpec/speedyspec-server/issues/208)) ([a463543](https://github.com/SpeedySpec/speedyspec-server/commit/a463543c5553d45437eacdcf53acb5f2d8011633))
+* **php-runtime:** the admin shell's identity through IdentityProxy ([#210](https://github.com/SpeedySpec/speedyspec-server/issues/210)) ([c72e59a](https://github.com/SpeedySpec/speedyspec-server/commit/c72e59a6f50dd49193bbe3ea9089679daba739ab))
+
+## [1.9.1](https://github.com/SpeedySpec/speedyspec-server/compare/speedyspec-php-runtime-v1.9.0...speedyspec-php-runtime-v1.9.1) (2026-12-05)
+
+## [1.9.0](https://github.com/SpeedySpec/speedyspec-server/compare/speedyspec-php-runtime-v1.8.0...speedyspec-php-runtime-v1.9.0) (2026-12-05)
+
+
+### Features
+
+* **users:** user writes in Rust (users phase 5) ([#197](https://github.com/SpeedySpec/speedyspec-server/issues/197)) ([e1ac330](https://github.com/SpeedySpec/speedyspec-server/commit/e1ac33087c7e23a6d6db6db9d1f77ba29da35d5c))
+* **users:** WP_User_Query and the user counts native (users port, phase 4) ([#194](https://github.com/SpeedySpec/speedyspec-server/issues/194)) ([66c04e9](https://github.com/SpeedySpec/speedyspec-server/commit/66c04e9dd47d7a0c72a5592d47c0db2fccfe4e57))
+
 ## [1.8.0](https://github.com/SpeedySpec/speedyspec-server/compare/speedyspec-php-runtime-v1.7.0...speedyspec-php-runtime-v1.8.0) (2026-12-03)
 
 

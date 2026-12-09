@@ -11,9 +11,9 @@ mod plain;
 
 use std::rc::Rc;
 
-use plain::{World, header, json, s};
+use plain::{World, header, json, member_site, s};
 use speedyspec_admin_contracts::AdminReply;
-use speedyspec_admin_shell::SITES;
+use speedyspec_admin_shell::{MemberSitesError, SITES};
 use speedyspec_operation_contracts::Value;
 
 fn get(world: &Rc<World>, user: Option<u64>, query: &[(&str, Value)]) -> AdminReply {
@@ -39,6 +39,14 @@ fn site(id: u64, name: &str) -> serde_json::Value {
         "name": name,
         "home": format!("https://site{id}.test/"),
         "restRoot": format!("https://site{id}.test/wp-json/"),
+        "kind": "site",
+        "access": "read-write",
+        // The world's current blog is 1, whose REST root is the helpers'.
+        "adminRoot": if id == 1 {
+            "https://site.test/wp-json/ss-admin-api/v1/".to_owned()
+        } else {
+            format!("https://site{id}.test/wp-json/ss-admin-api/v1/")
+        },
     })
 }
 
@@ -46,6 +54,7 @@ fn site(id: u64, name: &str) -> serde_json::Value {
 fn single_site_list() {
     let mut world = World::new();
     world.my_sites = None;
+    world.members = None;
     let world = Rc::new(world);
     let reply = get(&world, Some(7), &[]);
     assert_eq!(reply.status, 200);
@@ -56,9 +65,13 @@ fn single_site_list() {
             "name": "My Site",
             "home": "https://site.test/",
             "restRoot": "https://site.test/wp-json/",
+            "kind": "site",
+            "access": "read-write",
+            "adminRoot": "https://site.test/wp-json/ss-admin-api/v1/",
         }])
     );
-    assert!(header(&reply, "X-SS-Admin-Unavailable").is_none());
+    // The members area is unbound: the answer is the same, and says so.
+    assert_eq!(header(&reply, "X-SS-Admin-Unavailable"), Some("members"));
     // `include` adds nothing on a single site.
     let reply = get(&world, Some(7), &[("include", s("5"))]);
     assert_eq!(json(&reply.body).as_array().unwrap().len(), 1);
@@ -104,10 +117,10 @@ fn multisite_include_super_admin_only() {
         let reply = get(&world, Some(7), &[("include", s(include))]);
         assert_eq!(json(&reply.body).as_array().unwrap().len(), 2, "{include}");
     }
-    // Only the include check asks who is a super admin.
+    // Who is a super admin is asked once per request, by the include check or by the members listing (5 requests).
     assert_eq!(
         *world.capabilities.as_ref().unwrap().asked.borrow(),
-        [7, 7, 7]
+        [7, 7, 7, 7, 7]
     );
 
     // `include` is a positive integer.
@@ -144,4 +157,180 @@ fn sites_unbound_header() {
     // Bound, no header.
     let reply = get(&world, Some(7), &[]);
     assert!(header(&reply, "X-SS-Admin-Unavailable").is_none());
+}
+
+fn member(entry: &serde_json::Value) -> (u64, &str, &str) {
+    (
+        entry["id"].as_u64().unwrap(),
+        entry["kind"].as_str().unwrap(),
+        entry["access"].as_str().unwrap(),
+    )
+}
+
+/// A single-site hub whose members port lists members 20, 25 and 31 to a super admin (user 7) and only 25 to user 9.
+fn hub_with_members() -> Rc<World> {
+    let world = World::new();
+    let members = world.members.as_ref().unwrap();
+    members.all.borrow_mut().extend([
+        member_site(20, "installation", "read-only"),
+        member_site(25, "network", "read-write"),
+        member_site(31, "token", "token"),
+    ]);
+    members
+        .granted
+        .borrow_mut()
+        .insert(9, vec![member_site(25, "network", "read-write")]);
+    world
+        .capabilities
+        .as_ref()
+        .unwrap()
+        .super_admins
+        .borrow_mut()
+        .push(7);
+    Rc::new(world)
+}
+
+#[test]
+fn members_follow_the_hub_blogs_as_the_port_shapes_them() {
+    let world = hub_with_members();
+    let reply = get(&world, Some(7), &[]);
+    assert_eq!(reply.status, 200);
+    assert!(header(&reply, "X-SS-Admin-Unavailable").is_none());
+    let body = json(&reply.body);
+    let all = body.as_array().unwrap();
+    assert_eq!(
+        all.iter().map(member).collect::<Vec<_>>(),
+        [
+            (1, "site", "read-write"),
+            (20, "installation", "read-only"),
+            (25, "network", "read-write"),
+            (31, "token", "token"),
+        ]
+    );
+    // The exact key set: nothing of a connection can be in an entry.
+    assert_eq!(
+        all[1],
+        serde_json::json!({
+            "id": 20,
+            "name": "M20",
+            "home": "https://member20.test/",
+            "restRoot": "https://member20.test/wp-json/",
+            "kind": "installation",
+            "access": "read-only",
+            "adminRoot": "https://site.test/wp-json/ss-admin-api/v1/sites/20/",
+        })
+    );
+    // The port is told who is asking, whether they are a super admin, and the hub's admin API root.
+    assert_eq!(
+        *world.members.as_ref().unwrap().asked.borrow(),
+        [(
+            7,
+            true,
+            "https://site.test/wp-json/ss-admin-api/v1/".to_owned()
+        )]
+    );
+}
+
+#[test]
+fn a_user_who_is_not_a_super_admin_gets_what_the_port_lists_for_them() {
+    let world = hub_with_members();
+    let reply = get(&world, Some(9), &[]);
+    let body = json(&reply.body);
+    assert_eq!(
+        body.as_array()
+            .unwrap()
+            .iter()
+            .map(member)
+            .collect::<Vec<_>>(),
+        [(1, "site", "read-write"), (25, "network", "read-write")]
+    );
+    assert!(!world.members.as_ref().unwrap().asked.borrow()[0].1);
+    // `include` naming a member adds nothing for them, and asks nobody twice.
+    let reply = get(&world, Some(9), &[("include", s("20"))]);
+    assert_eq!(json(&reply.body).as_array().unwrap().len(), 2);
+    let reply = get(&world, Some(8), &[("include", s("20"))]);
+    assert_eq!(json(&reply.body).as_array().unwrap().len(), 1);
+    // A super admin naming a member gets it once.
+    let reply = get(&world, Some(7), &[("include", s("20"))]);
+    assert_eq!(json(&reply.body).as_array().unwrap().len(), 4);
+}
+
+#[test]
+fn a_network_hub_lists_its_blogs_then_the_members() {
+    let world = network();
+    world
+        .members
+        .as_ref()
+        .unwrap()
+        .granted
+        .borrow_mut()
+        .insert(9, vec![member_site(40, "installation", "read-write")]);
+    let reply = get(&world, Some(9), &[]);
+    let body = json(&reply.body);
+    assert_eq!(
+        body.as_array()
+            .unwrap()
+            .iter()
+            .map(member)
+            .collect::<Vec<_>>(),
+        [
+            (3, "site", "read-write"),
+            (40, "installation", "read-write")
+        ]
+    );
+    // Another blog's admin API is under its own REST root.
+    assert_eq!(
+        body[0]["adminRoot"],
+        "https://site3.test/wp-json/ss-admin-api/v1/"
+    );
+}
+
+#[test]
+fn the_port_failing_is_the_header_or_a_500() {
+    let world = hub_with_members();
+    *world.members.as_ref().unwrap().failure.borrow_mut() =
+        Some(MemberSitesError::Unavailable { area: "members" });
+    let reply = get(&world, Some(7), &[]);
+    assert_eq!(reply.status, 200);
+    assert_eq!(header(&reply, "X-SS-Admin-Unavailable"), Some("members"));
+    assert_eq!(json(&reply.body).as_array().unwrap().len(), 1);
+    *world.members.as_ref().unwrap().failure.borrow_mut() = Some(MemberSitesError::Failed);
+    let reply = get(&world, Some(7), &[]);
+    assert_eq!(reply.status, 500);
+    assert_eq!(json(&reply.body)["code"], "ss_admin_error");
+}
+
+#[test]
+fn members_unbound_is_the_reference_answer_with_the_header() {
+    let mut world = World::new();
+    world.members = None;
+    let world = Rc::new(world);
+    let reply = get(&world, Some(7), &[]);
+    assert_eq!(reply.status, 200);
+    assert_eq!(header(&reply, "X-SS-Admin-Unavailable"), Some("members"));
+    assert_eq!(json(&reply.body), serde_json::json!([site(1, "My Site")]));
+}
+
+#[test]
+fn live_calls_name_unavailable_areas_in_the_body() {
+    let mut unbound = World::new();
+    unbound.multisite = true;
+    unbound.my_sites = None;
+    let unbound = Rc::new(unbound);
+    let reply = unbound.get(SITES, Some(7), &[], &[("X-SS-Live", "websocket")]);
+    assert_eq!(reply.status, 200);
+    assert_eq!(
+        json(&reply.body),
+        serde_json::json!({"sites": [], "unavailable": ["sites"]})
+    );
+    assert!(header(&reply, "X-SS-Admin-Unavailable").is_none());
+
+    // Every area answered: the list is empty, and the sites are the REST body.
+    let world = network();
+    let rest = get(&world, Some(7), &[]);
+    let live = world.get(SITES, Some(7), &[], &[("X-SS-Live", "webtransport")]);
+    assert_eq!(
+        json(&live.body),
+        serde_json::json!({"sites": json(&rest.body), "unavailable": []})
+    );
 }

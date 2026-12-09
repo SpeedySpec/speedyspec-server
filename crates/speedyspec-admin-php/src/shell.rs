@@ -1,7 +1,8 @@
 //! The admin shell's PHP edge: [`PhpShellHelpers`] (the WordPress helpers with no Rust port yet), [`PhpShellHooks`]
 //! (WordPress's hooks), [`PhpResponseCookies`] (`Set-Cookie` through PHP's `header()`, one line each, never replacing
-//! another), [`PhpOptions`] (the options through `get_option()` and friends, for a worker without a database) and
-//! the `rest_endpoints` callback that keeps every `ss-admin-api/v1` route out of `/batch/v1`.
+//! another), [`PhpOptions`] and [`PhpNetworkOptions`] (the options and network options through `get_option()`,
+//! `get_network_option()` and friends, for a worker without a database) and the `rest_endpoints` callback that keeps
+//! every `ss-admin-api/v1` route out of `/batch/v1`.
 
 use speedyspec_admin::RedirectHelpers;
 use speedyspec_admin_contracts::NAMESPACE;
@@ -10,13 +11,12 @@ use std::rc::Rc;
 
 use speedyspec_admin_contracts::{AdminContext, CapturedAsset, Interrupted, ScreenEntry};
 use speedyspec_admin_shell::{
-    ResponseCookies, RestoreGlobals, ScreenExitAnswer, SettingsError, ShellFailure, ShellHelpers,
-    ShellHooks,
+    ResponseCookies, RestoreGlobals, ScreenExitAnswer, ShellFailure, ShellHelpers, ShellHooks,
 };
 use speedyspec_hooks::{Key, Value as Php};
 use speedyspec_operation_contracts::Value;
 use speedyspec_php::native::NativeError;
-use speedyspec_wp_options_contracts::{Options, OptionsError};
+use speedyspec_wp_options_contracts::{NetworkOptions, Options, OptionsError};
 use speedyspec_wp_scripts_contracts::{Dependencies, DependencyKind};
 use speedyspec_wp_users_contracts::UserId;
 
@@ -57,24 +57,50 @@ pub(crate) fn forced_locale(args: &[Php]) -> Result<Php, NativeError> {
 /// Either is also reported to the write, die capture or privacy step running it ([`crate::write_scope::report`]),
 /// a die with the response it gave as the reference reads it, for `_wp_admin_die_as_error()`'s status.
 pub(crate) fn guarded(name: &str, args: &[Php]) -> Result<Php, ShellFailure> {
-    let die = Interception::begin(false).ok();
-    let result = call(name, args);
-    let died = die.as_ref().and_then(Interception::take_with_response);
-    drop(die);
-    let (failure, response) = match (result, died) {
-        (Ok(value), None) => return Ok(value),
-        (_, Some((Interrupted::Died { message, status }, response))) => {
-            (ShellFailure::Died { message, status }, response)
+    match intercepted_with_response(&format!("{name}()"), || call(name, args)) {
+        (Ok(value), None) => Ok(value),
+        (_, failure) => {
+            let (failure, response) =
+                failure.unwrap_or_else(|| (thrown(format!("{name}() failed")), 0));
+            crate::write_scope::report(&failure, response);
+            Err(failure)
         }
-        (_, Some((other, _))) => (thrown(format!("{name}() was interrupted: {other:?}")), 0),
-        (Err(err), None) => (thrown(format!("{name}() failed: {err:?}")), 0),
-    };
-    crate::write_scope::report(&failure, response);
-    Err(failure)
+    }
 }
 
-/// A failure that is not a die: logged, never shown.
-fn thrown(detail: String) -> ShellFailure {
+/// `run` with `wp_die()` intercepted: its answer, and the failure it met (a die as [`ShellFailure::Died`], an
+/// interruption or an error as [`ShellFailure::Thrown`], logged). `what` names `run` for the log.
+pub(crate) fn intercepted<T, E: std::fmt::Debug>(
+    what: &str,
+    run: impl FnOnce() -> Result<T, E>,
+) -> (Result<T, E>, Option<ShellFailure>) {
+    let (result, failure) = intercepted_with_response(what, run);
+    (result, failure.map(|(failure, _)| failure))
+}
+
+/// [`intercepted`], with the response a die gave as `_wp_admin_die_as_error()` reads it (0 for none, and for
+/// anything that is not a die).
+pub(crate) fn intercepted_with_response<T, E: std::fmt::Debug>(
+    what: &str,
+    run: impl FnOnce() -> Result<T, E>,
+) -> (Result<T, E>, Option<(ShellFailure, i64)>) {
+    let die = Interception::begin(false).ok();
+    let result = run();
+    let died = die.as_ref().and_then(Interception::take_with_response);
+    drop(die);
+    let failure = match (&result, died) {
+        (Ok(_), None) => None,
+        (_, Some((Interrupted::Died { message, status }, response))) => {
+            Some((ShellFailure::Died { message, status }, response))
+        }
+        (_, Some((other, _))) => Some((thrown(format!("{what} was interrupted: {other:?}")), 0)),
+        (Err(err), None) => Some((thrown(format!("{what} failed: {err:?}")), 0)),
+    };
+    (result, failure)
+}
+
+/// A failure that was not a die, logged: the route answers WordPress's fatal error.
+pub(crate) fn thrown(detail: String) -> ShellFailure {
     crate::wp::error_log(&format!("speedyspec admin shell: {detail}"));
     ShellFailure::Thrown { detail }
 }
@@ -143,6 +169,31 @@ impl PhpShellHelpers {
         self
     }
 
+    /// A port call whose plugin code (filters run through the Hook API) may die or throw, guarded as the helpers'
+    /// own calls are (Decorator support): a die or a failure is kept for [`ShellHelpers::take_failure`], and `run`'s
+    /// answer is still given. While the script is ending (an `exit` answered), nothing runs: `ending()` is the answer.
+    pub(crate) fn guard_port<T, E: std::fmt::Debug>(
+        &self,
+        what: &str,
+        ending: impl FnOnce() -> E,
+        run: impl FnOnce() -> Result<T, E>,
+    ) -> Result<T, E> {
+        if crate::exit_answer::exiting() {
+            return Err(ending());
+        }
+        let (result, failure) = intercepted(what, run);
+        if let Some(failure) = failure {
+            self.failure.borrow_mut().get_or_insert(failure);
+        }
+        result
+    }
+
+    /// Keeps `failure` for [`ShellHelpers::take_failure`], unless one is kept already (the first wins).
+    pub(crate) fn keep_failure(&self, failure: ShellFailure) {
+        self.failure.borrow_mut().get_or_insert(failure);
+    }
+
+    /// `name( args… )` with `wp_die()` intercepted: its answer, or `None` with the failure kept.
     pub(crate) fn run(&self, name: &str, args: &[Php]) -> Option<Php> {
         match guarded(name, args) {
             Ok(value) => Some(value),
@@ -159,7 +210,7 @@ impl PhpShellHelpers {
             .unwrap_or_default()
     }
 
-    fn yes(&self, name: &str, args: &[Php]) -> bool {
+    pub(crate) fn yes(&self, name: &str, args: &[Php]) -> bool {
         self.run(name, args).is_some_and(|v| truthy(&v))
     }
 
@@ -642,69 +693,6 @@ impl ShellHelpers for PhpShellHelpers {
         self.yes("set_transient", &[s(name), value, Php::Int(expiration)])
     }
 
-    fn wp_get_allowed_options(&self) -> Vec<(String, Vec<String>)> {
-        if crate::exit_answer::exiting() {
-            return Vec::new();
-        }
-        match self
-            .run("wp_get_allowed_options", &[])
-            .map(|v| v.read().into_owned())
-        {
-            Some(Php::Array(groups)) => groups
-                .iter()
-                .map(|(group, options)| {
-                    let names = match &*options.read() {
-                        Php::Array(names) => names.iter().map(|(_, name)| text_of(name)).collect(),
-                        _ => Vec::new(),
-                    };
-                    (key_text(group), names)
-                })
-                .collect(),
-            _ => Vec::new(),
-        }
-    }
-
-    fn add_settings_error(&self, setting: &str, code: &str, message: &str, kind: &str) {
-        if crate::exit_answer::exiting() {
-            return;
-        }
-        self.run(
-            "add_settings_error",
-            &[s(setting), s(code), s(message), s(kind)],
-        );
-    }
-
-    fn get_settings_errors(&self) -> Vec<SettingsError> {
-        if crate::exit_answer::exiting() {
-            return Vec::new();
-        }
-        let Some(Php::Array(errors)) = self
-            .run("get_settings_errors", &[])
-            .map(|v| v.read().into_owned())
-        else {
-            return Vec::new();
-        };
-        errors
-            .iter()
-            .filter_map(|(_, error)| {
-                let Php::Array(fields) = &*error.read() else {
-                    return None;
-                };
-                let field = |name: &str| {
-                    crate::php_array::get(fields, &key_of_str(name))
-                        .map(text_of)
-                        .unwrap_or_default()
-                };
-                Some(SettingsError {
-                    setting: field("setting"),
-                    code: field("code"),
-                    message: field("message"),
-                    kind: field("type"),
-                })
-            })
-            .collect()
-    }
-
     fn load_default_textdomain(&self, locale: &str) -> bool {
         if crate::exit_answer::exiting() {
             return false;
@@ -865,6 +853,64 @@ impl Options for PhpOptions {
 
     fn delete_option(&self, name: &str) -> Result<bool, OptionsError> {
         call("delete_option", &[s(name)])
+            .map(|v| truthy(&v))
+            .map_err(options_error)
+    }
+}
+
+/// The network options through WordPress's own functions (`get_network_option()` and friends, which
+/// `get_site_option()` calls with no network), for a worker without a database, as [`PhpOptions`] is for the options.
+pub struct PhpNetworkOptions;
+
+fn network(network_id: Option<u64>) -> Php {
+    network_id.map_or(Php::Null, |id| {
+        Php::Int(i64::try_from(id).unwrap_or(i64::MAX))
+    })
+}
+
+impl NetworkOptions for PhpNetworkOptions {
+    fn get_network_option(
+        &self,
+        network_id: Option<u64>,
+        name: &str,
+        default: Option<Php>,
+    ) -> Result<Php, OptionsError> {
+        let mut args = vec![network(network_id), s(name)];
+        args.extend(default);
+        call("get_network_option", &args).map_err(options_error)
+    }
+
+    fn add_network_option(
+        &self,
+        network_id: Option<u64>,
+        name: &str,
+        value: Php,
+    ) -> Result<bool, OptionsError> {
+        call("add_network_option", &[network(network_id), s(name), value])
+            .map(|v| truthy(&v))
+            .map_err(options_error)
+    }
+
+    fn update_network_option(
+        &self,
+        network_id: Option<u64>,
+        name: &str,
+        value: Php,
+    ) -> Result<bool, OptionsError> {
+        call(
+            "update_network_option",
+            &[network(network_id), s(name), value],
+        )
+        .map(|v| truthy(&v))
+        .map_err(options_error)
+    }
+
+    fn delete_network_option(
+        &self,
+        network_id: Option<u64>,
+        name: &str,
+    ) -> Result<bool, OptionsError> {
+        call("delete_network_option", &[network(network_id), s(name)])
             .map(|v| truthy(&v))
             .map_err(options_error)
     }

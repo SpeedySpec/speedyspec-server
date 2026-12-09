@@ -76,6 +76,16 @@ function _wp_admin_throw_die($message = '', $title = '', $args = array()): never
 function _wp_admin_redirect_filter($location, $status = 302): mixed {}
 
 /**
+ * Closes the extension routes' answer guard as the REST server is about to echo its answer (a rest_pre_echo_response filter); the result is returned unchanged.
+ */
+function _wp_admin_answer_guard_echo($result): mixed {}
+
+/**
+ * Closes the extension routes' answer guard as the REST server serves the answer (a rest_pre_serve_request filter): the dispatch ended without an exit, and the native REST server fires no rest_pre_echo_response; served is returned unchanged.
+ */
+function _wp_admin_answer_guard_serve($served, $result, $request, $server): mixed {}
+
+/**
  * Adds the detached admin's allowed origins (SPEEDYSPEC_ADMIN_ORIGINS) to the allowed HTTP origins: the exact ones, and the request's Origin when a subdomain pattern allows it (an allowed_http_origins filter).
  */
 function _ss_admin_allowed_http_origins($origins): mixed {}
@@ -121,9 +131,59 @@ function _ss_admin_no_batch(array $endpoints): array {}
 function _ss_admin_forced_locale($locale): mixed {}
 
 /**
+ * Core's export page step (wp_privacy_process_personal_data_export_page()) over the bound personal data pages: the page answer, or the request ended with wp_send_json_error() (a wp_privacy_personal_data_export_page filter, at 10, attached only while an export step fires it).
+ */
+function _ss_admin_privacy_export_page($response, $exporter_index, $email_address, $page, $request_id, $send_as_email, $exporter_key): mixed {}
+
+/**
+ * Core's erasure page step (wp_privacy_process_personal_data_erasure_page()) over the bound personal data pages: the page answer, or the request ended with wp_send_json_error() (a wp_privacy_personal_data_erasure_page filter, at 10, attached only while an erase step fires it).
+ */
+function _ss_admin_privacy_erasure_page($response, $eraser_index, $email_address, $page, $request_id): mixed {}
+
+/**
+ * Adds core's user personal data exporter, as the bound personal data pages give it (a wp_privacy_personal_data_exporters filter, at 1, while they are bound).
+ */
+function _ss_admin_privacy_default_first_exporters($exporters): mixed {}
+
+/**
+ * Adds core's comments and media personal data exporters, then any other the bound personal data pages give, in default-filters.php's order (a wp_privacy_personal_data_exporters filter, at 10, while they are bound).
+ */
+function _ss_admin_privacy_default_exporters($exporters): mixed {}
+
+/**
+ * Adds core's personal data erasers, as the bound personal data pages give them (a wp_privacy_personal_data_erasers filter, at 10, while they are bound).
+ */
+function _ss_admin_privacy_default_erasers($erasers): mixed {}
+
+/**
  * Answers the admin gate's endpoints and the public probes at the app's root (a parse_request action, first), ending the request; any other request passes on.
  */
 function _ss_admin_gate_dispatch(WP $wp): void {}
+
+/**
+ * Null for a site core page whose data SpeedySpec gives from Rust this request, so it is registered without a PHP data callback; the callback unchanged otherwise (a wp_admin_core_page_data_callback filter, on a request whose registrars gave Rust page data).
+ */
+function _ss_admin_core_page_data_callback($callback, string $path, string $context): mixed {}
+
+/**
+ * On an ss-admin-api/v1 request, unless WordPress's own _wp_admin_guard_after_switch_theme() is hooked, buffers what after_switch_theme callbacks print and turns a redirect and exit into an admin_init_redirect answer (an after_switch_theme action, first).
+ */
+function _ss_admin_guard_after_switch_theme(): void {}
+
+/**
+ * Ends the guard _ss_admin_guard_after_switch_theme() started and discards what the callbacks printed (an after_switch_theme action, last).
+ */
+function _ss_admin_end_after_switch_theme_guard(): void {}
+
+/**
+ * Removes a deleted hub user's grants and links on connected sites (a deleted_user action; on a multisite, wpmu_delete_user does instead). Every worker with a database adds it; it does nothing while the members tables do not exist.
+ */
+function _ss_admin_members_deleted_user(int $id): void {}
+
+/**
+ * Removes a hub user's grants and links on connected sites as the user is deleted from the network (a wpmu_delete_user action). Every worker with a database adds it; it does nothing while the members tables do not exist.
+ */
+function _ss_admin_members_wpmu_delete_user(int $id): void {}
 
 /**
  * Adds a top-level menu page.

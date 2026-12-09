@@ -1,9 +1,10 @@
 //! WordPress's REST errors, as the shell's routes (and the area crates' routes) answer them.
 
-use speedyspec_admin_contracts::{AdminError, AdminReply, unavailable_reply};
+use speedyspec_admin::error_body_reply;
+use speedyspec_admin_contracts::{AdminError, AdminReply};
 use speedyspec_operation_contracts::Value;
 
-use crate::{ShellFailure, ShellPorts};
+use crate::{ShellFailure, ShellHelpers, ShellPorts};
 
 /// `{code, message, data: {status}}`.
 pub fn error(code: &str, message: String, status: u16) -> AdminError {
@@ -42,33 +43,26 @@ pub fn internal(ports: &ShellPorts) -> AdminError {
 /// What plugin code's failure answers: a `wp_die()` as WordPress's JSON die handler answers it (`wp_die`, its
 /// message and status), an exception as WordPress's fatal error handler does (500 `internal_server_error`).
 pub fn failed(ports: &ShellPorts, failure: ShellFailure) -> AdminError {
-    match failure {
-        ShellFailure::Died { message, status } => error("wp_die", message, status),
-        ShellFailure::Thrown { .. } => error(
-            "internal_server_error",
-            ports
-                .helpers
-                .translate("There has been a critical error on this website."),
-            500,
-        ),
-    }
+    crate::area::failure(ports.helpers.as_ref(), failure)
 }
 
 /// `result`, unless a helper failed while it was computed.
 pub fn checked<T>(ports: &ShellPorts, result: Result<T, AdminError>) -> Result<T, AdminError> {
-    match ports.helpers.take_failure() {
-        Some(failure) => Err(failed(ports, failure)),
-        None => result,
-    }
+    crate::area::checked(ports.helpers.as_ref(), result)
 }
 
 /// `rest_missing_callback_param`, 400: `Missing parameter(s): a, b`, with `data.params`.
 pub fn missing_params(ports: &ShellPorts, params: &[&str]) -> AdminReply {
-    let message = ports
-        .helpers
-        .translate("Missing parameter(s): %s")
-        .replacen("%s", &params.join(", "), 1);
-    reply(
+    missing_parameters(ports.helpers.as_ref(), params)
+}
+
+/// [`missing_params`], its words read through `helpers` (for the area crates' routes).
+pub fn missing_parameters(helpers: &dyn ShellHelpers, params: &[&str]) -> AdminReply {
+    let message =
+        helpers
+            .translate("Missing parameter(s): %s")
+            .replacen("%s", &params.join(", "), 1);
+    error_body_reply(
         400,
         "rest_missing_callback_param",
         message,
@@ -106,7 +100,7 @@ pub fn invalid_params_refused(ports: &ShellPorts, names: &[&str]) -> AdminReply 
         .replacen("%s", &names.join(", "), 1);
     let invalid = ports.helpers.translate("Invalid parameter.");
     let params = Value::map(names.iter().map(|n| (*n, Value::from(invalid.as_str()))));
-    reply(
+    error_body_reply(
         400,
         "rest_invalid_param",
         message,
@@ -133,11 +127,16 @@ pub struct InvalidParam {
 
 /// `rest_invalid_param`, 400, for `invalid`, each with its own error's code, message and data in `data.details`.
 pub fn invalid_param_details(ports: &ShellPorts, invalid: &[InvalidParam]) -> AdminReply {
+    invalid_parameters(ports.helpers.as_ref(), invalid)
+}
+
+/// [`invalid_param_details`], its words read through `helpers` (for the area crates' routes).
+pub fn invalid_parameters(helpers: &dyn ShellHelpers, invalid: &[InvalidParam]) -> AdminReply {
     let names: Vec<&str> = invalid.iter().map(|p| p.name.as_str()).collect();
-    let message = ports
-        .helpers
-        .translate("Invalid parameter(s): %s")
-        .replacen("%s", &names.join(", "), 1);
+    let message =
+        helpers
+            .translate("Invalid parameter(s): %s")
+            .replacen("%s", &names.join(", "), 1);
     let params = Value::map(
         invalid
             .iter()
@@ -153,7 +152,7 @@ pub fn invalid_param_details(ports: &ShellPorts, invalid: &[InvalidParam]) -> Ad
             ]),
         )
     }));
-    reply(
+    error_body_reply(
         400,
         "rest_invalid_param",
         message,
@@ -165,37 +164,4 @@ pub fn invalid_param_details(ports: &ShellPorts, invalid: &[InvalidParam]) -> Ad
     )
 }
 
-/// `error` as the reply WordPress's REST server would send for it.
-pub fn error_reply(error: AdminError) -> AdminReply {
-    match error {
-        AdminError::Handler {
-            code,
-            message,
-            status,
-        } => reply(
-            status,
-            &code,
-            message,
-            Value::map([("status", Value::Int(i64::from(status)))]),
-        ),
-        AdminError::Unavailable { area } => unavailable_reply(&area),
-        other => reply(
-            500,
-            "ss_admin_error",
-            other.to_string(),
-            Value::map([("status", Value::Int(500))]),
-        ),
-    }
-}
-
-fn reply(status: u16, code: &str, message: String, data: Value) -> AdminReply {
-    AdminReply {
-        status,
-        body: Value::map([
-            ("code", Value::from(code)),
-            ("message", Value::from(message)),
-            ("data", data),
-        ]),
-        headers: Vec::new(),
-    }
-}
+pub use speedyspec_admin::error_reply;

@@ -1,6 +1,6 @@
 [package]
 name = "speedyspec-server"
-version = "0.4.5"
+version = "0.5.0"
 publish = false
 description = "The SpeedySpec web server."
 edition.workspace = true
@@ -75,3 +75,7 @@ reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"
 tokio = { version = "1", features = ["full", "test-util"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
 tempfile = "3"
+# The live-mount tests' clients: WebSocket over HTTP/1.1, and over HTTP/2 extended CONNECT.
+tokio-tungstenite = "0.30"
+hyper = { version = "1", features = ["client", "http2"] }
+hyper-util = { version = "0.1", features = ["tokio"] }

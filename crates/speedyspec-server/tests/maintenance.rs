@@ -174,16 +174,21 @@ fn unhealthy_answer_needs_no_php() {
 }
 
 #[test]
-fn health_paths_are_not_reachable_by_visitors() {
+fn health_paths_are_public() {
+    // A release's probes are not internal unless it lists them: a load balancer or a monitor may call them too.
     let site = site();
     wait_status(site.addr, "/blog/", 200);
-    for path in ["/blog/health.php", "/blog/health.php/", "/blog//health.php"] {
-        assert_eq!(get(site.addr, path).status(), 404, "{path}");
-    }
     let calls = std::fs::read_to_string(site.site_dir("blog").join("wp-content/calls")).unwrap();
-    assert!(!calls.is_empty(), "the server probed the app");
     assert!(
-        calls.lines().all(str::is_empty),
-        "only the server's own calls (no client address): {calls:?}"
+        calls.lines().any(str::is_empty),
+        "the server probed the app (no client address): {calls:?}"
+    );
+    let response = get(site.addr, "/blog/health.php");
+    assert_eq!(response.status(), 200);
+    assert_eq!(response.text().unwrap(), "ok");
+    let calls = std::fs::read_to_string(site.site_dir("blog").join("wp-content/calls")).unwrap();
+    assert!(
+        calls.lines().any(|line| !line.is_empty()),
+        "a visitor's call (a client address): {calls:?}"
     );
 }

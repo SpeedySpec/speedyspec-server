@@ -3,11 +3,15 @@
 //!
 //! PHP boots once per process, so this file has its own `main()` (`harness = false`).
 
+use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::process::ExitCode;
 use std::rc::Rc;
 
-use speedyspec_admin_contracts::{AdminPath, MenuSource, PageData};
+use speedyspec_admin_contracts::{
+    AdminCall, AdminError, AdminPage, AdminPath, AdminReply, ComponentId, MenuSource, PageData,
+    PageDataSource, PageRegistry, RouteRegistry,
+};
 use speedyspec_admin_php::{AdminArea, AdminHosting, PhpShellHelpers};
 use speedyspec_admin_shell::ShellHelpers;
 use speedyspec_container::Container;
@@ -162,7 +166,27 @@ const CASES: &[(&str, Case)] = &[
         "prepared_release_keeps_the_native_redirect_class",
         case_prepared_release_redirect_class,
     ),
+    (
+        "cannot_redeclare_after_release_prep",
+        case_cannot_redeclare_after_release_prep,
+    ),
     ("capability_callback_filters", case_capability_callback),
+    (
+        "rust_page_data_kept_without_a_data_callback",
+        case_rust_page_data_kept,
+    ),
+    (
+        "rust_page_data_kept_with_a_null_data_callback",
+        case_rust_page_data_kept_with_null,
+    ),
+    (
+        "rust_page_data_replaced_by_a_data_callback",
+        case_rust_page_data_replaced,
+    ),
+    (
+        "php_page_data_not_kept_without_a_data_callback",
+        case_php_page_data_not_kept,
+    ),
     ("unregister_admin_page", case_unregister),
     ("redirect_target_from_php", case_redirect_target),
     ("redirect_target_keeps_bytes", case_redirect_target_bytes),
@@ -257,6 +281,34 @@ const CASES: &[(&str, Case)] = &[
     (
         "admin_init_redirect_guarded",
         case_admin_init_redirect_guarded,
+    ),
+    (
+        "core_page_data_filter_keeps_rust_site_data",
+        case_core_page_data_filter,
+    ),
+    (
+        "after_switch_theme_redirect_answers_admin_init_redirect",
+        case_after_switch_theme_redirect,
+    ),
+    (
+        "after_switch_theme_guard_discards_output_and_ends",
+        case_after_switch_theme_returns,
+    ),
+    (
+        "after_switch_theme_unguarded_outside_the_admin_api",
+        case_after_switch_theme_elsewhere,
+    ),
+    (
+        "after_switch_theme_guarded_on_rest_paths",
+        case_after_switch_theme_rest_paths,
+    ),
+    (
+        "after_switch_theme_unguarded_for_a_non_string_rest_route",
+        case_after_switch_theme_non_string_route,
+    ),
+    (
+        "after_switch_theme_defers_to_the_wordpress_pair",
+        case_after_switch_theme_wordpress_pair,
     ),
     (
         "editor_sees_plugin_page_under_settings",
@@ -898,6 +950,79 @@ fn case_prepared_release_redirect_class(php: &Php, _: &AdminArea) -> Result<(), 
     Ok(())
 }
 
+/// A release whose `template.php`, `plugin.php` and `options.php` declare the settings API (in `wp-admin/includes/`,
+/// and in `wp-includes/admin/` where newer WordPress moved them) prepares without those declarations: requiring every
+/// file beside the natively declared functions is no redeclaration, and the files keep everything else.
+fn case_cannot_redeclare_after_release_prep(php: &Php, _: &AdminArea) -> Result<(), String> {
+    let base = admin_root().join("settings-release-prep");
+    let _ = std::fs::remove_dir_all(&base);
+    let release = base.join("release");
+    let out = base.join("out");
+    let function = |name: &str| {
+        format!(
+            "/**\n * {name}.\n */\nfunction {name}( $a = null ) {{\n\tif ( $a ) {{\n\t\treturn 1;\n\t}}\n}}\n\n"
+        )
+    };
+    let mut files: Vec<(String, String)> = Vec::new();
+    for dir in ["wp-admin/includes", "wp-includes/admin"] {
+        for (file, names) in speedyspec_admin_php::SETTINGS_FUNCTIONS {
+            let mut text = format!(
+                "<?php\n{}",
+                function(&format!(
+                    "kept_{}_{}",
+                    dir.replace(['/', '-'], "_"),
+                    file.trim_end_matches(".php")
+                ))
+            );
+            if dir == "wp-admin/includes" && *file == "plugin.php" {
+                for name in speedyspec_admin_php::PORTED_FUNCTIONS {
+                    text.push_str(&function(name));
+                }
+            }
+            // The older layout has no wp_get_allowed_options() in options.php.
+            for name in names
+                .iter()
+                .filter(|n| !(dir == "wp-admin/includes" && **n == "wp_get_allowed_options"))
+            {
+                text.push_str(&function(name));
+            }
+            let path = release.join(dir).join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).map_err(|e| e.to_string())?;
+            files.push((format!("{dir}/{file}"), text.clone()));
+            std::fs::write(&path, text).map_err(|e| e.to_string())?;
+        }
+    }
+    std::fs::create_dir_all(&out).map_err(|e| e.to_string())?;
+    speedyspec_admin_php::prepare_release(&release, &out)?;
+    reset(php)?;
+    // The settings area declares these natively; here they stand in for it.
+    let mut declared = String::new();
+    for (_, names) in speedyspec_admin_php::SETTINGS_FUNCTIONS {
+        for name in *names {
+            declared.push_str(&format!("function {name}() {{}}\n"));
+        }
+    }
+    run(php, &declared)?;
+    for (file, _) in &files {
+        run(
+            php,
+            &format!("require_once {:?};", out.join(file).display().to_string()),
+        )?;
+        let kept = format!(
+            "kept_{}_{}",
+            file.rsplit_once('/').unwrap().0.replace(['/', '-'], "_"),
+            file.rsplit_once('/').unwrap().1.trim_end_matches(".php")
+        );
+        expect_php(
+            php,
+            &format!("return function_exists('{kept}');"),
+            Value::Bool(true),
+        )?;
+    }
+    let _ = std::fs::remove_dir_all(&base);
+    Ok(())
+}
+
 fn case_page_redirect_class(php: &Php, _: &AdminArea) -> Result<(), String> {
     reset(php)?;
     expect_php(
@@ -947,6 +1072,215 @@ fn case_capability_callback(php: &Php, area: &AdminArea) -> Result<(), String> {
     let filter = page.capability_filter.ok_or("no filter")?;
     check(filter.capability("read") == "read_more", || {
         "filter not applied".into()
+    })
+}
+
+thread_local! {
+    /// Whether [`rust_page_registrar`] registers `rust.php` as the next request starts.
+    static RUST_PAGE: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Page data from Rust: `{"from": "rust"}`.
+struct RustData;
+
+impl PageDataSource for RustData {
+    fn data(&self, _: &AdminCall) -> Result<AdminReply, AdminError> {
+        Ok(AdminReply::ok(neutral_map([(
+            "from",
+            speedyspec_operation_contracts::Value::from("rust"),
+        )])))
+    }
+}
+
+/// A Rust registrar that registers only the data of `rust.php` (R12), when [`RUST_PAGE`] says so.
+fn rust_page_registrar(pages: &dyn PageRegistry, _: &dyn RouteRegistry) {
+    if !RUST_PAGE.with(Cell::get) {
+        return;
+    }
+    let _ = pages.register(AdminPage {
+        path: AdminPath::new("rust.php").unwrap(),
+        title: "Rust".into(),
+        capability: "manage_options".into(),
+        capability_filter: None,
+        component: ComponentId::new("core/rust").unwrap(),
+        module: None,
+        menu: None,
+        menu_current: None,
+        text_domains: vec!["default".into()],
+        script_translations: Vec::new(),
+        parts: Vec::new(),
+        data: PageData::Source(Rc::new(RustData)),
+        writes: Vec::new(),
+        legacy_queries: Vec::new(),
+        screen_setup: None,
+        screen_scripts: None,
+        screen_render: None,
+    });
+}
+
+/// A fresh request whose registrars registered the data of `rust.php`; the requests after it do not.
+fn reset_with_rust_page(php: &Php) -> Result<(), String> {
+    RUST_PAGE.with(|r| r.set(true));
+    let reset = reset(php);
+    RUST_PAGE.with(|r| r.set(false));
+    reset
+}
+
+/// What the router gets from the data of the page at `path`: its body, `None` for no data.
+fn data_of(
+    area: &AdminArea,
+    path: &str,
+) -> Result<Option<speedyspec_operation_contracts::Value>, String> {
+    let page = area
+        .pages()
+        .get(&AdminPath::new(path).unwrap())
+        .ok_or("not registered")?;
+    match page.data {
+        PageData::None => Ok(None),
+        PageData::Source(source) => source
+            .data(&router_call(path.into()))
+            .map(|reply| Some(reply.body))
+            .map_err(|e| e.to_string()),
+        PageData::Route(route) => Err(format!("a data route: {route:?}")),
+    }
+}
+
+fn from_rust() -> Option<speedyspec_operation_contracts::Value> {
+    Some(neutral_map([(
+        "from",
+        speedyspec_operation_contracts::Value::from("rust"),
+    )]))
+}
+
+/// PHP registers a page whose data Rust registered without a `data_callback`: the page keeps the Rust data, and takes
+/// everything else from PHP's registration.
+fn case_rust_page_data_kept(php: &Php, area: &AdminArea) -> Result<(), String> {
+    reset_with_rust_page(php)?;
+    check(data_of(area, "rust.php")? == from_rust(), || {
+        "the registrar's data".into()
+    })?;
+    expect_php(
+        php,
+        "return register_admin_page('rust.php', ['title' => 'From PHP', 'capability' => 'edit_rust', 'component' => 'core/rust-php', 'script_translations' => ['rust'], 'menu_current' => 'tools.php', 'legacy_queries' => ['action' => null], 'capability_callback' => function ($cap) { return $cap . '_more'; }, 'screen_setup' => function () {}, 'screen_scripts' => function () {}, 'screen_render' => function () {}]);",
+        Value::Bool(true),
+    )?;
+    check(data_of(area, "rust.php")? == from_rust(), || {
+        "the Rust data was not kept".into()
+    })?;
+    let page = area
+        .pages()
+        .get(&AdminPath::new("rust.php").unwrap())
+        .ok_or("not registered")?;
+    check(
+        page.title == "From PHP"
+            && page.capability == "edit_rust"
+            && page.component.as_str() == "core/rust-php"
+            && page.script_translations == ["rust"]
+            && page.menu_current == Some(AdminPath::new("tools.php").unwrap())
+            && page.legacy_queries == [("action".to_owned(), None)]
+            && page
+                .capability_filter
+                .as_ref()
+                .is_some_and(|f| f.capability("read") == "read_more")
+            && page.screen_setup.is_some()
+            && page.screen_scripts.is_some()
+            && page.screen_render.is_some(),
+        || format!("the other fields are not PHP's: {page:?}"),
+    )?;
+    // A second registration without data keeps it too.
+    run(
+        php,
+        "register_admin_page('rust.php', ['title' => 'Again', 'capability' => 'read', 'component' => 'core/rust-php']);",
+    )?;
+    check(data_of(area, "rust.php")? == from_rust(), || {
+        "the Rust data was not kept a second time".into()
+    })?;
+    // The next request's registrars did not register it: nothing is kept from this one.
+    reset(php)?;
+    run(
+        php,
+        "register_admin_page('rust.php', ['title' => 'X', 'capability' => 'read', 'component' => 'core/rust-php']);",
+    )?;
+    check(data_of(area, "rust.php")?.is_none(), || {
+        "data kept from an earlier request".into()
+    })
+}
+
+/// `'data_callback' => null` brings no data callback, as a missing key.
+fn case_rust_page_data_kept_with_null(php: &Php, area: &AdminArea) -> Result<(), String> {
+    reset_with_rust_page(php)?;
+    expect_php(
+        php,
+        "return register_admin_page('rust.php', ['title' => 'From PHP', 'capability' => 'read', 'component' => 'core/rust', 'data_callback' => null]);",
+        Value::Bool(true),
+    )?;
+    check(data_of(area, "rust.php")? == from_rust(), || {
+        "the Rust data was not kept".into()
+    })?;
+    check(
+        area.pages()
+            .get(&AdminPath::new("rust.php").unwrap())
+            .is_some_and(|page| page.title == "From PHP"),
+        || "PHP's title".into(),
+    )
+}
+
+/// A PHP registration with a `data_callback` replaces the Rust data (a plugin overrides it); a later one without a
+/// callback then has no data, as for any page PHP registered.
+fn case_rust_page_data_replaced(php: &Php, area: &AdminArea) -> Result<(), String> {
+    reset_with_rust_page(php)?;
+    expect_php(
+        php,
+        "return register_admin_page('rust.php', ['title' => 'From PHP', 'capability' => 'read', 'component' => 'core/rust', 'data_callback' => function ($r) { return ['from' => 'php']; }]);",
+        Value::Bool(true),
+    )?;
+    let from_php = Some(neutral_map([(
+        "from",
+        speedyspec_operation_contracts::Value::from("php"),
+    )]));
+    check(data_of(area, "rust.php")? == from_php, || {
+        "the PHP data callback did not replace the Rust data".into()
+    })?;
+    run(
+        php,
+        "register_admin_page('rust.php', ['title' => 'From PHP', 'capability' => 'read', 'component' => 'core/rust']);",
+    )?;
+    check(data_of(area, "rust.php")?.is_none(), || {
+        "the Rust data came back".into()
+    })?;
+    // Unregistered and registered again: the page is PHP's own.
+    reset_with_rust_page(php)?;
+    run(php, "unregister_admin_page('rust.php');")?;
+    run(
+        php,
+        "register_admin_page('rust.php', ['title' => 'From PHP', 'capability' => 'read', 'component' => 'core/rust']);",
+    )?;
+    check(data_of(area, "rust.php")?.is_none(), || {
+        "the unregistered page's Rust data was kept".into()
+    })
+}
+
+/// A page PHP registered with a data callback and then again without one has no data, as before.
+fn case_php_page_data_not_kept(php: &Php, area: &AdminArea) -> Result<(), String> {
+    reset(php)?;
+    run(
+        php,
+        "register_admin_page('x.php', ['title' => 'X', 'capability' => 'read', 'component' => 'core/x', 'data_callback' => function ($r) { return ['x' => 1]; }]);",
+    )?;
+    check(data_of(area, "x.php")?.is_some(), || "no data".into())?;
+    run(
+        php,
+        "register_admin_page('x.php', ['title' => 'X', 'capability' => 'read', 'component' => 'core/x']);",
+    )?;
+    check(data_of(area, "x.php")?.is_none(), || {
+        "PHP's own data was kept".into()
+    })?;
+    run(
+        php,
+        "register_admin_page('y.php', ['title' => 'Y', 'capability' => 'read', 'component' => 'core/y', 'data_callback' => null]);",
+    )?;
+    check(data_of(area, "y.php")?.is_none(), || {
+        "data from nowhere".into()
     })
 }
 
@@ -2330,6 +2664,160 @@ fn case_admin_init_redirect_guarded(php: &Php, area: &AdminArea) -> Result<(), S
     )
 }
 
+/// `wp_admin_core_page_data_callback`: `null` only for a site page whose data a registrar gave from Rust.
+fn case_core_page_data_filter(php: &Php, _: &AdminArea) -> Result<(), String> {
+    let filtered = |path: &str, context: &str| {
+        format!(
+            "return apply_filters('wp_admin_core_page_data_callback', 'core_data', '{path}', '{context}');"
+        )
+    };
+    reset_with_rust_page(php)?;
+    expect_php(php, &filtered("rust.php", "site"), Value::Null)?;
+    expect_php(php, &filtered("rust.php", "network"), s("core_data"))?;
+    expect_php(php, &filtered("other.php", "site"), s("core_data"))?;
+    // A request whose registrars gave no Rust data.
+    reset(php)?;
+    expect_php(php, &filtered("rust.php", "site"), s("core_data"))
+}
+
+/// A theme that redirects to its welcome page and exits on `after_switch_theme`, in an `ss-admin-api/v1` request.
+fn case_after_switch_theme_redirect(php: &Php, _: &AdminArea) -> Result<(), String> {
+    reset(php)?;
+    run(
+        php,
+        "$_GET['rest_route'] = '/ss-admin-api/v1/router';
+         add_action('after_switch_theme', function () { if (wp_redirect('http://x.test/wp-admin/themes.php?page=welcome')) { exit; } });",
+    )?;
+    let switched = run(
+        php,
+        "do_action('after_switch_theme', 'Old', null); return 'returned';",
+    );
+    check(switched.is_err(), || {
+        format!("the exit did not end the request: {switched:?}")
+    })?;
+    expect_php(
+        php,
+        "$r = _wp_admin_admin_init_exit_response(); return [$r['code'], $r['message'], $r['data']['status'], $r['data']['location']];",
+        php_values(vec![
+            s("admin_init_redirect"),
+            s(
+                "The activated theme, or a plugin, redirected the admin after the theme was switched.",
+            ),
+            Value::Int(409),
+            s("http://x.test/wp-admin/themes.php?page=welcome"),
+        ]),
+    )?;
+    // Turned off here so this test's request ends quietly.
+    run(php, "$GLOBALS['_wp_admin_init_guard'] = null;")?;
+    Ok(())
+}
+
+/// Callbacks that return: what they print is discarded, the guard ends and the redirect filter goes.
+fn case_after_switch_theme_returns(php: &Php, _: &AdminArea) -> Result<(), String> {
+    reset(php)?;
+    run(
+        php,
+        "$_GET['rest_route'] = '/ss-admin-api/v1/router';
+         add_action('after_switch_theme', function () { echo 'printed'; ob_start(); echo 'nested'; });",
+    )?;
+    expect_php(
+        php,
+        "$level = ob_get_level(); ob_start(); do_action('after_switch_theme', 'Old', null); $printed = ob_get_clean();
+         return [$printed, ob_get_level() === $level, _wp_admin_admin_init_exit_response(), has_filter('wp_redirect', '_wp_admin_redirect_filter'), $GLOBALS['_ss_admin_after_switch_theme_level'] ?? null];",
+        php_values(vec![
+            s(""),
+            Value::Bool(true),
+            Value::Null,
+            Value::Bool(false),
+            Value::Null,
+        ]),
+    )
+}
+
+/// Any other request: the callbacks run as they would, unguarded.
+fn case_after_switch_theme_elsewhere(php: &Php, _: &AdminArea) -> Result<(), String> {
+    reset(php)?;
+    run(
+        php,
+        "$_GET['rest_route'] = '/wp/v2/posts';
+         add_action('after_switch_theme', function () { echo 'printed'; $GLOBALS['guarded'] = isset($GLOBALS['_wp_admin_init_guard']); });",
+    )?;
+    expect_php(
+        php,
+        "ob_start(); do_action('after_switch_theme', 'Old', null); return [ob_get_clean(), $GLOBALS['guarded']];",
+        php_values(vec![s("printed"), Value::Bool(false)]),
+    )
+}
+
+/// An admin API request in path form, with no `rest_route` query (`after_switch_theme` runs on `init`, before the
+/// request is parsed): the pretty `/wp-json/…` and the PATHINFO `/index.php/wp-json/…` are both guarded.
+fn case_after_switch_theme_rest_paths(php: &Php, _: &AdminArea) -> Result<(), String> {
+    for uri in [
+        "/wp-json/ss-admin-api/v1/router",
+        "/index.php/wp-json/ss-admin-api/v1/router?path=themes.php",
+    ] {
+        reset(php)?;
+        run(
+            php,
+            &format!(
+                "unset($_GET['rest_route']); $_SERVER['REQUEST_URI'] = '{uri}';
+                 add_action('after_switch_theme', function () {{ echo 'printed'; $GLOBALS['guarded'] = isset($GLOBALS['_wp_admin_init_guard']); }});"
+            ),
+        )?;
+        expect_php(
+            php,
+            "ob_start(); do_action('after_switch_theme', 'Old', null); return [ob_get_clean(), $GLOBALS['guarded'], isset($GLOBALS['_wp_admin_init_guard'])];",
+            php_values(vec![s(""), Value::Bool(true), Value::Bool(false)]),
+        )
+        .map_err(|e| format!("{uri}: {e}"))?;
+    }
+    Ok(())
+}
+
+/// A `rest_route` query that is not a string names no route, whatever the path says: unguarded, as in the reference.
+fn case_after_switch_theme_non_string_route(php: &Php, _: &AdminArea) -> Result<(), String> {
+    reset(php)?;
+    run(
+        php,
+        "$_GET['rest_route'] = ['/ss-admin-api/v1/router']; $_SERVER['REQUEST_URI'] = '/wp-json/ss-admin-api/v1/router';
+         add_action('after_switch_theme', function () { echo 'printed'; $GLOBALS['guarded'] = isset($GLOBALS['_wp_admin_init_guard']); });",
+    )?;
+    expect_php(
+        php,
+        "ob_start(); do_action('after_switch_theme', 'Old', null); return [ob_get_clean(), $GLOBALS['guarded']];",
+        php_values(vec![s("printed"), Value::Bool(false)]),
+    )
+}
+
+/// WordPress's own pair (`_wp_admin_guard_after_switch_theme()`, `_wp_admin_end_after_switch_theme_guard()`), hooked
+/// on `after_switch_theme`, guards the switch: the Rust guard stands aside, so it is never guarded twice. (Without
+/// the pair, the cases above: the Rust guard guards.)
+fn case_after_switch_theme_wordpress_pair(php: &Php, _: &AdminArea) -> Result<(), String> {
+    reset(php)?;
+    run(
+        php,
+        "$_GET['rest_route'] = '/ss-admin-api/v1/router';
+         if (!function_exists('_wp_admin_guard_after_switch_theme')) { function _wp_admin_guard_after_switch_theme() { $GLOBALS['php_guard'][] = 'start'; } }
+         if (!function_exists('_wp_admin_end_after_switch_theme_guard')) { function _wp_admin_end_after_switch_theme_guard() { $GLOBALS['php_guard'][] = 'end'; } }
+         add_action('after_switch_theme', '_wp_admin_guard_after_switch_theme', PHP_INT_MIN, 0);
+         add_action('after_switch_theme', '_wp_admin_end_after_switch_theme_guard', PHP_INT_MAX, 0);
+         add_action('after_switch_theme', function () { echo 'printed'; $GLOBALS['seen'] = [isset($GLOBALS['_wp_admin_init_guard']), isset($GLOBALS['_ss_admin_after_switch_theme_level']), $GLOBALS['php_guard']]; });",
+    )?;
+    expect_php(
+        php,
+        "ob_start(); do_action('after_switch_theme', 'Old', null); return [ob_get_clean(), $GLOBALS['seen'], $GLOBALS['php_guard']];",
+        php_values(vec![
+            s("printed"),
+            php_values(vec![
+                Value::Bool(false),
+                Value::Bool(false),
+                php_values(vec![s("start")]),
+            ]),
+            php_values(vec![s("start"), s("end")]),
+        ]),
+    )
+}
+
 fn case_editor_plugin_page_under_settings(php: &Php, area: &AdminArea) -> Result<(), String> {
     reset(php)?;
     run(
@@ -2397,6 +2885,8 @@ fn main() -> ExitCode {
     let container = Rc::new(Container::new());
     let hooks = WpHooksArea::new(container.clone(), Rc::new(MemoryHookStore::new()));
     let admin = AdminArea::new(container.clone(), request_object());
+    admin.add_registrar(Rc::new(rust_page_registrar));
+    admin.serve_extensions();
     bearer::set_container(container.clone());
     admin.set_hosting(hosting::hosting(true));
     let areas: Vec<Rc<dyn NativeArea>> = vec![

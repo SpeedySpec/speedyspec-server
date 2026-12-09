@@ -1,6 +1,6 @@
 [package]
 name = "speedyspec-secrets-options"
-version = "0.2.0"
+version = "0.4.0"
 publish = false
 description = "The Secrets API's default storage: one never-autoloaded option per sealed secret, through the options contracts."
 edition.workspace = true
@@ -14,7 +14,7 @@ role = "adapter"
 [dependencies]
 base64 = "0.23"
 speedyspec-secrets = { path = "../speedyspec-secrets" }
-speedyspec-secrets-contracts = "0.1.0"
+speedyspec-secrets-contracts = "0.2.0"
 speedyspec-wp-hooks-contracts.workspace = true
 speedyspec-wp-options-contracts.workspace = true
 
@@ -29,7 +29,7 @@ speedyspec-data-postgres = { path = "../speedyspec-data-postgres" }
 speedyspec-data-query = { path = "../speedyspec-data-query" }
 speedyspec-data-sqlite = { path = "../speedyspec-data-sqlite" }
 speedyspec-data-valkey = { path = "../speedyspec-data-valkey" }
-speedyspec-secrets-contracts = { version = "0.1.0", features = ["conformance"] }
+speedyspec-secrets-contracts = { version = "0.2.0", features = ["conformance"] }
 speedyspec-secrets-sodium = { path = "../speedyspec-secrets-sodium" }
 speedyspec-wp-db = { path = "../speedyspec-wp-db" }
 speedyspec-wp-hooks.workspace = true

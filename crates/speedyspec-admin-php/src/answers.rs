@@ -11,7 +11,7 @@
 //! exception its fatal error, and either is reported to the die capture or write scope the route runs it in, which
 //! then answers its own error as the reference's `_wp_admin_die_as_error()` does.
 //!
-//! Patterns: Adapter ([`PhpAnswerBuilders`] behind the `AnswerBuilders` port); Strategy (the builder per screen, a
+//! Patterns: Adapter ([`PhpContentAnswerBuilders`] behind the `AnswerBuilders` port); Strategy (the builder per screen, a
 //! Rust core builder or a plugin's PHP callable).
 
 use speedyspec_admin_contracts::{
@@ -31,7 +31,7 @@ const CRITICAL_ERROR: &str = "There has been a critical error on this website.";
 
 /// The answer builders, over PHP's filters and callables.
 #[derive(Clone, Copy, Debug, Default)]
-pub struct PhpAnswerBuilders;
+pub struct PhpContentAnswerBuilders;
 
 /// What plugin code's failure answers outside a die capture: a `wp_die()` as WordPress's JSON die handler answers it
 /// (`wp_die`, its message and status), an exception as WordPress's fatal error handler does (500
@@ -109,7 +109,7 @@ fn call_builder(builder: &Value, args: &Neutral) -> Result<Neutral, AdminError> 
     })
 }
 
-impl AnswerBuilders for PhpAnswerBuilders {
+impl AnswerBuilders for PhpContentAnswerBuilders {
     fn screens(
         &self,
         family: AnswerFamily,

@@ -116,6 +116,11 @@ abstract class WP_UnitTestCase extends TestCase
 
     public function set_up()
     {
+        // As WordPress's set_up (abstract-testcase.php's clean_up_global_scope()): each test starts with empty
+        // request superglobals.
+        $_GET = array();
+        $_POST = array();
+        $_REQUEST = array();
         $this->_backup_hooks();
         if (isset($GLOBALS['wpdb']))
         {
@@ -132,6 +137,27 @@ abstract class WP_UnitTestCase extends TestCase
             speedyspec_doubles_snapshot();
         }
         $this->expectDeprecated();
+        // As WordPress's set_up: bcrypt hashes at cost 5 during tests (abstract-testcase.php L285).
+        if (function_exists('add_filter'))
+        {
+            add_filter('wp_hash_password_options', array($this, 'wp_hash_password_options'), 1, 2);
+        }
+    }
+
+    /**
+     * Sets the bcrypt cost option for password hashing during tests, as WordPress's test case does.
+     *
+     * @param array  $options   The options for password hashing.
+     * @param string $algorithm The algorithm to use for hashing.
+     */
+    public function wp_hash_password_options(array $options, string $algorithm): array
+    {
+        if (PASSWORD_BCRYPT === $algorithm)
+        {
+            $options['cost'] = 5;
+        }
+
+        return $options;
     }
 
     /**

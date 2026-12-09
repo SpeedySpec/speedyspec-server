@@ -25,9 +25,14 @@ use crate::scheduling::CronScheduling;
 /// other areas build on (the Secrets API's options storage).
 pub struct WorkerDatabase {
     pub registry: Rc<EngineRegistry>,
+    /// The native wpdb, for the hub's members tables and the settings screens' option rows (`SqlOptionRows`).
+    pub wpdb: Rc<speedyspec_wp_db::NativeWpdb>,
     pub options: Rc<speedyspec_wp_options::OptionsApi>,
     /// The metadata API, for the admin shell's user meta.
     pub meta: Rc<dyn speedyspec_wp_meta_contracts::Metadata>,
+    /// The post read and write APIs, for the privacy routes' `get_post()` and `wp_delete_post()`.
+    pub posts: Rc<dyn speedyspec_wp_posts_contracts::Posts>,
+    pub post_writes: Rc<dyn speedyspec_wp_posts_contracts::PostWrites>,
     pub network_options: Rc<speedyspec_wp_options::NetworkOptionsApi>,
     pub sitemeta: Rc<dyn speedyspec_wp_options::SitemetaRepository>,
 }
@@ -79,11 +84,14 @@ fn check(registry: &EngineRegistry) -> Result<(), String> {
 /// query and identity users keys, its request start adds the `user_has_cap` defaults and the users `last_changed`
 /// actions, and its natives call the others' functions). The engine must answer
 /// before `WpDbArea` is built. The object cache has no persistent level yet (request lifetime, as WordPress's default).
+/// `log` is the worker's JSON log, `(event, message)`: the users area writes `users_keys_unavailable`,
+/// `users_nonce_failed` and `users_keys_install_failed` there, never with key material.
 pub fn boot_database(
     config: WpDbConfig,
     container: &Rc<Container>,
     hook_api: &Rc<WpHookApi>,
     wake: Rc<crate::wake::NextWake>,
+    log: impl Fn(&str, &str) + 'static,
 ) -> Result<(WorkerDatabase, Vec<Rc<dyn NativeArea>>), BootFailure> {
     let registry = Rc::new(EngineRegistry::new());
     registry.register_factory(Rc::new(MySqlEngineFactory));
@@ -128,12 +136,16 @@ pub fn boot_database(
     // is bound here, once both areas are built, to the query area's one native instance (the one it binds at
     // `STICKY_POSTS` too).
     let post_query = query.post_query();
+    let (post_reads, post_writes) = (posts.api(), posts.writes());
     container.bind_port::<dyn PostQuery>(POST_QUERY, move |_, _| Ok(post_query.clone()));
-    // The admin's content routes read and write posts through the posts area's own native instances.
-    let posts_api: Rc<dyn Posts> = posts.api();
-    let post_writes: Rc<dyn PostWrites> = posts.writes();
-    container.bind_port::<dyn Posts>(POSTS, move |_, _| Ok(posts_api.clone()));
-    container.bind_port::<dyn PostWrites>(POST_WRITES, move |_, _| Ok(post_writes.clone()));
+    // The settings screens' post writes (the Reading screen's front page and posts page), from the posts area's one
+    // write surface; bound here because the posts area lives only in this composition.
+    // The privacy routes read and delete posts through the same surfaces (`post_reads`, `post_writes`).
+    let bound_writes: Rc<dyn PostWrites> = post_writes.clone();
+    container.bind_port::<dyn PostWrites>(POST_WRITES, move |_, _| Ok(bound_writes.clone()));
+    // The admin's content routes read posts through the posts area's own native instance (`post_reads`).
+    let bound_reads: Rc<dyn Posts> = post_reads.clone();
+    container.bind_port::<dyn Posts>(POSTS, move |_, _| Ok(bound_reads.clone()));
     // The taxonomy registry, over the Hook API and the options API; its ports resolve from the container.
     let taxonomy = TaxonomyArea::new(container.clone(), hook_api.clone(), options.api());
     // Roles, capability mapping, `WP_User` and the user read functions, over the Hook API, the options and network
@@ -146,13 +158,17 @@ pub fn boot_database(
         cache.api(),
         wpdb.api(),
         meta.api(),
-    );
+    )
+    .with_log(log);
     // The rewrite API reads its options through the options contracts.
     let rewrite = crate::ports::rewrite_area(container, hook_api, Some(options.api()));
     let database = WorkerDatabase {
         registry,
+        wpdb: wpdb.api(),
         options: options.api(),
         meta: meta.api(),
+        posts: post_reads,
+        post_writes,
         network_options: options.network_api(),
         sitemeta: options.sitemeta(),
     };

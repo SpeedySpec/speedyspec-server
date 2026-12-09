@@ -151,6 +151,8 @@ impl PrivacyStep for PhpPrivacyStep {
         drop(die);
         drop(watch);
         drop(ajax);
+        // The registration array the step kept (its plugin callables) goes, however the step ended.
+        crate::privacy::forget_registered();
 
         let message = match (own, reported) {
             (Some(Interrupted::Died { message, .. }), _)

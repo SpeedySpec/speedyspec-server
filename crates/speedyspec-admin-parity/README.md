@@ -1,0 +1,69 @@
+# speedyspec-admin-parity
+
+The `wp-admin/v1` route inventory (`inventory.json`) and the parity harness. Its binary records what stock WordPress
+answers for a scenario, and replays a scenario against our worker:
+
+```sh
+speedyspec-admin-parity record <wordpress url> <scenario dir>   # fills each scenario's expect from WordPress
+speedyspec-admin-parity replay <target> <scenario dir>          # checks the target answers the same
+```
+
+A recording is stored scrubbed: each scenario's masks are applied, and the values at its ignored JSON pointers are
+replaced by `(ignored)`. A generated password, a confirmation hash or an application password's UUID never lands in a
+scenario file.
+
+## Recording the People scenarios
+
+`scenarios/people` (single site) and `scenarios/people/network` (multisite) are recorded against stock WordPress at
+the inventory's `reference_commit`. `fixtures/recording/people/record.sh` does it from scratch:
+
+```sh
+PARITY=<built speedyspec-admin-parity binary> \
+  fixtures/recording/people/record.sh <wordpress-develop checkout at the pin, built> <new site dir>
+```
+
+1. It exports the pin into the new site dir, and overlays the checkout's built files (its git-ignored files under
+   `src/`). It only reads the checkout.
+2. It copies in `wp-config.php`, the compose override, the MySQL init and `local.env` (as `.env`) from
+   `fixtures/recording/people`, the recorder mu-plugin, and the fixture plugins (into `parity-plugins/`).
+3. It starts compose project `wp-record-people`: the single site on `localhost:8990`, the network on
+   `localhost:8992`, MySQL on `127.0.0.1:8991`. `wp-config.php` picks the database by port.
+4. `seed.sh` seeds both databases with WP-CLI, and the script dumps them to `<site dir>/seed.sql`.
+5. It restores the seed and records `scenarios/people`. It restores the seed again and records
+   `scenarios/people/network`.
+6. It takes the project down with its volumes (`KEEP=1` leaves it up). The site dir stays.
+
+### The seed
+
+| Site | Users (id login, role) | Other |
+| --- | --- | --- |
+| Single site | 1 admin (administrator), 2 editor (editor), 3 subscriber, 4 promotee, 5 doomed, 6 resettee, 7 profiled, 8 keeper (subscribers) | Privacy requests: 5 subscriber export, 6 editor erase, 7 keeper erase, 8 keeper export |
+| Network | 1 admin (super admin), 2 editor (editor), 3 subscriber, 4 siteadmin (administrator of site 1 only); 5 outsider and 6 stranger (subscribers of the second site only) | Site 2 at `/second/` |
+
+Every password is `password`, a local test value. The ids follow from the seed's order, and the scenarios name them.
+The recorded rows carry the ids the seed and the recording order give (a new user is 9, its usermeta rows follow the
+seed's last). `seed.sh` stops if an id comes out other than the scenarios expect.
+
+Dates (registration, request dates) and the recording host (`localhost:8990`, `localhost:8992`, plain or
+URL-encoded) are masked, so a re-recording on another day or port matches.
+
+### The recording order
+
+Each directory records in file-name order from the seed, with no reset between scenarios. A scenario sees the writes
+of the ones before it, and some depend on that:
+
+- `users-application-passwords-subscriber-own` reads the application password that
+  `application-passwords-authorize-approve` created for the subscriber.
+- `users-me-email-change-administrator` cancels the email change that `users-id-own-email-confirmation` left pending.
+- `privacy-export-plugin` exports the final page of request 8, after `privacy-export-administrator` exported its first.
+- `users-create-administrator` creates user 9: no scenario before it creates a user.
+
+Adding a scenario that writes can move the ids and the state the ones after it see. Re-record the whole directory
+after adding one, and check the changes to the others' expectations are only the ones it causes.
+
+To re-record a single directory against a running site (`KEEP=1`), restore the seed first:
+
+```sh
+docker compose -p wp-record-people exec -T mysql sh -c 'mysql -uroot -ppassword' < <site dir>/seed.sql
+PARITY_TRACE_DIR=<site dir>/parity-trace speedyspec-admin-parity record http://localhost:8990 scenarios/people
+```

@@ -70,25 +70,36 @@ impl std::fmt::Display for ReplayReport {
     }
 }
 
-/// Replays one scenario against `target`: its mismatches, empty when the answers match. A scenario signed in as a
-/// user is refused: nothing gives replay a session yet, and signed out it would prove nothing.
+/// The request header that names a scenario's signed-in user to the admin API app the replay is served by
+/// (`fixtures/apps/admin-api`), which signs that seeded user in: Authentication's test double while the runtime binds
+/// no Authentication.
+///
+/// Only `fixtures/apps/admin-api` honours it: neither the runtime nor WordPress reads it. Replayed against any other
+/// target, a signed-in scenario is sent signed out, and fails on the answer (401 for the 403 or 200 it expects).
+pub const USER_HEADER: &str = "X-Parity-User";
+
+/// Replays one scenario against `target`: its mismatches, empty when the answers match. A scenario with a `user`
+/// names it in [`USER_HEADER`].
 pub fn replay_one(
     target: &dyn Target,
     scenario: &Scenario,
     id: &str,
     trace_dir: Option<&Path>,
 ) -> Result<Vec<Mismatch>, String> {
+    let mut request = build_request(scenario, Side::Admin, id, None)?;
     if let Some(user) = &scenario.user {
-        return Err(format!(
-            "{}: no session source for {user}: replay signs no one in yet",
-            scenario.name
-        ));
+        request.headers.push((USER_HEADER.into(), user.clone()));
     }
-    let request = build_request(scenario, Side::Admin, id, None)?;
     let response = target.send(&request)?;
     let trace = take_trace(trace_dir, id);
     let actual = observe(scenario, Side::Admin, &response, &trace);
-    compare_masked(&scenario.expect, &actual, &scenario.ignore, &scenario.mask)
+    compare_masked(
+        &scenario.expect,
+        &actual,
+        &scenario.ignore,
+        &scenario.mask,
+        &scenario.extra_fields,
+    )
 }
 
 /// Replays every scenario in `files` against `target`.
@@ -104,11 +115,6 @@ pub fn replay(
             let scenario = &file.scenario;
             let outcome = if !scenario.enabled {
                 Outcome::Skipped(scenario.note.clone().unwrap_or_else(|| "disabled".into()))
-            } else if let Some(user) = &scenario.user {
-                // Replaying it signed out would compare a signed-out answer with a signed-in one.
-                Outcome::Skipped(format!(
-                    "no session source for {user}: replay signs no one in yet"
-                ))
             } else {
                 let id = format!("replay-{n}-{}", std::process::id());
                 match replay_one(target, scenario, &id, trace_dir) {

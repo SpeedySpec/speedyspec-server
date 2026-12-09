@@ -1,0 +1,41 @@
+{
+  "name": "writing-update-invalid-post-format",
+  "enabled": true,
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/settings/writing",
+  "method": "POST",
+  "body": {
+    "default_post_format": "bogus"
+  },
+  "user": null,
+  "mask": [
+    {
+      "pattern": "(https?(://|%3A%2F%2F))?localhost((:|%3A)[0-9]+)?",
+      "replace": "{site}"
+    }
+  ],
+  "expect": {
+    "status": 400,
+    "body": {
+      "code": "rest_invalid_param",
+      "data": {
+        "details": {
+          "default_post_format": {
+            "code": "rest_not_in_enum",
+            "data": null,
+            "message": "default_post_format is not one of 0, aside, chat, gallery, link, image, quote, status, video, and audio."
+          }
+        },
+        "params": {
+          "default_post_format": "default_post_format is not one of 0, aside, chat, gallery, link, image, quote, status, video, and audio."
+        },
+        "status": 400
+      },
+      "message": "Invalid parameter(s): default_post_format"
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}

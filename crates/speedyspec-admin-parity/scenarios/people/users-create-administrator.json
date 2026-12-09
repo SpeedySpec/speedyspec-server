@@ -1,0 +1,150 @@
+{
+  "name": "users-create-administrator",
+  "enabled": false,
+  "note": "users: unbound on the replay's worker, which has no database, so the route answers 501 users",
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/users",
+  "method": "POST",
+  "body": {
+    "fields": {
+      "email": "newbie@example.com",
+      "first_name": "New",
+      "last_name": "Bie",
+      "pass1": "Parity-Pass-1!",
+      "pass2": "Parity-Pass-1!",
+      "role": "author",
+      "send_user_notification": false,
+      "user_login": "newbie"
+    }
+  },
+  "user": "administrator",
+  "watch": {
+    "hooks": [
+      "user_register",
+      "profile_update",
+      "set_user_role",
+      "delete_user",
+      "deleted_user",
+      "remove_user_from_blog",
+      "add_user_to_blog",
+      "retrieve_password",
+      "wp_mail",
+      "check_passwords",
+      "user_profile_update_errors",
+      "handle_bulk_actions-users",
+      "random_password",
+      "destroy_sessions"
+    ],
+    "rows": [
+      {
+        "table": "users",
+        "key": "ID",
+        "mask": [
+          "user_pass",
+          "user_registered",
+          "user_activation_key"
+        ]
+      },
+      {
+        "table": "usermeta",
+        "key": "umeta_id",
+        "where": "meta_key <> 'session_tokens'",
+        "mask": []
+      }
+    ]
+  },
+  "mask": [
+    {
+      "pattern": "(https?(://|%3A%2F%2F))?localhost((:|%3A)[0-9]+)?",
+      "replace": "{site}"
+    }
+  ],
+  "expect": {
+    "status": 200,
+    "body": {
+      "location": null,
+      "redirect": "users.php?update=add&id=9"
+    },
+    "headers": [],
+    "hooks": [
+      "check_passwords",
+      "user_profile_update_errors",
+      "set_user_role",
+      "user_register",
+      "wp_mail"
+    ],
+    "db_changes": [
+      "row usermeta umeta_id=126 inserted",
+      "row usermeta umeta_id=126 meta_key = \"nickname\"",
+      "row usermeta umeta_id=126 meta_value = \"newbie\"",
+      "row usermeta umeta_id=126 user_id = \"9\"",
+      "row usermeta umeta_id=127 inserted",
+      "row usermeta umeta_id=127 meta_key = \"first_name\"",
+      "row usermeta umeta_id=127 meta_value = \"New\"",
+      "row usermeta umeta_id=127 user_id = \"9\"",
+      "row usermeta umeta_id=128 inserted",
+      "row usermeta umeta_id=128 meta_key = \"last_name\"",
+      "row usermeta umeta_id=128 meta_value = \"Bie\"",
+      "row usermeta umeta_id=128 user_id = \"9\"",
+      "row usermeta umeta_id=129 inserted",
+      "row usermeta umeta_id=129 meta_key = \"description\"",
+      "row usermeta umeta_id=129 meta_value = \"\"",
+      "row usermeta umeta_id=129 user_id = \"9\"",
+      "row usermeta umeta_id=130 inserted",
+      "row usermeta umeta_id=130 meta_key = \"rich_editing\"",
+      "row usermeta umeta_id=130 meta_value = \"true\"",
+      "row usermeta umeta_id=130 user_id = \"9\"",
+      "row usermeta umeta_id=131 inserted",
+      "row usermeta umeta_id=131 meta_key = \"syntax_highlighting\"",
+      "row usermeta umeta_id=131 meta_value = \"true\"",
+      "row usermeta umeta_id=131 user_id = \"9\"",
+      "row usermeta umeta_id=132 inserted",
+      "row usermeta umeta_id=132 meta_key = \"infinite_scrolling\"",
+      "row usermeta umeta_id=132 meta_value = \"true\"",
+      "row usermeta umeta_id=132 user_id = \"9\"",
+      "row usermeta umeta_id=133 inserted",
+      "row usermeta umeta_id=133 meta_key = \"comment_shortcuts\"",
+      "row usermeta umeta_id=133 meta_value = \"false\"",
+      "row usermeta umeta_id=133 user_id = \"9\"",
+      "row usermeta umeta_id=134 inserted",
+      "row usermeta umeta_id=134 meta_key = \"admin_color\"",
+      "row usermeta umeta_id=134 meta_value = \"modern\"",
+      "row usermeta umeta_id=134 user_id = \"9\"",
+      "row usermeta umeta_id=135 inserted",
+      "row usermeta umeta_id=135 meta_key = \"use_ssl\"",
+      "row usermeta umeta_id=135 meta_value = \"0\"",
+      "row usermeta umeta_id=135 user_id = \"9\"",
+      "row usermeta umeta_id=136 inserted",
+      "row usermeta umeta_id=136 meta_key = \"show_admin_bar_front\"",
+      "row usermeta umeta_id=136 meta_value = \"true\"",
+      "row usermeta umeta_id=136 user_id = \"9\"",
+      "row usermeta umeta_id=137 inserted",
+      "row usermeta umeta_id=137 meta_key = \"locale\"",
+      "row usermeta umeta_id=137 meta_value = \"\"",
+      "row usermeta umeta_id=137 user_id = \"9\"",
+      "row usermeta umeta_id=138 inserted",
+      "row usermeta umeta_id=138 meta_key = \"wp_capabilities\"",
+      "row usermeta umeta_id=138 meta_value = \"a:1:{s:6:\\\"author\\\";b:1;}\"",
+      "row usermeta umeta_id=138 user_id = \"9\"",
+      "row usermeta umeta_id=139 inserted",
+      "row usermeta umeta_id=139 meta_key = \"wp_user_level\"",
+      "row usermeta umeta_id=139 meta_value = \"2\"",
+      "row usermeta umeta_id=139 user_id = \"9\"",
+      "row usermeta umeta_id=140 inserted",
+      "row usermeta umeta_id=140 meta_key = \"dismissed_wp_pointers\"",
+      "row usermeta umeta_id=140 meta_value = \"\"",
+      "row usermeta umeta_id=140 user_id = \"9\"",
+      "row users ID=9 display_name = \"New Bie\"",
+      "row users ID=9 inserted",
+      "row users ID=9 user_activation_key = \"(masked)\"",
+      "row users ID=9 user_email = \"newbie@example.com\"",
+      "row users ID=9 user_login = \"newbie\"",
+      "row users ID=9 user_nicename = \"newbie\"",
+      "row users ID=9 user_pass = \"(masked)\"",
+      "row users ID=9 user_registered = \"(masked)\"",
+      "row users ID=9 user_status = \"0\"",
+      "row users ID=9 user_url = \"\""
+    ]
+  }
+}

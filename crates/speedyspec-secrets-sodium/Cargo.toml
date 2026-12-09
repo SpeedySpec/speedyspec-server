@@ -1,6 +1,6 @@
 [package]
 name = "speedyspec-secrets-sodium"
-version = "0.2.0"
+version = "0.3.0"
 publish = false
 description = "The Secrets API's cipher over libsodium: XChaCha20-Poly1305 IETF, the key derivation and the keyed hash."
 edition.workspace = true
@@ -12,6 +12,6 @@ seam = "secrets"
 role = "adapter"
 
 [dependencies]
-speedyspec-secrets-contracts = "0.1.0"
+speedyspec-secrets-contracts = "0.2.0"
 # Linked to the static PHP's own libsodium.a through SODIUM_LIB_DIR (.cargo/config.toml), never a copy of its own.
 libsodium-sys-stable = "1.24"

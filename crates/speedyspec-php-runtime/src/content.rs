@@ -55,9 +55,14 @@ fn mount(
     }
 }
 
-/// The content ports for each request, over the same options and metadata as the shell's: the native database's,
-/// else WordPress's own functions.
-pub(crate) fn ports(admin: &AdminArea, database: Option<&WorkerDatabase>) -> ContentPortsFactory {
+/// The content ports for each request, over the same identity, options and metadata as the shell's: the users key's
+/// identity, else `user_can()` through PHP; the native database's options and metadata, else WordPress's own
+/// functions.
+pub(crate) fn ports(
+    admin: &AdminArea,
+    database: Option<&WorkerDatabase>,
+    container: &Rc<Container>,
+) -> ContentPortsFactory {
     let options: Rc<dyn speedyspec_wp_options_contracts::Options> = match database {
         Some(database) => database.options.clone(),
         None => Rc::new(speedyspec_admin_php::PhpOptions),
@@ -67,7 +72,10 @@ pub(crate) fn ports(admin: &AdminArea, database: Option<&WorkerDatabase>) -> Con
         None => Rc::new(speedyspec_admin_php::PhpMetadata),
     };
     let identity: Rc<dyn speedyspec_operation_contracts::Identity> =
-        Rc::new(speedyspec_operation_php::PhpIdentity::new());
+        Rc::new(speedyspec_wp_users_php::IdentityProxy::new(
+            container,
+            Rc::new(speedyspec_operation_php::PhpIdentity::new()),
+        ));
     let admin = admin.clone();
     Rc::new(move || admin.content_ports(identity.clone(), options.clone(), meta.clone()))
 }

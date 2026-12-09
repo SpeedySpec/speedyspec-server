@@ -10,12 +10,12 @@ use std::rc::Rc;
 
 use speedyspec_container::Container;
 use speedyspec_secrets::{
-    KEY_ENV, KeyringKind, LocalKeyring, MasterKeySource, MemorySecretStorage, SecretsConfig,
-    StorageKind,
+    KEY_ENV, KeyringKind, LocalKeyring, MasterKeySource, MemorySecretStorage, SecretsApi,
+    SecretsConfig, StorageKind, SystemClock,
 };
 use speedyspec_secrets_contracts::{Keyring, SecretStorage, SecretsError};
 use speedyspec_secrets_options::{NetworkOptionCache, OptionNames, OptionsSecretStorage};
-use speedyspec_secrets_php::{PhpCurrentScope, SecretsArea, Unavailable};
+use speedyspec_secrets_php::{KEYRING, PhpCurrentScope, SECRET_STORAGE, SecretsArea, Unavailable};
 use speedyspec_secrets_sodium::SodiumCipher;
 use speedyspec_secrets_vault::client::VaultClient;
 use speedyspec_secrets_vault::config::VaultConfig;
@@ -35,6 +35,9 @@ pub struct SecretsBoot {
     pub generated: Option<PathBuf>,
     /// Why the storage or keyring is unavailable.
     pub unavailable: Vec<String>,
+    /// The Secrets API's Service Layer over the storage and keyring bound when it is called (a PHP object bound for
+    /// the request answers for it), for the admin area's connection secrets.
+    pub api: crate::members_secrets::SecretsApiSource,
 }
 
 /// [`OptionNames`] over the option and `wp_sitemeta` repositories (their prefix listings).
@@ -126,6 +129,31 @@ fn storage(
     }
 }
 
+/// The Secrets API over the storage and keyring `container` binds when it is called, as the area's functions build
+/// it. An unbound port is [`SecretsError::Unavailable`], with a fixed message.
+fn secrets_api(
+    container: Rc<Container>,
+    cipher: Rc<SodiumCipher>,
+    hooks: Rc<WpHookApi>,
+) -> crate::members_secrets::SecretsApiSource {
+    Rc::new(move || {
+        let unbound = |_| SecretsError::Unavailable("no secrets backend is bound".into());
+        let storage = container
+            .make_port::<dyn SecretStorage>(SECRET_STORAGE)
+            .map_err(unbound)?;
+        let keyring = container
+            .make_port::<dyn Keyring>(KEYRING)
+            .map_err(unbound)?;
+        Ok(SecretsApi::new(
+            storage,
+            keyring,
+            cipher.clone(),
+            hooks.clone(),
+            Rc::new(SystemClock),
+        ))
+    })
+}
+
 /// Builds the Secrets area and binds its ports.
 ///
 /// # Errors
@@ -186,12 +214,14 @@ pub fn secrets_area(
         unavailable.push(why.clone());
         Rc::new(Unavailable::new(why))
     });
+    let api = secrets_api(container.clone(), cipher.clone(), hooks.clone());
     let area = SecretsArea::new(hooks, container, cipher);
     area.bind_defaults(storage, keyring);
     Ok(SecretsBoot {
         area,
         generated,
         unavailable,
+        api,
     })
 }
 

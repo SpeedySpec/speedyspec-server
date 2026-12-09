@@ -1,0 +1,152 @@
+{
+  "name": "writing-get-administrator",
+  "enabled": false,
+  "note": "Authentication is not bound: the admin API signs no one in until the users lane binds it (C2). The answer also needs taxonomy (TermChoices), posts (PostFormats) and screen (Screens): unbound, the screen lists them in `unavailable`.",
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/settings/writing",
+  "method": "GET",
+  "user": "administrator",
+  "setup": [
+    [
+      "use_smilies",
+      "1"
+    ],
+    [
+      "use_balanceTags",
+      "0"
+    ],
+    [
+      "default_category",
+      "1"
+    ],
+    [
+      "default_post_format",
+      "0"
+    ],
+    [
+      "default_link_category",
+      "2"
+    ],
+    [
+      "mailserver_url",
+      "mail.example.com"
+    ],
+    [
+      "mailserver_port",
+      "110"
+    ],
+    [
+      "mailserver_login",
+      "login@example.com"
+    ],
+    [
+      "mailserver_pass",
+      ""
+    ],
+    [
+      "default_email_category",
+      "1"
+    ],
+    [
+      "ping_sites",
+      "https://rpc.pingomatic.com/"
+    ]
+  ],
+  "ignore": [
+    "/body/randomStrings/*"
+  ],
+  "mask": [
+    {
+      "pattern": "(https?(://|%3A%2F%2F))?localhost((:|%3A)[0-9]+)?",
+      "replace": "{site}"
+    }
+  ],
+  "expect": {
+    "status": 200,
+    "body": {
+      "choices": {
+        "categories": [
+          {
+            "depth": 0,
+            "label": "Uncategorized",
+            "value": 1
+          }
+        ],
+        "postFormats": [
+          {
+            "label": "Standard",
+            "value": "0"
+          },
+          {
+            "label": "Aside",
+            "value": "aside"
+          },
+          {
+            "label": "Chat",
+            "value": "chat"
+          },
+          {
+            "label": "Gallery",
+            "value": "gallery"
+          },
+          {
+            "label": "Link",
+            "value": "link"
+          },
+          {
+            "label": "Image",
+            "value": "image"
+          },
+          {
+            "label": "Quote",
+            "value": "quote"
+          },
+          {
+            "label": "Status",
+            "value": "status"
+          },
+          {
+            "label": "Video",
+            "value": "video"
+          },
+          {
+            "label": "Audio",
+            "value": "audio"
+          }
+        ]
+      },
+      "default_category": 1,
+      "default_email_category": 1,
+      "default_post_format": "0",
+      "flags": {
+        "blogPublic": false,
+        "formatting": false,
+        "linkManager": false,
+        "postByEmail": true,
+        "updateServices": true
+      },
+      "legacySections": {
+        "ajaxurl": "/wp-admin/admin-ajax.php",
+        "scripts": [],
+        "sections": [],
+        "styles": []
+      },
+      "locked": [],
+      "mailserver_login": "login@example.com",
+      "mailserver_pass": "",
+      "mailserver_port": "110",
+      "mailserver_url": "mail.example.com",
+      "multisite": false,
+      "randomStrings": [
+        "VAQzjV49",
+        "hkawYBSk",
+        "M67CDWXo"
+      ],
+      "unshown": []
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}

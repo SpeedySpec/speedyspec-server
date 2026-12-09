@@ -4,9 +4,10 @@
  * Description: Test data for speedyspec-admin-parity. On a request that carries `X-Parity-Request`, loads the plugins
  *              the scenario names, notes the watched hooks as they fire and the watched options as they change, reads
  *              the watched tables' rows before the request and after it, and writes them to
- *              `<trace dir>/<request id>.json` when the request ends. Without the header it does
- *              nothing, except answer `?parity_nonce=<action>` for a signed-in user. Never loaded by the runtime
- *              outside tests.
+ *              `<trace dir>/<request id>.json` when the request ends. It sends no mail (wp_mail() answers sent), and
+ *              application passwords are available, as on a site served over HTTPS.
+ *              Without the header it does nothing, except answer `?parity_nonce=<action>` for a signed-in user.
+ *              Never loaded by the runtime outside tests.
  */
 
 /**
@@ -251,8 +252,11 @@ function parity_recorder_nonce() {
 	if ( ! isset( $_GET['parity_nonce'] ) || ! is_user_logged_in() ) {
 		return;
 	}
+	// A scenario's action holds only letters, digits, `_` and `-`: `-DOT-` and `-SLASH-` stand for `.` and `/`, as
+	// in the file editor's `edit-theme_<theme>_style-DOT-css`.
+	$action = str_replace( array( '-DOT-', '-SLASH-' ), array( '.', '/' ), sanitize_text_field( wp_unslash( $_GET['parity_nonce'] ) ) );
 	header( 'Content-Type: text/plain' );
-	echo wp_create_nonce( sanitize_text_field( wp_unslash( $_GET['parity_nonce'] ) ) ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- a nonce.
+	echo wp_create_nonce( $action ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- a nonce.
 	exit;
 }
 add_action( 'init', 'parity_recorder_nonce' );
@@ -288,6 +292,10 @@ if ( null !== parity_recorder_trace() ) {
 	add_action( 'updated_option', 'parity_recorder_option_set' );
 	add_action( 'deleted_option', 'parity_recorder_option_deleted' );
 	add_action( 'current_screen', 'parity_recorder_screen' );
+	// The recording site sends no mail: wp_mail() answers sent, after its `wp_mail` filter (which a scenario may watch).
+	add_filter( 'pre_wp_mail', '__return_true' );
+	// It stands in for a site served over HTTPS, where application passwords are available.
+	add_filter( 'wp_is_application_passwords_available', '__return_true' );
 	register_shutdown_function( 'parity_recorder_write' );
 
 	$parity_plugin_dir = defined( 'PARITY_PLUGIN_DIR' ) ? PARITY_PLUGIN_DIR : WP_PLUGIN_DIR;

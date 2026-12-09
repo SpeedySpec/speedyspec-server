@@ -45,13 +45,17 @@ pub struct Scenario {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub headers: Vec<(String, String)>,
     /// A JSON body, or (with `form`) an object of form fields. A string `"{nonce:<action>}"` is replaced with a nonce
-    /// for `<action>` of the signed-in user when recording.
+    /// for `<action>` of the signed-in user when recording. `<action>` holds only letters, digits, `_` and `-`; an
+    /// action with `.` or `/` (the file editor's `edit-plugin_<file>`) writes them `-DOT-` and `-SLASH-`, which the
+    /// recorder (`fixtures/mu-plugins/parity-recorder.php`) turns back: `{nonce:edit-theme_x_style-DOT-css}`. Any
+    /// other nonce source must map them the same way.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub body: Option<Value>,
     /// Send `body` form-encoded instead of as JSON.
     #[serde(default, skip_serializing_if = "is_false")]
     pub form: bool,
-    /// `None` signed out; else the role of the user signed in (`administrator`).
+    /// `None` signed out; else the user signed in: `administrator` (the site's administrator) or the login of another
+    /// seeded user, named for its role (`editor`, `subscriber`).
     pub user: Option<String>,
     /// Options set before the request, so the request starts from a known state (`null` deletes the option). The
     /// recorder applies them before it starts watching.
@@ -67,6 +71,11 @@ pub struct Scenario {
     /// matches any key or index. Pointers are into the answer: `/status`, `/body/...`, `/headers/<Name>`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ignore: Vec<String>,
+    /// Keys the answer may carry beyond the expectation: in every object of the actual body, these keys are dropped
+    /// when the expected object lacks them (a route that adds fields to a reference answer). Nothing else is relaxed:
+    /// a key the expectation has is compared, and one missing from the answer still fails.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub extra_fields: Vec<String>,
     /// Parts of string values that change between runs (a timestamp inside a value), replaced in both answers before
     /// they are compared.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -292,23 +301,118 @@ impl Recorded {
     }
 }
 
+/// What an ignored value is stored as.
+pub const IGNORED: &str = "(ignored)";
+
+/// `recorded` as a scenario stores it: `masks` applied to every string, and each value at an `ignore` pointer replaced
+/// with [`IGNORED`]. A recording keeps no generated secret, token or run-dependent value, and still compares the same:
+/// masks are applied to both answers again, and an ignored value is compared for presence only.
+pub fn scrubbed(
+    recorded: &Recorded,
+    ignore: &[String],
+    masks: &[Mask],
+) -> Result<Recorded, String> {
+    let mut document = recorded.to_document();
+    apply_masks(&mut document, masks)?;
+    let ignore: Vec<Vec<&str>> = ignore.iter().map(|p| split_pointer(p)).collect();
+    fn walk(value: &mut Value, path: &mut Vec<String>, ignore: &[Vec<&str>]) {
+        if !path.is_empty() && ignored(path, ignore) {
+            *value = Value::from(IGNORED);
+            return;
+        }
+        match value {
+            Value::Object(fields) => {
+                for (key, item) in fields.iter_mut() {
+                    path.push(key.clone());
+                    walk(item, path, ignore);
+                    path.pop();
+                }
+            }
+            Value::Array(items) => {
+                for (i, item) in items.iter_mut().enumerate() {
+                    path.push(i.to_string());
+                    walk(item, path, ignore);
+                    path.pop();
+                }
+            }
+            _ => {}
+        }
+    }
+    walk(&mut document, &mut Vec::new(), &ignore);
+    let strings = |key: &str| -> Vec<String> {
+        document[key]
+            .as_array()
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(|v| v.as_str().map(str::to_owned))
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    Ok(Recorded {
+        status: recorded.status,
+        body: document["body"].clone(),
+        headers: recorded
+            .headers
+            .iter()
+            .map(|(name, _)| {
+                let value = document["headers"][name.as_str()]
+                    .as_str()
+                    .unwrap_or_default();
+                (name.clone(), value.to_owned())
+            })
+            .collect(),
+        hooks: strings("hooks"),
+        db_changes: strings("db_changes"),
+    })
+}
+
 /// Every difference between `expected` and `actual`, skipping the values at `ignore`.
 pub fn compare(expected: &Recorded, actual: &Recorded, ignore: &[String]) -> Vec<Mismatch> {
     compare_documents(expected.to_document(), actual.to_document(), ignore)
 }
 
-/// [`compare`] after `masks` are applied to both answers.
+/// [`compare`] after `masks` are applied to both answers, and `extra_fields` are dropped from the actual body where
+/// the expected body lacks them.
 pub fn compare_masked(
     expected: &Recorded,
     actual: &Recorded,
     ignore: &[String],
     masks: &[Mask],
+    extra_fields: &[String],
 ) -> Result<Vec<Mismatch>, String> {
     let mut expected = expected.to_document();
     let mut actual = actual.to_document();
     apply_masks(&mut expected, masks)?;
     apply_masks(&mut actual, masks)?;
+    if let (Some(e), Some(a)) = (expected.get("body"), actual.get_mut("body")) {
+        drop_extra_fields(e, a, extra_fields);
+    }
     Ok(compare_documents(expected, actual, ignore))
+}
+
+/// Removes from `actual` the `extra` keys of every object whose counterpart in `expected` lacks them.
+fn drop_extra_fields(expected: &Value, actual: &mut Value, extra: &[String]) {
+    if extra.is_empty() {
+        return;
+    }
+    match (expected, actual) {
+        (Value::Object(e), Value::Object(a)) => {
+            a.retain(|key, _| e.contains_key(key) || !extra.contains(key));
+            for (key, value) in a.iter_mut() {
+                if let Some(counterpart) = e.get(key) {
+                    drop_extra_fields(counterpart, value, extra);
+                }
+            }
+        }
+        (Value::Array(e), Value::Array(a)) => {
+            for (counterpart, value) in e.iter().zip(a.iter_mut()) {
+                drop_extra_fields(counterpart, value, extra);
+            }
+        }
+        _ => {}
+    }
 }
 
 fn compare_documents(expected: Value, actual: Value, ignore: &[String]) -> Vec<Mismatch> {

@@ -1,0 +1,8 @@
+{
+    "app": "live",
+    "version": "1.0.0",
+    "kind": "php",
+    "php": {
+        "live": { "protocols": ["ss-jsonrpc.v1"] }
+    }
+}

@@ -1404,6 +1404,71 @@ exit;
     }
 }
 
+/// A theme that redirects to its welcome page and exits on `after_switch_theme` (which runs on `init`, before the
+/// request is parsed), for an admin API request in path form: the pretty `/wp-json/…` and the PATHINFO
+/// `/index.php/wp-json/…`, with no `rest_route` query. The theme-switch guard catches it, and the 409
+/// `admin_init_redirect` answer carries the admin API's CORS answer, as the route is read from the path.
+/// The stand-in release has no translations: the guard's text is translated through an empty domain.
+#[tokio::test(flavor = "current_thread")]
+async fn after_switch_theme_exit_on_a_path_answers_with_the_admin_cors() {
+    let script = format!(
+        r#"<?php
+{SERVED_ANYWAY}
+class Probe_Noop_Translations {{
+    public function translate( $text, $context = null ) {{ return $text; }}
+    public function translate_plural( $single, $plural, $number, $context = null ) {{ return 1 === $number ? $single : $plural; }}
+}}
+function get_translations_for_domain( $domain ) {{ return new Probe_Noop_Translations(); }}
+function wp_redirect( $location, $status = 302 ) {{
+    $location = apply_filters( 'wp_redirect', $location, $status );
+    header( "Location: $location", true, $status );
+    return true;
+}}
+function probe_welcome() {{
+    echo 'welcome page';
+    wp_redirect( 'https://site.test/wp-admin/themes.php?welcome' );
+    exit;
+}}
+add_action( 'after_switch_theme', 'probe_welcome' );
+do_action( 'after_switch_theme', 'Old', null );
+echo 'not reached';
+"#
+    );
+    for uri in [
+        "/wp-json/ss-admin-api/v1/router",
+        "/index.php/wp-json/ss-admin-api/v1/router",
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let app = support::release(dir.path(), "app", &script);
+        let env = [admin_role().remove(0), allow_list()];
+        let mut worker = support::spawn(dir.path(), &app, None, &env);
+        worker.ready().await;
+        for origin in [Some(ADMIN_ORIGIN), Some("https://evil.example"), None] {
+            let extra: Vec<(&str, &str)> = origin.map(|o| ("HTTP_ORIGIN", o)).into_iter().collect();
+            let answer = worker.get_with(&app.join("index.php"), uri, &extra).await;
+            let stderr: Vec<String> = answer
+                .stderr
+                .iter()
+                .map(|bytes| String::from_utf8_lossy(bytes).into_owned())
+                .collect();
+            assert_eq!(answer.status(), 409, "{uri}: {}\n{stderr:?}", answer.stdout);
+            let got: serde_json::Value = serde_json::from_str(answer.body())
+                .unwrap_or_else(|_| panic!("{uri}: {}", answer.stdout));
+            assert_eq!(got["code"], "admin_init_redirect", "{uri}: {got}");
+            assert_eq!(
+                got["data"]["location"], "https://site.test/wp-admin/themes.php?welcome",
+                "{uri}: {got}"
+            );
+            assert!(
+                header_value(&answer, "Location").is_none(),
+                "{uri}: {}",
+                answer.stdout
+            );
+            check_exit_cors(&answer, origin);
+        }
+    }
+}
+
 #[tokio::test(flavor = "current_thread")]
 async fn plugin_screens_through_worker() {
     let got = dispatch(&admin_role(), "/ss-admin-api/v1/screens/acme").await;
@@ -1472,4 +1537,295 @@ async fn plugin_screens_signed_in_without_a_screen() {
         assert_eq!(data["body"], "", "{segment}: {got}");
         assert_eq!(data["notices"], serde_json::json!([]), "{segment}: {got}");
     }
+}
+
+// ---- The People routes (phase 8): users and privacy -------------------------------------------------------------
+
+/// Every route `users_registrar` and `privacy_registrar` register: method, then the route with ids filled in.
+const PEOPLE_ROUTES: [(&str, &str); 19] = [
+    ("POST", "/ss-admin-api/v1/users"),
+    ("POST", "/ss-admin-api/v1/users/bulk"),
+    ("POST", "/ss-admin-api/v1/users/delete"),
+    ("POST", "/ss-admin-api/v1/users/remove"),
+    ("POST", "/ss-admin-api/v1/users/existing"),
+    ("GET", "/ss-admin-api/v1/users/suggest"),
+    ("GET", "/ss-admin-api/v1/users/generate-password"),
+    ("POST", "/ss-admin-api/v1/users/7"),
+    ("DELETE", "/ss-admin-api/v1/users/7/sessions"),
+    ("POST", "/ss-admin-api/v1/users/7/password-reset"),
+    ("GET", "/ss-admin-api/v1/users/7/application-passwords"),
+    ("DELETE", "/ss-admin-api/v1/users/me/email-change"),
+    ("POST", "/ss-admin-api/v1/users/me/color-scheme"),
+    ("POST", "/ss-admin-api/v1/application-passwords/authorize"),
+    ("POST", "/ss-admin-api/v1/privacy/requests"),
+    ("POST", "/ss-admin-api/v1/privacy/requests/bulk"),
+    ("POST", "/ss-admin-api/v1/privacy/requests/7/retry"),
+    ("POST", "/ss-admin-api/v1/privacy/requests/7/export"),
+    ("POST", "/ss-admin-api/v1/privacy/requests/7/erase"),
+];
+
+/// A script dispatching each of `requests` (method, route, JSON body) through one `WP_REST_Server`, printed as a JSON
+/// list of `{status, data}`.
+fn probe_many(requests: &[(&str, &str, &str)], prelude: &str) -> String {
+    let first = probe_request("GET", "/", "{}", prelude);
+    let head = first
+        .split("$server")
+        .next()
+        .expect("the probe starts with its prelude");
+    let mut script = format!("{head}$server = new WP_REST_Server();\n$all = [];\n");
+    for (method, route, body) in requests {
+        script.push_str(&format!(
+            "$request = new WP_REST_Request( '{method}', '{route}' );\n$request->set_body_params( json_decode( '{body}', true ) );\n$response = $server->dispatch( $request );\n$all[] = [ 'status' => $response->get_status(), 'data' => $response->get_data() ];\n"
+        ));
+    }
+    script.push_str("echo json_encode( $all );\n");
+    script
+}
+
+/// The answers of `requests` on a worker with `env`.
+async fn dispatch_many(
+    env: &[(String, String)],
+    requests: &[(&str, &str, &str)],
+    prelude: &str,
+) -> Vec<serde_json::Value> {
+    let dir = tempfile::tempdir().unwrap();
+    let app = support::release(dir.path(), "app", &probe_many(requests, prelude));
+    let mut worker = support::spawn(dir.path(), &app, None, env);
+    worker.ready().await;
+    let answer = worker.get(&app.join("index.php"), "/").await;
+    serde_json::from_str(answer.body())
+        .unwrap_or_else(|_| panic!("{}\n{}", answer.stdout, worker.stderr_text()))
+}
+
+/// A signed-in administrator 7 who may do anything, with the WordPress functions the People routes' PHP adapters call
+/// as small stand-ins, and the user meta in memory.
+const SIGNED_IN_ADMIN: &str = r#"
+function get_current_user_id() { return 7; }
+function is_user_logged_in() { return true; }
+function user_can( $user, $cap ) { return true; }
+function current_user_can( $cap ) { return true; }
+if ( ! function_exists( '__' ) ) { function __( $text, $domain = 'default' ) { return $text; } }
+if ( ! function_exists( 'sanitize_key' ) ) { function sanitize_key( $key ) { return strtolower( preg_replace( '/[^a-zA-Z0-9_\-]/', '', (string) $key ) ); } }
+if ( ! function_exists( 'is_multisite' ) ) { function is_multisite() { return false; } }
+if ( ! function_exists( 'home_url' ) ) { function home_url( $path = '' ) { return 'https://site.test' . $path; } }
+if ( ! function_exists( 'site_url' ) ) { function site_url( $path = '' ) { return 'https://site.test' . $path; } }
+$GLOBALS['probe_meta'] = [];
+if ( ! function_exists( 'get_user_meta' ) ) { function get_user_meta( $id, $key = '', $single = false ) { return $GLOBALS['probe_meta'][ $id ][ $key ] ?? ''; } }
+if ( ! function_exists( 'update_user_meta' ) ) { function update_user_meta( $id, $key, $value, $prev = '' ) { $GLOBALS['probe_meta'][ $id ][ $key ] = $value; return true; } }
+if ( ! function_exists( 'get_metadata' ) ) { function get_metadata( $type, $id, $key = '', $single = false ) { return $GLOBALS['probe_meta'][ $id ][ $key ] ?? ( $single ? '' : [] ); } }
+if ( ! function_exists( 'update_metadata' ) ) { function update_metadata( $type, $id, $key, $value, $prev = '' ) { $GLOBALS['probe_meta'][ $id ][ $key ] = $value; return true; } }
+$GLOBALS['_wp_admin_css_colors'] = [ 'fresh' => (object) [ 'name' => 'Default' ], 'light' => (object) [ 'name' => 'Light' ] ];
+"#;
+
+#[tokio::test(flavor = "current_thread")]
+async fn people_routes_registered() {
+    let requests: Vec<(&str, &str, &str)> = PEOPLE_ROUTES
+        .iter()
+        .map(|(method, route)| (*method, *route, "{}"))
+        .collect();
+    let got = dispatch_many(&admin_role(), &requests, "").await;
+    assert_eq!(got.len(), 19, "{got:?}");
+    let missing: Vec<String> = PEOPLE_ROUTES
+        .iter()
+        .zip(&got)
+        .filter(|(_, answer)| answer["data"]["code"] == "rest_no_route")
+        .map(|((method, route), answer)| format!("{method} {route}: {answer}"))
+        .collect();
+    assert!(missing.is_empty(), "not registered: {missing:#?}");
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn people_routes_hidden_on_public_worker() {
+    let requests: Vec<(&str, &str, &str)> = PEOPLE_ROUTES
+        .iter()
+        .map(|(method, route)| (*method, *route, "{}"))
+        .collect();
+    let got = dispatch_many(&[], &requests, "").await;
+    for ((method, route), answer) in PEOPLE_ROUTES.iter().zip(&got) {
+        assert_eq!(answer["status"], 404, "{method} {route}: {answer}");
+        assert_eq!(
+            answer["data"]["code"], "rest_no_route",
+            "{method} {route}: {answer}"
+        );
+    }
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn users_create_501_users_until_writes_bound() {
+    let got = dispatch_many(
+        &admin_role(),
+        &[(
+            "POST",
+            "/ss-admin-api/v1/users",
+            r#"{"user_login":"ada","email":"ada@example.com","role":"subscriber"}"#,
+        )],
+        SIGNED_IN_ADMIN,
+    )
+    .await;
+    assert_eq!(got[0]["status"], 501, "{}", got[0]);
+    assert_eq!(got[0]["data"]["code"], "ss_admin_unavailable", "{}", got[0]);
+    assert_eq!(got[0]["data"]["data"]["area"], "users", "{}", got[0]);
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn color_scheme_works_end_to_end() {
+    let got = dispatch_many(
+        &admin_role(),
+        &[
+            (
+                "POST",
+                "/ss-admin-api/v1/users/me/color-scheme",
+                r#"{"scheme":"light"}"#,
+            ),
+            (
+                "POST",
+                "/ss-admin-api/v1/users/me/color-scheme",
+                r#"{"scheme":"nope"}"#,
+            ),
+        ],
+        SIGNED_IN_ADMIN,
+    )
+    .await;
+    assert_eq!(got[0]["status"], 200, "{}", got[0]);
+    assert_eq!(
+        got[0]["data"]["currentScheme"], "admin-color-light",
+        "{}",
+        got[0]
+    );
+    assert_eq!(got[1]["status"], 400, "{}", got[1]);
+    assert_eq!(got[1]["data"]["code"], "invalid_color_scheme", "{}", got[1]);
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn privacy_add_501_privacy() {
+    let got = dispatch_many(
+        &admin_role(),
+        &[(
+            "POST",
+            "/ss-admin-api/v1/privacy/requests",
+            r#"{"type":"export_personal_data","user":"ada@example.com"}"#,
+        )],
+        SIGNED_IN_ADMIN,
+    )
+    .await;
+    assert_eq!(got[0]["status"], 501, "{}", got[0]);
+    assert_eq!(got[0]["data"]["code"], "ss_admin_unavailable", "{}", got[0]);
+    assert_eq!(got[0]["data"]["data"]["area"], "privacy", "{}", got[0]);
+}
+
+/// The phase 8 operations are not abilities: the abilities transport's native listing, which the worker always has
+/// (it needs no WordPress), names none of them, nor any other `ss-admin-api/` operation. Their specs also declare
+/// the `rest` transport only.
+#[tokio::test(flavor = "current_thread")]
+async fn operations_not_exposed_as_abilities() {
+    let dir = tempfile::tempdir().unwrap();
+    let script = r#"<?php
+do_action( 'init' );
+$exists = function_exists( 'SpeedySpec\Abilities\Native\operation_abilities' );
+$names  = $exists ? array_map( function ( $row ) { return $row[0]; }, \SpeedySpec\Abilities\Native\operation_abilities() ) : [];
+echo json_encode( [ 'exists' => $exists, 'admin' => array_values( array_filter( $names, function ( $n ) { return 0 === strpos( $n, 'ss-admin-api/' ); } ) ) ] );
+"#;
+    let app = support::release(dir.path(), "app", script);
+    let mut worker = support::spawn(dir.path(), &app, None, &admin_role());
+    worker.ready().await;
+    let answer = worker.get(&app.join("index.php"), "/").await;
+    let got: serde_json::Value = serde_json::from_str(answer.body())
+        .unwrap_or_else(|_| panic!("{}\n{}", answer.stdout, worker.stderr_text()));
+    assert_eq!(got["exists"], true, "the native listing exists: {got}");
+    assert_eq!(got["admin"], serde_json::json!([]), "{got}");
+
+    let users: speedyspec_admin_users::UsersPortsFactory =
+        std::rc::Rc::new(|| unreachable!("listing operations builds no ports"));
+    let privacy: speedyspec_admin_privacy::PrivacyPortsFactory =
+        std::rc::Rc::new(|| unreachable!("listing operations builds no ports"));
+    let operations: Vec<_> = speedyspec_admin_users::users_operations(users)
+        .into_iter()
+        .chain(speedyspec_admin_privacy::privacy_operations(privacy))
+        .collect();
+    assert!(operations.len() >= 9, "{} operations", operations.len());
+    for operation in operations {
+        let name = operation.spec.name.as_str();
+        assert!(operation.spec.exposed_on("rest"), "{name} is on REST");
+        assert!(
+            !operation.spec.exposed_on("abilities"),
+            "{name} is an ability"
+        );
+    }
+}
+
+/// Without a database the posts area is unbound: Retry answers 501 `posts` after the permission check.
+#[tokio::test(flavor = "current_thread")]
+async fn privacy_retry_501_posts_on_a_default_worker() {
+    let got = dispatch_many(
+        &admin_role(),
+        &[(
+            "POST",
+            "/ss-admin-api/v1/privacy/requests/7/retry",
+            r#"{"type":"export_personal_data"}"#,
+        )],
+        SIGNED_IN_ADMIN,
+    )
+    .await;
+    assert_eq!(got[0]["status"], 501, "{}", got[0]);
+    assert_eq!(got[0]["data"]["code"], "ss_admin_unavailable", "{}", got[0]);
+    assert_eq!(got[0]["data"]["data"]["area"], "posts", "{}", got[0]);
+}
+
+// ---- The settings screens (phase 3, Task 12) ----------------------------------------------------------------------
+
+/// [`SIGNED_IN_ROUTER`] for a user who may also `manage_options`, with the WordPress functions the General screen
+/// reads as small stand-ins.
+fn settings_prelude() -> String {
+    let router = SIGNED_IN_ROUTER
+        .replace(
+            "return 7 === (int) $user && 'read' === $cap;",
+            "return 7 === (int) $user && in_array( $cap, [ 'read', 'manage_options' ], true );",
+        )
+        .replace(
+            "function current_user_can( $cap ) { return 'read' === $cap; }",
+            "function current_user_can( $cap ) { return in_array( $cap, [ 'read', 'manage_options' ], true ); }",
+        );
+    format!(
+        r#"{router}
+$GLOBALS['probe_options'] += [ 'blogname' => 'Probe', 'blogdescription' => 'Tagline', 'siteurl' => 'https://site.test', 'home' => 'https://site.test', 'admin_email' => 'a@site.test', 'users_can_register' => '0', 'default_role' => 'subscriber', 'timezone_string' => 'UTC', 'gmt_offset' => '0', 'WPLANG' => '', 'site_icon' => '0', 'new_admin_email' => '', 'blog_charset' => 'UTF-8' ];
+if ( ! function_exists( '_x' ) ) {{ function _x( $text, $context, $domain = 'default' ) {{ return $text; }} }}
+if ( ! function_exists( '_n' ) ) {{ function _n( $single, $plural, $number, $domain = 'default' ) {{ return 1 == $number ? $single : $plural; }} }}
+if ( ! function_exists( 'esc_attr' ) ) {{ function esc_attr( $text ) {{ return htmlspecialchars( $text, ENT_QUOTES ); }} }}
+if ( ! function_exists( 'esc_html' ) ) {{ function esc_html( $text ) {{ return htmlspecialchars( $text, ENT_QUOTES ); }} }}
+if ( ! function_exists( 'get_locale' ) ) {{ function get_locale() {{ return 'en_US'; }} }}
+if ( ! function_exists( 'get_user_locale' ) ) {{ function get_user_locale() {{ return 'en_US'; }} }}
+if ( ! function_exists( 'get_site_option' ) ) {{ function get_site_option( $name, $default = false ) {{ return $default; }} }}
+if ( ! function_exists( 'is_utf8_charset' ) ) {{ function is_utf8_charset() {{ return true; }} }}
+if ( ! function_exists( 'translate_user_role' ) ) {{ function translate_user_role( $name ) {{ return $name; }} }}
+if ( ! function_exists( 'date_i18n' ) ) {{ function date_i18n( $format, $timestamp = false, $gmt = false ) {{ return gmdate( $format ); }} }}
+if ( ! function_exists( 'wp_date' ) ) {{ function wp_date( $format, $timestamp = null ) {{ return gmdate( $format, $timestamp ?? time() ); }} }}
+if ( ! function_exists( 'wp_get_timezone_choices' ) ) {{ function wp_get_timezone_choices( $locale = null ) {{ return [ [ 'group' => 'UTC', 'options' => [ [ 'value' => 'UTC', 'label' => 'UTC' ] ] ] ]; }} }}
+if ( ! function_exists( 'get_editable_roles' ) ) {{ function get_editable_roles() {{ return [ 'subscriber' => [ 'name' => 'Subscriber' ] ]; }} }}
+// The worker's native `_x()` reads the domain's translations from WordPress's `get_translations_for_domain()`.
+class Probe_Translations {{ public function translate( $text, $context = null ) {{ return $text; }} public function translate_plural( $single, $plural, $number, $context = null ) {{ return 1 == $number ? $single : $plural; }} }}
+if ( ! function_exists( 'get_translations_for_domain' ) ) {{ function get_translations_for_domain( $domain ) {{ return new Probe_Translations(); }} }}
+class Probe_Locale {{ public function get_weekday( $day ) {{ return [ 'Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday' ][ $day ] ?? ''; }} }}
+$GLOBALS['wp_locale'] = new Probe_Locale();
+"#
+    )
+}
+
+/// The General screen's settings through a real admin-api worker: the settings operations are bound and their ports
+/// resolve, so a signed-in manager gets 200 and the screen's values.
+#[tokio::test(flavor = "current_thread")]
+async fn settings_general_through_worker() {
+    let dir = tempfile::tempdir().unwrap();
+    let script = probe("/ss-admin-api/v1/settings/general", &settings_prelude());
+    let app = support::release(dir.path(), "app", &script);
+    let mut worker = support::spawn(dir.path(), &app, None, &admin_role());
+    worker.ready().await;
+    let answer = worker.get(&app.join("index.php"), "/").await;
+    let got: serde_json::Value = serde_json::from_str(answer.body())
+        .unwrap_or_else(|_| panic!("{}\n{}", answer.stdout, worker.stderr_text()));
+    assert_eq!(got["status"], 200, "{got}\n{}", worker.stderr_text());
+    assert_eq!(got["data"]["blogname"], "Probe", "{got}");
+    // A public worker does not have it.
+    let got = dispatch(&[], "/ss-admin-api/v1/settings/general").await;
+    assert_eq!(got["status"], 404, "{got}");
+    assert_eq!(got["data"]["code"], "rest_no_route", "{got}");
 }

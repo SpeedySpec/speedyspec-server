@@ -8,10 +8,10 @@ use speedyspec_http::{Handler, Middleware};
 use speedyspec_http_message::{HttpResponse, HttpServerRequest};
 use speedyspec_operation_contracts::OperationError;
 use speedyspec_operation_dispatch::{Bypass, Call, OperationMiddleware};
-use speedyspec_rest_contracts::{RestHooks, RestResponse, SharedRequest};
+use speedyspec_rest_contracts::{DispatchingRequests, RestHooks, RestResponse, SharedRequest};
 
 use crate::RestServer;
-use crate::transport::REST;
+use speedyspec_rest_contracts::REST;
 
 struct Frame {
     request: SharedRequest,
@@ -62,6 +62,21 @@ pub fn answer(response: RestResponse) {
             frame.answered = Some(response);
         }
     });
+}
+
+/// The REST server's requests being dispatched, as the [`DispatchingRequests`] port: what [`current_request`] and
+/// [`answer`] read and write, for code that takes the port instead of naming this crate.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct DispatchStack;
+
+impl DispatchingRequests for DispatchStack {
+    fn current(&self) -> Option<SharedRequest> {
+        current_request()
+    }
+
+    fn answer(&self, response: RestResponse) {
+        answer(response);
+    }
 }
 
 /// Fires `rest_dispatch_request` after the permission check, for calls through `rest`: an answer replaces the handler.

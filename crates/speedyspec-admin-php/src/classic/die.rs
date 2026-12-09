@@ -2,9 +2,14 @@
 //! admin-php.
 //!
 //! - While an [`Interception`] is in place (a classic screen's callbacks, a page's data callback), `wp_die()` and,
-//!   for one that takes redirects, `wp_redirect()` record what happened into the innermost interception's slot and
-//!   throw a `RuntimeException` (`_wp_admin_throw_on_die()` and the `wp_redirect` guard of
+//!   for one that throws on redirects, `wp_redirect()` record what happened into the innermost interception's slot
+//!   and throw a `RuntimeException` (`_wp_admin_throw_on_die()` and the `wp_redirect` guard of
 //!   `wp_admin_bulk_in_screen()`), so the callback fails alone instead of ending the request.
+//! - An interception that records redirects ([`Interception::recording`]: the extension routes' write runner, the
+//!   package controller's recorder, and the extension guard, `_wp_admin_code_guard()`) keeps the first location and
+//!   makes `wp_redirect()` return `false` instead: the code goes on, and nothing is sent. One that does not take dies
+//!   (the extension guard) leaves a `wp_die()` to the interception around it (the write runner's
+//!   `_wp_admin_die_as_error()`).
 //! - While the classic menu's `admin_init` is guarded ([`crate::admin_init_guard`]), the same `wp_redirect` filter
 //!   remembers the location instead (`_wp_admin_remember_admin_init_redirect()`), for the shared exit answer
 //!   ([`crate::exit_answer`]).
@@ -43,15 +48,30 @@ const DIE_FILTERS: [&str; 6] = [
 ];
 const PHP_INT_MAX: i64 = i64::MAX;
 
+/// What an interception does with a `wp_redirect()` made while it is the innermost one that takes redirects.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Redirects {
+    /// Nothing: the interception around it decides (with none, the redirect goes on).
+    Pass,
+    /// Records the location and status as [`Interrupted::Redirect`] and throws.
+    Throw,
+    /// Records the first location and makes `wp_redirect()` return `false`.
+    Record,
+}
+
 /// One interception in place.
 struct Slot {
     id: u64,
-    /// Whether `wp_redirect()` throws while this one is innermost.
-    redirects: bool,
+    /// Whether a `wp_die()` is recorded here (and throws) while this is the innermost one that takes dies.
+    dies: bool,
+    redirects: Redirects,
     /// The first interruption seen while this one was innermost.
     seen: Option<Interrupted>,
-    /// For a die in `seen`, the response the die gave (`_wp_admin_die_as_error()`'s `$response`; 0 for none).
+    /// With a die in `seen`, its status as `_wp_admin_die_as_error()` reads it: an integer `$title`, else
+    /// `$args['response']`, else 0.
     response: i64,
+    /// The first location a [`Redirects::Record`] interception recorded.
+    redirected: Option<String>,
 }
 
 thread_local! {
@@ -101,16 +121,33 @@ pub(crate) fn release_redirect_filter() {
     }
 }
 
-/// `wp_die()` (and, with `redirects`, `wp_redirect()`) throw until this is dropped.
+/// `wp_die()` (and, with `redirects`, `wp_redirect()`) are intercepted until this is dropped.
 pub(crate) struct Interception {
     id: u64,
+    /// Whether this one holds the `wp_redirect` filter.
     redirects: bool,
 }
 
 impl Interception {
-    /// Starts intercepting. Fails (nothing changed) when the filters could not be added; the caller must then not run
-    /// the code it meant to guard.
+    /// Starts intercepting `wp_die()` (and, with `redirects`, throwing on `wp_redirect()`). Fails (nothing changed)
+    /// when the filters could not be added; the caller must then not run the code it meant to guard.
     pub(crate) fn begin(redirects: bool) -> Result<Self, NativeError> {
+        let mode = if redirects {
+            Redirects::Throw
+        } else {
+            Redirects::Pass
+        };
+        Self::start(true, mode)
+    }
+
+    /// Starts recording redirects ([`Redirects::Record`]), and, with `dies`, intercepting `wp_die()`. Fails as
+    /// [`Interception::begin`] does.
+    pub(crate) fn recording(dies: bool) -> Result<Self, NativeError> {
+        Self::start(dies, Redirects::Record)
+    }
+
+    fn start(dies: bool, mode: Redirects) -> Result<Self, NativeError> {
+        let redirects = mode != Redirects::Pass;
         let first = SLOTS.with(|s| s.borrow().is_empty());
         if first {
             for (i, hook) in DIE_FILTERS.iter().enumerate() {
@@ -136,47 +173,48 @@ impl Interception {
         SLOTS.with(|s| {
             s.borrow_mut().push(Slot {
                 id,
-                redirects,
+                dies,
+                redirects: mode,
                 seen: None,
                 response: 0,
+                redirected: None,
             })
         });
         Ok(Interception { id, redirects })
     }
 
-    /// What interrupted the code run under this interception, if a die or redirect did.
-    pub(crate) fn take(&self) -> Option<Interrupted> {
+    fn with_slot<R>(&self, read: impl FnOnce(&mut Slot) -> R) -> Option<R> {
         SLOTS.with(|s| {
             s.borrow_mut()
                 .iter_mut()
                 .find(|slot| slot.id == self.id)
-                .and_then(|slot| slot.seen.take())
+                .map(read)
         })
     }
 
-    /// The die that interrupted the code run under this interception, if one did: its raw message (a `WP_Error`'s
-    /// message, markup kept) and the response it gave, as `_wp_admin_die_as_error()` reads it (`$title` when it is
-    /// an integer, else `$args['response']`; 0 for none).
+    /// What interrupted the code run under this interception, if a die or redirect did.
+    pub(crate) fn take(&self) -> Option<Interrupted> {
+        self.with_slot(|slot| slot.seen.take()).flatten()
+    }
+
+    /// The die seen under this interception, if one was: its raw message (a `WP_Error`'s message) and its status as
+    /// `_wp_admin_die_as_error()` reads it (an integer `$title`, else `$args['response']`, else 0). A redirect seen
+    /// is left.
     pub(crate) fn take_die(&self) -> Option<(String, i64)> {
-        SLOTS.with(|s| {
-            let mut s = s.borrow_mut();
-            let slot = s.iter_mut().find(|slot| slot.id == self.id)?;
-            match slot.seen.take()? {
-                Interrupted::Died { message, .. } => Some((message, slot.response)),
-                other => {
-                    slot.seen = Some(other);
-                    None
-                }
+        self.with_slot(|slot| match slot.seen.take() {
+            Some(Interrupted::Died { message, .. }) => Some((message, slot.response)),
+            other => {
+                slot.seen = other;
+                None
             }
         })
+        .flatten()
     }
 
     /// [`Interception::take`], with the response a die gave as [`Interception::take_die`] reads it (0 for anything
     /// that is not a die).
     pub(crate) fn take_with_response(&self) -> Option<(Interrupted, i64)> {
-        SLOTS.with(|s| {
-            let mut s = s.borrow_mut();
-            let slot = s.iter_mut().find(|slot| slot.id == self.id)?;
+        self.with_slot(|slot| {
             let seen = slot.seen.take()?;
             let response = match seen {
                 Interrupted::Died { .. } => slot.response,
@@ -184,6 +222,12 @@ impl Interception {
             };
             Some((seen, response))
         })
+        .flatten()
+    }
+
+    /// The first location recorded under this interception ([`Interception::recording`]).
+    pub(crate) fn redirected(&self) -> Option<String> {
+        self.with_slot(|slot| slot.redirected.clone()).flatten()
     }
 }
 
@@ -212,24 +256,61 @@ impl Drop for Interception {
     }
 }
 
-/// Records `interrupted` (and, for a die, the `response` it gave) into the innermost slot (`redirect`: only one that
-/// intercepts redirects), unless it already holds one. False when no slot takes it.
-fn record(interrupted: Interrupted, response: i64, redirect: bool) -> bool {
-    SLOTS.with(|s| match s.borrow_mut().last_mut() {
-        Some(slot) if !redirect || slot.redirects => {
-            if slot.seen.is_none() {
-                slot.seen = Some(interrupted);
-                slot.response = response;
+/// Records a die into the innermost slot that takes dies, unless it already holds an interruption. False when no
+/// slot takes it.
+fn record_die(interrupted: Interrupted, response: i64) -> bool {
+    SLOTS.with(
+        |s| match s.borrow_mut().iter_mut().rev().find(|slot| slot.dies) {
+            Some(slot) => {
+                if slot.seen.is_none() {
+                    slot.seen = Some(interrupted);
+                    slot.response = response;
+                }
+                true
             }
-            true
+            None => false,
+        },
+    )
+}
+
+/// What the innermost slot that takes redirects did with one at `location`.
+enum Taken {
+    /// No slot takes redirects.
+    No,
+    Thrown,
+    Recorded,
+}
+
+/// Records a redirect into the innermost slot that takes redirects (see [`Redirects`]).
+fn record_redirect(location: String, status: u16) -> Taken {
+    SLOTS.with(|s| {
+        let mut slots = s.borrow_mut();
+        let Some(slot) = slots
+            .iter_mut()
+            .rev()
+            .find(|slot| slot.redirects != Redirects::Pass)
+        else {
+            return Taken::No;
+        };
+        match slot.redirects {
+            Redirects::Record => {
+                slot.redirected.get_or_insert(location);
+                Taken::Recorded
+            }
+            _ => {
+                if slot.seen.is_none() {
+                    slot.seen = Some(Interrupted::Redirect { location, status });
+                }
+                Taken::Thrown
+            }
         }
-        _ => false,
     })
 }
 
-/// `_wp_admin_die_handler( $handler )`: [`THROW_DIE`] while an interception is on, else the handler unchanged.
+/// `_wp_admin_die_handler( $handler )`: [`THROW_DIE`] while an interception that takes dies is on, else the handler
+/// unchanged.
 pub(crate) fn die_handler_filter(args: &[Value]) -> Result<Value, NativeError> {
-    let on = SLOTS.with(|s| !s.borrow().is_empty());
+    let on = SLOTS.with(|s| s.borrow().iter().any(|slot| slot.dies));
     Ok(if on {
         Value::Str(THROW_DIE.into())
     } else {
@@ -297,13 +378,14 @@ pub(crate) fn throw_die(args: &[Value]) -> Result<Value, NativeError> {
         message.clone()
     };
     let raw_text = String::from_utf8_lossy(&php_bytes(&raw)).into_owned();
-    record(
+    // `_wp_admin_die_as_error()`'s status: an integer title, else the `response` argument, else none.
+    let response = reference_response(&title, &die_args);
+    record_die(
         Interrupted::Died {
             message: raw_text.clone(),
             status: die_status(&message, &die_args),
         },
-        reference_response(&title, &die_args),
-        false,
+        response,
     );
     let thrown = if wp_error {
         raw_text
@@ -333,9 +415,10 @@ fn location_text(bytes: Vec<u8>) -> String {
     }
 }
 
-/// `_wp_admin_redirect_filter( $location, $status )`: while an interception that takes redirects is innermost,
-/// records the location and status and throws; while `admin_init` is guarded, remembers the location; otherwise (or
-/// for an empty location, which `wp_redirect()` refuses anyway) the location is returned unchanged.
+/// `_wp_admin_redirect_filter( $location, $status )`: the innermost interception that takes redirects records the
+/// location and status and throws ([`Redirects::Throw`]), or records the first location and gives `false`
+/// ([`Redirects::Record`]); with none, while `admin_init` is guarded, the location is remembered; otherwise (or for
+/// an empty location, which `wp_redirect()` refuses anyway) the location is returned unchanged.
 pub(crate) fn redirect_filter(args: &[Value]) -> Result<Value, NativeError> {
     let location = args.first().cloned().unwrap_or(Value::Null);
     if !is_string(&location) || php_bytes(&location).is_empty() {
@@ -347,16 +430,10 @@ pub(crate) fn redirect_filter(args: &[Value]) -> Result<Value, NativeError> {
         .and_then(|s| u16::try_from(s).ok())
         .filter(|s| (300..400).contains(s))
         .unwrap_or(302);
-    let taken = record(
-        Interrupted::Redirect {
-            location: location_text(php_bytes(&location)),
-            status,
-        },
-        0,
-        true,
-    );
-    if !taken {
-        return crate::admin_init_guard::remember_redirect(args);
+    match record_redirect(location_text(php_bytes(&location)), status) {
+        Taken::No => return crate::admin_init_guard::remember_redirect(args),
+        Taken::Recorded => return Ok(Value::Bool(false)),
+        Taken::Thrown => {}
     }
     Err(NativeError::throw(
         "RuntimeException",
@@ -371,9 +448,11 @@ pub(crate) fn soil(dirty: bool) -> bool {
         SLOTS.with(|s| {
             s.borrow_mut().push(Slot {
                 id: 0,
-                redirects: true,
+                dies: true,
+                redirects: Redirects::Throw,
                 seen: None,
                 response: 0,
+                redirected: None,
             })
         });
         REDIRECT_USERS.with(|u| u.set(1));
