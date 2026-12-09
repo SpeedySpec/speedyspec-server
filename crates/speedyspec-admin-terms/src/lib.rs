@@ -12,6 +12,8 @@
 //! - [`errors`] gives the routes' errors (`term_forbidden`, a refusal, a write's failure, a hook's failure).
 //! - [`write`] is the controller's `write()` bracket (`WriteScope::run( "term", .. )`).
 //! - [`create`] is `terms` POST: `create_item()` over `wp_admin_insert_term()` ([`create::insert_term`]).
+//! - [`inline`] is `terms/{id}/inline` POST: `inline_item()` over `wp_admin_inline_save_term()`
+//!   ([`inline::inline_save_term`]).
 //! - [`answers`] builds a write's answer for its screen (`wp_admin_term_answer()` and the `edit-tags` and `term`
 //!   builders); [`list`] the list's query and path; [`redirect`] the referer and the redirect; [`messages`] the
 //!   term screens' messages.
@@ -25,6 +27,7 @@ pub mod answers;
 pub mod args;
 pub mod create;
 pub mod errors;
+pub mod inline;
 pub mod list;
 pub mod messages;
 pub mod permissions;
@@ -44,6 +47,7 @@ use speedyspec_rest_contracts::RestMethod;
 
 use args::TermRoute;
 use create::CreateTerm;
+use inline::InlineTerm;
 use routes::Pending;
 
 /// `POST terms`: the add form.
@@ -208,6 +212,9 @@ fn handler(
 ) -> Rc<dyn PlainRouteHandler> {
     match name {
         TERMS_CREATE => Rc::new(CreateTerm {
+            ports: ports.clone(),
+        }),
+        TERMS_INLINE => Rc::new(InlineTerm {
             ports: ports.clone(),
         }),
         _ => Rc::new(Pending {
