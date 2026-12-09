@@ -110,7 +110,9 @@ impl TextHelpers for FakeHelpers {
         format!("{ADMIN}{path}")
     }
     fn validate_redirect(&self, url: &str, fallback: &str) -> String {
-        if url.starts_with("https://example.test/") {
+        // Hostless root paths pass (the host check runs only with a host); `//host` has one.
+        let hostless_path = url.starts_with('/') && !url.starts_with("//");
+        if hostless_path || url.starts_with("https://example.test/") {
             url.to_owned()
         } else {
             fallback.to_owned()

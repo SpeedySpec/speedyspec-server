@@ -165,8 +165,8 @@ fn action_referer_relative_made_admin() {
         "edit.php?post_status=draft&trashed=1&ids=5"
     );
 
-    // A path from the root is not made relative to the admin: it is checked as it is (and refused here, its host
-    // being none the site allows).
+    // A path from the root is not made relative to the admin: it is checked as it is, and a hostless root path
+    // passes `wp_validate_redirect()` (its host check runs only when there is a host), so it is kept (the redirect target then reads it relative to the admin).
     let world = self::world();
     let reply = run(
         &world,
@@ -176,7 +176,7 @@ fn action_referer_relative_made_admin() {
     );
     assert_eq!(
         redirect_of(reply),
-        "edit.php?post_type=post&trashed=1&ids=5"
+        "edit.php?post_status=draft&trashed=1&ids=5"
     );
 }
 
