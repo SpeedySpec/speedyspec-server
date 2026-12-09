@@ -11,15 +11,19 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::Context;
+use rustls::server::{ClientHello, ResolvesServerCert};
+use rustls::sign::CertifiedKey;
 use salvo::conn::quinn::{QuinnAcceptor, ServerConfig as QuinnServerConfig};
-use salvo::conn::rustls::{Keycert, RustlsConfig, RustlsListener};
+use salvo::conn::rustls::{
+    Keycert, RustlsConfig, RustlsListener, ServerConfig as RustlsServerConfig,
+};
 use salvo::conn::tcp::TcpAcceptor;
-use salvo::conn::{Acceptor, Listener};
+use salvo::conn::{Acceptor, IntoConfigStream, Listener};
 use salvo::http::header::{ALT_SVC, HeaderValue};
 use salvo::http::uri::Scheme;
 use salvo::server::ServerHandle;
 use salvo::{Depot, FlowCtrl, Handler, Request, Response, Router, Server, Service, async_trait};
-use tokio::sync::{Mutex, mpsc};
+use tokio::sync::Mutex;
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
@@ -54,8 +58,8 @@ struct Running {
 struct TcpSlot {
     listener: std::net::TcpListener,
     tls: Option<TlsFiles>,
-    /// Feeds new certificates to the running TLS listener.
-    configs: Option<mpsc::UnboundedSender<RustlsConfig>>,
+    /// The running TLS listener's certificates; [`Serving::reload_certs`] swaps them in place.
+    certs: Option<Arc<ReloadableCerts>>,
     running: Option<Running>,
 }
 
@@ -123,6 +127,62 @@ impl Handler for CloseWhileDraining {
             );
         }
     }
+}
+
+/// A TLS listener's certificates, which a reload replaces in place. It hands each handshake to the resolver salvo
+/// built from the current files (so SNI and key types are salvo's), and swapping that resolver needs no new listener
+/// config.
+#[derive(Debug)]
+struct ReloadableCerts(std::sync::RwLock<Arc<dyn ResolvesServerCert>>);
+
+impl ReloadableCerts {
+    fn new(resolver: Arc<dyn ResolvesServerCert>) -> Self {
+        Self(std::sync::RwLock::new(resolver))
+    }
+
+    /// Every handshake from now on gets `resolver`'s certificates.
+    fn replace(&self, resolver: Arc<dyn ResolvesServerCert>) {
+        *self
+            .0
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = resolver;
+    }
+
+    fn current(&self) -> Arc<dyn ResolvesServerCert> {
+        self.0
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
+    }
+}
+
+impl ResolvesServerCert for ReloadableCerts {
+    fn resolve(&self, client_hello: ClientHello<'_>) -> Option<Arc<CertifiedKey>> {
+        self.current().resolve(client_hello)
+    }
+
+    fn only_raw_public_keys(&self) -> bool {
+        self.current().only_raw_public_keys()
+    }
+}
+
+/// The one config a TLS listener runs with (salvo takes a stream of them; certificate reloads go through
+/// [`ReloadableCerts`] instead).
+struct OneConfig(RustlsServerConfig);
+
+impl IntoConfigStream<RustlsServerConfig> for OneConfig {
+    type Stream = futures_util::stream::Once<futures_util::future::Ready<RustlsServerConfig>>;
+
+    fn into_stream(self) -> Self::Stream {
+        futures_util::stream::once(futures_util::future::ready(self.0))
+    }
+}
+
+/// The TLS listener config salvo builds for `files`; an error when they do not load.
+fn server_config(files: &TlsFiles) -> anyhow::Result<RustlsServerConfig> {
+    rustls_config(files)?
+        .try_into()
+        .with_context(|| format!("loading {}", files.cert.display()))
 }
 
 fn rustls_config(files: &TlsFiles) -> anyhow::Result<RustlsConfig> {
@@ -205,15 +265,16 @@ impl TcpSlot {
         let running = match &self.tls {
             None => spawn(Prebound(clone).try_bind().await?, router, true),
             Some(files) => {
-                let (tx, rx) = mpsc::unbounded_channel();
-                tx.send(rustls_config(files)?).expect("receiver is alive");
-                let stream = futures_util::stream::unfold(rx, |mut rx| async move {
-                    rx.recv().await.map(|c| (c, rx))
-                });
-                let acceptor = RustlsListener::new(stream, Prebound(clone))
+                let mut config = server_config(files)?;
+                let certs = Arc::new(ReloadableCerts::new(config.cert_resolver.clone()));
+                config.cert_resolver = certs.clone();
+                // One config for the listener's life: a reload swaps what `certs` resolves to, so it takes effect
+                // before `reload_certs` returns. (A new config through salvo's stream is applied on a background
+                // task, and the next handshake can still get the old certificate.)
+                let acceptor = RustlsListener::new(OneConfig(config), Prebound(clone))
                     .try_bind()
                     .await?;
-                self.configs = Some(tx);
+                self.certs = Some(certs);
                 spawn(acceptor, router, true)
             }
         };
@@ -351,7 +412,7 @@ impl Serving {
                 .map(|bound| TcpSlot {
                     listener: bound.listener,
                     tls: bound.tls,
-                    configs: None,
+                    certs: None,
                     running: None,
                 })
                 .collect(),
@@ -427,7 +488,7 @@ impl Serving {
                         running.handle.stop_graceful(None);
                         stopped.push(running);
                     }
-                    slot.configs = None;
+                    slot.certs = None;
                 }
                 inner.draining.extend(stopped);
             }));
@@ -484,10 +545,10 @@ impl Serving {
     /// certificate stays.
     pub async fn reload_certs(&self) -> anyhow::Result<()> {
         let inner = self.inner.lock().await;
-        let mut tcp_configs = Vec::new();
+        let mut tcp_certs = Vec::new();
         for slot in &inner.tcp {
-            if let (Some(files), Some(sender)) = (&slot.tls, &slot.configs) {
-                tcp_configs.push((sender, rustls_config(files)?));
+            if let (Some(files), Some(certs)) = (&slot.tls, &slot.certs) {
+                tcp_certs.push((certs, server_config(files)?.cert_resolver));
             }
         }
         let mut quic_configs = Vec::new();
@@ -497,8 +558,8 @@ impl Serving {
                 quic_configs.push((endpoint, config));
             }
         }
-        for (sender, config) in tcp_configs {
-            let _ = sender.send(config);
+        for (certs, resolver) in tcp_certs {
+            certs.replace(resolver);
         }
         for (endpoint, config) in quic_configs {
             endpoint.set_server_config(Some(config));
