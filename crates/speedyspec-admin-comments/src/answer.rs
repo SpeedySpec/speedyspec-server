@@ -1,15 +1,17 @@
 //! The answer of a comment write: the controller's `answer()` and `wp_admin_comment_answer()`, the builder per
 //! screen (after `wp_admin_comment_answer_builders`), the Dashboard's for a screen it does not list.
 //!
-//! Pattern: Strategy (the builder per `screen`, behind `AnswerBuilders`: a core builder runs in Rust, a plugin's is a
-//! PHP callable whose failure the adapter answers, `wp_die` with its status or 500 `internal_server_error`).
+//! Pattern: Strategy (the builder per `screen`, behind `AnswerBuilders`: a core builder runs in Rust,
+//! [`crate::builders`], a plugin's is a PHP callable whose failure the adapter answers, `wp_die` with its status or 500
+//! `internal_server_error`).
 
 use speedyspec_admin_content::ContentPorts;
-use speedyspec_admin_content::errors::unavailable;
+use speedyspec_admin_content::errors::internal;
 use speedyspec_admin_contracts::{AdminCall, AdminError, AnswerFamily, BuiltAnswer, CoreBuilder};
 use speedyspec_operation_contracts::Value;
 
 use crate::args::param;
+use crate::builders::{edit_answer, list_answer, moderate_answer, moderation_answer};
 
 /// `wp_admin_comment_answer_builders()`'s core builders, by screen, in its order.
 pub(crate) const CORE_BUILDERS: [CoreBuilder; 4] = [
@@ -100,7 +102,13 @@ pub fn answer(p: &ContentPorts, call: &AdminCall, args: AnswerArgs) -> Result<Va
     )?;
     match built {
         BuiltAnswer::Plugin(answer) => Ok(answer),
-        // The four core builders land with 7C Task 4; until then the core answer is the area's 501.
-        BuiltAnswer::Core(_) => Err(unavailable("comments")),
+        BuiltAnswer::Core("_wp_admin_dashboard_comment_answer") => {
+            moderation_answer(p, call.user, &args)
+        }
+        BuiltAnswer::Core("wp_admin_comments_list_answer") => list_answer(p, call.user, &args),
+        BuiltAnswer::Core("_wp_admin_comment_edit_answer") => edit_answer(p, &args),
+        BuiltAnswer::Core("_wp_admin_comment_moderate_answer") => moderate_answer(p, &args),
+        // Unreachable: `build` answers only a function of CORE_BUILDERS or the fallback, all matched above.
+        BuiltAnswer::Core(_) => Err(internal(p)),
     }
 }

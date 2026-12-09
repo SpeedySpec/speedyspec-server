@@ -20,8 +20,37 @@ use crate::{COMMENTS_BULK, COMMENTS_ITEM, COMMENTS_LIST, COMMENTS_REPLY, COMMENT
 /// A comment's route parameter.
 const ID: &str = "(?P<id>[\\d]+)";
 
-/// The filter every comment write's answer goes through.
-const ANSWER: &str = "wp_admin_comment_answer_builders";
+/// The hooks a comment write's answer fires: the `wp_admin_comment_answer_builders` filter, then what the core
+/// builders fire (the Dashboard's screen and row, its views, the Comments list's query and table), in that order.
+const ANSWER_HOOKS: &[&str] = &[
+    "wp_admin_comment_answer_builders",
+    "current_screen",
+    "comment_author_link_rel",
+    "get_avatar_comment_types",
+    "get_comment_author_link",
+    "comment_excerpt",
+    "comment_status_links",
+    "views_dashboard",
+    "comment_row_actions",
+    "get_avatar",
+    "comments_list_table_query_args",
+];
+
+/// [`ANSWER_HOOKS`], then `comment_edit_redirect`, which the `comment` builder fires after a save.
+const EDIT_HOOKS: &[&str] = &[
+    "wp_admin_comment_answer_builders",
+    "current_screen",
+    "comment_author_link_rel",
+    "get_avatar_comment_types",
+    "get_comment_author_link",
+    "comment_excerpt",
+    "comment_status_links",
+    "views_dashboard",
+    "comment_row_actions",
+    "get_avatar",
+    "comments_list_table_query_args",
+    "comment_edit_redirect",
+];
 
 /// One route: its name (the operation's), its pattern, its methods, its kind, its path parameters, the hooks it
 /// fires.
@@ -69,7 +98,7 @@ fn routes() -> [Route; 5] {
             ],
             kind: Kind::Command,
             path_params: &["id"],
-            hooks: &[ANSWER, "comment_edit_redirect"],
+            hooks: EDIT_HOOKS,
             title: "Delete or edit a comment",
             description: "Deletes a comment (DELETE) or saves Quick Edit's or the Edit Comment page's fields (POST, \
                           PUT, PATCH), and answers for the request's screen.",
@@ -80,7 +109,7 @@ fn routes() -> [Route; 5] {
             methods: vec![RestMethod::Post],
             kind: Kind::Command,
             path_params: &["id"],
-            hooks: &[ANSWER],
+            hooks: ANSWER_HOOKS,
             title: "Moderate a comment",
             description: "Approves, unapproves, spams, unspams, trashes or restores a comment and answers for the \
                           request's screen.",
@@ -91,7 +120,7 @@ fn routes() -> [Route; 5] {
             methods: vec![RestMethod::Post],
             kind: Kind::Command,
             path_params: &["id"],
-            hooks: &[ANSWER],
+            hooks: ANSWER_HOOKS,
             title: "Reply to a comment",
             description: "Replies to a comment, approving it first when it awaits moderation, and answers for the \
                           request's screen.",

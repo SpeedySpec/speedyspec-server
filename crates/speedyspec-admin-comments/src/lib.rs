@@ -9,6 +9,10 @@
 //! - [`permissions`] holds the controller's checks (`get_comment`, `check_moderation`, `check_edit`, `check_list`,
 //!   `check_screen_post`) and `wp_admin_can_moderate_comment()`.
 //! - [`answer`] is the answer dispatch, `wp_admin_comment_answer()`, over the four core builders and the plugins'.
+//! - [`builders`] holds the four core builders: `dashboard` (`wp_admin_comment_moderation_answer()`),
+//!   `edit-comments` (`wp_admin_comments_list_answer()`), `comment` (`_wp_admin_comment_edit_answer()`) and
+//!   `comment-moderate` (`_wp_admin_comment_moderate_answer()`).
+//! - [`redirect`] is where the classic `*comment` handlers redirect, `wp_admin_comment_action_redirect()`.
 //!
 //! The Dashboard's comment row, views and glance, which 7D's widgets share, live in
 //! `speedyspec_admin_content::comments` (Ruling C9).
@@ -19,8 +23,10 @@
 
 pub mod answer;
 pub mod args;
+pub mod builders;
 mod operations;
 pub mod permissions;
+pub mod redirect;
 
 pub use operations::{comments_operations, comments_registrar};
 
