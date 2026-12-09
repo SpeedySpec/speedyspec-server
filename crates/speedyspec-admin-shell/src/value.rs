@@ -15,7 +15,7 @@ pub fn php_int(value: &Value) -> i64 {
 }
 
 /// `(int) $value`, for a value read from the options.
-pub(crate) fn hook_int(value: &HookValue) -> i64 {
+pub fn hook_int(value: &HookValue) -> i64 {
     match &*value.read() {
         HookValue::Bool(b) => i64::from(*b),
         HookValue::Int(i) => *i,
@@ -91,7 +91,7 @@ pub fn truthy(value: &Value) -> bool {
 }
 
 /// PHP's truthiness of a value read from the options.
-pub(crate) fn hook_truthy(value: &HookValue) -> bool {
+pub fn hook_truthy(value: &HookValue) -> bool {
     match &*value.read() {
         HookValue::Null => false,
         HookValue::Bool(b) => *b,

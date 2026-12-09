@@ -17,7 +17,7 @@ use speedyspec_rest_contracts::RestMethod;
 
 use crate::args::{CommentRoute, parse};
 use crate::item::ItemRoute;
-use crate::permissions::{check_edit, check_list, get_comment};
+use crate::permissions::{check_list, get_comment};
 use crate::status::UpdateStatus;
 use crate::{COMMENTS_BULK, COMMENTS_ITEM, COMMENTS_LIST, COMMENTS_REPLY, COMMENTS_STATUS};
 
@@ -266,15 +266,14 @@ pub(crate) fn pending(
     }
     match route {
         CommentRoute::List | CommentRoute::Bulk => check_list(p, call)?,
-        CommentRoute::Edit => {
-            check_edit(p, call)?;
-        }
         CommentRoute::Reply => {
             // `create_reply_permissions_check()`'s `wp_admin_can_reply_to_comment()` lands with its route.
             get_comment(p, call)?;
         }
-        // Their own handlers (`crate::status`, `crate::delete`).
-        CommentRoute::Status | CommentRoute::Delete => return Err(internal(p)),
+        // Their own handlers (`crate::status`, `crate::delete`, `crate::edit`).
+        CommentRoute::Status | CommentRoute::Delete | CommentRoute::Edit => {
+            return Err(internal(p));
+        }
     }
     Err(unavailable("comments"))
 }

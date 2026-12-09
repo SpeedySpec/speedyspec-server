@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use speedyspec_php_serialize::PhpValue;
+use speedyspec_php_serialize::semantics::{get, to_php_int};
 use speedyspec_wp_comments_contracts::{
     Comment, CommentCounts, CommentError, CommentStatus, CommentTemplates, CommentWriteError,
     CommentWrites, Comments, SetStatus,
@@ -46,6 +47,8 @@ pub struct FakeComments {
     pub count_answer: Cell<u64>,
     /// Every `ids_to_empty` call: the status and the time.
     pub to_empty: RefCell<Vec<(String, String)>>,
+    /// Every `ids` query.
+    pub id_queries: RefCell<Vec<PhpValue>>,
     pub fail: Cell<bool>,
 }
 
@@ -88,9 +91,28 @@ impl Comments for FakeComments {
         self.failing()?;
         Ok(self.counts.borrow().clone())
     }
-    fn ids(&self, _: PhpValue) -> Result<Vec<u64>, CommentError> {
+    /// The ids of the comments whose parent is in the query's `parent__in`, when it has one; else every id.
+    fn ids(&self, query: PhpValue) -> Result<Vec<u64>, CommentError> {
         self.failing()?;
-        Ok(self.comments.borrow().keys().copied().collect())
+        let parents: Option<Vec<i64>> = match &query {
+            PhpValue::Array(items) => get(items, "parent__in").map(|parents| match parents {
+                PhpValue::Array(ids) => ids.iter().map(|(_, id)| to_php_int(id)).collect(),
+                other => vec![to_php_int(other)],
+            }),
+            _ => None,
+        };
+        self.id_queries.borrow_mut().push(query);
+        Ok(self
+            .comments
+            .borrow()
+            .values()
+            .filter(|c| {
+                parents
+                    .as_ref()
+                    .is_none_or(|parents| parents.contains(&(c.parent as i64)))
+            })
+            .map(|c| c.id)
+            .collect())
     }
     fn count(&self, query: PhpValue) -> Result<u64, CommentError> {
         self.failing()?;
@@ -129,6 +151,7 @@ pub enum CommentWriteCall {
 /// write to the status the comment already has updates no row, so it answers `false` and changes nothing, the meta
 /// included (`wp_set_comment_status()`'s `$wpdb->update` of no row). While `refuse` is set every write, recorded
 /// first, answers its error; while `falsy` is set the status writes and delete answer `false` and change nothing.
+/// `update` answers 1, or 0 while `unchanged` is set; it changes no comment.
 #[derive(Default)]
 pub struct FakeCommentWrites {
     pub calls: RefCell<Vec<CommentWriteCall>>,
@@ -140,6 +163,8 @@ pub struct FakeCommentWrites {
     pub falsy: Cell<bool>,
     /// The error every write answers.
     pub refuse: RefCell<Option<CommentWriteError>>,
+    /// `wp_update_comment()` updated no row: `update` answers 0.
+    pub unchanged: Cell<bool>,
     /// `_wp_trash_meta_status` by comment: the status a trash or spam replaced, which untrash and unspam restore.
     pub trash_meta: RefCell<BTreeMap<u64, String>>,
 }
@@ -284,7 +309,7 @@ impl CommentWrites for FakeCommentWrites {
     }
     fn update(&self, data: PhpValue) -> Result<u8, CommentWriteError> {
         self.write(CommentWriteCall::Update(data))?;
-        Ok(1)
+        Ok(if self.unchanged.get() { 0 } else { 1 })
     }
     fn insert_new(&self, data: PhpValue) -> Result<u64, CommentWriteError> {
         self.write(CommentWriteCall::InsertNew(data))?;

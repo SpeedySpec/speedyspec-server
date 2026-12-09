@@ -56,7 +56,25 @@ fn answer_specs() -> Vec<ArgSpec> {
     ]
 }
 
-/// `get_edit_args()`. `date`'s parts (`aa`, `mm`, `jj`, `hh`, `mn`, `ss`, `hidden`) are read by the edit itself.
+/// `get_edit_args()`'s `date`: the parts `aa`, `mm`, `jj`, `hh`, `mn` and `ss`, each a string or an integer, and
+/// `hidden`, an object of the parts but `ss`; no other property.
+fn date_type() -> ArgType {
+    let part = || ArgType::Types(vec![ArgType::String, ArgType::Integer]);
+    let parts = |names: &[&str]| -> Vec<(String, ArgType)> {
+        names
+            .iter()
+            .map(|name| ((*name).to_owned(), part()))
+            .collect()
+    };
+    let mut date = parts(&["aa", "mm", "jj", "hh", "mn", "ss"]);
+    date.push((
+        "hidden".to_owned(),
+        ArgType::Shape(parts(&["aa", "mm", "jj", "hh", "mn"])),
+    ));
+    ArgType::Shape(date)
+}
+
+/// `get_edit_args()`.
 fn edit_specs() -> Vec<ArgSpec> {
     vec![
         ArgSpec::new("author", ArgType::String).required(),
@@ -64,7 +82,7 @@ fn edit_specs() -> Vec<ArgSpec> {
         ArgSpec::new("url", ArgType::String).required(),
         ArgSpec::new("content", ArgType::String).required(),
         ArgSpec::new("status", ArgType::String).one_of(&["1", "0", "spam"]),
-        ArgSpec::new("date", ArgType::Object),
+        ArgSpec::new("date", date_type()),
         ArgSpec::new("parent", ArgType::Integer).minimum(0),
     ]
 }

@@ -105,7 +105,7 @@ pub(crate) fn leading_int(s: &str) -> i64 {
 
 /// `is_numeric( $s )` for a string: optional leading and trailing whitespace, a sign, digits with an optional
 /// fraction, an optional exponent.
-pub(crate) fn numeric_string(s: &str) -> Option<f64> {
+pub fn numeric_string(s: &str) -> Option<f64> {
     let ws = [' ', '\t', '\n', '\r', '\x0b', '\x0c'];
     let t = s.trim_start_matches(ws).trim_end_matches(ws);
     let body = t.strip_prefix(['+', '-']).unwrap_or(t);

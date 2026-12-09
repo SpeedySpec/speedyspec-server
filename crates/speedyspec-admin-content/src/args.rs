@@ -39,6 +39,9 @@ pub enum ArgType {
     /// A list of types (`array( 'string', 'integer' )`): the first the value is, as `rest_get_best_type_for_value()`
     /// picks it.
     Types(Vec<ArgType>),
+    /// An object with `properties`, each of its own type, and `'additionalProperties' => false`: a property outside
+    /// them is refused (`rest_additional_properties_forbidden`).
+    Shape(Vec<(String, ArgType)>),
 }
 
 impl ArgType {
@@ -51,7 +54,7 @@ impl ArgType {
             ArgType::Number => "number".into(),
             ArgType::Boolean => "boolean".into(),
             ArgType::Null => "null".into(),
-            ArgType::Object => "object".into(),
+            ArgType::Object | ArgType::Shape(_) => "object".into(),
             ArgType::Array(_) => "array".into(),
             ArgType::Types(types) => types
                 .iter()
@@ -70,7 +73,7 @@ impl ArgType {
             ArgType::Number => numeric(value).is_some(),
             ArgType::Boolean => is_boolean(value),
             ArgType::Null => matches!(value, Value::Null),
-            ArgType::Object => is_object(value),
+            ArgType::Object | ArgType::Shape(_) => is_object(value),
             ArgType::Array(_) => is_array(value),
         }
     }
@@ -387,6 +390,31 @@ fn validate_type(
             }
             Ok(())
         }
+        ArgType::Shape(properties) => {
+            if !is_object(value) {
+                return Err(invalid_type(ports, param, "object"));
+            }
+            // rest_validate_object_value_from_schema(): each property by its own schema, in the value's order.
+            for (property, item) in object_entries(value) {
+                match properties.iter().find(|(name, _)| *name == property) {
+                    Some((_, kind)) => {
+                        validate_type(ports, &item, kind, None, &format!("{param}[{property}]"))?
+                    }
+                    None => {
+                        return Err(Box::new(InvalidParam {
+                            name: param.to_owned(),
+                            code: "rest_additional_properties_forbidden".to_owned(),
+                            message: ports
+                                .helpers
+                                .translate("%1$s is not a valid property of Object.")
+                                .replacen("%1$s", &property, 1),
+                            data: Value::Null,
+                        }));
+                    }
+                }
+            }
+            Ok(())
+        }
         ArgType::Array(items) => {
             if !is_array(value) {
                 return Err(invalid_type(ports, param, "array"));
@@ -428,6 +456,17 @@ fn sanitize(value: &Value, kind: &ArgType) -> Value {
             Value::List(_) | Value::Map(_) => value.clone(),
             _ => Value::Map(IndexMap::new()),
         },
+        ArgType::Shape(properties) => Value::Map(
+            object_entries(value)
+                .into_iter()
+                .filter_map(|(property, item)| {
+                    properties
+                        .iter()
+                        .find(|(name, _)| *name == property)
+                        .map(|(_, kind)| (property, sanitize(&item, kind)))
+                })
+                .collect(),
+        ),
         ArgType::Array(items) => {
             let values = array_items(value);
             Value::List(match items {
@@ -553,6 +592,20 @@ fn sanitize_boolean(value: &Value) -> bool {
 fn is_object(value: &Value) -> bool {
     matches!(value, Value::List(_) | Value::Map(_))
         || matches!(value, Value::String(s) if s.is_empty())
+}
+
+/// `rest_sanitize_object( $value )`'s entries: an array's, by key (a list's by index); none for `''` or anything
+/// else.
+fn object_entries(value: &Value) -> Vec<(String, Value)> {
+    match value {
+        Value::Map(map) => map.iter().map(|(k, v)| (k.clone(), v.clone())).collect(),
+        Value::List(items) => items
+            .iter()
+            .enumerate()
+            .map(|(i, v)| (i.to_string(), v.clone()))
+            .collect(),
+        _ => Vec::new(),
+    }
 }
 
 /// `rest_is_array()`: a list, a map whose keys are all integers, or a scalar read as `wp_parse_list()` reads it.

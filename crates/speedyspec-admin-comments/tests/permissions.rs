@@ -329,16 +329,6 @@ fn routes_501_after_permission_until_their_task() {
             Value::map([("action", s("approve"))]),
         ),
         (
-            COMMENTS_ITEM,
-            RestMethod::Post,
-            Value::map([
-                ("author", s("A")),
-                ("email", s("a@example.test")),
-                ("url", s("")),
-                ("content", s("C")),
-            ]),
-        ),
-        (
             COMMENTS_REPLY,
             RestMethod::Post,
             Value::map([("content", s("Hi"))]),

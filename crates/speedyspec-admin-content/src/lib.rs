@@ -38,7 +38,7 @@ pub use args::{ArgRefusal, ArgSpec, ArgType, ArgValidator, Args, parse_args};
 pub use form::{FormShapeError, FormValue, FormValues, form_values};
 pub use operations::{ContentOperation, operation, route_name};
 pub use permissions::check_upload_files;
-pub use php::{addslashes as wp_slash, php_string, returned};
+pub use php::{addslashes as wp_slash, numeric_string, php_string, returned};
 pub use ports::{
     ContentHelpers, ContentPorts, ContentPortsFactory, HookArg, PostTypeInfo, TextRedirects,
     UploadedFile,
