@@ -502,6 +502,8 @@ fn create_message_helper_failure_is_not_a_route_error() {
     let reply = create(&world, body("Fresh")).unwrap();
     assert_eq!(reply.status, 200);
     assert_eq!(reply.body.get("id"), Some(&Value::Int(101)));
+    // The capture answered its default, null: no notice.
+    assert_eq!(reply.body.get("notice"), Some(&Value::Null));
     assert!(
         world.helpers.failure.borrow().is_none(),
         "the message's capture keeps its failure"

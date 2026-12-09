@@ -5,7 +5,7 @@
 
 use indexmap::IndexMap;
 use speedyspec_admin::text::WRITE_FAILED_MESSAGE;
-use speedyspec_admin_content::errors::{require, text_error};
+use speedyspec_admin_content::errors::{internal, require, text_error};
 use speedyspec_admin_content::{ContentPorts, ContentPortsFactory, wp_slash};
 use speedyspec_admin_contracts::{AdminCall, AdminError, AdminReply, PlainRouteHandler};
 use speedyspec_admin_shell::errors::error;
@@ -108,8 +108,10 @@ impl PlainRouteHandler for CreateTerm {
         })
         .map_err(|refused| create_error(&p, refused))?;
         let Some(added) = added else {
-            // The bracket answered without running the write: as the reference's result that is not a term.
-            return Err(create_error(&p, error("", String::new(), 400)));
+            // Unreachable with a real `WriteScope`, which always runs the write: a bracket that answered without
+            // running it is a port's failure (500). R7B-7: the reference's `'error'` fallback for a result that is
+            // neither a term nor a `WP_Error` is not ported, as the typed contract cannot produce one.
+            return Err(internal(&p));
         };
 
         answer(

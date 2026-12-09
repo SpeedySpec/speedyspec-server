@@ -76,12 +76,15 @@ fn entry<'a>(array: &'a Value, key: &str) -> Option<&'a Value> {
 }
 
 /// `wp_admin_term_message( $taxonomy, $index )`, isolated as `_wp_admin_capture_value()` runs it: the taxonomy's own
-/// message, or the `_item` one when the taxonomy has no messages of its own; `None` when there is none or the
-/// filter failed. The `(array)` cast of what the filter gives: anything but an array has no messages.
+/// message, or the `_item` one when the taxonomy has no messages of its own; `None` when there is none, or the
+/// filter or a helper inside the capture failed. The `(array)` cast of what the filter gives: anything but an array has no messages.
 pub fn term_message(p: &ContentPorts, taxonomy: &str, index: u8) -> Option<String> {
     let messages = updated_messages(p);
-    // A helper that failed inside the capture is the capture's: it gave its default, it does not fail the route.
-    let _inside_the_capture = p.helpers.take_failure();
+    // A helper that failed inside the capture (a `__()` that died) is the capture's: it answers its default, `null`,
+    // and does not fail the route.
+    if p.helpers.take_failure().is_some() {
+        return None;
+    }
     let messages = messages?;
     let index = index.to_string();
     let own = entry(&messages, taxonomy);
