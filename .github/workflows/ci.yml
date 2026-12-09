@@ -67,6 +67,7 @@ jobs:
           --exclude speedyspec-pcre2-link-test --exclude speedyspec-ffmpeg-sys
           --exclude speedyspec-wp-media-ffmpeg --exclude speedyspec-wp-media-isolate --exclude speedyspec-wp-media-corpus
           --exclude speedyspec-wp-media-php --exclude speedyspec-wp-settings-php
+          --exclude speedyspec-admin-live-e2e
       - run: test -z "$(cargo tree -i aws-lc-sys --target all 2>/dev/null)"
 
   # The static PHP (scripts/build-php.sh) and everything that embeds it, with PHP apps on.
@@ -191,7 +192,7 @@ jobs:
         run: scripts/linux-php.sh scripts/build-php.sh
       - name: Test with MySQL
         run: |
-          scripts/linux-php.sh cargo test -p speedyspec-php-runtime --test database --test cron_run_once --test worker --test admin_journal --test migrations
+          scripts/linux-php.sh cargo test -p speedyspec-php-runtime --test database --test cron_run_once --test worker --test read_only_db --test front_members --test admin_journal --test migrations
           scripts/linux-php.sh cargo test -p speedyspec-wp-options-sql --test conditional_mysql
           scripts/linux-php.sh cargo test -p speedyspec-wp-meta-sql --test engines
           scripts/linux-php.sh cargo test -p speedyspec-wp-posts-sql --test engines

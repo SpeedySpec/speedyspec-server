@@ -1,6 +1,6 @@
-//! `wp_hash( $data, $scheme, $algo )` (pluggable.php L2730-L2746, WordPress 7.2-RC2), and `hash_hmac()` as a
-//! Strategy: Rust for `md5`, `sha1` and `sha256`, PHP's own through the
-//! [`HashHmac`](speedyspec_wp_users_contracts::HashHmac) port for the rest.
+//! `wp_hash( $data, $scheme, $algo )` (pluggable.php L2730-L2746, WordPress 7.2-RC2), and `hash_hmac()`: a Rust fast
+//! path for `md5`, `sha1` and `sha256`, with the [`HashHmac`](speedyspec_wp_users_contracts::HashHmac) port (PHP's
+//! own) for every other algorithm.
 
 use hmac::{EagerHash, Hmac, KeyInit, Mac};
 use speedyspec_php_serialize::PhpValue;

@@ -567,9 +567,9 @@ checksum = "37b2a672a2cb129a2e41c10b1224bb368f9f37a2b16b612598138befd7b37eb5"
 
 [[package]]
 name = "cc"
-version = "1.12.0"
+version = "1.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "95e45cf2980b2d467be49a9ed942c9179b701063a7ca3d037de7ee9bd67f8d66"
+checksum = "53b4e5299ae8fd0d9e848f3efafd5b4feed729b8c731df9d62375cb1efdc3f4e"
 dependencies = [
  "find-msvc-tools",
  "jobserver",
@@ -1350,7 +1350,31 @@ dependencies = [
  "cc",
  "cfg-if",
  "ext-php-rs-build",
- "ext-php-rs-derive",
+ "ext-php-rs-derive 0.12.5",
+ "ext-php-rs-introspection",
+ "inventory",
+ "native-tls",
+ "once_cell",
+ "parking_lot 0.13.0",
+ "skeptic",
+ "thiserror 2.0.21",
+ "ureq",
+ "zip",
+]
+
+[[package]]
+name = "ext-php-rs"
+version = "0.17.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "05c899bc948194e65460f6cd14d6e33d13d1b0a27fe364b66f21aa606f0957b7"
+dependencies = [
+ "anyhow",
+ "bindgen",
+ "bitflags",
+ "cc",
+ "cfg-if",
+ "ext-php-rs-build",
+ "ext-php-rs-derive 0.13.0",
  "ext-php-rs-introspection",
  "inventory",
  "native-tls",
@@ -1376,6 +1400,20 @@ name = "ext-php-rs-derive"
 version = "0.12.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a28870f7a35eada8b2571d2db76dda8d8ab786c9d645282cb8a8a6c9d9fd4855"
+dependencies = [
+ "convert_case",
+ "darling",
+ "itertools 0.15.0",
+ "proc-macro2",
+ "quote",
+ "syn 3.0.10",
+]
+
+[[package]]
+name = "ext-php-rs-derive"
+version = "0.13.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "538a8f7328e06cce93908fc9741f8bd4165cb8b5cc3aa4f85d3cb553a83fcf16"
 dependencies = [
  "convert_case",
  "darling",
@@ -1448,9 +1486,9 @@ dependencies = [
 
 [[package]]
 name = "find-msvc-tools"
-version = "0.1.16"
+version = "0.1.17"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3e44f110d1777dc6559a51e7d45083945ded4f1bf3305494350f693b6d20b9c8"
+checksum = "f35b0b9b788e7109a8eb0607f5c8a13495edee3ef8e246f60f0664a7cd25b277"
 
 [[package]]
 name = "flate2"
@@ -2442,9 +2480,9 @@ dependencies = [
 
 [[package]]
 name = "kube"
-version = "5.2.0"
+version = "5.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f95e1a9107878bef32cfbe2e5e084584db832c9616df9981adc4673f9fb1c853"
+checksum = "80838aff27ae31537a5f7ace71cb4e1e775b204e47ecedda689430cf71064a7e"
 dependencies = [
  "k8s-openapi",
  "kube-client",
@@ -2453,9 +2491,9 @@ dependencies = [
 
 [[package]]
 name = "kube-client"
-version = "5.2.0"
+version = "5.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "703ee17477c86501627e83492895c06ab6fc2c55a319bb2fbc582ccae739ba67"
+checksum = "ea04e294f96ee1e769da75b406c09876fa8d1308b92783ec41de0f0ad0bff3b5"
 dependencies = [
  "base64 0.23.1",
  "bytes",
@@ -2490,15 +2528,16 @@ dependencies = [
 
 [[package]]
 name = "kube-core"
-version = "5.2.0"
+version = "5.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b5e9a9aa533b2f4106ac1ac45e168bb452325eb9e918d57335444f60bef34ffc"
+checksum = "219eef5af57a0a471a9d9ceb284210ecf6ad22136f65c6c856d28aeff8b57b84"
 dependencies = [
  "derive_more",
  "form_urlencoded",
  "http",
  "jiff",
  "k8s-openapi",
+ "percent-encoding",
  "serde",
  "serde-value",
  "serde_json",
@@ -4996,11 +5035,12 @@ name = "speedyspec-admin-members"
 version = "0.2.0"
 dependencies = [
  "base64 0.22.1",
- "getrandom 0.3.4",
+ "getrandom 0.4.3",
  "serde_json",
  "speedyspec-admin",
  "speedyspec-admin-contracts",
  "speedyspec-admin-members-contracts",
+ "speedyspec-front-wire",
  "speedyspec-jws",
  "speedyspec-operation-contracts",
  "speedyspec-php-serialize",
@@ -5008,6 +5048,7 @@ dependencies = [
  "speedyspec-secrets-contracts",
  "speedyspec-wp-sites-contracts",
  "speedyspec-wp-users-contracts",
+ "zeroize",
 ]
 
 [[package]]
@@ -5055,7 +5096,8 @@ dependencies = [
 name = "speedyspec-admin-php"
 version = "0.5.0"
 dependencies = [
- "ext-php-rs",
+ "ext-php-rs 0.16.5",
+ "getrandom 0.4.3",
  "indexmap",
  "regex",
  "serde_json",
@@ -5076,13 +5118,19 @@ dependencies = [
  "speedyspec-data",
  "speedyspec-data-query",
  "speedyspec-data-sqlite",
+ "speedyspec-front-wire",
  "speedyspec-hooks",
  "speedyspec-hooks-memory",
+ "speedyspec-http",
+ "speedyspec-http-message",
+ "speedyspec-jws",
  "speedyspec-live-contracts",
  "speedyspec-operation-contracts",
  "speedyspec-php",
+ "speedyspec-php-front",
  "speedyspec-php-serialize",
  "speedyspec-php-stubs",
+ "speedyspec-rest",
  "speedyspec-rest-contracts",
  "speedyspec-runtime-contract",
  "speedyspec-secrets",
@@ -5119,6 +5167,7 @@ dependencies = [
  "speedyspec-wp-updates-contracts",
  "speedyspec-wp-upgrader-contracts",
  "speedyspec-wp-users-contracts",
+ "zeroize",
 ]
 
 [[package]]
@@ -5148,6 +5197,7 @@ dependencies = [
  "speedyspec-admin",
  "speedyspec-admin-contracts",
  "speedyspec-admin-journal-contracts",
+ "speedyspec-admin-members",
  "speedyspec-container",
  "speedyspec-http",
  "speedyspec-http-message",
@@ -5606,6 +5656,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "speedyspec-front-wire"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "speedyspec-admin-members-contracts",
+]
+
+[[package]]
 name = "speedyspec-hooks"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5659,6 +5718,7 @@ version = "0.2.0"
 dependencies = [
  "base64 0.22.1",
  "hmac 0.13.0",
+ "ring",
  "serde",
  "serde_json",
  "sha2 0.11.3",
@@ -5749,7 +5809,7 @@ version = "0.8.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f86ed7d1140bbee2dc76af96f4f75815145456c569e95acc7927c98c0bc40314"
 dependencies = [
- "ext-php-rs",
+ "ext-php-rs 0.16.5",
  "speedyspec-hooks",
 ]
 
@@ -5763,6 +5823,28 @@ dependencies = [
  "speedyspec-hooks",
  "speedyspec-php",
  "speedyspec-php-port-macros",
+]
+
+[[package]]
+name = "speedyspec-php-front"
+version = "0.1.0"
+dependencies = [
+ "bytes",
+ "criterion",
+ "futures-util",
+ "getrandom 0.4.3",
+ "libc",
+ "serde",
+ "serde_json",
+ "speedyspec-admin-members-contracts",
+ "speedyspec-fastcgi",
+ "speedyspec-front-wire",
+ "speedyspec-jws",
+ "speedyspec-runtime-contract",
+ "speedyspec-secrets-contracts",
+ "tempfile",
+ "tokio",
+ "zeroize",
 ]
 
 [[package]]
@@ -5786,6 +5868,7 @@ dependencies = [
  "criterion",
  "futures-util",
  "libc",
+ "mysql",
  "semver",
  "serde",
  "serde_json",
@@ -5796,6 +5879,7 @@ dependencies = [
  "speedyspec-admin-journal",
  "speedyspec-admin-journal-contracts",
  "speedyspec-admin-journal-sql",
+ "speedyspec-admin-members",
  "speedyspec-admin-members-contracts",
  "speedyspec-admin-parity",
  "speedyspec-admin-php",
@@ -5815,14 +5899,17 @@ dependencies = [
  "speedyspec-data-query",
  "speedyspec-fastcgi",
  "speedyspec-ffmpeg-sys",
+ "speedyspec-front-wire",
  "speedyspec-hooks",
  "speedyspec-hooks-memory",
+ "speedyspec-jws",
  "speedyspec-live-contracts",
  "speedyspec-operation-contracts",
  "speedyspec-operation-dispatch",
  "speedyspec-operation-php",
  "speedyspec-php",
  "speedyspec-php-ext",
+ "speedyspec-php-front",
  "speedyspec-rest",
  "speedyspec-rest-contracts",
  "speedyspec-rest-php",
@@ -6090,7 +6177,7 @@ dependencies = [
 name = "speedyspec-secrets-php"
 version = "0.3.0"
 dependencies = [
- "ext-php-rs",
+ "ext-php-rs 0.17.0",
  "speedyspec-container",
  "speedyspec-container-php",
  "speedyspec-hooks",
@@ -6396,7 +6483,7 @@ name = "speedyspec-wp-auth-jwt"
 version = "0.2.0"
 dependencies = [
  "base64 0.22.1",
- "getrandom 0.3.4",
+ "getrandom 0.4.3",
  "hmac 0.13.0",
  "serde_json",
  "sha2 0.11.3",
@@ -7783,9 +7870,9 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-wp-text-diff"
-version = "0.3.0"
+version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "dc19c6573cb56bc3e74f90df1674799a652d80e0d9cab7eae03ece5ea8dcdeda"
+checksum = "f112773f3683c5514e2f85ecdf4afb3d9fa1726ea2664c04fd58c241385872d7"
 dependencies = [
  "foldhash",
  "hashbrown 0.17.2",
@@ -8008,7 +8095,7 @@ name = "speedyspec-wp-users"
 version = "0.5.0"
 dependencies = [
  "base64 0.22.1",
- "getrandom 0.3.4",
+ "getrandom 0.4.3",
  "hmac 0.13.0",
  "md-5",
  "serde_json",

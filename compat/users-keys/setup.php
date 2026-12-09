@@ -30,8 +30,8 @@ declare(strict_types=1);
  *
  *  The step helper, `compat_users_keys()`, runs `wp_salt`, `wp_hash`, `wp_nonce_tick`, `wp_create_nonce`,
  *  `wp_verify_nonce`, `check_admin_referer` or `check_ajax_referer` and reports its answer (or what it threw, or the
- *  `wp_die()` it stopped with), the key options after it, and every watched hook, notice and PHP error in order, with
- *  their arguments.
+ *  `wp_die()` it stopped with), the key options after it, every watched hook, notice and PHP error in order, with
+ *  their arguments, and, apart, the key options' site-option hooks and their priming (`option_hooks`).
  */
 
 
@@ -453,6 +453,9 @@ const SPEEDYSPEC_COMPAT_KEYS_TOKEN = 'CompatSessionToken0123456789abcdefghijklmn
 /** @var list<array<string, mixed>> The hooks, notices and PHP errors raised since the last report. */
 $GLOBALS['speedyspec_compat_keys_log'] = [];
 
+/** @var list<array<string, mixed>> The key and salt options' site-option hooks and priming since the last report. */
+$GLOBALS['speedyspec_compat_keys_option_log'] = [];
+
 /** @var list<string> The keys and salts WordPress generated in this request, learned from the `salt` filter. */
 $GLOBALS['speedyspec_compat_keys_generated'] = [];
 
@@ -639,6 +642,96 @@ function speedyspec_compat_keys_hooks(): array
 {
     return ['salt' => 2, 'nonce_life' => 2, 'nonce_user_logged_out' => 2, 'wp_verify_nonce_failed' => 4,
         'check_admin_referer' => 2, 'check_ajax_referer' => 2, 'random_password' => 4, 'gettext' => 3];
+}
+
+/**
+ * The option names WordPress keeps keys and salts in: `{scheme}_{type}` for the four schemes, and `secret_key`.
+ *
+ * @return list<string>
+ */
+function speedyspec_compat_keys_option_names(): array
+{
+    $names = [];
+    foreach (['auth', 'secure_auth', 'logged_in', 'nonce'] as $scheme)
+    {
+        foreach (['key', 'salt'] as $type)
+        {
+            $names[] = "{$scheme}_{$type}";
+        }
+    }
+    $names[] = 'secret_key';
+    return $names;
+}
+
+/**
+ * The site-option hooks a step watches for the key and salt options (`option_hooks`), with how many arguments each
+ *  passes: `get_site_option()`'s `pre_site_option_{name}`, `pre_site_option`, `default_site_option_{name}` and
+ *  `site_option_{name}`; `update_site_option()`'s `pre_update_site_option_{name}`, `update_site_option_{name}` and
+ *  `update_site_option`; and, for a row it adds, `pre_add_site_option_{name}`, `add_site_option_{name}` and
+ *  `add_site_option`. The generic hooks are recorded only for the key and salt options.
+ *
+ * @return array<string, int>
+ */
+function speedyspec_compat_keys_option_hooks(): array
+{
+    $hooks = ['pre_site_option' => 4, 'update_site_option' => 4, 'add_site_option' => 3];
+    foreach (speedyspec_compat_keys_option_names() as $name)
+    {
+        $hooks["pre_site_option_{$name}"] = 4;
+        $hooks["default_site_option_{$name}"] = 3;
+        $hooks["site_option_{$name}"] = 3;
+        $hooks["pre_update_site_option_{$name}"] = 4;
+        $hooks["update_site_option_{$name}"] = 4;
+        $hooks["pre_add_site_option_{$name}"] = 3;
+        $hooks["add_site_option_{$name}"] = 3;
+    }
+    return $hooks;
+}
+
+/**
+ * Records a site-option hook of a key or salt option, by name and arguments, and hands the value on (at the lowest
+ *  priority). The values are normalised with the rest of the step's report, so a key is `{generated}` or
+ *  `{imported}`, never itself.
+ */
+function speedyspec_compat_keys_option_seen(...$args)
+{
+    $hook = current_filter();
+    // The generic hooks pass the option's name first (`add_site_option`, `update_site_option`) or second
+    // (`pre_site_option`).
+    $name = match ($hook)
+    {
+        'pre_site_option' => $args[1] ?? null,
+        'update_site_option', 'add_site_option' => $args[0] ?? null,
+        default => null,
+    };
+    if (in_array($hook, ['pre_site_option', 'update_site_option', 'add_site_option'], true)
+        && !in_array($name, speedyspec_compat_keys_option_names(), true))
+    {
+        return $args[0] ?? null;
+    }
+    $GLOBALS['speedyspec_compat_keys_option_log'][] = ['hook' => $hook, 'args' => speedyspec_compat_keys_plain($args)];
+    return $args[0] ?? null;
+}
+
+/**
+ * Records `wp_prime_site_option_caches()` priming key or salt options, which no hook announces: its one statement
+ *  (`wp_prime_option_caches()`'s on a single site, `wp_prime_network_option_caches()`'s on multisite), seen through
+ *  `wpdb`'s `query` filter, as `{"prime": [names]}`. The statement is handed on unchanged.
+ */
+function speedyspec_compat_keys_prime_seen($query)
+{
+    if (is_string($query)
+        && preg_match('/^\s*SELECT\s+(?:option_name,\s*option_value|meta_key,\s*meta_value)\s+FROM\s+\S+\s+WHERE\s+(?:option_name|meta_key)\s+IN\s*\(([^)]*)\)/i', $query, $match))
+    {
+        preg_match_all("/'([^']*)'/", $match[1], $names);
+        $primed = array_values(array_intersect($names[1], speedyspec_compat_keys_option_names()));
+        if ([] !== $primed)
+        {
+            sort($primed);
+            $GLOBALS['speedyspec_compat_keys_option_log'][] = ['prime' => $primed];
+        }
+    }
+    return $query;
 }
 
 /**
@@ -1159,7 +1252,9 @@ function compat_users_keys_begin(array $constants = [], array $options = []): ar
  *  - `options`: the `{scheme}_{type}` and `secret_key` rows the step changed, each `{"before", "after"}`;
  *  - `log`: every watched hook (`salt`, `nonce_life`, `nonce_user_logged_out`, `wp_verify_nonce_failed`,
  *    `check_admin_referer`, `check_ajax_referer`, `random_password`, `gettext`), `_doing_it_wrong()` notice and PHP
- *    error, with its arguments, in order.
+ *    error, with its arguments, in order;
+ *  - `option_hooks`: every site-option hook of the key and salt options (`speedyspec_compat_keys_option_hooks()`),
+ *    with its arguments, and `{"prime": [names]}` where `wp_prime_site_option_caches()` primed them, in order.
  *
  *  Ops: `wp_salt`, `wp_hash`, `wp_nonce_tick`, `wp_create_nonce`, `wp_verify_nonce`, `check_admin_referer` and
  *  `check_ajax_referer`, each with `$args` as its arguments (`{"make": ...}` is a nonce, see
@@ -1200,7 +1295,14 @@ function compat_users_keys(string $op, array $args = [], array $context = []): a
     {
         add_filter($hook, 'speedyspec_compat_keys_seen', PHP_INT_MIN, $accepted);
     }
+    $option_hooks = speedyspec_compat_keys_option_hooks();
+    foreach ($option_hooks as $hook => $accepted)
+    {
+        add_filter($hook, 'speedyspec_compat_keys_option_seen', PHP_INT_MIN, $accepted);
+    }
+    add_filter('query', 'speedyspec_compat_keys_prime_seen', PHP_INT_MIN);
     $GLOBALS['speedyspec_compat_keys_log'] = [];
+    $GLOBALS['speedyspec_compat_keys_option_log'] = [];
     $result = null;
     set_error_handler('speedyspec_compat_keys_php_error');
     try
@@ -1240,9 +1342,16 @@ function compat_users_keys(string $op, array $args = [], array $context = []): a
         {
             remove_filter($hook, 'speedyspec_compat_keys_seen', PHP_INT_MIN);
         }
+        foreach ($option_hooks as $hook => $accepted)
+        {
+            remove_filter($hook, 'speedyspec_compat_keys_option_seen', PHP_INT_MIN);
+        }
+        remove_filter('query', 'speedyspec_compat_keys_prime_seen', PHP_INT_MIN);
     }
     $log = $GLOBALS['speedyspec_compat_keys_log'];
     $GLOBALS['speedyspec_compat_keys_log'] = [];
+    $option_log = $GLOBALS['speedyspec_compat_keys_option_log'];
+    $GLOBALS['speedyspec_compat_keys_option_log'] = [];
     $report = [];
     if ('wp_salt' === $op)
     {
@@ -1282,6 +1391,7 @@ function compat_users_keys(string $op, array $args = [], array $context = []): a
         'generated' => $made,
         'options' => speedyspec_compat_keys_changed($rows, speedyspec_compat_keys_raw_rows()),
         'log' => $log,
+        'option_hooks' => $option_log,
     ]);
 }
 

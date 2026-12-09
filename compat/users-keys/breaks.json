@@ -1,6 +1,24 @@
 {
   "breaks": [
     {
+      "scenario": "keys_fixed",
+      "step": 17,
+      "field": "options",
+      "why": "Documented break: no option row is written for a generated key or salt (the port seals it as the secret speedyspec.salt.*), so the rows this step creates in RC2 ({generated}) are not created."
+    },
+    {
+      "scenario": "keys_fixed",
+      "step": 17,
+      "field": "option_hooks",
+      "why": "Documented break: RC2 reads each missing option with get_site_option() and, finding none, stores the key it generated with update_site_option(), which reads the option again and fires pre_update_site_option_*, pre_add_site_option_*, add_site_option_* and add_site_option. The port reads the option once (the one-time import check, with the same pre_site_option_*, pre_site_option, default_site_option_* and site_option_* calls) and seals the key as the secret speedyspec.salt.*: generation writes no row, so the second read and the write hooks never fire. On single site, get_site_option(), update_site_option() and add_site_option() go through get_option(), update_option() and add_option(), so RC2 also fires pre_option_{name}, pre_option, default_option_{name}, option_{name}, pre_update_option_{name}, pre_update_option, update_option, update_option_{name}, updated_option, add_option, add_option_{name} and added_option for these names; the port fires none of them once the secret exists, and the corpus doesn't record them. A plugin that filters these site-option hooks to inject or rotate keys sees no call once the secret exists."
+    },
+    {
+      "scenario": "keys_fixed",
+      "step": 21,
+      "field": "option_hooks",
+      "why": "Documented break: RC2's get_site_option( 'secret_key' ) fires pre_site_option_secret_key, pre_site_option, default_site_option_secret_key and site_option_secret_key; the port reads the sealed secret speedyspec.salt.secret_key, which an earlier step created, and never the option, so none of them fire. On single site, get_site_option(), update_site_option() and add_site_option() go through get_option(), update_option() and add_option(), so RC2 also fires pre_option_{name}, pre_option, default_option_{name}, option_{name}, pre_update_option_{name}, pre_update_option, update_option, update_option_{name}, updated_option, add_option, add_option_{name} and added_option for these names; the port fires none of them once the secret exists, and the corpus doesn't record them. A plugin that filters these site-option hooks to inject or rotate keys sees no call once the secret exists."
+    },
+    {
       "scenario": "keys_default_phrase",
       "step": 1,
       "field": "options",
@@ -9,8 +27,8 @@
     {
       "scenario": "keys_default_phrase",
       "step": 1,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
+      "field": "option_hooks",
+      "why": "Documented break: RC2 reads each missing option with get_site_option() and, finding none, stores the key it generated with update_site_option(), which reads the option again and fires pre_update_site_option_*, pre_add_site_option_*, add_site_option_* and add_site_option. The port reads the option once (the one-time import check, with the same pre_site_option_*, pre_site_option, default_site_option_* and site_option_* calls) and seals the key as the secret speedyspec.salt.*: generation writes no row, so the second read and the write hooks never fire; and RC2's wp_salt() primes the key and salt options with wp_prime_site_option_caches() (recorded as its one statement, {\"prime\": [...]}, since no hook announces it); the port never reads those options in bulk, so the statement never runs. On single site, get_site_option(), update_site_option() and add_site_option() go through get_option(), update_option() and add_option(), so RC2 also fires pre_option_{name}, pre_option, default_option_{name}, option_{name}, pre_update_option_{name}, pre_update_option, update_option, update_option_{name}, updated_option, add_option, add_option_{name} and added_option for these names; the port fires none of them once the secret exists, and the corpus doesn't record them. A plugin that filters these site-option hooks to inject or rotate keys sees no call once the secret exists."
     },
     {
       "scenario": "keys_default_phrase",
@@ -21,8 +39,14 @@
     {
       "scenario": "keys_default_phrase",
       "step": 17,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
+      "field": "option_hooks",
+      "why": "Documented break: RC2 reads each missing option with get_site_option() and, finding none, stores the key it generated with update_site_option(), which reads the option again and fires pre_update_site_option_*, pre_add_site_option_*, add_site_option_* and add_site_option. The port reads the option once (the one-time import check, with the same pre_site_option_*, pre_site_option, default_site_option_* and site_option_* calls) and seals the key as the secret speedyspec.salt.*: generation writes no row, so the second read and the write hooks never fire. On single site, get_site_option(), update_site_option() and add_site_option() go through get_option(), update_option() and add_option(), so RC2 also fires pre_option_{name}, pre_option, default_option_{name}, option_{name}, pre_update_option_{name}, pre_update_option, update_option, update_option_{name}, updated_option, add_option, add_option_{name} and added_option for these names; the port fires none of them once the secret exists, and the corpus doesn't record them. A plugin that filters these site-option hooks to inject or rotate keys sees no call once the secret exists."
+    },
+    {
+      "scenario": "keys_default_phrase",
+      "step": 21,
+      "field": "option_hooks",
+      "why": "Documented break: RC2's get_site_option( 'secret_key' ) fires pre_site_option_secret_key, pre_site_option, default_site_option_secret_key and site_option_secret_key; the port reads the sealed secret speedyspec.salt.secret_key, which an earlier step created, and never the option, so none of them fire. On single site, get_site_option(), update_site_option() and add_site_option() go through get_option(), update_option() and add_option(), so RC2 also fires pre_option_{name}, pre_option, default_option_{name}, option_{name}, pre_update_option_{name}, pre_update_option, update_option, update_option_{name}, updated_option, add_option, add_option_{name} and added_option for these names; the port fires none of them once the secret exists, and the corpus doesn't record them. A plugin that filters these site-option hooks to inject or rotate keys sees no call once the secret exists."
     },
     {
       "scenario": "keys_default_phrase_all",
@@ -33,8 +57,8 @@
     {
       "scenario": "keys_default_phrase_all",
       "step": 1,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
+      "field": "option_hooks",
+      "why": "Documented break: RC2 reads each missing option with get_site_option() and, finding none, stores the key it generated with update_site_option(), which reads the option again and fires pre_update_site_option_*, pre_add_site_option_*, add_site_option_* and add_site_option. The port reads the option once (the one-time import check, with the same pre_site_option_*, pre_site_option, default_site_option_* and site_option_* calls) and seals the key as the secret speedyspec.salt.*: generation writes no row, so the second read and the write hooks never fire; and RC2's wp_salt() primes the key and salt options with wp_prime_site_option_caches() (recorded as its one statement, {\"prime\": [...]}, since no hook announces it); the port never reads those options in bulk, so the statement never runs. On single site, get_site_option(), update_site_option() and add_site_option() go through get_option(), update_option() and add_option(), so RC2 also fires pre_option_{name}, pre_option, default_option_{name}, option_{name}, pre_update_option_{name}, pre_update_option, update_option, update_option_{name}, updated_option, add_option, add_option_{name} and added_option for these names; the port fires none of them once the secret exists, and the corpus doesn't record them. A plugin that filters these site-option hooks to inject or rotate keys sees no call once the secret exists."
     },
     {
       "scenario": "keys_default_phrase_all",
@@ -45,8 +69,8 @@
     {
       "scenario": "keys_default_phrase_all",
       "step": 5,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
+      "field": "option_hooks",
+      "why": "Documented break: RC2 reads each missing option with get_site_option() and, finding none, stores the key it generated with update_site_option(), which reads the option again and fires pre_update_site_option_*, pre_add_site_option_*, add_site_option_* and add_site_option. The port reads the option once (the one-time import check, with the same pre_site_option_*, pre_site_option, default_site_option_* and site_option_* calls) and seals the key as the secret speedyspec.salt.*: generation writes no row, so the second read and the write hooks never fire. On single site, get_site_option(), update_site_option() and add_site_option() go through get_option(), update_option() and add_option(), so RC2 also fires pre_option_{name}, pre_option, default_option_{name}, option_{name}, pre_update_option_{name}, pre_update_option, update_option, update_option_{name}, updated_option, add_option, add_option_{name} and added_option for these names; the port fires none of them once the secret exists, and the corpus doesn't record them. A plugin that filters these site-option hooks to inject or rotate keys sees no call once the secret exists."
     },
     {
       "scenario": "keys_default_phrase_all",
@@ -57,8 +81,8 @@
     {
       "scenario": "keys_default_phrase_all",
       "step": 9,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
+      "field": "option_hooks",
+      "why": "Documented break: RC2 reads each missing option with get_site_option() and, finding none, stores the key it generated with update_site_option(), which reads the option again and fires pre_update_site_option_*, pre_add_site_option_*, add_site_option_* and add_site_option. The port reads the option once (the one-time import check, with the same pre_site_option_*, pre_site_option, default_site_option_* and site_option_* calls) and seals the key as the secret speedyspec.salt.*: generation writes no row, so the second read and the write hooks never fire. On single site, get_site_option(), update_site_option() and add_site_option() go through get_option(), update_option() and add_option(), so RC2 also fires pre_option_{name}, pre_option, default_option_{name}, option_{name}, pre_update_option_{name}, pre_update_option, update_option, update_option_{name}, updated_option, add_option, add_option_{name} and added_option for these names; the port fires none of them once the secret exists, and the corpus doesn't record them. A plugin that filters these site-option hooks to inject or rotate keys sees no call once the secret exists."
     },
     {
       "scenario": "keys_default_phrase_all",
@@ -69,8 +93,8 @@
     {
       "scenario": "keys_default_phrase_all",
       "step": 13,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
+      "field": "option_hooks",
+      "why": "Documented break: RC2 reads each missing option with get_site_option() and, finding none, stores the key it generated with update_site_option(), which reads the option again and fires pre_update_site_option_*, pre_add_site_option_*, add_site_option_* and add_site_option. The port reads the option once (the one-time import check, with the same pre_site_option_*, pre_site_option, default_site_option_* and site_option_* calls) and seals the key as the secret speedyspec.salt.*: generation writes no row, so the second read and the write hooks never fire. On single site, get_site_option(), update_site_option() and add_site_option() go through get_option(), update_option() and add_option(), so RC2 also fires pre_option_{name}, pre_option, default_option_{name}, option_{name}, pre_update_option_{name}, pre_update_option, update_option, update_option_{name}, updated_option, add_option, add_option_{name} and added_option for these names; the port fires none of them once the secret exists, and the corpus doesn't record them. A plugin that filters these site-option hooks to inject or rotate keys sees no call once the secret exists."
     },
     {
       "scenario": "keys_default_phrase_all",
@@ -81,8 +105,14 @@
     {
       "scenario": "keys_default_phrase_all",
       "step": 17,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
+      "field": "option_hooks",
+      "why": "Documented break: RC2 reads each missing option with get_site_option() and, finding none, stores the key it generated with update_site_option(), which reads the option again and fires pre_update_site_option_*, pre_add_site_option_*, add_site_option_* and add_site_option. The port reads the option once (the one-time import check, with the same pre_site_option_*, pre_site_option, default_site_option_* and site_option_* calls) and seals the key as the secret speedyspec.salt.*: generation writes no row, so the second read and the write hooks never fire. On single site, get_site_option(), update_site_option() and add_site_option() go through get_option(), update_option() and add_option(), so RC2 also fires pre_option_{name}, pre_option, default_option_{name}, option_{name}, pre_update_option_{name}, pre_update_option, update_option, update_option_{name}, updated_option, add_option, add_option_{name} and added_option for these names; the port fires none of them once the secret exists, and the corpus doesn't record them. A plugin that filters these site-option hooks to inject or rotate keys sees no call once the secret exists."
+    },
+    {
+      "scenario": "keys_default_phrase_all",
+      "step": 21,
+      "field": "option_hooks",
+      "why": "Documented break: RC2's get_site_option( 'secret_key' ) fires pre_site_option_secret_key, pre_site_option, default_site_option_secret_key and site_option_secret_key; the port reads the sealed secret speedyspec.salt.secret_key, which an earlier step created, and never the option, so none of them fire. On single site, get_site_option(), update_site_option() and add_site_option() go through get_option(), update_option() and add_option(), so RC2 also fires pre_option_{name}, pre_option, default_option_{name}, option_{name}, pre_update_option_{name}, pre_update_option, update_option, update_option_{name}, updated_option, add_option, add_option_{name} and added_option for these names; the port fires none of them once the secret exists, and the corpus doesn't record them. A plugin that filters these site-option hooks to inject or rotate keys sees no call once the secret exists."
     },
     {
       "scenario": "keys_duplicated",
@@ -93,8 +123,8 @@
     {
       "scenario": "keys_duplicated",
       "step": 1,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
+      "field": "option_hooks",
+      "why": "Documented break: RC2 reads each missing option with get_site_option() and, finding none, stores the key it generated with update_site_option(), which reads the option again and fires pre_update_site_option_*, pre_add_site_option_*, add_site_option_* and add_site_option. The port reads the option once (the one-time import check, with the same pre_site_option_*, pre_site_option, default_site_option_* and site_option_* calls) and seals the key as the secret speedyspec.salt.*: generation writes no row, so the second read and the write hooks never fire; and RC2's wp_salt() primes the key and salt options with wp_prime_site_option_caches() (recorded as its one statement, {\"prime\": [...]}, since no hook announces it); the port never reads those options in bulk, so the statement never runs. On single site, get_site_option(), update_site_option() and add_site_option() go through get_option(), update_option() and add_option(), so RC2 also fires pre_option_{name}, pre_option, default_option_{name}, option_{name}, pre_update_option_{name}, pre_update_option, update_option, update_option_{name}, updated_option, add_option, add_option_{name} and added_option for these names; the port fires none of them once the secret exists, and the corpus doesn't record them. A plugin that filters these site-option hooks to inject or rotate keys sees no call once the secret exists."
     },
     {
       "scenario": "keys_duplicated",
@@ -105,8 +135,8 @@
     {
       "scenario": "keys_duplicated",
       "step": 5,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
+      "field": "option_hooks",
+      "why": "Documented break: RC2 reads each missing option with get_site_option() and, finding none, stores the key it generated with update_site_option(), which reads the option again and fires pre_update_site_option_*, pre_add_site_option_*, add_site_option_* and add_site_option. The port reads the option once (the one-time import check, with the same pre_site_option_*, pre_site_option, default_site_option_* and site_option_* calls) and seals the key as the secret speedyspec.salt.*: generation writes no row, so the second read and the write hooks never fire. On single site, get_site_option(), update_site_option() and add_site_option() go through get_option(), update_option() and add_option(), so RC2 also fires pre_option_{name}, pre_option, default_option_{name}, option_{name}, pre_update_option_{name}, pre_update_option, update_option, update_option_{name}, updated_option, add_option, add_option_{name} and added_option for these names; the port fires none of them once the secret exists, and the corpus doesn't record them. A plugin that filters these site-option hooks to inject or rotate keys sees no call once the secret exists."
     },
     {
       "scenario": "keys_duplicated",
@@ -117,32 +147,122 @@
     {
       "scenario": "keys_duplicated",
       "step": 17,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
+      "field": "option_hooks",
+      "why": "Documented break: RC2 reads each missing option with get_site_option() and, finding none, stores the key it generated with update_site_option(), which reads the option again and fires pre_update_site_option_*, pre_add_site_option_*, add_site_option_* and add_site_option. The port reads the option once (the one-time import check, with the same pre_site_option_*, pre_site_option, default_site_option_* and site_option_* calls) and seals the key as the secret speedyspec.salt.*: generation writes no row, so the second read and the write hooks never fire. On single site, get_site_option(), update_site_option() and add_site_option() go through get_option(), update_option() and add_option(), so RC2 also fires pre_option_{name}, pre_option, default_option_{name}, option_{name}, pre_update_option_{name}, pre_update_option, update_option, update_option_{name}, updated_option, add_option, add_option_{name} and added_option for these names; the port fires none of them once the secret exists, and the corpus doesn't record them. A plugin that filters these site-option hooks to inject or rotate keys sees no call once the secret exists."
     },
     {
-      "scenario": "keys_empty_and_zero",
+      "scenario": "keys_duplicated",
+      "step": 21,
+      "field": "option_hooks",
+      "why": "Documented break: RC2's get_site_option( 'secret_key' ) fires pre_site_option_secret_key, pre_site_option, default_site_option_secret_key and site_option_secret_key; the port reads the sealed secret speedyspec.salt.secret_key, which an earlier step created, and never the option, so none of them fire. On single site, get_site_option(), update_site_option() and add_site_option() go through get_option(), update_option() and add_option(), so RC2 also fires pre_option_{name}, pre_option, default_option_{name}, option_{name}, pre_update_option_{name}, pre_update_option, update_option, update_option_{name}, updated_option, add_option, add_option_{name} and added_option for these names; the port fires none of them once the secret exists, and the corpus doesn't record them. A plugin that filters these site-option hooks to inject or rotate keys sees no call once the secret exists."
+    },
+    {
+      "scenario": "keys_secret_only",
+      "step": 1,
+      "field": "option_hooks",
+      "why": "Documented break: RC2's wp_salt() primes the key and salt options with wp_prime_site_option_caches() (recorded as its one statement, {\"prime\": [...]}, since no hook announces it); the port never reads those options in bulk, so the statement never runs. Nothing filters the priming statement; it only warms the option cache, so the one effect is a database round trip the port doesn't make."
+    },
+    {
+      "scenario": "keys_secret_only",
       "step": 5,
       "field": "options",
       "why": "Documented break: no option row is written for a generated key or salt (the port seals it as the secret speedyspec.salt.*), so the rows this step creates in RC2 ({generated}) are not created."
     },
     {
-      "scenario": "keys_empty_and_zero",
+      "scenario": "keys_secret_only",
       "step": 5,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
+      "field": "option_hooks",
+      "why": "Documented break: RC2 reads each missing option with get_site_option() and, finding none, stores the key it generated with update_site_option(), which reads the option again and fires pre_update_site_option_*, pre_add_site_option_*, add_site_option_* and add_site_option. The port reads the option once (the one-time import check, with the same pre_site_option_*, pre_site_option, default_site_option_* and site_option_* calls) and seals the key as the secret speedyspec.salt.*: generation writes no row, so the second read and the write hooks never fire. On single site, get_site_option(), update_site_option() and add_site_option() go through get_option(), update_option() and add_option(), so RC2 also fires pre_option_{name}, pre_option, default_option_{name}, option_{name}, pre_update_option_{name}, pre_update_option, update_option, update_option_{name}, updated_option, add_option, add_option_{name} and added_option for these names; the port fires none of them once the secret exists, and the corpus doesn't record them. A plugin that filters these site-option hooks to inject or rotate keys sees no call once the secret exists."
     },
     {
-      "scenario": "keys_fixed",
+      "scenario": "keys_secret_only",
+      "step": 9,
+      "field": "options",
+      "why": "Documented break: no option row is written for a generated key or salt (the port seals it as the secret speedyspec.salt.*), so the rows this step creates in RC2 ({generated}) are not created."
+    },
+    {
+      "scenario": "keys_secret_only",
+      "step": 9,
+      "field": "option_hooks",
+      "why": "Documented break: RC2 reads each missing option with get_site_option() and, finding none, stores the key it generated with update_site_option(), which reads the option again and fires pre_update_site_option_*, pre_add_site_option_*, add_site_option_* and add_site_option. The port reads the option once (the one-time import check, with the same pre_site_option_*, pre_site_option, default_site_option_* and site_option_* calls) and seals the key as the secret speedyspec.salt.*: generation writes no row, so the second read and the write hooks never fire. On single site, get_site_option(), update_site_option() and add_site_option() go through get_option(), update_option() and add_option(), so RC2 also fires pre_option_{name}, pre_option, default_option_{name}, option_{name}, pre_update_option_{name}, pre_update_option, update_option, update_option_{name}, updated_option, add_option, add_option_{name} and added_option for these names; the port fires none of them once the secret exists, and the corpus doesn't record them. A plugin that filters these site-option hooks to inject or rotate keys sees no call once the secret exists."
+    },
+    {
+      "scenario": "keys_secret_only",
+      "step": 13,
+      "field": "options",
+      "why": "Documented break: no option row is written for a generated key or salt (the port seals it as the secret speedyspec.salt.*), so the rows this step creates in RC2 ({generated}) are not created."
+    },
+    {
+      "scenario": "keys_secret_only",
+      "step": 13,
+      "field": "option_hooks",
+      "why": "Documented break: RC2 reads each missing option with get_site_option() and, finding none, stores the key it generated with update_site_option(), which reads the option again and fires pre_update_site_option_*, pre_add_site_option_*, add_site_option_* and add_site_option. The port reads the option once (the one-time import check, with the same pre_site_option_*, pre_site_option, default_site_option_* and site_option_* calls) and seals the key as the secret speedyspec.salt.*: generation writes no row, so the second read and the write hooks never fire. On single site, get_site_option(), update_site_option() and add_site_option() go through get_option(), update_option() and add_option(), so RC2 also fires pre_option_{name}, pre_option, default_option_{name}, option_{name}, pre_update_option_{name}, pre_update_option, update_option, update_option_{name}, updated_option, add_option, add_option_{name} and added_option for these names; the port fires none of them once the secret exists, and the corpus doesn't record them. A plugin that filters these site-option hooks to inject or rotate keys sees no call once the secret exists."
+    },
+    {
+      "scenario": "keys_none",
+      "step": 1,
+      "field": "options",
+      "why": "Documented break: no option row is written for a generated key or salt (the port seals it as the secret speedyspec.salt.*), so the rows this step creates in RC2 ({generated}) are not created."
+    },
+    {
+      "scenario": "keys_none",
+      "step": 1,
+      "field": "option_hooks",
+      "why": "Documented break: RC2 reads each missing option with get_site_option() and, finding none, stores the key it generated with update_site_option(), which reads the option again and fires pre_update_site_option_*, pre_add_site_option_*, add_site_option_* and add_site_option. The port reads the option once (the one-time import check, with the same pre_site_option_*, pre_site_option, default_site_option_* and site_option_* calls) and seals the key as the secret speedyspec.salt.*: generation writes no row, so the second read and the write hooks never fire; and RC2's wp_salt() primes the key and salt options with wp_prime_site_option_caches() (recorded as its one statement, {\"prime\": [...]}, since no hook announces it); the port never reads those options in bulk, so the statement never runs. On single site, get_site_option(), update_site_option() and add_site_option() go through get_option(), update_option() and add_option(), so RC2 also fires pre_option_{name}, pre_option, default_option_{name}, option_{name}, pre_update_option_{name}, pre_update_option, update_option, update_option_{name}, updated_option, add_option, add_option_{name} and added_option for these names; the port fires none of them once the secret exists, and the corpus doesn't record them. A plugin that filters these site-option hooks to inject or rotate keys sees no call once the secret exists."
+    },
+    {
+      "scenario": "keys_none",
+      "step": 5,
+      "field": "options",
+      "why": "Documented break: no option row is written for a generated key or salt (the port seals it as the secret speedyspec.salt.*), so the rows this step creates in RC2 ({generated}) are not created."
+    },
+    {
+      "scenario": "keys_none",
+      "step": 5,
+      "field": "option_hooks",
+      "why": "Documented break: RC2 reads each missing option with get_site_option() and, finding none, stores the key it generated with update_site_option(), which reads the option again and fires pre_update_site_option_*, pre_add_site_option_*, add_site_option_* and add_site_option. The port reads the option once (the one-time import check, with the same pre_site_option_*, pre_site_option, default_site_option_* and site_option_* calls) and seals the key as the secret speedyspec.salt.*: generation writes no row, so the second read and the write hooks never fire. On single site, get_site_option(), update_site_option() and add_site_option() go through get_option(), update_option() and add_option(), so RC2 also fires pre_option_{name}, pre_option, default_option_{name}, option_{name}, pre_update_option_{name}, pre_update_option, update_option, update_option_{name}, updated_option, add_option, add_option_{name} and added_option for these names; the port fires none of them once the secret exists, and the corpus doesn't record them. A plugin that filters these site-option hooks to inject or rotate keys sees no call once the secret exists."
+    },
+    {
+      "scenario": "keys_none",
+      "step": 9,
+      "field": "options",
+      "why": "Documented break: no option row is written for a generated key or salt (the port seals it as the secret speedyspec.salt.*), so the rows this step creates in RC2 ({generated}) are not created."
+    },
+    {
+      "scenario": "keys_none",
+      "step": 9,
+      "field": "option_hooks",
+      "why": "Documented break: RC2 reads each missing option with get_site_option() and, finding none, stores the key it generated with update_site_option(), which reads the option again and fires pre_update_site_option_*, pre_add_site_option_*, add_site_option_* and add_site_option. The port reads the option once (the one-time import check, with the same pre_site_option_*, pre_site_option, default_site_option_* and site_option_* calls) and seals the key as the secret speedyspec.salt.*: generation writes no row, so the second read and the write hooks never fire. On single site, get_site_option(), update_site_option() and add_site_option() go through get_option(), update_option() and add_option(), so RC2 also fires pre_option_{name}, pre_option, default_option_{name}, option_{name}, pre_update_option_{name}, pre_update_option, update_option, update_option_{name}, updated_option, add_option, add_option_{name} and added_option for these names; the port fires none of them once the secret exists, and the corpus doesn't record them. A plugin that filters these site-option hooks to inject or rotate keys sees no call once the secret exists."
+    },
+    {
+      "scenario": "keys_none",
+      "step": 13,
+      "field": "options",
+      "why": "Documented break: no option row is written for a generated key or salt (the port seals it as the secret speedyspec.salt.*), so the rows this step creates in RC2 ({generated}) are not created."
+    },
+    {
+      "scenario": "keys_none",
+      "step": 13,
+      "field": "option_hooks",
+      "why": "Documented break: RC2 reads each missing option with get_site_option() and, finding none, stores the key it generated with update_site_option(), which reads the option again and fires pre_update_site_option_*, pre_add_site_option_*, add_site_option_* and add_site_option. The port reads the option once (the one-time import check, with the same pre_site_option_*, pre_site_option, default_site_option_* and site_option_* calls) and seals the key as the secret speedyspec.salt.*: generation writes no row, so the second read and the write hooks never fire. On single site, get_site_option(), update_site_option() and add_site_option() go through get_option(), update_option() and add_option(), so RC2 also fires pre_option_{name}, pre_option, default_option_{name}, option_{name}, pre_update_option_{name}, pre_update_option, update_option, update_option_{name}, updated_option, add_option, add_option_{name} and added_option for these names; the port fires none of them once the secret exists, and the corpus doesn't record them. A plugin that filters these site-option hooks to inject or rotate keys sees no call once the secret exists."
+    },
+    {
+      "scenario": "keys_none",
       "step": 17,
       "field": "options",
       "why": "Documented break: no option row is written for a generated key or salt (the port seals it as the secret speedyspec.salt.*), so the rows this step creates in RC2 ({generated}) are not created."
     },
     {
-      "scenario": "keys_fixed",
+      "scenario": "keys_none",
       "step": 17,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
+      "field": "option_hooks",
+      "why": "Documented break: RC2 reads each missing option with get_site_option() and, finding none, stores the key it generated with update_site_option(), which reads the option again and fires pre_update_site_option_*, pre_add_site_option_*, add_site_option_* and add_site_option. The port reads the option once (the one-time import check, with the same pre_site_option_*, pre_site_option, default_site_option_* and site_option_* calls) and seals the key as the secret speedyspec.salt.*: generation writes no row, so the second read and the write hooks never fire. On single site, get_site_option(), update_site_option() and add_site_option() go through get_option(), update_option() and add_option(), so RC2 also fires pre_option_{name}, pre_option, default_option_{name}, option_{name}, pre_update_option_{name}, pre_update_option, update_option, update_option_{name}, updated_option, add_option, add_option_{name} and added_option for these names; the port fires none of them once the secret exists, and the corpus doesn't record them. A plugin that filters these site-option hooks to inject or rotate keys sees no call once the secret exists."
+    },
+    {
+      "scenario": "keys_none",
+      "step": 21,
+      "field": "option_hooks",
+      "why": "Documented break: RC2's get_site_option( 'secret_key' ) fires pre_site_option_secret_key, pre_site_option, default_site_option_secret_key and site_option_secret_key; the port reads the sealed secret speedyspec.salt.secret_key, which an earlier step created, and never the option, so none of them fire. On single site, get_site_option(), update_site_option() and add_site_option() go through get_option(), update_option() and add_option(), so RC2 also fires pre_option_{name}, pre_option, default_option_{name}, option_{name}, pre_update_option_{name}, pre_update_option, update_option, update_option_{name}, updated_option, add_option, add_option_{name} and added_option for these names; the port fires none of them once the secret exists, and the corpus doesn't record them. A plugin that filters these site-option hooks to inject or rotate keys sees no call once the secret exists."
     },
     {
       "scenario": "keys_import",
@@ -153,8 +273,8 @@
     {
       "scenario": "keys_import",
       "step": 1,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
+      "field": "option_hooks",
+      "why": "Documented break: RC2 reads each missing option with get_site_option() and, finding none, stores the key it generated with update_site_option(), which reads the option again and fires pre_update_site_option_*, pre_add_site_option_*, add_site_option_* and add_site_option. The port reads the option once (the one-time import check, with the same pre_site_option_*, pre_site_option, default_site_option_* and site_option_* calls) and seals the key as the secret speedyspec.salt.*: generation writes no row, so the second read and the write hooks never fire; and RC2's wp_salt() primes the key and salt options with wp_prime_site_option_caches() (recorded as its one statement, {\"prime\": [...]}, since no hook announces it); the port never reads those options in bulk, so the statement never runs. On single site, get_site_option(), update_site_option() and add_site_option() go through get_option(), update_option() and add_option(), so RC2 also fires pre_option_{name}, pre_option, default_option_{name}, option_{name}, pre_update_option_{name}, pre_update_option, update_option, update_option_{name}, updated_option, add_option, add_option_{name} and added_option for these names; the port fires none of them once the secret exists, and the corpus doesn't record them. A plugin that filters these site-option hooks to inject or rotate keys sees no call once the secret exists."
     },
     {
       "scenario": "keys_import",
@@ -165,8 +285,8 @@
     {
       "scenario": "keys_import",
       "step": 5,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
+      "field": "option_hooks",
+      "why": "Documented break: RC2 reads each missing option with get_site_option() and, finding none, stores the key it generated with update_site_option(), which reads the option again and fires pre_update_site_option_*, pre_add_site_option_*, add_site_option_* and add_site_option. The port reads the option once (the one-time import check, with the same pre_site_option_*, pre_site_option, default_site_option_* and site_option_* calls) and seals the key as the secret speedyspec.salt.*: generation writes no row, so the second read and the write hooks never fire. On single site, get_site_option(), update_site_option() and add_site_option() go through get_option(), update_option() and add_option(), so RC2 also fires pre_option_{name}, pre_option, default_option_{name}, option_{name}, pre_update_option_{name}, pre_update_option, update_option, update_option_{name}, updated_option, add_option, add_option_{name} and added_option for these names; the port fires none of them once the secret exists, and the corpus doesn't record them. A plugin that filters these site-option hooks to inject or rotate keys sees no call once the secret exists."
     },
     {
       "scenario": "keys_import",
@@ -177,8 +297,8 @@
     {
       "scenario": "keys_import",
       "step": 9,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
+      "field": "option_hooks",
+      "why": "Documented break: RC2 reads each missing option with get_site_option() and, finding none, stores the key it generated with update_site_option(), which reads the option again and fires pre_update_site_option_*, pre_add_site_option_*, add_site_option_* and add_site_option. The port reads the option once (the one-time import check, with the same pre_site_option_*, pre_site_option, default_site_option_* and site_option_* calls) and seals the key as the secret speedyspec.salt.*: generation writes no row, so the second read and the write hooks never fire. On single site, get_site_option(), update_site_option() and add_site_option() go through get_option(), update_option() and add_option(), so RC2 also fires pre_option_{name}, pre_option, default_option_{name}, option_{name}, pre_update_option_{name}, pre_update_option, update_option, update_option_{name}, updated_option, add_option, add_option_{name} and added_option for these names; the port fires none of them once the secret exists, and the corpus doesn't record them. A plugin that filters these site-option hooks to inject or rotate keys sees no call once the secret exists."
     },
     {
       "scenario": "keys_import",
@@ -189,68 +309,20 @@
     {
       "scenario": "keys_import",
       "step": 13,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
+      "field": "option_hooks",
+      "why": "Documented break: RC2 reads each missing option with get_site_option() and, finding none, stores the key it generated with update_site_option(), which reads the option again and fires pre_update_site_option_*, pre_add_site_option_*, add_site_option_* and add_site_option. The port reads the option once (the one-time import check, with the same pre_site_option_*, pre_site_option, default_site_option_* and site_option_* calls) and seals the key as the secret speedyspec.salt.*: generation writes no row, so the second read and the write hooks never fire. On single site, get_site_option(), update_site_option() and add_site_option() go through get_option(), update_option() and add_option(), so RC2 also fires pre_option_{name}, pre_option, default_option_{name}, option_{name}, pre_update_option_{name}, pre_update_option, update_option, update_option_{name}, updated_option, add_option, add_option_{name} and added_option for these names; the port fires none of them once the secret exists, and the corpus doesn't record them. A plugin that filters these site-option hooks to inject or rotate keys sees no call once the secret exists."
     },
     {
-      "scenario": "keys_none",
+      "scenario": "keys_import",
+      "step": 21,
+      "field": "option_hooks",
+      "why": "Documented break: RC2's get_site_option( 'secret_key' ) fires pre_site_option_secret_key, pre_site_option, default_site_option_secret_key and site_option_secret_key; the port reads the sealed secret speedyspec.salt.secret_key, which an earlier step created, and never the option, so none of them fire. On single site, get_site_option(), update_site_option() and add_site_option() go through get_option(), update_option() and add_option(), so RC2 also fires pre_option_{name}, pre_option, default_option_{name}, option_{name}, pre_update_option_{name}, pre_update_option, update_option, update_option_{name}, updated_option, add_option, add_option_{name} and added_option for these names; the port fires none of them once the secret exists, and the corpus doesn't record them. A plugin that filters these site-option hooks to inject or rotate keys sees no call once the secret exists."
+    },
+    {
+      "scenario": "keys_secret_key_is_nonce_salt",
       "step": 1,
-      "field": "options",
-      "why": "Documented break: no option row is written for a generated key or salt (the port seals it as the secret speedyspec.salt.*), so the rows this step creates in RC2 ({generated}) are not created."
-    },
-    {
-      "scenario": "keys_none",
-      "step": 1,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
-    },
-    {
-      "scenario": "keys_none",
-      "step": 5,
-      "field": "options",
-      "why": "Documented break: no option row is written for a generated key or salt (the port seals it as the secret speedyspec.salt.*), so the rows this step creates in RC2 ({generated}) are not created."
-    },
-    {
-      "scenario": "keys_none",
-      "step": 5,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
-    },
-    {
-      "scenario": "keys_none",
-      "step": 9,
-      "field": "options",
-      "why": "Documented break: no option row is written for a generated key or salt (the port seals it as the secret speedyspec.salt.*), so the rows this step creates in RC2 ({generated}) are not created."
-    },
-    {
-      "scenario": "keys_none",
-      "step": 9,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
-    },
-    {
-      "scenario": "keys_none",
-      "step": 13,
-      "field": "options",
-      "why": "Documented break: no option row is written for a generated key or salt (the port seals it as the secret speedyspec.salt.*), so the rows this step creates in RC2 ({generated}) are not created."
-    },
-    {
-      "scenario": "keys_none",
-      "step": 13,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
-    },
-    {
-      "scenario": "keys_none",
-      "step": 17,
-      "field": "options",
-      "why": "Documented break: no option row is written for a generated key or salt (the port seals it as the secret speedyspec.salt.*), so the rows this step creates in RC2 ({generated}) are not created."
-    },
-    {
-      "scenario": "keys_none",
-      "step": 17,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
+      "field": "option_hooks",
+      "why": "Documented break: RC2's wp_salt() primes the key and salt options with wp_prime_site_option_caches() (recorded as its one statement, {\"prime\": [...]}, since no hook announces it); the port never reads those options in bulk, so the statement never runs. Nothing filters the priming statement; it only warms the option cache, so the one effect is a database round trip the port doesn't make."
     },
     {
       "scenario": "keys_secret_key_is_nonce_salt",
@@ -261,8 +333,8 @@
     {
       "scenario": "keys_secret_key_is_nonce_salt",
       "step": 13,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
+      "field": "option_hooks",
+      "why": "Documented break: RC2 reads each missing option with get_site_option() and, finding none, stores the key it generated with update_site_option(), which reads the option again and fires pre_update_site_option_*, pre_add_site_option_*, add_site_option_* and add_site_option. The port reads the option once (the one-time import check, with the same pre_site_option_*, pre_site_option, default_site_option_* and site_option_* calls) and seals the key as the secret speedyspec.salt.*: generation writes no row, so the second read and the write hooks never fire. On single site, get_site_option(), update_site_option() and add_site_option() go through get_option(), update_option() and add_option(), so RC2 also fires pre_option_{name}, pre_option, default_option_{name}, option_{name}, pre_update_option_{name}, pre_update_option, update_option, update_option_{name}, updated_option, add_option, add_option_{name} and added_option for these names; the port fires none of them once the secret exists, and the corpus doesn't record them. A plugin that filters these site-option hooks to inject or rotate keys sees no call once the secret exists."
     },
     {
       "scenario": "keys_secret_key_is_nonce_salt",
@@ -273,44 +345,32 @@
     {
       "scenario": "keys_secret_key_is_nonce_salt",
       "step": 17,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
+      "field": "option_hooks",
+      "why": "Documented break: RC2 reads each missing option with get_site_option() and, finding none, stores the key it generated with update_site_option(), which reads the option again and fires pre_update_site_option_*, pre_add_site_option_*, add_site_option_* and add_site_option. The port reads the option once (the one-time import check, with the same pre_site_option_*, pre_site_option, default_site_option_* and site_option_* calls) and seals the key as the secret speedyspec.salt.*: generation writes no row, so the second read and the write hooks never fire. On single site, get_site_option(), update_site_option() and add_site_option() go through get_option(), update_option() and add_option(), so RC2 also fires pre_option_{name}, pre_option, default_option_{name}, option_{name}, pre_update_option_{name}, pre_update_option, update_option, update_option_{name}, updated_option, add_option, add_option_{name} and added_option for these names; the port fires none of them once the secret exists, and the corpus doesn't record them. A plugin that filters these site-option hooks to inject or rotate keys sees no call once the secret exists."
     },
     {
-      "scenario": "keys_secret_only",
+      "scenario": "keys_secret_key_is_nonce_salt",
+      "step": 21,
+      "field": "option_hooks",
+      "why": "Documented break: RC2's get_site_option( 'secret_key' ) fires pre_site_option_secret_key, pre_site_option, default_site_option_secret_key and site_option_secret_key; the port reads the sealed secret speedyspec.salt.secret_key, which an earlier step created, and never the option, so none of them fire. On single site, get_site_option(), update_site_option() and add_site_option() go through get_option(), update_option() and add_option(), so RC2 also fires pre_option_{name}, pre_option, default_option_{name}, option_{name}, pre_update_option_{name}, pre_update_option, update_option, update_option_{name}, updated_option, add_option, add_option_{name} and added_option for these names; the port fires none of them once the secret exists, and the corpus doesn't record them. A plugin that filters these site-option hooks to inject or rotate keys sees no call once the secret exists."
+    },
+    {
+      "scenario": "keys_empty_and_zero",
       "step": 5,
       "field": "options",
       "why": "Documented break: no option row is written for a generated key or salt (the port seals it as the secret speedyspec.salt.*), so the rows this step creates in RC2 ({generated}) are not created."
     },
     {
-      "scenario": "keys_secret_only",
+      "scenario": "keys_empty_and_zero",
       "step": 5,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
+      "field": "option_hooks",
+      "why": "Documented break: RC2 reads each missing option with get_site_option() and, finding none, stores the key it generated with update_site_option(), which reads the option again and fires pre_update_site_option_*, pre_add_site_option_*, add_site_option_* and add_site_option. The port reads the option once (the one-time import check, with the same pre_site_option_*, pre_site_option, default_site_option_* and site_option_* calls) and seals the key as the secret speedyspec.salt.*: generation writes no row, so the second read and the write hooks never fire. On single site, get_site_option(), update_site_option() and add_site_option() go through get_option(), update_option() and add_option(), so RC2 also fires pre_option_{name}, pre_option, default_option_{name}, option_{name}, pre_update_option_{name}, pre_update_option, update_option, update_option_{name}, updated_option, add_option, add_option_{name} and added_option for these names; the port fires none of them once the secret exists, and the corpus doesn't record them. A plugin that filters these site-option hooks to inject or rotate keys sees no call once the secret exists."
     },
     {
-      "scenario": "keys_secret_only",
-      "step": 9,
-      "field": "options",
-      "why": "Documented break: no option row is written for a generated key or salt (the port seals it as the secret speedyspec.salt.*), so the rows this step creates in RC2 ({generated}) are not created."
-    },
-    {
-      "scenario": "keys_secret_only",
-      "step": 9,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
-    },
-    {
-      "scenario": "keys_secret_only",
-      "step": 13,
-      "field": "options",
-      "why": "Documented break: no option row is written for a generated key or salt (the port seals it as the secret speedyspec.salt.*), so the rows this step creates in RC2 ({generated}) are not created."
-    },
-    {
-      "scenario": "keys_secret_only",
-      "step": 13,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
+      "scenario": "keys_translated_phrase",
+      "step": 1,
+      "field": "option_hooks",
+      "why": "Documented break: RC2's wp_salt() primes the key and salt options with wp_prime_site_option_caches() (recorded as its one statement, {\"prime\": [...]}, since no hook announces it); the port never reads those options in bulk, so the statement never runs. Nothing filters the priming statement; it only warms the option cache, so the one effect is a database round trip the port doesn't make."
     },
     {
       "scenario": "keys_translated_phrase",
@@ -321,8 +381,8 @@
     {
       "scenario": "keys_translated_phrase",
       "step": 13,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
+      "field": "option_hooks",
+      "why": "Documented break: RC2 reads each missing option with get_site_option() and, finding none, stores the key it generated with update_site_option(), which reads the option again and fires pre_update_site_option_*, pre_add_site_option_*, add_site_option_* and add_site_option. The port reads the option once (the one-time import check, with the same pre_site_option_*, pre_site_option, default_site_option_* and site_option_* calls) and seals the key as the secret speedyspec.salt.*: generation writes no row, so the second read and the write hooks never fire. On single site, get_site_option(), update_site_option() and add_site_option() go through get_option(), update_option() and add_option(), so RC2 also fires pre_option_{name}, pre_option, default_option_{name}, option_{name}, pre_update_option_{name}, pre_update_option, update_option, update_option_{name}, updated_option, add_option, add_option_{name} and added_option for these names; the port fires none of them once the secret exists, and the corpus doesn't record them. A plugin that filters these site-option hooks to inject or rotate keys sees no call once the secret exists."
     },
     {
       "scenario": "keys_translated_phrase",
@@ -333,140 +393,14 @@
     {
       "scenario": "keys_translated_phrase",
       "step": 17,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
+      "field": "option_hooks",
+      "why": "Documented break: RC2 reads each missing option with get_site_option() and, finding none, stores the key it generated with update_site_option(), which reads the option again and fires pre_update_site_option_*, pre_add_site_option_*, add_site_option_* and add_site_option. The port reads the option once (the one-time import check, with the same pre_site_option_*, pre_site_option, default_site_option_* and site_option_* calls) and seals the key as the secret speedyspec.salt.*: generation writes no row, so the second read and the write hooks never fire. On single site, get_site_option(), update_site_option() and add_site_option() go through get_option(), update_option() and add_option(), so RC2 also fires pre_option_{name}, pre_option, default_option_{name}, option_{name}, pre_update_option_{name}, pre_update_option, update_option, update_option_{name}, updated_option, add_option, add_option_{name} and added_option for these names; the port fires none of them once the secret exists, and the corpus doesn't record them. A plugin that filters these site-option hooks to inject or rotate keys sees no call once the secret exists."
     },
     {
-      "scenario": "keys_default_phrase_all_multisite",
-      "step": 1,
-      "field": "options",
-      "why": "Documented break: no option row is written for a generated key or salt (the port seals it as the secret speedyspec.salt.*), so the rows this step creates in RC2 ({generated}) are not created."
-    },
-    {
-      "scenario": "keys_default_phrase_all_multisite",
-      "step": 1,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
-    },
-    {
-      "scenario": "keys_default_phrase_all_multisite",
-      "step": 5,
-      "field": "options",
-      "why": "Documented break: no option row is written for a generated key or salt (the port seals it as the secret speedyspec.salt.*), so the rows this step creates in RC2 ({generated}) are not created."
-    },
-    {
-      "scenario": "keys_default_phrase_all_multisite",
-      "step": 5,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
-    },
-    {
-      "scenario": "keys_default_phrase_all_multisite",
-      "step": 9,
-      "field": "options",
-      "why": "Documented break: no option row is written for a generated key or salt (the port seals it as the secret speedyspec.salt.*), so the rows this step creates in RC2 ({generated}) are not created."
-    },
-    {
-      "scenario": "keys_default_phrase_all_multisite",
-      "step": 9,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
-    },
-    {
-      "scenario": "keys_default_phrase_all_multisite",
-      "step": 13,
-      "field": "options",
-      "why": "Documented break: no option row is written for a generated key or salt (the port seals it as the secret speedyspec.salt.*), so the rows this step creates in RC2 ({generated}) are not created."
-    },
-    {
-      "scenario": "keys_default_phrase_all_multisite",
-      "step": 13,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
-    },
-    {
-      "scenario": "keys_default_phrase_all_multisite",
-      "step": 17,
-      "field": "options",
-      "why": "Documented break: no option row is written for a generated key or salt (the port seals it as the secret speedyspec.salt.*), so the rows this step creates in RC2 ({generated}) are not created."
-    },
-    {
-      "scenario": "keys_default_phrase_all_multisite",
-      "step": 17,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
-    },
-    {
-      "scenario": "keys_default_phrase_multisite",
-      "step": 1,
-      "field": "options",
-      "why": "Documented break: no option row is written for a generated key or salt (the port seals it as the secret speedyspec.salt.*), so the rows this step creates in RC2 ({generated}) are not created."
-    },
-    {
-      "scenario": "keys_default_phrase_multisite",
-      "step": 1,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
-    },
-    {
-      "scenario": "keys_default_phrase_multisite",
-      "step": 17,
-      "field": "options",
-      "why": "Documented break: no option row is written for a generated key or salt (the port seals it as the secret speedyspec.salt.*), so the rows this step creates in RC2 ({generated}) are not created."
-    },
-    {
-      "scenario": "keys_default_phrase_multisite",
-      "step": 17,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
-    },
-    {
-      "scenario": "keys_duplicated_multisite",
-      "step": 1,
-      "field": "options",
-      "why": "Documented break: no option row is written for a generated key or salt (the port seals it as the secret speedyspec.salt.*), so the rows this step creates in RC2 ({generated}) are not created."
-    },
-    {
-      "scenario": "keys_duplicated_multisite",
-      "step": 1,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
-    },
-    {
-      "scenario": "keys_duplicated_multisite",
-      "step": 5,
-      "field": "options",
-      "why": "Documented break: no option row is written for a generated key or salt (the port seals it as the secret speedyspec.salt.*), so the rows this step creates in RC2 ({generated}) are not created."
-    },
-    {
-      "scenario": "keys_duplicated_multisite",
-      "step": 5,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
-    },
-    {
-      "scenario": "keys_duplicated_multisite",
-      "step": 17,
-      "field": "options",
-      "why": "Documented break: no option row is written for a generated key or salt (the port seals it as the secret speedyspec.salt.*), so the rows this step creates in RC2 ({generated}) are not created."
-    },
-    {
-      "scenario": "keys_duplicated_multisite",
-      "step": 17,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
-    },
-    {
-      "scenario": "keys_empty_and_zero_multisite",
-      "step": 5,
-      "field": "options",
-      "why": "Documented break: no option row is written for a generated key or salt (the port seals it as the secret speedyspec.salt.*), so the rows this step creates in RC2 ({generated}) are not created."
-    },
-    {
-      "scenario": "keys_empty_and_zero_multisite",
-      "step": 5,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
+      "scenario": "keys_translated_phrase",
+      "step": 21,
+      "field": "option_hooks",
+      "why": "Documented break: RC2's get_site_option( 'secret_key' ) fires pre_site_option_secret_key, pre_site_option, default_site_option_secret_key and site_option_secret_key; the port reads the sealed secret speedyspec.salt.secret_key, which an earlier step created, and never the option, so none of them fire. On single site, get_site_option(), update_site_option() and add_site_option() go through get_option(), update_option() and add_option(), so RC2 also fires pre_option_{name}, pre_option, default_option_{name}, option_{name}, pre_update_option_{name}, pre_update_option, update_option, update_option_{name}, updated_option, add_option, add_option_{name} and added_option for these names; the port fires none of them once the secret exists, and the corpus doesn't record them. A plugin that filters these site-option hooks to inject or rotate keys sees no call once the secret exists."
     },
     {
       "scenario": "keys_fixed_multisite",
@@ -477,8 +411,260 @@
     {
       "scenario": "keys_fixed_multisite",
       "step": 17,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
+      "field": "option_hooks",
+      "why": "Documented break: RC2 reads each missing option with get_site_option() and, finding none, stores the key it generated with update_site_option(), which reads the option again and fires pre_update_site_option_*, pre_add_site_option_*, add_site_option_* and add_site_option. The port reads the option once (the one-time import check, with the same pre_site_option_*, pre_site_option, default_site_option_* and site_option_* calls) and seals the key as the secret speedyspec.salt.*: generation writes no row, so the second read and the write hooks never fire. A plugin that filters these site-option hooks to inject or rotate keys sees no call once the secret exists."
+    },
+    {
+      "scenario": "keys_fixed_multisite",
+      "step": 21,
+      "field": "option_hooks",
+      "why": "Documented break: RC2's get_site_option( 'secret_key' ) fires pre_site_option_secret_key, pre_site_option, default_site_option_secret_key and site_option_secret_key; the port reads the sealed secret speedyspec.salt.secret_key, which an earlier step created, and never the option, so none of them fire. A plugin that filters these site-option hooks to inject or rotate keys sees no call once the secret exists."
+    },
+    {
+      "scenario": "keys_default_phrase_multisite",
+      "step": 1,
+      "field": "options",
+      "why": "Documented break: no option row is written for a generated key or salt (the port seals it as the secret speedyspec.salt.*), so the rows this step creates in RC2 ({generated}) are not created."
+    },
+    {
+      "scenario": "keys_default_phrase_multisite",
+      "step": 1,
+      "field": "option_hooks",
+      "why": "Documented break: RC2 reads each missing option with get_site_option() and, finding none, stores the key it generated with update_site_option(), which reads the option again and fires pre_update_site_option_*, pre_add_site_option_*, add_site_option_* and add_site_option. The port reads the option once (the one-time import check, with the same pre_site_option_*, pre_site_option, default_site_option_* and site_option_* calls) and seals the key as the secret speedyspec.salt.*: generation writes no row, so the second read and the write hooks never fire; and RC2's wp_salt() primes the key and salt options with wp_prime_site_option_caches() (recorded as its one statement, {\"prime\": [...]}, since no hook announces it); the port never reads those options in bulk, so the statement never runs. A plugin that filters these site-option hooks to inject or rotate keys sees no call once the secret exists."
+    },
+    {
+      "scenario": "keys_default_phrase_multisite",
+      "step": 17,
+      "field": "options",
+      "why": "Documented break: no option row is written for a generated key or salt (the port seals it as the secret speedyspec.salt.*), so the rows this step creates in RC2 ({generated}) are not created."
+    },
+    {
+      "scenario": "keys_default_phrase_multisite",
+      "step": 17,
+      "field": "option_hooks",
+      "why": "Documented break: RC2 reads each missing option with get_site_option() and, finding none, stores the key it generated with update_site_option(), which reads the option again and fires pre_update_site_option_*, pre_add_site_option_*, add_site_option_* and add_site_option. The port reads the option once (the one-time import check, with the same pre_site_option_*, pre_site_option, default_site_option_* and site_option_* calls) and seals the key as the secret speedyspec.salt.*: generation writes no row, so the second read and the write hooks never fire. A plugin that filters these site-option hooks to inject or rotate keys sees no call once the secret exists."
+    },
+    {
+      "scenario": "keys_default_phrase_multisite",
+      "step": 21,
+      "field": "option_hooks",
+      "why": "Documented break: RC2's get_site_option( 'secret_key' ) fires pre_site_option_secret_key, pre_site_option, default_site_option_secret_key and site_option_secret_key; the port reads the sealed secret speedyspec.salt.secret_key, which an earlier step created, and never the option, so none of them fire. A plugin that filters these site-option hooks to inject or rotate keys sees no call once the secret exists."
+    },
+    {
+      "scenario": "keys_default_phrase_all_multisite",
+      "step": 1,
+      "field": "options",
+      "why": "Documented break: no option row is written for a generated key or salt (the port seals it as the secret speedyspec.salt.*), so the rows this step creates in RC2 ({generated}) are not created."
+    },
+    {
+      "scenario": "keys_default_phrase_all_multisite",
+      "step": 1,
+      "field": "option_hooks",
+      "why": "Documented break: RC2 reads each missing option with get_site_option() and, finding none, stores the key it generated with update_site_option(), which reads the option again and fires pre_update_site_option_*, pre_add_site_option_*, add_site_option_* and add_site_option. The port reads the option once (the one-time import check, with the same pre_site_option_*, pre_site_option, default_site_option_* and site_option_* calls) and seals the key as the secret speedyspec.salt.*: generation writes no row, so the second read and the write hooks never fire; and RC2's wp_salt() primes the key and salt options with wp_prime_site_option_caches() (recorded as its one statement, {\"prime\": [...]}, since no hook announces it); the port never reads those options in bulk, so the statement never runs. A plugin that filters these site-option hooks to inject or rotate keys sees no call once the secret exists."
+    },
+    {
+      "scenario": "keys_default_phrase_all_multisite",
+      "step": 5,
+      "field": "options",
+      "why": "Documented break: no option row is written for a generated key or salt (the port seals it as the secret speedyspec.salt.*), so the rows this step creates in RC2 ({generated}) are not created."
+    },
+    {
+      "scenario": "keys_default_phrase_all_multisite",
+      "step": 5,
+      "field": "option_hooks",
+      "why": "Documented break: RC2 reads each missing option with get_site_option() and, finding none, stores the key it generated with update_site_option(), which reads the option again and fires pre_update_site_option_*, pre_add_site_option_*, add_site_option_* and add_site_option. The port reads the option once (the one-time import check, with the same pre_site_option_*, pre_site_option, default_site_option_* and site_option_* calls) and seals the key as the secret speedyspec.salt.*: generation writes no row, so the second read and the write hooks never fire. A plugin that filters these site-option hooks to inject or rotate keys sees no call once the secret exists."
+    },
+    {
+      "scenario": "keys_default_phrase_all_multisite",
+      "step": 9,
+      "field": "options",
+      "why": "Documented break: no option row is written for a generated key or salt (the port seals it as the secret speedyspec.salt.*), so the rows this step creates in RC2 ({generated}) are not created."
+    },
+    {
+      "scenario": "keys_default_phrase_all_multisite",
+      "step": 9,
+      "field": "option_hooks",
+      "why": "Documented break: RC2 reads each missing option with get_site_option() and, finding none, stores the key it generated with update_site_option(), which reads the option again and fires pre_update_site_option_*, pre_add_site_option_*, add_site_option_* and add_site_option. The port reads the option once (the one-time import check, with the same pre_site_option_*, pre_site_option, default_site_option_* and site_option_* calls) and seals the key as the secret speedyspec.salt.*: generation writes no row, so the second read and the write hooks never fire. A plugin that filters these site-option hooks to inject or rotate keys sees no call once the secret exists."
+    },
+    {
+      "scenario": "keys_default_phrase_all_multisite",
+      "step": 13,
+      "field": "options",
+      "why": "Documented break: no option row is written for a generated key or salt (the port seals it as the secret speedyspec.salt.*), so the rows this step creates in RC2 ({generated}) are not created."
+    },
+    {
+      "scenario": "keys_default_phrase_all_multisite",
+      "step": 13,
+      "field": "option_hooks",
+      "why": "Documented break: RC2 reads each missing option with get_site_option() and, finding none, stores the key it generated with update_site_option(), which reads the option again and fires pre_update_site_option_*, pre_add_site_option_*, add_site_option_* and add_site_option. The port reads the option once (the one-time import check, with the same pre_site_option_*, pre_site_option, default_site_option_* and site_option_* calls) and seals the key as the secret speedyspec.salt.*: generation writes no row, so the second read and the write hooks never fire. A plugin that filters these site-option hooks to inject or rotate keys sees no call once the secret exists."
+    },
+    {
+      "scenario": "keys_default_phrase_all_multisite",
+      "step": 17,
+      "field": "options",
+      "why": "Documented break: no option row is written for a generated key or salt (the port seals it as the secret speedyspec.salt.*), so the rows this step creates in RC2 ({generated}) are not created."
+    },
+    {
+      "scenario": "keys_default_phrase_all_multisite",
+      "step": 17,
+      "field": "option_hooks",
+      "why": "Documented break: RC2 reads each missing option with get_site_option() and, finding none, stores the key it generated with update_site_option(), which reads the option again and fires pre_update_site_option_*, pre_add_site_option_*, add_site_option_* and add_site_option. The port reads the option once (the one-time import check, with the same pre_site_option_*, pre_site_option, default_site_option_* and site_option_* calls) and seals the key as the secret speedyspec.salt.*: generation writes no row, so the second read and the write hooks never fire. A plugin that filters these site-option hooks to inject or rotate keys sees no call once the secret exists."
+    },
+    {
+      "scenario": "keys_default_phrase_all_multisite",
+      "step": 21,
+      "field": "option_hooks",
+      "why": "Documented break: RC2's get_site_option( 'secret_key' ) fires pre_site_option_secret_key, pre_site_option, default_site_option_secret_key and site_option_secret_key; the port reads the sealed secret speedyspec.salt.secret_key, which an earlier step created, and never the option, so none of them fire. A plugin that filters these site-option hooks to inject or rotate keys sees no call once the secret exists."
+    },
+    {
+      "scenario": "keys_duplicated_multisite",
+      "step": 1,
+      "field": "options",
+      "why": "Documented break: no option row is written for a generated key or salt (the port seals it as the secret speedyspec.salt.*), so the rows this step creates in RC2 ({generated}) are not created."
+    },
+    {
+      "scenario": "keys_duplicated_multisite",
+      "step": 1,
+      "field": "option_hooks",
+      "why": "Documented break: RC2 reads each missing option with get_site_option() and, finding none, stores the key it generated with update_site_option(), which reads the option again and fires pre_update_site_option_*, pre_add_site_option_*, add_site_option_* and add_site_option. The port reads the option once (the one-time import check, with the same pre_site_option_*, pre_site_option, default_site_option_* and site_option_* calls) and seals the key as the secret speedyspec.salt.*: generation writes no row, so the second read and the write hooks never fire; and RC2's wp_salt() primes the key and salt options with wp_prime_site_option_caches() (recorded as its one statement, {\"prime\": [...]}, since no hook announces it); the port never reads those options in bulk, so the statement never runs. A plugin that filters these site-option hooks to inject or rotate keys sees no call once the secret exists."
+    },
+    {
+      "scenario": "keys_duplicated_multisite",
+      "step": 5,
+      "field": "options",
+      "why": "Documented break: no option row is written for a generated key or salt (the port seals it as the secret speedyspec.salt.*), so the rows this step creates in RC2 ({generated}) are not created."
+    },
+    {
+      "scenario": "keys_duplicated_multisite",
+      "step": 5,
+      "field": "option_hooks",
+      "why": "Documented break: RC2 reads each missing option with get_site_option() and, finding none, stores the key it generated with update_site_option(), which reads the option again and fires pre_update_site_option_*, pre_add_site_option_*, add_site_option_* and add_site_option. The port reads the option once (the one-time import check, with the same pre_site_option_*, pre_site_option, default_site_option_* and site_option_* calls) and seals the key as the secret speedyspec.salt.*: generation writes no row, so the second read and the write hooks never fire. A plugin that filters these site-option hooks to inject or rotate keys sees no call once the secret exists."
+    },
+    {
+      "scenario": "keys_duplicated_multisite",
+      "step": 17,
+      "field": "options",
+      "why": "Documented break: no option row is written for a generated key or salt (the port seals it as the secret speedyspec.salt.*), so the rows this step creates in RC2 ({generated}) are not created."
+    },
+    {
+      "scenario": "keys_duplicated_multisite",
+      "step": 17,
+      "field": "option_hooks",
+      "why": "Documented break: RC2 reads each missing option with get_site_option() and, finding none, stores the key it generated with update_site_option(), which reads the option again and fires pre_update_site_option_*, pre_add_site_option_*, add_site_option_* and add_site_option. The port reads the option once (the one-time import check, with the same pre_site_option_*, pre_site_option, default_site_option_* and site_option_* calls) and seals the key as the secret speedyspec.salt.*: generation writes no row, so the second read and the write hooks never fire. A plugin that filters these site-option hooks to inject or rotate keys sees no call once the secret exists."
+    },
+    {
+      "scenario": "keys_duplicated_multisite",
+      "step": 21,
+      "field": "option_hooks",
+      "why": "Documented break: RC2's get_site_option( 'secret_key' ) fires pre_site_option_secret_key, pre_site_option, default_site_option_secret_key and site_option_secret_key; the port reads the sealed secret speedyspec.salt.secret_key, which an earlier step created, and never the option, so none of them fire. A plugin that filters these site-option hooks to inject or rotate keys sees no call once the secret exists."
+    },
+    {
+      "scenario": "keys_secret_only_multisite",
+      "step": 1,
+      "field": "option_hooks",
+      "why": "Documented break: RC2's wp_salt() primes the key and salt options with wp_prime_site_option_caches() (recorded as its one statement, {\"prime\": [...]}, since no hook announces it); the port never reads those options in bulk, so the statement never runs. Nothing filters the priming statement; it only warms the option cache, so the one effect is a database round trip the port doesn't make."
+    },
+    {
+      "scenario": "keys_secret_only_multisite",
+      "step": 5,
+      "field": "options",
+      "why": "Documented break: no option row is written for a generated key or salt (the port seals it as the secret speedyspec.salt.*), so the rows this step creates in RC2 ({generated}) are not created."
+    },
+    {
+      "scenario": "keys_secret_only_multisite",
+      "step": 5,
+      "field": "option_hooks",
+      "why": "Documented break: RC2 reads each missing option with get_site_option() and, finding none, stores the key it generated with update_site_option(), which reads the option again and fires pre_update_site_option_*, pre_add_site_option_*, add_site_option_* and add_site_option. The port reads the option once (the one-time import check, with the same pre_site_option_*, pre_site_option, default_site_option_* and site_option_* calls) and seals the key as the secret speedyspec.salt.*: generation writes no row, so the second read and the write hooks never fire. A plugin that filters these site-option hooks to inject or rotate keys sees no call once the secret exists."
+    },
+    {
+      "scenario": "keys_secret_only_multisite",
+      "step": 9,
+      "field": "options",
+      "why": "Documented break: no option row is written for a generated key or salt (the port seals it as the secret speedyspec.salt.*), so the rows this step creates in RC2 ({generated}) are not created."
+    },
+    {
+      "scenario": "keys_secret_only_multisite",
+      "step": 9,
+      "field": "option_hooks",
+      "why": "Documented break: RC2 reads each missing option with get_site_option() and, finding none, stores the key it generated with update_site_option(), which reads the option again and fires pre_update_site_option_*, pre_add_site_option_*, add_site_option_* and add_site_option. The port reads the option once (the one-time import check, with the same pre_site_option_*, pre_site_option, default_site_option_* and site_option_* calls) and seals the key as the secret speedyspec.salt.*: generation writes no row, so the second read and the write hooks never fire. A plugin that filters these site-option hooks to inject or rotate keys sees no call once the secret exists."
+    },
+    {
+      "scenario": "keys_secret_only_multisite",
+      "step": 13,
+      "field": "options",
+      "why": "Documented break: no option row is written for a generated key or salt (the port seals it as the secret speedyspec.salt.*), so the rows this step creates in RC2 ({generated}) are not created."
+    },
+    {
+      "scenario": "keys_secret_only_multisite",
+      "step": 13,
+      "field": "option_hooks",
+      "why": "Documented break: RC2 reads each missing option with get_site_option() and, finding none, stores the key it generated with update_site_option(), which reads the option again and fires pre_update_site_option_*, pre_add_site_option_*, add_site_option_* and add_site_option. The port reads the option once (the one-time import check, with the same pre_site_option_*, pre_site_option, default_site_option_* and site_option_* calls) and seals the key as the secret speedyspec.salt.*: generation writes no row, so the second read and the write hooks never fire. A plugin that filters these site-option hooks to inject or rotate keys sees no call once the secret exists."
+    },
+    {
+      "scenario": "keys_none_multisite",
+      "step": 1,
+      "field": "options",
+      "why": "Documented break: no option row is written for a generated key or salt (the port seals it as the secret speedyspec.salt.*), so the rows this step creates in RC2 ({generated}) are not created."
+    },
+    {
+      "scenario": "keys_none_multisite",
+      "step": 1,
+      "field": "option_hooks",
+      "why": "Documented break: RC2 reads each missing option with get_site_option() and, finding none, stores the key it generated with update_site_option(), which reads the option again and fires pre_update_site_option_*, pre_add_site_option_*, add_site_option_* and add_site_option. The port reads the option once (the one-time import check, with the same pre_site_option_*, pre_site_option, default_site_option_* and site_option_* calls) and seals the key as the secret speedyspec.salt.*: generation writes no row, so the second read and the write hooks never fire; and RC2's wp_salt() primes the key and salt options with wp_prime_site_option_caches() (recorded as its one statement, {\"prime\": [...]}, since no hook announces it); the port never reads those options in bulk, so the statement never runs. A plugin that filters these site-option hooks to inject or rotate keys sees no call once the secret exists."
+    },
+    {
+      "scenario": "keys_none_multisite",
+      "step": 5,
+      "field": "options",
+      "why": "Documented break: no option row is written for a generated key or salt (the port seals it as the secret speedyspec.salt.*), so the rows this step creates in RC2 ({generated}) are not created."
+    },
+    {
+      "scenario": "keys_none_multisite",
+      "step": 5,
+      "field": "option_hooks",
+      "why": "Documented break: RC2 reads each missing option with get_site_option() and, finding none, stores the key it generated with update_site_option(), which reads the option again and fires pre_update_site_option_*, pre_add_site_option_*, add_site_option_* and add_site_option. The port reads the option once (the one-time import check, with the same pre_site_option_*, pre_site_option, default_site_option_* and site_option_* calls) and seals the key as the secret speedyspec.salt.*: generation writes no row, so the second read and the write hooks never fire. A plugin that filters these site-option hooks to inject or rotate keys sees no call once the secret exists."
+    },
+    {
+      "scenario": "keys_none_multisite",
+      "step": 9,
+      "field": "options",
+      "why": "Documented break: no option row is written for a generated key or salt (the port seals it as the secret speedyspec.salt.*), so the rows this step creates in RC2 ({generated}) are not created."
+    },
+    {
+      "scenario": "keys_none_multisite",
+      "step": 9,
+      "field": "option_hooks",
+      "why": "Documented break: RC2 reads each missing option with get_site_option() and, finding none, stores the key it generated with update_site_option(), which reads the option again and fires pre_update_site_option_*, pre_add_site_option_*, add_site_option_* and add_site_option. The port reads the option once (the one-time import check, with the same pre_site_option_*, pre_site_option, default_site_option_* and site_option_* calls) and seals the key as the secret speedyspec.salt.*: generation writes no row, so the second read and the write hooks never fire. A plugin that filters these site-option hooks to inject or rotate keys sees no call once the secret exists."
+    },
+    {
+      "scenario": "keys_none_multisite",
+      "step": 13,
+      "field": "options",
+      "why": "Documented break: no option row is written for a generated key or salt (the port seals it as the secret speedyspec.salt.*), so the rows this step creates in RC2 ({generated}) are not created."
+    },
+    {
+      "scenario": "keys_none_multisite",
+      "step": 13,
+      "field": "option_hooks",
+      "why": "Documented break: RC2 reads each missing option with get_site_option() and, finding none, stores the key it generated with update_site_option(), which reads the option again and fires pre_update_site_option_*, pre_add_site_option_*, add_site_option_* and add_site_option. The port reads the option once (the one-time import check, with the same pre_site_option_*, pre_site_option, default_site_option_* and site_option_* calls) and seals the key as the secret speedyspec.salt.*: generation writes no row, so the second read and the write hooks never fire. A plugin that filters these site-option hooks to inject or rotate keys sees no call once the secret exists."
+    },
+    {
+      "scenario": "keys_none_multisite",
+      "step": 17,
+      "field": "options",
+      "why": "Documented break: no option row is written for a generated key or salt (the port seals it as the secret speedyspec.salt.*), so the rows this step creates in RC2 ({generated}) are not created."
+    },
+    {
+      "scenario": "keys_none_multisite",
+      "step": 17,
+      "field": "option_hooks",
+      "why": "Documented break: RC2 reads each missing option with get_site_option() and, finding none, stores the key it generated with update_site_option(), which reads the option again and fires pre_update_site_option_*, pre_add_site_option_*, add_site_option_* and add_site_option. The port reads the option once (the one-time import check, with the same pre_site_option_*, pre_site_option, default_site_option_* and site_option_* calls) and seals the key as the secret speedyspec.salt.*: generation writes no row, so the second read and the write hooks never fire. A plugin that filters these site-option hooks to inject or rotate keys sees no call once the secret exists."
+    },
+    {
+      "scenario": "keys_none_multisite",
+      "step": 21,
+      "field": "option_hooks",
+      "why": "Documented break: RC2's get_site_option( 'secret_key' ) fires pre_site_option_secret_key, pre_site_option, default_site_option_secret_key and site_option_secret_key; the port reads the sealed secret speedyspec.salt.secret_key, which an earlier step created, and never the option, so none of them fire. A plugin that filters these site-option hooks to inject or rotate keys sees no call once the secret exists."
     },
     {
       "scenario": "keys_import_multisite",
@@ -489,8 +675,8 @@
     {
       "scenario": "keys_import_multisite",
       "step": 1,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
+      "field": "option_hooks",
+      "why": "Documented break: RC2 reads each missing option with get_site_option() and, finding none, stores the key it generated with update_site_option(), which reads the option again and fires pre_update_site_option_*, pre_add_site_option_*, add_site_option_* and add_site_option. The port reads the option once (the one-time import check, with the same pre_site_option_*, pre_site_option, default_site_option_* and site_option_* calls) and seals the key as the secret speedyspec.salt.*: generation writes no row, so the second read and the write hooks never fire; and RC2's wp_salt() primes the key and salt options with wp_prime_site_option_caches() (recorded as its one statement, {\"prime\": [...]}, since no hook announces it); the port never reads those options in bulk, so the statement never runs. A plugin that filters these site-option hooks to inject or rotate keys sees no call once the secret exists."
     },
     {
       "scenario": "keys_import_multisite",
@@ -501,8 +687,8 @@
     {
       "scenario": "keys_import_multisite",
       "step": 5,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
+      "field": "option_hooks",
+      "why": "Documented break: RC2 reads each missing option with get_site_option() and, finding none, stores the key it generated with update_site_option(), which reads the option again and fires pre_update_site_option_*, pre_add_site_option_*, add_site_option_* and add_site_option. The port reads the option once (the one-time import check, with the same pre_site_option_*, pre_site_option, default_site_option_* and site_option_* calls) and seals the key as the secret speedyspec.salt.*: generation writes no row, so the second read and the write hooks never fire. A plugin that filters these site-option hooks to inject or rotate keys sees no call once the secret exists."
     },
     {
       "scenario": "keys_import_multisite",
@@ -513,8 +699,8 @@
     {
       "scenario": "keys_import_multisite",
       "step": 9,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
+      "field": "option_hooks",
+      "why": "Documented break: RC2 reads each missing option with get_site_option() and, finding none, stores the key it generated with update_site_option(), which reads the option again and fires pre_update_site_option_*, pre_add_site_option_*, add_site_option_* and add_site_option. The port reads the option once (the one-time import check, with the same pre_site_option_*, pre_site_option, default_site_option_* and site_option_* calls) and seals the key as the secret speedyspec.salt.*: generation writes no row, so the second read and the write hooks never fire. A plugin that filters these site-option hooks to inject or rotate keys sees no call once the secret exists."
     },
     {
       "scenario": "keys_import_multisite",
@@ -525,128 +711,68 @@
     {
       "scenario": "keys_import_multisite",
       "step": 13,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
+      "field": "option_hooks",
+      "why": "Documented break: RC2 reads each missing option with get_site_option() and, finding none, stores the key it generated with update_site_option(), which reads the option again and fires pre_update_site_option_*, pre_add_site_option_*, add_site_option_* and add_site_option. The port reads the option once (the one-time import check, with the same pre_site_option_*, pre_site_option, default_site_option_* and site_option_* calls) and seals the key as the secret speedyspec.salt.*: generation writes no row, so the second read and the write hooks never fire. A plugin that filters these site-option hooks to inject or rotate keys sees no call once the secret exists."
     },
     {
-      "scenario": "keys_none_multisite",
+      "scenario": "keys_import_multisite",
+      "step": 21,
+      "field": "option_hooks",
+      "why": "Documented break: RC2's get_site_option( 'secret_key' ) fires pre_site_option_secret_key, pre_site_option, default_site_option_secret_key and site_option_secret_key; the port reads the sealed secret speedyspec.salt.secret_key, which an earlier step created, and never the option, so none of them fire. A plugin that filters these site-option hooks to inject or rotate keys sees no call once the secret exists."
+    },
+    {
+      "scenario": "keys_secret_key_is_nonce_salt_multisite",
       "step": 1,
+      "field": "option_hooks",
+      "why": "Documented break: RC2's wp_salt() primes the key and salt options with wp_prime_site_option_caches() (recorded as its one statement, {\"prime\": [...]}, since no hook announces it); the port never reads those options in bulk, so the statement never runs. Nothing filters the priming statement; it only warms the option cache, so the one effect is a database round trip the port doesn't make."
+    },
+    {
+      "scenario": "keys_secret_key_is_nonce_salt_multisite",
+      "step": 13,
       "field": "options",
       "why": "Documented break: no option row is written for a generated key or salt (the port seals it as the secret speedyspec.salt.*), so the rows this step creates in RC2 ({generated}) are not created."
     },
     {
-      "scenario": "keys_none_multisite",
+      "scenario": "keys_secret_key_is_nonce_salt_multisite",
+      "step": 13,
+      "field": "option_hooks",
+      "why": "Documented break: RC2 reads each missing option with get_site_option() and, finding none, stores the key it generated with update_site_option(), which reads the option again and fires pre_update_site_option_*, pre_add_site_option_*, add_site_option_* and add_site_option. The port reads the option once (the one-time import check, with the same pre_site_option_*, pre_site_option, default_site_option_* and site_option_* calls) and seals the key as the secret speedyspec.salt.*: generation writes no row, so the second read and the write hooks never fire. A plugin that filters these site-option hooks to inject or rotate keys sees no call once the secret exists."
+    },
+    {
+      "scenario": "keys_secret_key_is_nonce_salt_multisite",
+      "step": 17,
+      "field": "options",
+      "why": "Documented break: no option row is written for a generated key or salt (the port seals it as the secret speedyspec.salt.*), so the rows this step creates in RC2 ({generated}) are not created."
+    },
+    {
+      "scenario": "keys_secret_key_is_nonce_salt_multisite",
+      "step": 17,
+      "field": "option_hooks",
+      "why": "Documented break: RC2 reads each missing option with get_site_option() and, finding none, stores the key it generated with update_site_option(), which reads the option again and fires pre_update_site_option_*, pre_add_site_option_*, add_site_option_* and add_site_option. The port reads the option once (the one-time import check, with the same pre_site_option_*, pre_site_option, default_site_option_* and site_option_* calls) and seals the key as the secret speedyspec.salt.*: generation writes no row, so the second read and the write hooks never fire. A plugin that filters these site-option hooks to inject or rotate keys sees no call once the secret exists."
+    },
+    {
+      "scenario": "keys_secret_key_is_nonce_salt_multisite",
+      "step": 21,
+      "field": "option_hooks",
+      "why": "Documented break: RC2's get_site_option( 'secret_key' ) fires pre_site_option_secret_key, pre_site_option, default_site_option_secret_key and site_option_secret_key; the port reads the sealed secret speedyspec.salt.secret_key, which an earlier step created, and never the option, so none of them fire. A plugin that filters these site-option hooks to inject or rotate keys sees no call once the secret exists."
+    },
+    {
+      "scenario": "keys_empty_and_zero_multisite",
+      "step": 5,
+      "field": "options",
+      "why": "Documented break: no option row is written for a generated key or salt (the port seals it as the secret speedyspec.salt.*), so the rows this step creates in RC2 ({generated}) are not created."
+    },
+    {
+      "scenario": "keys_empty_and_zero_multisite",
+      "step": 5,
+      "field": "option_hooks",
+      "why": "Documented break: RC2 reads each missing option with get_site_option() and, finding none, stores the key it generated with update_site_option(), which reads the option again and fires pre_update_site_option_*, pre_add_site_option_*, add_site_option_* and add_site_option. The port reads the option once (the one-time import check, with the same pre_site_option_*, pre_site_option, default_site_option_* and site_option_* calls) and seals the key as the secret speedyspec.salt.*: generation writes no row, so the second read and the write hooks never fire. A plugin that filters these site-option hooks to inject or rotate keys sees no call once the secret exists."
+    },
+    {
+      "scenario": "keys_translated_phrase_multisite",
       "step": 1,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
-    },
-    {
-      "scenario": "keys_none_multisite",
-      "step": 5,
-      "field": "options",
-      "why": "Documented break: no option row is written for a generated key or salt (the port seals it as the secret speedyspec.salt.*), so the rows this step creates in RC2 ({generated}) are not created."
-    },
-    {
-      "scenario": "keys_none_multisite",
-      "step": 5,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
-    },
-    {
-      "scenario": "keys_none_multisite",
-      "step": 9,
-      "field": "options",
-      "why": "Documented break: no option row is written for a generated key or salt (the port seals it as the secret speedyspec.salt.*), so the rows this step creates in RC2 ({generated}) are not created."
-    },
-    {
-      "scenario": "keys_none_multisite",
-      "step": 9,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
-    },
-    {
-      "scenario": "keys_none_multisite",
-      "step": 13,
-      "field": "options",
-      "why": "Documented break: no option row is written for a generated key or salt (the port seals it as the secret speedyspec.salt.*), so the rows this step creates in RC2 ({generated}) are not created."
-    },
-    {
-      "scenario": "keys_none_multisite",
-      "step": 13,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
-    },
-    {
-      "scenario": "keys_none_multisite",
-      "step": 17,
-      "field": "options",
-      "why": "Documented break: no option row is written for a generated key or salt (the port seals it as the secret speedyspec.salt.*), so the rows this step creates in RC2 ({generated}) are not created."
-    },
-    {
-      "scenario": "keys_none_multisite",
-      "step": 17,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
-    },
-    {
-      "scenario": "keys_secret_key_is_nonce_salt_multisite",
-      "step": 13,
-      "field": "options",
-      "why": "Documented break: no option row is written for a generated key or salt (the port seals it as the secret speedyspec.salt.*), so the rows this step creates in RC2 ({generated}) are not created."
-    },
-    {
-      "scenario": "keys_secret_key_is_nonce_salt_multisite",
-      "step": 13,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
-    },
-    {
-      "scenario": "keys_secret_key_is_nonce_salt_multisite",
-      "step": 17,
-      "field": "options",
-      "why": "Documented break: no option row is written for a generated key or salt (the port seals it as the secret speedyspec.salt.*), so the rows this step creates in RC2 ({generated}) are not created."
-    },
-    {
-      "scenario": "keys_secret_key_is_nonce_salt_multisite",
-      "step": 17,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
-    },
-    {
-      "scenario": "keys_secret_only_multisite",
-      "step": 5,
-      "field": "options",
-      "why": "Documented break: no option row is written for a generated key or salt (the port seals it as the secret speedyspec.salt.*), so the rows this step creates in RC2 ({generated}) are not created."
-    },
-    {
-      "scenario": "keys_secret_only_multisite",
-      "step": 5,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
-    },
-    {
-      "scenario": "keys_secret_only_multisite",
-      "step": 9,
-      "field": "options",
-      "why": "Documented break: no option row is written for a generated key or salt (the port seals it as the secret speedyspec.salt.*), so the rows this step creates in RC2 ({generated}) are not created."
-    },
-    {
-      "scenario": "keys_secret_only_multisite",
-      "step": 9,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
-    },
-    {
-      "scenario": "keys_secret_only_multisite",
-      "step": 13,
-      "field": "options",
-      "why": "Documented break: no option row is written for a generated key or salt (the port seals it as the secret speedyspec.salt.*), so the rows this step creates in RC2 ({generated}) are not created."
-    },
-    {
-      "scenario": "keys_secret_only_multisite",
-      "step": 13,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
+      "field": "option_hooks",
+      "why": "Documented break: RC2's wp_salt() primes the key and salt options with wp_prime_site_option_caches() (recorded as its one statement, {\"prime\": [...]}, since no hook announces it); the port never reads those options in bulk, so the statement never runs. Nothing filters the priming statement; it only warms the option cache, so the one effect is a database round trip the port doesn't make."
     },
     {
       "scenario": "keys_translated_phrase_multisite",
@@ -657,8 +783,8 @@
     {
       "scenario": "keys_translated_phrase_multisite",
       "step": 13,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
+      "field": "option_hooks",
+      "why": "Documented break: RC2 reads each missing option with get_site_option() and, finding none, stores the key it generated with update_site_option(), which reads the option again and fires pre_update_site_option_*, pre_add_site_option_*, add_site_option_* and add_site_option. The port reads the option once (the one-time import check, with the same pre_site_option_*, pre_site_option, default_site_option_* and site_option_* calls) and seals the key as the secret speedyspec.salt.*: generation writes no row, so the second read and the write hooks never fire. A plugin that filters these site-option hooks to inject or rotate keys sees no call once the secret exists."
     },
     {
       "scenario": "keys_translated_phrase_multisite",
@@ -669,8 +795,14 @@
     {
       "scenario": "keys_translated_phrase_multisite",
       "step": 17,
-      "field": "log",
-      "why": "Documented break: generating a key fires no random_password filter (the port draws from getrandom), so RC2's random_password entries are missing from the log."
+      "field": "option_hooks",
+      "why": "Documented break: RC2 reads each missing option with get_site_option() and, finding none, stores the key it generated with update_site_option(), which reads the option again and fires pre_update_site_option_*, pre_add_site_option_*, add_site_option_* and add_site_option. The port reads the option once (the one-time import check, with the same pre_site_option_*, pre_site_option, default_site_option_* and site_option_* calls) and seals the key as the secret speedyspec.salt.*: generation writes no row, so the second read and the write hooks never fire. A plugin that filters these site-option hooks to inject or rotate keys sees no call once the secret exists."
+    },
+    {
+      "scenario": "keys_translated_phrase_multisite",
+      "step": 21,
+      "field": "option_hooks",
+      "why": "Documented break: RC2's get_site_option( 'secret_key' ) fires pre_site_option_secret_key, pre_site_option, default_site_option_secret_key and site_option_secret_key; the port reads the sealed secret speedyspec.salt.secret_key, which an earlier step created, and never the option, so none of them fire. A plugin that filters these site-option hooks to inject or rotate keys sees no call once the secret exists."
     }
   ],
   "wordpress_tests": []

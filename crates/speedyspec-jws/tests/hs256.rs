@@ -182,3 +182,33 @@ fn debug_never_shows_the_key() {
     let jws = Hs256::derive(SECRET, SESSION_CONTEXT);
     assert_eq!(format!("{jws:?}"), "Hs256(***)");
 }
+
+#[test]
+fn each_installation_has_its_own_assertion_secret() {
+    use speedyspec_jws::member_assertion_secret;
+    let a = member_assertion_secret(SECRET, "00000000-0000-4000-8000-000000000001");
+    let b = member_assertion_secret(SECRET, "00000000-0000-4000-8000-000000000002");
+    assert_ne!(*a, *b);
+    assert_eq!(
+        *a,
+        *member_assertion_secret(SECRET, "00000000-0000-4000-8000-000000000001")
+    );
+    assert_ne!(
+        *a,
+        *member_assertion_secret(b"another-secret", "00000000-0000-4000-8000-000000000001")
+    );
+    // An assertion signed for installation A does not verify under B's secret, nor under the root secret.
+    let token = Hs256::derive(a.as_slice(), ASSERTION_CONTEXT).sign(&claims());
+    assert!(
+        Hs256::derive(b.as_slice(), ASSERTION_CONTEXT)
+            .verify::<Claims>(&token, MAX)
+            .is_err()
+    );
+    assert!(
+        Hs256::derive(SECRET, ASSERTION_CONTEXT)
+            .verify::<Claims>(&token, MAX)
+            .is_err()
+    );
+    // The secret is not the root secret or a derived key of another purpose.
+    assert_ne!(a.as_slice(), SECRET);
+}

@@ -494,6 +494,16 @@
       "skip-github-release": true,
       "skip-changelog": true
     },
+    "crates/speedyspec-php-front": {
+      "component": "speedyspec-php-front",
+      "skip-github-release": true,
+      "skip-changelog": true
+    },
+    "crates/speedyspec-front-wire": {
+      "component": "speedyspec-front-wire",
+      "skip-github-release": true,
+      "skip-changelog": true
+    },
     "crates/speedyspec-admin-privacy": {
       "component": "speedyspec-admin-privacy",
       "skip-github-release": true,

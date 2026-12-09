@@ -1,4 +1,4 @@
-//! `wp_salt()`'s key chain and `wp_hash()` (pluggable.php L2594-L2746, WordPress 7.2-RC2) over the real Hook API,
+//! `wp_salt()`'s key lookup and `wp_hash()` (pluggable.php L2594-L2746, WordPress 7.2-RC2) over the real Hook API,
 //! a memory Secrets store and fakes of the other ports; then the nonces and the referer checks (L1380-L1464 and
 //! L2451-L2558) over one site whose pluggable ports loop back into the Rust rules, as the natives do.
 

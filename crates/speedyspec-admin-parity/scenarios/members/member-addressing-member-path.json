@@ -1,0 +1,38 @@
+{
+  "name": "member-addressing-member-path",
+  "enabled": false,
+  "note": "Replay drives a hub with no members and signs no one in: this needs replay that drives a front with members (and signs the user in). The front admits sites/12/sites for the read-write member (id 12) and forwards it: the answer is the installation's own blog list. Source: speedyspec-php-runtime/tests/front_members.rs:822-840; admit decision admit.rs:641 (case_admitted).",
+  "origin": "design",
+  "mount": "rest",
+  "route": "/sites/(?P<site>[1-9][0-9]*)/(?P<rest>.*)",
+  "method": "GET",
+  "path_params": {
+    "site": "12",
+    "rest": "sites"
+  },
+  "ignore": [
+    "/body/*/home",
+    "/body/*/restRoot",
+    "/body/*/adminRoot",
+    "/body/*/kind",
+    "/body/*/access"
+  ],
+  "user": "administrator",
+  "expect": {
+    "status": 200,
+    "body": [
+      {
+        "id": 1,
+        "name": "E2E Read-Write Site",
+        "home": "",
+        "restRoot": "",
+        "kind": "",
+        "access": "",
+        "adminRoot": ""
+      }
+    ],
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}

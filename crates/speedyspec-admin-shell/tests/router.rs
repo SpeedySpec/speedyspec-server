@@ -69,6 +69,10 @@ impl Identity for FakeIdentity {
 struct FakeOptions {
     values: RefCell<HashMap<String, HookValue>>,
     writes: RefCell<Vec<String>>,
+    /// Every write attempted, refused or not.
+    attempts: RefCell<Vec<String>>,
+    /// Whether a write fails, as a read-only session's INSERT or UPDATE does.
+    refuse_writes: Cell<bool>,
 }
 
 impl Options for FakeOptions {
@@ -102,6 +106,10 @@ impl Options for FakeOptions {
         autoload: HookValue,
     ) -> Result<bool, OptionsError> {
         assert!(matches!(autoload, HookValue::Bool(false)), "not autoloaded");
+        self.attempts.borrow_mut().push(name.to_owned());
+        if self.refuse_writes.get() {
+            return Err(OptionsError::Db("read-only session".into()));
+        }
         self.writes.borrow_mut().push(name.to_owned());
         self.values.borrow_mut().insert(name.to_owned(), value);
         Ok(true)
@@ -601,6 +609,7 @@ struct World {
     profiles: bool,
     modules: bool,
     multisite: bool,
+    read_only: Rc<Cell<bool>>,
 }
 
 impl World {
@@ -622,6 +631,7 @@ impl World {
             profiles: true,
             modules: true,
             multisite: false,
+            read_only: Rc::new(Cell::new(false)),
         })
     }
 
@@ -663,6 +673,10 @@ impl World {
             runtime_version: "0.0.0-test",
             database: Rc::new(Unused),
             members: None,
+            read_only: {
+                let read_only = self.read_only.clone();
+                Rc::new(move || read_only.get())
+            },
         }
     }
 
@@ -1374,6 +1388,53 @@ fn page_lookup_matches_as_the_registry() {
         Value::from("core/legacy")
     );
     assert_eq!(component("upload.php?mode=grid"), Value::from("core/media"));
+}
+
+#[test]
+fn a_read_only_request_derives_its_version_without_writing() {
+    // A read-only member (its connection, or the request's lock, P41): nothing stored and every write refused.
+    let world = World::new();
+    world.read_only.set(true);
+    world.options.refuse_writes.set(true);
+    world.register(page("tools.php", "read", "core/tools"));
+    let reply = world.get(Some(7), &[]);
+    assert_eq!(reply.status, 200, "{}", json(&reply.body));
+    let version = get(&reply.body, &["version"]).clone();
+    assert!(
+        matches!(&version, Value::String(v) if v.len() == 6),
+        "{version:?}"
+    );
+    assert!(
+        world.options.attempts.borrow().is_empty(),
+        "no write attempted: {:?}",
+        world.options.attempts.borrow()
+    );
+    // Derived from the fingerprint, so it is the same on every request (and every replica) ...
+    assert_eq!(get(&world.get(Some(7), &[]).body, &["version"]), &version);
+    // ... and turns over when the structure changes.
+    world.register(page("plugins.php", "read", "core/plugins"));
+    assert_ne!(get(&world.get(Some(7), &[]).body, &["version"]), &version);
+    assert!(world.options.attempts.borrow().is_empty());
+}
+
+#[test]
+fn a_read_write_request_still_stores_the_version() {
+    let world = World::new();
+    let reply = world.get(Some(7), &[]);
+    assert_eq!(reply.status, 200);
+    let writes = world.options.writes.borrow().clone();
+    assert!(
+        writes.iter().any(|w| w == "wp_admin_router_version")
+            && writes.iter().any(|w| w == "wp_admin_router_fingerprint"),
+        "{writes:?}"
+    );
+}
+
+#[test]
+fn a_read_write_request_whose_write_fails_answers_500() {
+    let world = World::new();
+    world.options.refuse_writes.set(true);
+    assert_eq!(world.get(Some(7), &[]).status, 500);
 }
 
 #[test]

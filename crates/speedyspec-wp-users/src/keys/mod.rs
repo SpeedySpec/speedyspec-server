@@ -1,12 +1,13 @@
-//! WordPress's keys (pluggable.php, WordPress 7.2-RC2): `wp_salt()`'s key chain ([`salt`]), `wp_hash()`
+//! WordPress's keys (pluggable.php, WordPress 7.2-RC2): `wp_salt()`'s key lookup ([`salt`]), `wp_hash()`
 //! ([`hash`]), the nonces ([`nonce_tick`], [`create_nonce`], [`verify_nonce`]) and the referer checks
 //! ([`check_admin_referer`], [`check_ajax_referer`]), as rules over [`KeyPorts`].
 //!
-//! The keys come from a Chain of Responsibility: the `wp-config.php` constants WordPress accepts, then the Secrets
-//! API's `speedyspec.salt.*` secret, which imports WordPress's option row once or generates a key
-//! ([`generate_key`]). When the Secrets API fails, the rules fail closed with a per-request stand-in that is never
-//! stored. HMAC is a Strategy: [`hmac_hex`] computes `md5`, `sha1` and `sha256` in Rust, and the
-//! [`HashHmac`](speedyspec_wp_users_contracts::HashHmac) port runs PHP's `hash_hmac()` for the rest.
+//! The keys come from a Composed Method over a fixed lookup order (constants, secret, one-time import, generate):
+//! the `wp-config.php` constants WordPress accepts, then the Secrets API's `speedyspec.salt.*` secret, which imports
+//! WordPress's option row once or generates a key ([`generate_key`]). RC2 fixes the order, so it is one method of
+//! named steps, not a chain of handlers. When the Secrets API fails, the rules fail closed with a per-request
+//! stand-in that is never stored. HMAC is a Rust fast path for `md5`, `sha1` and `sha256` ([`hmac_hex`]), with the
+//! [`HashHmac`](speedyspec_wp_users_contracts::HashHmac) port (PHP's `hash_hmac()`) for every other algorithm.
 //!
 //! The rules hold no state. RC2's `static $cached_salts` and `$duplicated_keys` are a [`SaltCache`] the caller
 //! keeps for one request.
@@ -39,7 +40,7 @@ pub use alphabet::{PASSWORD_CHARS, generate_key};
 pub use hash::{hash, hmac_hex};
 pub use nonce::{create_nonce, nonce_tick, php_concat, verify_nonce};
 pub use referer::{check_admin_referer, check_ajax_referer};
-pub use salt::{KEYS_UNAVAILABLE, salt};
+pub use salt::{KEYS_UNAVAILABLE, ensure, salt};
 
 /// `$object->$name`, as PHP reads a property (through `__get()` when the class has one), for the `WP_User` that
 /// `wp_get_current_user()` answers (`(int) $user->ID`, pluggable.php L2482 and L2548).

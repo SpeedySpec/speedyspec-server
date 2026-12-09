@@ -137,12 +137,21 @@ speedyspec-xmlrpc-php = { path = "../speedyspec-xmlrpc-php" }
 speedyspec-wp-auth-jwt = { path = "../speedyspec-wp-auth-jwt" }
 speedyspec-wp-users-contracts.workspace = true
 zeroize = "1.8"
+# The `front` subcommand: the FastCGI front over the workers, on a single-threaded runtime.
+speedyspec-php-front = { path = "../speedyspec-php-front" }
+# The front's key names, which a worker never exports to PHP's environment.
+speedyspec-front-wire = { path = "../speedyspec-front-wire" }
+speedyspec-admin-members = { path = "../speedyspec-admin-members" }
+tokio = { version = "1", features = ["rt"] }
 
 [dev-dependencies]
 criterion = { version = "0.8", default-features = false }
 speedyspec-admin-parity = { path = "../speedyspec-admin-parity" }
 base64 = "0.23"
 tempfile = "3"
+speedyspec-jws = { path = "../speedyspec-jws" }
 bytes = "1"
 futures-util = "0.3"
+# The end-to-end test makes its databases and database users, which go around the SQL parser.
+mysql = { version = "28", default-features = false, features = ["minimal-rust"] }
 tokio = { version = "1", features = ["rt", "macros", "net", "time", "io-util"] }
