@@ -492,13 +492,13 @@ pub(crate) fn bulk_posts(
 }
 
 /// A port's failure, as the Global Constraints answer it.
-fn port_failed<T>(p: &ContentPorts) -> Result<T, AdminError> {
+pub(crate) fn port_failed<T>(p: &ContentPorts) -> Result<T, AdminError> {
     checked(p, Err(internal(p)))
 }
 
 /// Whether `wp_trash_post()`, `wp_untrash_post()` or `wp_delete_post()` returned something truthy (the reference's
 /// `! wp_trash_post( $post_id )` is the failure).
-fn returned(answer: &PostReturn) -> bool {
+pub(crate) fn returned(answer: &PostReturn) -> bool {
     match answer {
         PostReturn::Post(_) => true,
         PostReturn::Value(value) => !is_empty(value),

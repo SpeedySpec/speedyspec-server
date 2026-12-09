@@ -9,14 +9,17 @@
 //! - `posts/{id}/inline` (Quick Edit) is `inline_save_post` with `inline_save_data`, the kept fields
 //!   (`inline_kept_fields`) and the core answer (`posts_list_answer`).
 //! - `posts/bulk` is `bulk_posts` (with `posts_to_empty` for Empty Trash) in the list's classic screen.
+//! - `posts/{id}/(trash|untrash|delete)` is `run_post_handler`, its redirect `post_handler_redirect` from the
+//!   controller's `referer`.
 //!
 //! Patterns: Ports and Adapters (every dependency is a port in `ContentPorts`); Service Locator, optional (the ports
 //! are resolved per request by the factory the registrar is given); Transaction Script (one function per reference
-//! admin function: `inline_save_post`, `inline_save_data`, `bulk_posts`, `posts_to_empty`, `inline_kept_fields`,
-//! `posts_list_answer`); Template Method (the write brackets, `WriteScope::without_posted_body`, `DieCapture::run` and
-//! `BulkActions::in_screen`); Strategy (the answer builder per screen; the bulk action table, core actions else the
-//! plugins' filter).
+//! admin function: `inline_save_post`, `inline_save_data`, `bulk_posts`, `posts_to_empty`, `run_post_handler`,
+//! `post_handler_redirect`, `inline_kept_fields`, `posts_list_answer`); Template Method (the write brackets,
+//! `WriteScope::without_posted_body`, `DieCapture::run` and `BulkActions::in_screen`); Strategy (the answer builder
+//! per screen; the bulk action table, core actions else the plugins' filter; the row delete per post type).
 
+mod action;
 mod bulk;
 mod inline;
 mod kept_fields;
@@ -32,6 +35,8 @@ use speedyspec_admin_contracts::{
     AdminCall, AdminError, AdminReply, AdminRoute, PlainRouteHandler, Registrar, RouteHandler,
 };
 use speedyspec_rest_contracts::RestMethod;
+
+use action::Action;
 
 pub use operations::posts_operations;
 pub use permissions::PostAction;
@@ -57,13 +62,16 @@ impl PlainRouteHandler for Unconverted {
 }
 
 /// The posts routes, registered at the start of every request.
-pub fn posts_registrar(_ports: ContentPortsFactory) -> Registrar {
+pub fn posts_registrar(ports: ContentPortsFactory) -> Registrar {
     Rc::new(move |_pages, routes| {
-        let plain = |name: &str, route: &str, method: RestMethod| AdminRoute {
+        let plain = |name: &str,
+                     route: &str,
+                     method: RestMethod,
+                     handler: Rc<dyn PlainRouteHandler>| AdminRoute {
             name: route_name(name),
             route: route.to_owned(),
             methods: vec![method],
-            handler: RouteHandler::Plain(Rc::new(Unconverted)),
+            handler: RouteHandler::Plain(handler),
             capability: None,
             hooks: Vec::new(),
         };
@@ -100,9 +108,22 @@ pub fn posts_registrar(_ports: ContentPortsFactory) -> Registrar {
                 POSTS_ACTION,
                 "/posts/(?P<id>[\\d]+)/(?P<action>trash|untrash|delete)",
                 RestMethod::Post,
+                Rc::new(Action {
+                    ports: ports.clone(),
+                }),
             ),
-            plain(POSTS_LOCKS, "/posts/locks", RestMethod::Get),
-            plain(POSTS_FIND, "/posts/find", RestMethod::Get),
+            plain(
+                POSTS_LOCKS,
+                "/posts/locks",
+                RestMethod::Get,
+                Rc::new(Unconverted),
+            ),
+            plain(
+                POSTS_FIND,
+                "/posts/find",
+                RestMethod::Get,
+                Rc::new(Unconverted),
+            ),
         ] {
             // The area's own patterns always compile.
             let _ = routes.register(route);

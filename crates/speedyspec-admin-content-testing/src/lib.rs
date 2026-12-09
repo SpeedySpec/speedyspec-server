@@ -1138,11 +1138,12 @@ impl PostWrites for FakePostWrites {
 }
 
 /// The attachment writes (the `media` area): `delete` recorded (`attachment_delete:{id}:{force}`), answering `true`
-/// unless its id is in `falsy`.
+/// unless its id is in `falsy`; `media_trash` is the `MEDIA_TRASH` constant (off by default, as WordPress's).
 #[derive(Default)]
 pub struct FakeAttachments {
     pub falsy: RefCell<Vec<u64>>,
     pub calls: RefCell<Vec<String>>,
+    pub media_trash: Cell<bool>,
     pub journal: Journal,
 }
 
@@ -1160,7 +1161,7 @@ impl AttachmentWrites for FakeAttachments {
         unimplemented!()
     }
     fn media_trash(&self) -> bool {
-        unimplemented!()
+        self.media_trash.get()
     }
     fn trash_ids(&self) -> Result<Vec<u64>, AttachmentError> {
         unimplemented!()

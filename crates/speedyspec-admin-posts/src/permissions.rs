@@ -50,7 +50,7 @@ impl PostAction {
     }
 
     /// 403 `admin_post_handler_forbidden`: the caller may not.
-    fn refused(&self) -> &'static str {
+    pub(crate) fn refused(&self) -> &'static str {
         match self {
             Self::Trash => "Sorry, you are not allowed to move this item to the Trash.",
             Self::Untrash => "Sorry, you are not allowed to restore this item from the Trash.",
