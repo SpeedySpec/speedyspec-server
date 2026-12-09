@@ -5,8 +5,9 @@
 //!
 //! The order is the reference's: the arguments (the REST server's validation), the permission check (`check_list`),
 //! the list's URL, no action and no ids (back to the list, nothing run), Bulk Edit's fields (400), then every area the
-//! action calls (501, before anything changes), then the action. Each refusal `wp_admin_bulk_posts()` returns, and a
-//! plugin's `WP_Error`, is made text once (`_wp_admin_rest_text_error()`) where it is met.
+//! action calls (501, before anything changes), then the action. Each refusal `wp_admin_bulk_posts()` returns is made
+//! text once (`_wp_admin_rest_text_error()`) where it is met; a plugin handler's `WP_Error` is a fatal (500), as PHP's
+//! `(string)` of it throws.
 //!
 //! Patterns: Transaction Script (`bulk_posts`, `posts_to_empty`, after the reference functions); Template Method (the
 //! brackets, `WriteScope::without_posted_body` and `BulkActions::in_screen`); Strategy (the action table: the core
@@ -14,7 +15,7 @@
 
 use speedyspec_admin::redirect_target;
 use speedyspec_admin_content::errors::{
-    checked, internal, require, run_without_posted_body, text_error,
+    checked, failed, internal, require, run_without_posted_body, text_error,
 };
 use speedyspec_admin_content::{
     ArgSpec, ArgType, ContentPorts, ContentPortsFactory, FormValue, FormValues,
@@ -24,6 +25,7 @@ use speedyspec_admin_content::{
 use speedyspec_admin_contracts::{
     AdminCall, AdminError, AdminReply, BulkHandlers, BulkRun, PlainRouteHandler,
 };
+use speedyspec_admin_shell::ShellFailure;
 use speedyspec_admin_shell::errors::error;
 use speedyspec_operation_contracts::Value;
 use speedyspec_php_serialize::semantics::is_empty;
@@ -133,7 +135,7 @@ impl PlainRouteHandler for Bulk {
         }
 
         let ids = if action == "delete_all" {
-            require(&p.post_editing, "post-editing")?;
+            // `post-editing` is required inside, after the status is checked, as the reference checks it first.
             let status = match args.get("emptyStatus") {
                 Some(status) => php_string(status),
                 None => list_value(&list, "post_status").map_or_else(String::new, php_string),
@@ -466,9 +468,20 @@ pub(crate) fn bulk_posts(
         },
         _ => {
             let ids = Value::List(ids.iter().map(|id| Value::Int(as_int(*id))).collect());
+            // `(string)` of a handler's WP_Error throws in PHP 8, and nothing catches it: WordPress's fatal error
+            // handler answers.
             let given = handlers
                 .apply(&[Value::from(sendback), Value::from(action), ids])
-                .map_err(|refusal| text_error(p, refusal))?;
+                .map_err(|refusal| match refusal {
+                    AdminError::Handler { .. } => failed(
+                        p,
+                        ShellFailure::Thrown {
+                            detail: "Object of class WP_Error could not be converted to string"
+                                .to_owned(),
+                        },
+                    ),
+                    other => other,
+                })?;
             php_string(&given)
         }
     };

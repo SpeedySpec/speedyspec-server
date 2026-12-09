@@ -12,9 +12,10 @@
 //!
 //! Patterns: Ports and Adapters (every dependency is a port in `ContentPorts`); Service Locator, optional (the ports
 //! are resolved per request by the factory the registrar is given); Transaction Script (one function per reference
-//! admin function: `inline_save_post`, `inline_save_data`, `bulk_posts`, `posts_to_empty`, `inline_kept_fields`, `posts_list_answer`); Template Method
-//! (the write brackets, `WriteScope::without_posted_body`, `DieCapture::run` and `BulkActions::in_screen`); Strategy
-//! (the answer builder per screen; the bulk action table, core actions else the plugins' filter).
+//! admin function: `inline_save_post`, `inline_save_data`, `bulk_posts`, `posts_to_empty`, `inline_kept_fields`,
+//! `posts_list_answer`); Template Method (the write brackets, `WriteScope::without_posted_body`, `DieCapture::run` and
+//! `BulkActions::in_screen`); Strategy (the answer builder per screen; the bulk action table, core actions else the
+//! plugins' filter).
 
 mod bulk;
 mod inline;

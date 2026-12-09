@@ -544,6 +544,27 @@ fn bulk_delete_all_unbound_post_editing_501() {
     );
     assert_eq!(unavailable(reply), "post-editing");
     assert!(world.editing.emptied.borrow().is_empty());
+    assert!(world.post_writes.calls.borrow().is_empty());
+    assert!(world.bulk.screens.borrow().is_empty());
+}
+
+#[test]
+fn bulk_delete_all_unbound_post_editing_unknown_status_redirects() {
+    let world = world();
+    world.unbind("post-editing");
+    let reply = bulk(
+        &world,
+        map(&[
+            ("postType", s("post")),
+            ("action", s("delete_all")),
+            ("emptyStatus", s("bogus")),
+        ]),
+    );
+    // As the reference: the status is checked first, so there is nothing to empty and nothing unbound is called.
+    assert_eq!(redirect_of(reply), "edit.php?paged=1");
+    assert!(world.editing.emptied.borrow().is_empty());
+    assert!(world.post_writes.calls.borrow().is_empty());
+    assert!(world.bulk.screens.borrow().is_empty());
 }
 
 #[test]
@@ -766,7 +787,7 @@ fn bulk_plugin_error_isolated() {
 }
 
 #[test]
-fn bulk_plugin_wp_error_made_text_once() {
+fn bulk_plugin_wp_error_is_a_fatal() {
     let world = world();
     *world.bulk.handler.borrow_mut() = BulkHandler::Error(AdminError::Handler {
         code: "acme_refused".to_owned(),
@@ -781,7 +802,15 @@ fn bulk_plugin_wp_error_made_text_once() {
             ("ids", ints(&[3])),
         ]),
     );
-    assert_eq!(handler_error(reply), err(409, "acme_refused", "No &lt;"));
+    // `(string)` of a WP_Error throws in PHP 8; nothing catches it, so WordPress's fatal error handler answers.
+    assert_eq!(
+        handler_error(reply),
+        err(
+            500,
+            "internal_server_error",
+            "There has been a critical error on this website."
+        )
+    );
 }
 
 #[test]
