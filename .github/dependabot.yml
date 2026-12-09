@@ -8,6 +8,10 @@ updates:
     groups:
       speedyspec:
         patterns: ["speedyspec-*"]
+    # ext-php-rs moves with speedyspec-php: a crate on another version than speedyspec-php's has two
+    # `FunctionBuilder` types and doesn't compile.
+    ignore:
+      - dependency-name: ext-php-rs
   # The fuzz workspaces have their own lock files.
   - package-ecosystem: cargo
     directories: ["/fuzz", "/fuzz-media"]
