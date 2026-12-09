@@ -11,6 +11,7 @@
 //!   route's.
 //! - [`errors`] gives the routes' errors (`term_forbidden`, a refusal, a write's failure, a hook's failure).
 //! - [`write`] is the controller's `write()` bracket (`WriteScope::run( "term", .. )`).
+//! - [`create`] is `terms` POST: `create_item()` over `wp_admin_insert_term()` ([`create::insert_term`]).
 //! - [`answers`] builds a write's answer for its screen (`wp_admin_term_answer()` and the `edit-tags` and `term`
 //!   builders); [`list`] the list's query and path; [`redirect`] the referer and the redirect; [`messages`] the
 //!   term screens' messages.
@@ -22,6 +23,7 @@
 
 pub mod answers;
 pub mod args;
+pub mod create;
 pub mod errors;
 pub mod list;
 pub mod messages;
@@ -34,11 +36,14 @@ pub mod write;
 use std::rc::Rc;
 
 use speedyspec_admin_content::{ContentOperation, ContentPortsFactory, operation, route_name};
-use speedyspec_admin_contracts::{AdminRoute, CoreBuilder, Registrar, RouteHandler};
+use speedyspec_admin_contracts::{
+    AdminRoute, CoreBuilder, PlainRouteHandler, Registrar, RouteHandler,
+};
 use speedyspec_operation_contracts::Kind;
 use speedyspec_rest_contracts::RestMethod;
 
 use args::TermRoute;
+use create::CreateTerm;
 use routes::Pending;
 
 /// `POST terms`: the add form.
@@ -189,11 +194,25 @@ pub fn terms_operations(ports: ContentPortsFactory) -> Vec<ContentOperation> {
                 pair.title,
                 pair.description,
                 pair.path_params,
-                Rc::new(Pending {
-                    ports: ports.clone(),
-                    route: pair.term_route,
-                }),
+                handler(pair.name, &ports, pair.term_route),
             )
         })
         .collect()
+}
+
+/// The handler of the route-method pair `name`: its own once its task has landed, else [`Pending`].
+fn handler(
+    name: &str,
+    ports: &ContentPortsFactory,
+    route: Option<TermRoute>,
+) -> Rc<dyn PlainRouteHandler> {
+    match name {
+        TERMS_CREATE => Rc::new(CreateTerm {
+            ports: ports.clone(),
+        }),
+        _ => Rc::new(Pending {
+            ports: ports.clone(),
+            route,
+        }),
+    }
 }

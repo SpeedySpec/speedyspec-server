@@ -79,7 +79,10 @@ fn entry<'a>(array: &'a Value, key: &str) -> Option<&'a Value> {
 /// message, or the `_item` one when the taxonomy has no messages of its own; `None` when there is none or the
 /// filter failed. The `(array)` cast of what the filter gives: anything but an array has no messages.
 pub fn term_message(p: &ContentPorts, taxonomy: &str, index: u8) -> Option<String> {
-    let messages = updated_messages(p)?;
+    let messages = updated_messages(p);
+    // A helper that failed inside the capture is the capture's: it gave its default, it does not fail the route.
+    let _inside_the_capture = p.helpers.take_failure();
+    let messages = messages?;
     let index = index.to_string();
     let own = entry(&messages, taxonomy);
     if let Some(message) = own.and_then(|set| entry(set, &index)) {
