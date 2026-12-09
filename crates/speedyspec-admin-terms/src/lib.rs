@@ -21,6 +21,7 @@
 //! - [`answers`] builds a write's answer for its screen (`wp_admin_term_answer()` and the `edit-tags` and `term`
 //!   builders); [`list`] the list's query and path; [`redirect`] the referer and the redirect; [`messages`] the
 //!   term screens' messages.
+//! - [`search`] is `terms/search` GET: `get_items()` over `wp_admin_search_terms()` ([`search::search_terms`]).
 //!
 //! Patterns: Ports and Adapters (every dependency is a port in `ContentPorts`); Service Locator, optional (the ports
 //! are resolved per request by the factory the registrar is given); Interpreter (each route's argument list, read
@@ -38,7 +39,7 @@ pub mod list;
 pub mod messages;
 pub mod permissions;
 pub mod redirect;
-mod routes;
+pub mod search;
 pub mod taxonomy;
 pub mod update;
 pub mod write;
@@ -52,12 +53,11 @@ use speedyspec_admin_contracts::{
 use speedyspec_operation_contracts::Kind;
 use speedyspec_rest_contracts::RestMethod;
 
-use args::TermRoute;
 use bulk::BulkTerms;
 use create::CreateTerm;
 use delete::DeleteTerm;
 use inline::InlineTerm;
-use routes::Pending;
+use search::SearchTerms;
 use update::UpdateTerm;
 
 /// `POST terms`: the add form.
@@ -88,8 +88,8 @@ pub(crate) const CORE_BUILDERS: [CoreBuilder; 2] = [
 /// A term's route parameter.
 const ID: &str = "(?P<id>[\\d]+)";
 
-/// One route-method pair: its name (the operation's), its pattern, its method, its kind, its path parameters, the
-/// hooks it fires, and the controller's route it checks as.
+/// One route-method pair: its name (the operation's), its pattern, its method, its kind, its path parameters and the
+/// hooks it fires.
 struct Pair {
     name: &'static str,
     route: String,
@@ -97,7 +97,6 @@ struct Pair {
     kind: Kind,
     path_params: &'static [&'static str],
     hooks: &'static [&'static str],
-    term_route: Option<TermRoute>,
     title: &'static str,
     description: &'static str,
 }
@@ -113,7 +112,6 @@ fn pairs() -> [Pair; 6] {
             kind: Kind::Command,
             path_params: &[],
             hooks: &[ANSWER, "term_updated_messages"],
-            term_route: Some(TermRoute::Create),
             title: "Add a term",
             description: "Adds a term from the add form and answers for the request's screen.",
         },
@@ -128,7 +126,6 @@ fn pairs() -> [Pair; 6] {
                 "handle_bulk_actions-edit-{taxonomy}",
                 REDIRECT,
             ],
-            term_route: Some(TermRoute::Bulk),
             title: "Terms bulk action",
             description: "Runs a bulk action of a terms list (delete, or a plugin's) and answers where to go.",
         },
@@ -139,7 +136,6 @@ fn pairs() -> [Pair; 6] {
             kind: Kind::Command,
             path_params: &["id"],
             hooks: &[ANSWER, REDIRECT],
-            term_route: Some(TermRoute::Update),
             title: "Save a term",
             description: "Saves a term from its edit screen and answers where it redirects.",
         },
@@ -150,7 +146,6 @@ fn pairs() -> [Pair; 6] {
             kind: Kind::Command,
             path_params: &["id"],
             hooks: &[ANSWER, REDIRECT],
-            term_route: Some(TermRoute::Delete),
             title: "Delete a term",
             description: "Deletes a term and answers for the request's screen.",
         },
@@ -161,7 +156,6 @@ fn pairs() -> [Pair; 6] {
             kind: Kind::Command,
             path_params: &["id"],
             hooks: &[ANSWER],
-            term_route: Some(TermRoute::Inline),
             title: "Quick Edit a term",
             description: "Saves Quick Edit's fields of a term and answers for the request's screen.",
         },
@@ -172,7 +166,6 @@ fn pairs() -> [Pair; 6] {
             kind: Kind::Query,
             path_params: &[],
             hooks: &["term_search_min_chars", "ajax_term_search_results"],
-            term_route: None,
             title: "Search terms",
             description: "Answers the names of a taxonomy's terms that match what is typed, as the tag search.",
         },
@@ -208,18 +201,14 @@ pub fn terms_operations(ports: ContentPortsFactory) -> Vec<ContentOperation> {
                 pair.title,
                 pair.description,
                 pair.path_params,
-                handler(pair.name, &ports, pair.term_route),
+                handler(pair.name, &ports),
             )
         })
         .collect()
 }
 
-/// The handler of the route-method pair `name`: its own once its task has landed, else [`Pending`].
-fn handler(
-    name: &str,
-    ports: &ContentPortsFactory,
-    route: Option<TermRoute>,
-) -> Rc<dyn PlainRouteHandler> {
+/// The handler of the route-method pair `name`.
+fn handler(name: &str, ports: &ContentPortsFactory) -> Rc<dyn PlainRouteHandler> {
     match name {
         TERMS_CREATE => Rc::new(CreateTerm {
             ports: ports.clone(),
@@ -236,9 +225,9 @@ fn handler(
         TERMS_BULK => Rc::new(BulkTerms {
             ports: ports.clone(),
         }),
-        _ => Rc::new(Pending {
+        // TERMS_SEARCH, the last pair.
+        _ => Rc::new(SearchTerms {
             ports: ports.clone(),
-            route,
         }),
     }
 }

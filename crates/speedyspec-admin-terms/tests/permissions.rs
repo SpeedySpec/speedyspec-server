@@ -370,7 +370,7 @@ fn operations_declare_kinds_and_path_params() {
 }
 
 /// With the term ports unbound, every route checks its arguments (400) and its permission (401, 403), then answers
-/// 501 `terms`, having called no term port.
+/// 501 `terms`, having called no term port; the search, a read, answers no names and `terms` unavailable (R7B-3).
 #[test]
 fn routes_501_after_permission_with_terms_unbound() {
     let world = Rc::new(term_world());
@@ -411,20 +411,31 @@ fn routes_501_after_permission_with_terms_unbound() {
             401,
             "{name}"
         );
-        // 403 (search checks only the sign-in: the capability is the search's own).
+        // 403 (the search's is its own `assign_terms` check).
         world.identity.allow(&[]);
         let refused = route.handle(&call(body.clone(), &[], &path));
-        if name != TERMS_SEARCH {
-            assert_eq!(handler(refused.unwrap_err()).1, 403, "{name}");
-        }
-        // 501.
+        assert_eq!(handler(refused.unwrap_err()).1, 403, "{name}");
         world.identity.allow(&[
             "manage_categories",
             "edit_categories",
+            "assign_categories",
             "edit_term",
             "delete_term",
         ]);
-        match route.handle(&call(body.clone(), &[], &path)).unwrap_err() {
+        let answered = route.handle(&call(body.clone(), &[], &path));
+        if name == TERMS_SEARCH {
+            // A read: no names, `terms` unavailable.
+            assert_eq!(
+                answered.unwrap().body,
+                Value::map([
+                    ("names", Value::List(Vec::new())),
+                    ("unavailable", Value::List(vec![s("terms")])),
+                ])
+            );
+            continue;
+        }
+        // 501.
+        match answered.unwrap_err() {
             AdminError::Unavailable { area } => assert_eq!(area, "terms", "{name}"),
             other => panic!("{name}: not a 501: {other:?}"),
         }
