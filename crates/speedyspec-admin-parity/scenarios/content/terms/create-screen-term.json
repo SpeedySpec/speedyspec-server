@@ -37,7 +37,7 @@
       {
         "table": "term_relationships",
         "key": "object_id",
-        "where": "term_taxonomy_id BETWEEN 2 AND 20"
+        "where": "term_taxonomy_id BETWEEN 2 AND 20 OR object_id = 44"
       }
     ]
   },
@@ -51,7 +51,7 @@
     "status": 200,
     "body": {
       "location": null,
-      "redirect": "term.php?taxonomy=category&tag_ID=25&post_type=post"
+      "redirect": "term.php?taxonomy=category&tag_ID=21&post_type=post"
     },
     "headers": [],
     "hooks": [
@@ -59,16 +59,16 @@
       "created_term"
     ],
     "db_changes": [
-      "row term_taxonomy term_taxonomy_id=25 count = \"0\"",
-      "row term_taxonomy term_taxonomy_id=25 description = \"\"",
-      "row term_taxonomy term_taxonomy_id=25 inserted",
-      "row term_taxonomy term_taxonomy_id=25 parent = \"0\"",
-      "row term_taxonomy term_taxonomy_id=25 taxonomy = \"category\"",
-      "row term_taxonomy term_taxonomy_id=25 term_id = \"25\"",
-      "row terms term_id=25 inserted",
-      "row terms term_id=25 name = \"Created For Term\"",
-      "row terms term_id=25 slug = \"created-for-term\"",
-      "row terms term_id=25 term_group = \"0\""
+      "row term_taxonomy term_taxonomy_id=21 count = \"0\"",
+      "row term_taxonomy term_taxonomy_id=21 description = \"\"",
+      "row term_taxonomy term_taxonomy_id=21 inserted",
+      "row term_taxonomy term_taxonomy_id=21 parent = \"0\"",
+      "row term_taxonomy term_taxonomy_id=21 taxonomy = \"category\"",
+      "row term_taxonomy term_taxonomy_id=21 term_id = \"21\"",
+      "row terms term_id=21 inserted",
+      "row terms term_id=21 name = \"Created For Term\"",
+      "row terms term_id=21 slug = \"created-for-term\"",
+      "row terms term_id=21 term_group = \"0\""
     ]
   }
 }

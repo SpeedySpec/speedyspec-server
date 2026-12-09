@@ -41,7 +41,7 @@
       {
         "table": "term_relationships",
         "key": "object_id",
-        "where": "term_taxonomy_id BETWEEN 2 AND 20"
+        "where": "term_taxonomy_id BETWEEN 2 AND 20 OR object_id = 44"
       }
     ]
   },
@@ -54,7 +54,7 @@
   "expect": {
     "status": 200,
     "body": {
-      "id": 22,
+      "id": 21,
       "noItems": "No categories found.",
       "notice": {
         "markup": "Category added."
@@ -70,8 +70,8 @@
         "pages": 1,
         "pagesText": "1",
         "perPage": 20,
-        "total": 14,
-        "totalText": "14 items"
+        "total": 16,
+        "totalText": "16 items"
       },
       "parentOptions": {
         "html": null,
@@ -82,12 +82,22 @@
             "value": "-1"
           },
           {
-            "label": "Created Category",
+            "label": "Bulk Delete A",
             "level": 0,
-            "value": "22"
+            "value": "12"
           },
           {
-            "label": "Created For Acme",
+            "label": "Bulk Delete B",
+            "level": 0,
+            "value": "13"
+          },
+          {
+            "label": "Bulk Paged",
+            "level": 0,
+            "value": "14"
+          },
+          {
+            "label": "Created Category",
             "level": 0,
             "value": "21"
           },
@@ -165,7 +175,7 @@
             "newTab": false,
             "request": null,
             "text": "Edit",
-            "url": "term.php?taxonomy=category&tag_ID=22&post_type=post&wp_http_referer=%2Fwp-admin%2Fedit-tags.php%3Ftaxonomy%3Dcategory"
+            "url": "term.php?taxonomy=category&tag_ID=21&post_type=post&wp_http_referer=%2Fwp-admin%2Fedit-tags.php%3Ftaxonomy%3Dcategory"
           },
           {
             "action": "inline",
@@ -188,7 +198,7 @@
             "newTab": false,
             "request": {
               "method": "DELETE",
-              "path": "terms/22"
+              "path": "terms/21"
             },
             "text": "Delete",
             "url": null
@@ -217,7 +227,7 @@
           "url": "edit.php?category_name=created-category"
         },
         "description": null,
-        "id": 22,
+        "id": 21,
         "inline": {
           "name": "Created Category",
           "parent": 0,
@@ -225,7 +235,7 @@
         },
         "level": 0,
         "name": {
-          "editUrl": "term.php?taxonomy=category&tag_ID=22&post_type=post&wp_http_referer=%2Fwp-admin%2Fedit-tags.php%3Ftaxonomy%3Dcategory",
+          "editUrl": "term.php?taxonomy=category&tag_ID=21&post_type=post&wp_http_referer=%2Fwp-admin%2Fedit-tags.php%3Ftaxonomy%3Dcategory",
           "html": " Created Category",
           "pad": 0
         },
@@ -244,7 +254,7 @@
             "newTab": false,
             "request": null,
             "text": "Edit",
-            "url": "term.php?taxonomy=category&tag_ID=22&post_type=post&wp_http_referer=%2Fwp-admin%2Fedit-tags.php%3Ftaxonomy%3Dcategory"
+            "url": "term.php?taxonomy=category&tag_ID=21&post_type=post&wp_http_referer=%2Fwp-admin%2Fedit-tags.php%3Ftaxonomy%3Dcategory"
           },
           {
             "action": "inline",
@@ -267,7 +277,7 @@
             "newTab": false,
             "request": {
               "method": "DELETE",
-              "path": "terms/22"
+              "path": "terms/21"
             },
             "text": "Delete",
             "url": null
@@ -296,7 +306,7 @@
           "url": "edit.php?category_name=created-category"
         },
         "description": null,
-        "id": 22,
+        "id": 21,
         "inline": {
           "name": "Created Category",
           "parent": 0,
@@ -304,7 +314,7 @@
         },
         "level": 0,
         "name": {
-          "editUrl": "term.php?taxonomy=category&tag_ID=22&post_type=post&wp_http_referer=%2Fwp-admin%2Fedit-tags.php%3Ftaxonomy%3Dcategory",
+          "editUrl": "term.php?taxonomy=category&tag_ID=21&post_type=post&wp_http_referer=%2Fwp-admin%2Fedit-tags.php%3Ftaxonomy%3Dcategory",
           "html": " Created Category",
           "pad": 0
         },
@@ -321,16 +331,16 @@
       "current_screen"
     ],
     "db_changes": [
-      "row term_taxonomy term_taxonomy_id=22 count = \"0\"",
-      "row term_taxonomy term_taxonomy_id=22 description = \"\"",
-      "row term_taxonomy term_taxonomy_id=22 inserted",
-      "row term_taxonomy term_taxonomy_id=22 parent = \"0\"",
-      "row term_taxonomy term_taxonomy_id=22 taxonomy = \"category\"",
-      "row term_taxonomy term_taxonomy_id=22 term_id = \"22\"",
-      "row terms term_id=22 inserted",
-      "row terms term_id=22 name = \"Created Category\"",
-      "row terms term_id=22 slug = \"created-category\"",
-      "row terms term_id=22 term_group = \"0\""
+      "row term_taxonomy term_taxonomy_id=21 count = \"0\"",
+      "row term_taxonomy term_taxonomy_id=21 description = \"\"",
+      "row term_taxonomy term_taxonomy_id=21 inserted",
+      "row term_taxonomy term_taxonomy_id=21 parent = \"0\"",
+      "row term_taxonomy term_taxonomy_id=21 taxonomy = \"category\"",
+      "row term_taxonomy term_taxonomy_id=21 term_id = \"21\"",
+      "row terms term_id=21 inserted",
+      "row terms term_id=21 name = \"Created Category\"",
+      "row terms term_id=21 slug = \"created-category\"",
+      "row terms term_id=21 term_group = \"0\""
     ]
   }
 }

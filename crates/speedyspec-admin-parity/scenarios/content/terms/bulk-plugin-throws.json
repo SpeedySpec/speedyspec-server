@@ -1,7 +1,7 @@
 {
   "name": "bulk-plugin-throws",
   "enabled": false,
-  "note": "screen: no Screens port is bound in the worker today, so the list's classic screen cannot be entered and the plugin's bulk action answers 501 `screen` (no terms port is needed). Once the screen is bound, the reference answers 200 here (the throwing handler fails alone, its value passes unchanged), where the progress ruling expects term_write_failed 500: check it then",
+  "note": "screen: no Screens port is bound in the worker today, so the list's classic screen cannot be entered and the plugin's bulk action answers 501 `screen` (no terms port is needed). Once the screen is bound, the throwing handler fails alone (`_wp_admin_capture_value`) and the list redirect is answered, as recorded",
   "origin": "wordpress",
   "mount": "rest",
   "route": "/terms/bulk",
@@ -43,7 +43,7 @@
       {
         "table": "term_relationships",
         "key": "object_id",
-        "where": "term_taxonomy_id BETWEEN 2 AND 20"
+        "where": "term_taxonomy_id BETWEEN 2 AND 20 OR object_id = 44"
       }
     ]
   },

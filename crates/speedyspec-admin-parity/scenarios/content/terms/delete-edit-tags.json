@@ -39,7 +39,7 @@
       {
         "table": "term_relationships",
         "key": "object_id",
-        "where": "term_taxonomy_id BETWEEN 2 AND 20"
+        "where": "term_taxonomy_id BETWEEN 2 AND 20 OR object_id = 44"
       }
     ]
   },
@@ -78,19 +78,19 @@
             "value": "-1"
           },
           {
-            "label": "Created Category",
+            "label": "Bulk Delete A",
             "level": 0,
-            "value": "22"
+            "value": "12"
           },
           {
-            "label": "Created For Acme",
+            "label": "Bulk Delete B",
             "level": 0,
-            "value": "21"
+            "value": "13"
           },
           {
-            "label": "Created For Term",
+            "label": "Bulk Paged",
             "level": 0,
-            "value": "25"
+            "value": "14"
           },
           {
             "label": "Delete Screen",

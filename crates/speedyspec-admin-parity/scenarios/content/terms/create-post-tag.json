@@ -40,7 +40,7 @@
       {
         "table": "term_relationships",
         "key": "object_id",
-        "where": "term_taxonomy_id BETWEEN 2 AND 20"
+        "where": "term_taxonomy_id BETWEEN 2 AND 20 OR object_id = 44"
       }
     ]
   },
@@ -53,7 +53,7 @@
   "expect": {
     "status": 200,
     "body": {
-      "id": 24,
+      "id": 21,
       "noItems": "No tags found.",
       "notice": {
         "markup": "Tag added."
@@ -85,7 +85,7 @@
             "newTab": false,
             "request": null,
             "text": "Edit",
-            "url": "term.php?taxonomy=post_tag&tag_ID=24&post_type=post&wp_http_referer=%2Fwp-admin%2Fedit-tags.php%3Ftaxonomy%3Dpost_tag"
+            "url": "term.php?taxonomy=post_tag&tag_ID=21&post_type=post&wp_http_referer=%2Fwp-admin%2Fedit-tags.php%3Ftaxonomy%3Dpost_tag"
           },
           {
             "action": "inline",
@@ -108,7 +108,7 @@
             "newTab": false,
             "request": {
               "method": "DELETE",
-              "path": "terms/24"
+              "path": "terms/21"
             },
             "text": "Delete",
             "url": null
@@ -137,7 +137,7 @@
           "url": "edit.php?tag=created-tag"
         },
         "description": null,
-        "id": 24,
+        "id": 21,
         "inline": {
           "name": "Created Tag",
           "parent": 0,
@@ -145,7 +145,7 @@
         },
         "level": 0,
         "name": {
-          "editUrl": "term.php?taxonomy=post_tag&tag_ID=24&post_type=post&wp_http_referer=%2Fwp-admin%2Fedit-tags.php%3Ftaxonomy%3Dpost_tag",
+          "editUrl": "term.php?taxonomy=post_tag&tag_ID=21&post_type=post&wp_http_referer=%2Fwp-admin%2Fedit-tags.php%3Ftaxonomy%3Dpost_tag",
           "html": " Created Tag",
           "pad": 0
         },
@@ -162,16 +162,16 @@
       "current_screen"
     ],
     "db_changes": [
-      "row term_taxonomy term_taxonomy_id=24 count = \"0\"",
-      "row term_taxonomy term_taxonomy_id=24 description = \"\"",
-      "row term_taxonomy term_taxonomy_id=24 inserted",
-      "row term_taxonomy term_taxonomy_id=24 parent = \"0\"",
-      "row term_taxonomy term_taxonomy_id=24 taxonomy = \"post_tag\"",
-      "row term_taxonomy term_taxonomy_id=24 term_id = \"24\"",
-      "row terms term_id=24 inserted",
-      "row terms term_id=24 name = \"Created Tag\"",
-      "row terms term_id=24 slug = \"created-tag\"",
-      "row terms term_id=24 term_group = \"0\""
+      "row term_taxonomy term_taxonomy_id=21 count = \"0\"",
+      "row term_taxonomy term_taxonomy_id=21 description = \"\"",
+      "row term_taxonomy term_taxonomy_id=21 inserted",
+      "row term_taxonomy term_taxonomy_id=21 parent = \"0\"",
+      "row term_taxonomy term_taxonomy_id=21 taxonomy = \"post_tag\"",
+      "row term_taxonomy term_taxonomy_id=21 term_id = \"21\"",
+      "row terms term_id=21 inserted",
+      "row terms term_id=21 name = \"Created Tag\"",
+      "row terms term_id=21 slug = \"created-tag\"",
+      "row terms term_id=21 term_group = \"0\""
     ]
   }
 }

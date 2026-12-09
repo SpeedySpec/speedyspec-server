@@ -175,6 +175,7 @@ expect "the backslash description" "$(wp term get category 5 --field=description
 expect "the term_taxonomy ids" \
 	"$(wp eval 'global $wpdb; echo implode( ",", $wpdb->get_col( "SELECT term_taxonomy_id FROM $wpdb->term_taxonomy WHERE term_taxonomy_id <> term_id OR term_taxonomy_id > 20" ) );')" ""
 # Post 44 (after the revisions 37-43 that trashing made) is in Bulk Delete A alone, and the term has a meta of its
-# own: deleting the term moves the post to Uncategorized and deletes the meta.
+# own: deleting the term moves the post to Uncategorized and deletes the meta. The terms scenarios watch the post's
+# relationships (`object_id = 44`) beside those of the seed's terms (2-20).
 expect "the term holder" "$(post --post_title='Term Holder' --post_status=publish --post_category=12)" "44"
 wp term meta add 12 acme_note kept

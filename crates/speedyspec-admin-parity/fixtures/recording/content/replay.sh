@@ -9,7 +9,8 @@
 #   which loads the recording site's recorder, so the replay writes the same traces: hooks, options and rows; and the
 #   site's own `WP_Post` and `WP_Post_Type` classes, which the native posts area builds its objects with).
 # - For each of scenarios/content/posts, media and terms (or the folders `DIRS` names), restores the seed and replays
-#   the folder's scenarios.
+#   the folder's scenarios; a folder `EACH` names (default `terms`) has the seed restored before each scenario, as
+#   record.sh records it.
 # - Stops the worker. Exits non-zero when a scenario fails.
 #
 # The binary defaults to the workspace's target/debug/speedyspec-php-runtime. A new binary can take minutes to start
@@ -65,9 +66,31 @@ done
 
 status=0
 for dir in ${DIRS:-posts media terms}; do
-	reset
-	(cd "$CRATE" && export PARITY_TRACE_DIR="$TRACE" && parity replay "fastcgi:$SOCKET?script=$APP/index.php" \
-		"$CRATE/scenarios/content/$dir") || status=1
+	case " ${EACH:-terms} " in
+	*" $dir "*)
+		# Each scenario from the seed, as record.sh records them; the counts summed at the end.
+		: >"$RUN/each.log"
+		# A folder of one: the scenario, linked, so the recording is written back to its file.
+		one=$(mktemp -d)
+		for file in "$CRATE/scenarios/content/$dir"/*.json; do
+			reset
+			ln -sf "$file" "$one/scenario.json"
+			(cd "$CRATE" && export PARITY_TRACE_DIR="$TRACE" && parity replay "fastcgi:$SOCKET?script=$APP/index.php" \
+				"$one") >"$RUN/one.log" 2>&1 || status=1
+			grep -v ' passed, .* failed, .* skipped$' "$RUN/one.log" || true
+			cat "$RUN/one.log" >>"$RUN/each.log"
+		done
+		rm -f "$one/scenario.json"
+		rmdir "$one"
+		awk '/ passed, .* failed, .* skipped$/ { p += $1; f += $3; s += $5 }
+			END { printf "%d passed, %d failed, %d skipped\n", p, f, s }' "$RUN/each.log"
+		;;
+	*)
+		reset
+		(cd "$CRATE" && export PARITY_TRACE_DIR="$TRACE" && parity replay "fastcgi:$SOCKET?script=$APP/index.php" \
+			"$CRATE/scenarios/content/$dir") || status=1
+		;;
+	esac
 done
 stop
 trap - EXIT

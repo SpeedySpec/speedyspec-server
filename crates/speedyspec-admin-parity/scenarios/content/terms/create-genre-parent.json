@@ -44,7 +44,7 @@
       {
         "table": "term_relationships",
         "key": "object_id",
-        "where": "term_taxonomy_id BETWEEN 2 AND 20"
+        "where": "term_taxonomy_id BETWEEN 2 AND 20 OR object_id = 44"
       }
     ]
   },
@@ -57,7 +57,7 @@
   "expect": {
     "status": 200,
     "body": {
-      "id": 23,
+      "id": 21,
       "noItems": "No genres found.",
       "notice": {
         "markup": "Genre added."
@@ -92,7 +92,7 @@
           {
             "label": "   Created Genre",
             "level": 1,
-            "value": "23"
+            "value": "21"
           }
         ],
         "selected": null
@@ -108,7 +108,7 @@
             "newTab": false,
             "request": null,
             "text": "Edit",
-            "url": "term.php?taxonomy=acme_genre&tag_ID=23&post_type=post&wp_http_referer=%2Fwp-admin%2Fedit-tags.php%3Ftaxonomy%3Dacme_genre"
+            "url": "term.php?taxonomy=acme_genre&tag_ID=21&post_type=post&wp_http_referer=%2Fwp-admin%2Fedit-tags.php%3Ftaxonomy%3Dacme_genre"
           },
           {
             "action": "inline",
@@ -131,7 +131,7 @@
             "newTab": false,
             "request": {
               "method": "DELETE",
-              "path": "terms/23"
+              "path": "terms/21"
             },
             "text": "Delete",
             "url": null
@@ -160,7 +160,7 @@
           "url": "edit.php?acme_genre=created-genre"
         },
         "description": "<p>A child.</p>\n",
-        "id": 23,
+        "id": 21,
         "inline": {
           "name": "Created Genre",
           "parent": 19,
@@ -168,7 +168,7 @@
         },
         "level": 0,
         "name": {
-          "editUrl": "term.php?taxonomy=acme_genre&tag_ID=23&post_type=post&wp_http_referer=%2Fwp-admin%2Fedit-tags.php%3Ftaxonomy%3Dacme_genre",
+          "editUrl": "term.php?taxonomy=acme_genre&tag_ID=21&post_type=post&wp_http_referer=%2Fwp-admin%2Fedit-tags.php%3Ftaxonomy%3Dacme_genre",
           "html": " Created Genre",
           "pad": 0
         },
@@ -187,7 +187,7 @@
             "newTab": false,
             "request": null,
             "text": "Edit",
-            "url": "term.php?taxonomy=acme_genre&tag_ID=23&post_type=post&wp_http_referer=%2Fwp-admin%2Fedit-tags.php%3Ftaxonomy%3Dacme_genre"
+            "url": "term.php?taxonomy=acme_genre&tag_ID=21&post_type=post&wp_http_referer=%2Fwp-admin%2Fedit-tags.php%3Ftaxonomy%3Dacme_genre"
           },
           {
             "action": "inline",
@@ -210,7 +210,7 @@
             "newTab": false,
             "request": {
               "method": "DELETE",
-              "path": "terms/23"
+              "path": "terms/21"
             },
             "text": "Delete",
             "url": null
@@ -239,7 +239,7 @@
           "url": "edit.php?acme_genre=created-genre"
         },
         "description": "<p>A child.</p>\n",
-        "id": 23,
+        "id": 21,
         "inline": {
           "name": "Created Genre",
           "parent": 19,
@@ -247,7 +247,7 @@
         },
         "level": 1,
         "name": {
-          "editUrl": "term.php?taxonomy=acme_genre&tag_ID=23&post_type=post&wp_http_referer=%2Fwp-admin%2Fedit-tags.php%3Ftaxonomy%3Dacme_genre",
+          "editUrl": "term.php?taxonomy=acme_genre&tag_ID=21&post_type=post&wp_http_referer=%2Fwp-admin%2Fedit-tags.php%3Ftaxonomy%3Dacme_genre",
           "html": "&#8212;  Created Genre",
           "pad": 1
         },
@@ -264,16 +264,16 @@
       "current_screen"
     ],
     "db_changes": [
-      "row term_taxonomy term_taxonomy_id=23 count = \"0\"",
-      "row term_taxonomy term_taxonomy_id=23 description = \"A child.\"",
-      "row term_taxonomy term_taxonomy_id=23 inserted",
-      "row term_taxonomy term_taxonomy_id=23 parent = \"19\"",
-      "row term_taxonomy term_taxonomy_id=23 taxonomy = \"acme_genre\"",
-      "row term_taxonomy term_taxonomy_id=23 term_id = \"23\"",
-      "row terms term_id=23 inserted",
-      "row terms term_id=23 name = \"Created Genre\"",
-      "row terms term_id=23 slug = \"created-genre\"",
-      "row terms term_id=23 term_group = \"0\""
+      "row term_taxonomy term_taxonomy_id=21 count = \"0\"",
+      "row term_taxonomy term_taxonomy_id=21 description = \"A child.\"",
+      "row term_taxonomy term_taxonomy_id=21 inserted",
+      "row term_taxonomy term_taxonomy_id=21 parent = \"19\"",
+      "row term_taxonomy term_taxonomy_id=21 taxonomy = \"acme_genre\"",
+      "row term_taxonomy term_taxonomy_id=21 term_id = \"21\"",
+      "row terms term_id=21 inserted",
+      "row terms term_id=21 name = \"Created Genre\"",
+      "row terms term_id=21 slug = \"created-genre\"",
+      "row terms term_id=21 term_group = \"0\""
     ]
   }
 }

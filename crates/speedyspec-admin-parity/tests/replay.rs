@@ -148,6 +148,8 @@ const DISABLED_BECAUSE: &[&str] = &[
     "uploads",
     "screen",
     "terms",
+    // No note starts with it yet: the terms list-table notes read `terms (…); then list-tables: …` until the terms
+    // lane binds Terms, when they are re-headed `list-tables: …`.
     "list-tables",
     // A gap in the replay's stand-in app (`fixtures/apps/admin-api`), not an unbound area.
     "stand-in",

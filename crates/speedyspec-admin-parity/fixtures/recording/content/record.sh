@@ -8,7 +8,8 @@
 # - Starts compose project `ss-p7-content`: the site on 127.0.0.1:8975, MySQL on 127.0.0.1:8976.
 # - Seeds the database (seed.sh) and dumps it to <site dir>/seed.sql.
 # - For each of scenarios/content/posts, media and terms (or the folders `DIRS` names, e.g. `DIRS=terms`), restores
-#   the seed and records the folder's scenarios, in file-name order.
+#   the seed and records the folder's scenarios, in file-name order; a folder `EACH` names (default `terms`) has the
+#   seed restored before each scenario.
 # - Takes the project down with its volumes (KEEP=1 leaves it up). The site dir stays.
 #
 # PARITY names the parity binary (default: `cargo run -p speedyspec-admin-parity`).
@@ -65,11 +66,29 @@ compose up -d wordpress-develop php mysql cli
 compose exec -T mysql sh -c 'mysqldump -uroot -ppassword --skip-dump-date --databases wordpress_develop 2>/dev/null' \
 	>"$SITE/seed.sql"
 
-# Each writing scenario has posts of its own in the seed (see seed.sh), so file-name order only matters for the
-# auto-increment ids of the rows written, which the scenarios mask.
+# The posts and media scenarios each have posts of their own in the seed (see seed.sh) and mask the auto-increment
+# ids of the rows they write, so they start from the seed once per folder, in file-name order. The terms scenarios'
+# answers carry what the scenarios before them wrote (the created terms' ids, and the list answers' rows, parent
+# options and counts), so each starts from the seed (`EACH`, default `terms`): its auto-increment ids are then the
+# same whichever scenarios run.
 for dir in ${DIRS:-posts media terms}; do
-	reset
-	(cd "$CRATE" && export PARITY_TRACE_DIR="$SITE/parity-trace" && parity record http://localhost:8975 "$CRATE/scenarios/content/$dir")
+	case " ${EACH:-terms} " in
+	*" $dir "*)
+		# A folder of one: the scenario, linked, so the recording is written back to its file.
+		one=$(mktemp -d)
+		for file in "$CRATE/scenarios/content/$dir"/*.json; do
+			reset
+			ln -sf "$file" "$one/scenario.json"
+			(cd "$CRATE" && export PARITY_TRACE_DIR="$SITE/parity-trace" && parity record http://localhost:8975 "$one")
+		done
+		rm -f "$one/scenario.json"
+		rmdir "$one"
+		;;
+	*)
+		reset
+		(cd "$CRATE" && export PARITY_TRACE_DIR="$SITE/parity-trace" && parity record http://localhost:8975 "$CRATE/scenarios/content/$dir")
+		;;
+	esac
 done
 
 if [ "${KEEP:-}" != 1 ]; then
