@@ -15,7 +15,7 @@ role = "implementation"
 speedyspec-jws = { path = "../speedyspec-jws" }
 speedyspec-wp-users-contracts.workspace = true
 base64 = "0.22"
-getrandom = "0.3"
+getrandom = "0.4"
 serde_json = "1"
 
 [dev-dependencies]
