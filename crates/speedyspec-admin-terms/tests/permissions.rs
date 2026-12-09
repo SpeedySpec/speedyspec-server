@@ -384,6 +384,8 @@ fn pending_routes_501_after_permission() {
     let body = Value::map([
         ("taxonomy", s("category")),
         ("action", s("delete")),
+        // Bulk without ids goes back to the list and runs nothing: with one, its delete needs the term writes.
+        ("ids", Value::List(vec![Value::Int(7)])),
         ("q", s("a")),
     ]);
     let path = [("id", s("7"))];

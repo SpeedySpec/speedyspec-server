@@ -16,6 +16,8 @@
 //!   ([`inline::inline_save_term`]).
 //! - [`update`] is `terms/{id}` POST: `update_item()` over `wp_admin_update_term()` ([`update::update_term`]).
 //! - [`delete`] is `terms/{id}` DELETE: `delete_item()` over `wp_admin_delete_term()` ([`delete::delete_term`]).
+//! - [`bulk`] is `terms/bulk` POST: `bulk_items()` over `wp_admin_deletable_term_ids()` and `wp_admin_bulk_terms()`
+//!   ([`bulk::deletable_term_ids`], [`bulk::bulk_terms`]) in the `edit-{taxonomy}` screen.
 //! - [`answers`] builds a write's answer for its screen (`wp_admin_term_answer()` and the `edit-tags` and `term`
 //!   builders); [`list`] the list's query and path; [`redirect`] the referer and the redirect; [`messages`] the
 //!   term screens' messages.
@@ -27,6 +29,7 @@
 
 pub mod answers;
 pub mod args;
+pub mod bulk;
 pub mod create;
 pub mod delete;
 pub mod errors;
@@ -50,6 +53,7 @@ use speedyspec_operation_contracts::Kind;
 use speedyspec_rest_contracts::RestMethod;
 
 use args::TermRoute;
+use bulk::BulkTerms;
 use create::CreateTerm;
 use delete::DeleteTerm;
 use inline::InlineTerm;
@@ -227,6 +231,9 @@ fn handler(
             ports: ports.clone(),
         }),
         TERMS_DELETE => Rc::new(DeleteTerm {
+            ports: ports.clone(),
+        }),
+        TERMS_BULK => Rc::new(BulkTerms {
             ports: ports.clone(),
         }),
         _ => Rc::new(Pending {
