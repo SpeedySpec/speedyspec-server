@@ -20,6 +20,8 @@ const CASES: [Case; 1] = [Case {
     query: "",
     body: r#"{"action":"trash","ids":[30]}"#,
     before: RESTORE_30,
+    signed_out: false,
+    status: 200,
 }];
 
 fn main() {

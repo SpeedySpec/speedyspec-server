@@ -23,6 +23,8 @@ const CASES: [Case; 4] = [
         query: "ps=",
         body: "",
         before: "",
+        signed_out: false,
+        status: 200,
     },
     Case {
         name: "posts-locks",
@@ -31,6 +33,8 @@ const CASES: [Case; 4] = [
         query: "ids%5B%5D=5&ids%5B%5D=6&ids%5B%5D=7&ids%5B%5D=8&ids%5B%5D=9&ids%5B%5D=15&ids%5B%5D=16&ids%5B%5D=18&ids%5B%5D=20&ids%5B%5D=21&postType=post",
         body: "",
         before: "",
+        signed_out: false,
+        status: 200,
     },
     Case {
         name: "posts-bulk-no-action",
@@ -39,6 +43,8 @@ const CASES: [Case; 4] = [
         query: "",
         body: r#"{"action":"-1","ids":[5],"postType":"post"}"#,
         before: "",
+        signed_out: false,
+        status: 200,
     },
     Case {
         name: "posts-untrash",
@@ -47,6 +53,8 @@ const CASES: [Case; 4] = [
         query: "",
         body: "{}",
         before: RETRASH_17,
+        signed_out: false,
+        status: 200,
     },
 ];
 

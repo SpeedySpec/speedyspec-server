@@ -1,5 +1,5 @@
-//! The shared harness of the content routes' benches (`speedyspec-admin-posts/benches/posts.rs` and
-//! `speedyspec-admin-media/benches/media.rs` include it): stock WordPress's `wp-admin/v1` against SpeedySpec's
+//! The shared harness of the content routes' benches (`speedyspec-admin-posts/benches/posts.rs`,
+//! `speedyspec-admin-media/benches/media.rs` and `speedyspec-admin-terms/benches/terms.rs` include it): stock WordPress's `wp-admin/v1` against SpeedySpec's
 //! `ss-admin-api/v1`, over the same MySQL data, signed in as the administrator. Reported, never a gate.
 //!
 //! What each side runs (read the numbers with this in mind):
@@ -56,6 +56,10 @@ pub struct Case {
     pub query: &'static str,
     pub body: &'static str,
     pub before: &'static str,
+    /// Sent with no session (stock) and no `X-Parity-User` (SpeedySpec): the signed-out path.
+    pub signed_out: bool,
+    /// The status both sides answer (200, or 401 for the signed-out path).
+    pub status: u16,
 }
 
 fn env_or(key: &str, default: &str) -> String {
@@ -205,9 +209,12 @@ impl Side {
             Side::SpeedySpec => format!("/wp-json/ss-admin-api/v1{}", case.route),
         };
         let mut headers = Vec::new();
+        let session = session.filter(|_| !case.signed_out);
         if self == Side::SpeedySpec {
             headers.push(("Host".to_owned(), "localhost".to_owned()));
-            headers.push(("X-Parity-User".to_owned(), "administrator".to_owned()));
+            if !case.signed_out {
+                headers.push(("X-Parity-User".to_owned(), "administrator".to_owned()));
+            }
         }
         if let Some(session) = session {
             if let Some(cookies) = session.cookie_header() {
@@ -250,12 +257,12 @@ fn unavailable(answer: &Response) -> Option<String> {
     None
 }
 
-/// Sends `request` and requires a 200.
-fn send(target: &dyn Target, request: &Request) -> Response {
+/// Sends `request` and requires `status`.
+fn send(target: &dyn Target, request: &Request, status: u16) -> Response {
     let answer = target.send(request).expect("a request");
     assert_eq!(
         answer.status,
-        200,
+        status,
         "{} {}: {}",
         request.method,
         request.path,
@@ -328,7 +335,7 @@ fn time_each(target: &dyn Target, case: &Case, request: &Request, count: usize) 
         .map(|_| {
             run_sql(case.before);
             let t = Instant::now();
-            send(target, request);
+            send(target, request, case.status);
             t.elapsed()
         })
         .collect()
@@ -344,12 +351,14 @@ fn warm(side: Side, cases: &[Case], target: &dyn Target, session: Option<&Sessio
         run_sql(case.before);
         let first = target.send(&request).expect("a request");
         describe(side, case, &first);
-        if unavailable(&first).is_some() || first.status != 200 {
+        if unavailable(&first).is_some() || first.status != case.status {
             continue;
         }
         if case.before.is_empty() {
             let mut group = c.benchmark_group(case.name);
-            group.bench_function(side.name(), |b| b.iter(|| send(target, &request)));
+            group.bench_function(side.name(), |b| {
+                b.iter(|| send(target, &request, case.status))
+            });
             group.finish();
         }
         each.push((case, time_each(target, case, &request, warm_samples())));
@@ -392,7 +401,7 @@ fn run_speedyspec(cases: &[Case]) {
                     skip = Some(why);
                     break;
                 }
-                assert_eq!(answer.status, 200, "{}: cold probe", case.name);
+                assert_eq!(answer.status, case.status, "{}: cold probe", case.name);
                 times.push(up);
                 drop(worker);
             }
@@ -452,7 +461,7 @@ fn run_stock(cases: &[Case], url: &str) {
                 {
                     assert_eq!(
                         r.status,
-                        200,
+                        case.status,
                         "{}: {}",
                         case.name,
                         String::from_utf8_lossy(&r.body)
