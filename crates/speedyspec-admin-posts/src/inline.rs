@@ -12,7 +12,7 @@
 
 use speedyspec_admin::text::{rest_text_error, sprintf};
 use speedyspec_admin_content::errors::{
-    checked, failed, internal, require, run_without_posted_body,
+    checked, failed, internal, require, run_without_posted_body, text_error,
 };
 use speedyspec_admin_content::{
     ArgSpec, ArgType, ContentPorts, ContentPortsFactory, FormValue, FormValues, form_values,
@@ -341,19 +341,6 @@ pub(crate) fn inline_save_data(
     }
 
     Ok(())
-}
-
-/// `_wp_admin_rest_text_error( $error )` over a refusal of the save: its message made text (tags stripped, entities
-/// decoded), its status kept. Anything that is not a `WP_Error` of the save (an unbound area) passes as it is.
-fn text_error(p: &ContentPorts, refused: AdminError) -> AdminError {
-    match refused {
-        AdminError::Handler {
-            code,
-            message,
-            status,
-        } => rest_text_error(p.helpers.as_ref(), &code, &message, Some(status)),
-        other => other,
-    }
 }
 
 /// `unset( $data['tax_input'][ $taxonomy ] )`: a list loses its order of keys, as PHP's would.

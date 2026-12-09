@@ -1,13 +1,14 @@
 //! The posts routes' operations: their contracts, for the REST transport to register, and their handlers, for the
-//! runtime to bind. Until a route's task lands its handler answers 501 `posts`.
+//! runtime to bind.
 
 use std::rc::Rc;
 
 use speedyspec_admin_content::{ContentOperation, ContentPortsFactory, operation};
 use speedyspec_operation_contracts::Kind;
 
+use crate::bulk::Bulk;
 use crate::inline::Inline;
-use crate::{POSTS_BULK, POSTS_INLINE, Unconverted};
+use crate::{POSTS_BULK, POSTS_INLINE};
 
 /// The posts routes that fire hooks of their own, as operations.
 pub fn posts_operations(ports: ContentPortsFactory) -> Vec<ContentOperation> {
@@ -18,7 +19,9 @@ pub fn posts_operations(ports: ContentPortsFactory) -> Vec<ContentOperation> {
             "Quick Edit a post",
             "Saves Quick Edit's fields of a post and answers the list row.",
             &["id"],
-            Rc::new(Inline { ports }),
+            Rc::new(Inline {
+                ports: ports.clone(),
+            }),
         ),
         operation(
             POSTS_BULK,
@@ -26,7 +29,7 @@ pub fn posts_operations(ports: ContentPortsFactory) -> Vec<ContentOperation> {
             "Posts bulk action",
             "Runs a bulk action of the Posts list: edit, trash, restore, or a plugin's.",
             &[],
-            Rc::new(Unconverted),
+            Rc::new(Bulk { ports }),
         ),
     ]
 }

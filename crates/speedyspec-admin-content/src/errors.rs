@@ -5,6 +5,7 @@
 
 use std::rc::Rc;
 
+use speedyspec_admin::text::rest_text_error;
 use speedyspec_admin_contracts::{AdminError, AdminReply};
 use speedyspec_admin_shell::ShellFailure;
 use speedyspec_admin_shell::errors::{InvalidParam, error};
@@ -101,6 +102,20 @@ pub fn run_without_posted_body(
     let answer = ports.write_scope.without_posted_body(write);
     let _inside_the_write = ports.helpers.take_failure();
     answer
+}
+
+/// `_wp_admin_rest_text_error( $error )` over a route's refusal: its message made text (tags stripped, entities
+/// decoded) once, its status kept. Anything that is not a `WP_Error` (an unbound area) passes as it is. A route applies
+/// it once, to whatever its write brackets give back.
+pub fn text_error(ports: &ContentPorts, refused: AdminError) -> AdminError {
+    match refused {
+        AdminError::Handler {
+            code,
+            message,
+            status,
+        } => rest_text_error(ports.helpers.as_ref(), &code, &message, Some(status)),
+        other => other,
+    }
 }
 
 /// `rest_missing_callback_param`, 400: `Missing parameter(s): a, b`, with `data.params`.

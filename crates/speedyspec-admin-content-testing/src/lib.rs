@@ -26,13 +26,15 @@ use speedyspec_php_serialize::{PhpKey, PhpValue};
 use speedyspec_rest_contracts::RestMethod;
 use speedyspec_wp_hooks_contracts::HookValue;
 use speedyspec_wp_list_tables_contracts::{ListParts, ListRequest, ListTableError, ListTables};
+use speedyspec_wp_media_contracts::{AttachmentError, AttachmentWrites};
 use speedyspec_wp_meta_contracts::{
     Meta, MetaId, MetaKey, MetaType, Metadata, MetadataError, ObjectId, UpdateOutcome,
 };
 use speedyspec_wp_options_contracts::{Options, OptionsError};
 use speedyspec_wp_posts_contracts::{
-    BulkEditDone, EditRefused, Filter, MimeFilter, MimeType, Post, PostEditing, PostError, PostId,
-    PostLocks, PostObject, PostRef, PostStatusName, PostTypeArg, PostTypeName, Posts,
+    BulkEditDone, EditRefused, Filter, MimeFilter, MimeType, Post, PostArg, PostEditing, PostError,
+    PostId, PostLocks, PostObject, PostRef, PostReturn, PostStatusName, PostTypeArg, PostTypeName,
+    PostWrites, Posts, WriteResult,
 };
 use speedyspec_wp_taxonomy_contracts::{
     FieldRow, Taxonomies, TaxonomyError, TaxonomyName, TaxonomyObject, TaxonomyState,
@@ -340,6 +342,8 @@ pub struct Unused;
 pub struct FakeIdentity {
     pub allowed: RefCell<Vec<String>>,
     pub checks: RefCell<Vec<(String, Vec<Value>)>>,
+    /// Ids refused whatever the capability: a check whose first argument is one of them fails.
+    pub refused_ids: RefCell<Vec<i64>>,
 }
 
 impl FakeIdentity {
@@ -360,6 +364,11 @@ impl Identity for FakeIdentity {
         self.checks
             .borrow_mut()
             .push((capability.to_owned(), args.to_vec()));
+        if let Some(Value::Int(id)) = args.first()
+            && self.refused_ids.borrow().contains(id)
+        {
+            return false;
+        }
         self.allowed.borrow().iter().any(|c| c == capability)
     }
 }
@@ -779,6 +788,18 @@ pub struct FakeEditing {
     pub slugs: RefCell<Vec<SlugCall>>,
     /// What `unique_post_slug` answers (the slug given, when `None`).
     pub unique: RefCell<Option<String>>,
+    /// Every `bulk_edit_posts` call's data.
+    pub bulk_edits: RefCell<Vec<PhpValue>>,
+    /// What `bulk_edit_posts` answers.
+    pub bulk_done: RefCell<BulkEditDone>,
+    /// What `bulk_edit_posts` refuses with, instead.
+    pub bulk_refuse: RefCell<Option<EditRefused>>,
+    /// Every `ids_to_empty` call: the type and the status.
+    pub emptied: RefCell<Vec<(String, String)>>,
+    /// What `ids_to_empty` answers.
+    pub to_empty: RefCell<Vec<u64>>,
+    /// Written as `previous_status_on_untrash:{on}` for each call.
+    pub journal: Journal,
 }
 
 impl FakeEditing {
@@ -824,8 +845,12 @@ impl PostEditing for FakeEditing {
     fn default_post_to_edit(&self, _: &str, _: bool) -> Result<PostObject, PostError> {
         unimplemented!()
     }
-    fn bulk_edit_posts(&self, _: PhpValue) -> Result<BulkEditDone, EditRefused> {
-        unimplemented!()
+    fn bulk_edit_posts(&self, data: PhpValue) -> Result<BulkEditDone, EditRefused> {
+        self.bulk_edits.borrow_mut().push(data);
+        if let Some(refused) = self.bulk_refuse.borrow().clone() {
+            return Err(refused);
+        }
+        Ok(self.bulk_done.borrow().clone())
     }
     fn unique_post_slug(
         &self,
@@ -848,11 +873,17 @@ impl PostEditing for FakeEditing {
             .clone()
             .unwrap_or_else(|| slug.to_owned()))
     }
-    fn previous_status_on_untrash(&self, _: bool) -> Result<(), PostError> {
-        unimplemented!()
+    fn previous_status_on_untrash(&self, on: bool) -> Result<(), PostError> {
+        self.journal
+            .borrow_mut()
+            .push(format!("previous_status_on_untrash:{on}"));
+        Ok(())
     }
-    fn ids_to_empty(&self, _: &str, _: &str) -> Result<Vec<u64>, PostError> {
-        unimplemented!()
+    fn ids_to_empty(&self, post_type: &str, post_status: &str) -> Result<Vec<u64>, PostError> {
+        self.emptied
+            .borrow_mut()
+            .push((post_type.to_owned(), post_status.to_owned()));
+        Ok(self.to_empty.borrow().clone())
     }
     fn object_term_ids(&self, post_id: i64, taxonomy: &str) -> Result<Vec<u64>, PostError> {
         Ok(self
@@ -871,17 +902,24 @@ impl PostEditing for FakeEditing {
     }
 }
 
-/// The post locks: `holder` holds every post's lock; each check counted.
+/// The post locks: `held` holds the locks of its posts, `holder` every other post's; each check counted.
 #[derive(Default)]
 pub struct FakeLocks {
     pub holder: Cell<Option<u64>>,
+    /// The holder of each post's lock, by post.
+    pub held: RefCell<BTreeMap<i64, u64>>,
     pub checks: Cell<usize>,
 }
 
 impl PostLocks for FakeLocks {
-    fn check(&self, _: i64) -> Result<Option<u64>, PostError> {
+    fn check(&self, post_id: i64) -> Result<Option<u64>, PostError> {
         self.checks.set(self.checks.get() + 1);
-        Ok(self.holder.get())
+        Ok(self
+            .held
+            .borrow()
+            .get(&post_id)
+            .copied()
+            .or(self.holder.get()))
     }
     fn set(&self, _: i64) -> Result<Option<(i64, u64)>, PostError> {
         unimplemented!()
@@ -1009,6 +1047,214 @@ impl ListTables for FakeListTables {
     }
 }
 
+/// The post writes: `trash`, `untrash` and `delete` recorded in the journal (`{method}:{id}`, `delete:{id}:{force}`),
+/// each answering the post (as WordPress does) unless its id is in `falsy`, where it answers `false`.
+#[derive(Default)]
+pub struct FakePostWrites {
+    pub falsy: RefCell<Vec<i64>>,
+    /// Every call, as written to the journal.
+    pub calls: RefCell<Vec<String>>,
+    pub journal: Journal,
+}
+
+impl FakePostWrites {
+    fn answer(&self, call: String, id: i64) -> Result<PostReturn, PostError> {
+        self.calls.borrow_mut().push(call.clone());
+        self.journal.borrow_mut().push(call);
+        if self.falsy.borrow().contains(&id) {
+            return Ok(PostReturn::Value(PhpValue::Bool(false)));
+        }
+        Ok(PostReturn::Post(Box::new(PostObject::new(Post {
+            id: PostId(u64::try_from(id).unwrap_or(0)),
+            ..Post::default()
+        }))))
+    }
+
+    /// How many calls of `method` were made.
+    pub fn count(&self, method: &str) -> usize {
+        self.calls
+            .borrow()
+            .iter()
+            .filter(|c| c.split(':').next() == Some(method))
+            .count()
+    }
+}
+
+fn arg_id(post: &PostArg) -> i64 {
+    match post {
+        PostArg::Ref(PostRef::Id(PostId(id))) => i64::try_from(*id).unwrap_or(0),
+        PostArg::Object(object) => i64::try_from(object.post.id.0).unwrap_or(0),
+        PostArg::Ref(_) => 0,
+    }
+}
+
+impl PostWrites for FakePostWrites {
+    fn insert(&self, _: PhpValue, _: bool, _: bool) -> Result<WriteResult, PostError> {
+        unimplemented!()
+    }
+    fn update(&self, _: PhpValue, _: bool, _: bool) -> Result<WriteResult, PostError> {
+        unimplemented!()
+    }
+    fn delete(&self, post_id: i64, force: bool) -> Result<PostReturn, PostError> {
+        self.answer(format!("delete:{post_id}:{force}"), post_id)
+    }
+    fn trash(&self, post: PostArg) -> Result<PostReturn, PostError> {
+        let id = arg_id(&post);
+        self.answer(format!("trash:{id}"), id)
+    }
+    fn untrash(&self, post: PostArg) -> Result<PostReturn, PostError> {
+        let id = arg_id(&post);
+        self.answer(format!("untrash:{id}"), id)
+    }
+    fn publish(&self, _: PostArg) -> Result<(), PostError> {
+        unimplemented!()
+    }
+    fn check_and_publish_future(&self, _: PostArg) -> Result<(), PostError> {
+        unimplemented!()
+    }
+    fn transition(
+        &self,
+        _: &PostStatusName,
+        _: &PostStatusName,
+        _: &PostObject,
+    ) -> Result<PostObject, PostError> {
+        unimplemented!()
+    }
+    fn stick(&self, _: i64) -> Result<(), PostError> {
+        unimplemented!()
+    }
+    fn unstick(&self, _: i64) -> Result<(), PostError> {
+        unimplemented!()
+    }
+    fn add_ping(&self, _: PostArg, _: &PhpValue) -> Result<Option<u64>, PostError> {
+        unimplemented!()
+    }
+    fn set_post_type(&self, _: i64, _: &PhpValue) -> Result<Option<u64>, PostError> {
+        unimplemented!()
+    }
+    fn delete_auto_drafts(&self) -> Result<(), PostError> {
+        unimplemented!()
+    }
+}
+
+/// The attachment writes (the `media` area): `delete` recorded (`attachment_delete:{id}:{force}`), answering `true`
+/// unless its id is in `falsy`.
+#[derive(Default)]
+pub struct FakeAttachments {
+    pub falsy: RefCell<Vec<u64>>,
+    pub calls: RefCell<Vec<String>>,
+    pub journal: Journal,
+}
+
+impl AttachmentWrites for FakeAttachments {
+    fn delete(&self, attachment_id: u64, force: bool) -> Result<bool, AttachmentError> {
+        let call = format!("attachment_delete:{attachment_id}:{force}");
+        self.calls.borrow_mut().push(call.clone());
+        self.journal.borrow_mut().push(call);
+        Ok(!self.falsy.borrow().contains(&attachment_id))
+    }
+    fn set_parent(&self, _: &[u64], _: u64) -> Result<u64, AttachmentError> {
+        unimplemented!()
+    }
+    fn clean_cache(&self, _: u64) -> Result<(), AttachmentError> {
+        unimplemented!()
+    }
+    fn media_trash(&self) -> bool {
+        unimplemented!()
+    }
+    fn trash_ids(&self) -> Result<Vec<u64>, AttachmentError> {
+        unimplemented!()
+    }
+}
+
+/// What a plugin's bulk handler does when [`FakeBulk`]'s handlers are applied.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum BulkHandler {
+    /// No handler: the URL passes unchanged.
+    #[default]
+    None,
+    /// The handler answers this value.
+    Answer(Value),
+    /// The handler redirects there (and would exit): captured, the URL passes unchanged.
+    Redirect(String),
+    /// The handler throws or dies: isolated, the URL passes unchanged.
+    Fails,
+    /// The handler answers a `WP_Error`.
+    Error(AdminError),
+}
+
+/// An `in_screen` call: the screen, its query and the hook name.
+pub type ScreenRun = (String, Vec<(String, String)>, Option<String>);
+
+/// The classic screen a bulk action runs in: each `in_screen` recorded (screen, query, hook name) and written to the
+/// journal as `current_screen`; each `apply` recorded and written as the filter it applies.
+#[derive(Default)]
+pub struct FakeBulk {
+    pub screens: RefCell<Vec<ScreenRun>>,
+    pub applied: RefCell<Vec<Vec<Value>>>,
+    pub handler: RefCell<BulkHandler>,
+    pub journal: Journal,
+}
+
+struct FakeHandlers<'a> {
+    bulk: &'a FakeBulk,
+    hook: String,
+    redirect: RefCell<Option<String>>,
+}
+
+impl BulkHandlers for FakeHandlers<'_> {
+    fn apply(&self, args: &[Value]) -> Result<Value, AdminError> {
+        self.bulk.applied.borrow_mut().push(args.to_vec());
+        self.bulk.journal.borrow_mut().push(self.hook.clone());
+        let given = args.first().cloned().unwrap_or(Value::Null);
+        match self.bulk.handler.borrow().clone() {
+            BulkHandler::None | BulkHandler::Fails => Ok(given),
+            BulkHandler::Answer(value) => Ok(value),
+            BulkHandler::Redirect(location) => {
+                self.redirect.borrow_mut().get_or_insert(location);
+                Ok(given)
+            }
+            BulkHandler::Error(error) => Err(error),
+        }
+    }
+}
+
+impl BulkActions for FakeBulk {
+    fn run(
+        &self,
+        _: &str,
+        _: &BTreeMap<String, String>,
+        _: &[Value],
+    ) -> Result<BulkOutcome, AdminError> {
+        unimplemented!()
+    }
+    fn in_screen(
+        &self,
+        screen_id: &str,
+        query: &[(String, String)],
+        hook_name: Option<&str>,
+        run: &mut dyn FnMut(&dyn BulkHandlers) -> Result<Value, AdminError>,
+    ) -> Result<BulkRun, AdminError> {
+        self.screens.borrow_mut().push((
+            screen_id.to_owned(),
+            query.to_vec(),
+            hook_name.map(str::to_owned),
+        ));
+        self.journal.borrow_mut().push("current_screen".to_owned());
+        let handlers = FakeHandlers {
+            bulk: self,
+            hook: hook_name
+                .map_or_else(|| format!("handle_bulk_actions-{screen_id}"), str::to_owned),
+            redirect: RefCell::new(None),
+        };
+        let result = run(&handlers);
+        Ok(BulkRun {
+            result,
+            redirect: handlers.redirect.into_inner(),
+        })
+    }
+}
+
 /// The fakes behind one [`ContentPorts`].
 pub struct World {
     pub helpers: Rc<FakeHelpers>,
@@ -1024,11 +1270,17 @@ pub struct World {
     pub taxonomies: Rc<FakeTaxonomies>,
     pub users: Rc<FakeUsers>,
     pub list_tables: Rc<FakeListTables>,
+    /// Bound with `posts`.
+    pub post_writes: Rc<FakePostWrites>,
+    /// The `media` area's attachment writes.
+    pub attachments: Rc<FakeAttachments>,
+    pub bulk: Rc<FakeBulk>,
     /// The hooks fired, in order, by the helpers, the hooks and the answer builders.
     pub journal: Journal,
     /// Whether `posts` is bound.
     pub posts_unbound: bool,
-    /// The optional areas bound besides `posts` (`post-editing`, `terms`, `users`, `list-tables`); none by default.
+    /// The optional areas bound besides `posts` (`post-editing`, `terms`, `users`, `list-tables`, `media`); none by
+    /// default.
     pub bound: RefCell<Vec<&'static str>>,
 }
 
@@ -1059,11 +1311,26 @@ impl Default for World {
                 journal: journal.clone(),
                 ..FakeDieCapture::default()
             }),
-            editing: Rc::default(),
+            editing: Rc::new(FakeEditing {
+                journal: journal.clone(),
+                ..FakeEditing::default()
+            }),
             locks: Rc::default(),
             taxonomies: Rc::default(),
             users: Rc::default(),
             list_tables: Rc::default(),
+            post_writes: Rc::new(FakePostWrites {
+                journal: journal.clone(),
+                ..FakePostWrites::default()
+            }),
+            attachments: Rc::new(FakeAttachments {
+                journal: journal.clone(),
+                ..FakeAttachments::default()
+            }),
+            bulk: Rc::new(FakeBulk {
+                journal: journal.clone(),
+                ..FakeBulk::default()
+            }),
             journal,
             posts_unbound: false,
             bound: RefCell::default(),
@@ -1083,7 +1350,7 @@ impl World {
         world
     }
 
-    /// Binds the optional `areas` (`post-editing`, `terms`, `users`, `list-tables`).
+    /// Binds the optional `areas` (`post-editing`, `terms`, `users`, `list-tables`, `media`).
     pub fn bind(&self, areas: &[&'static str]) {
         self.bound.borrow_mut().extend_from_slice(areas);
     }
@@ -1113,7 +1380,7 @@ impl World {
             helpers: self.helpers.clone(),
             write_scope: self.write_scope.clone(),
             die_capture: self.die_capture.clone(),
-            bulk: unused.clone(),
+            bulk: self.bulk.clone(),
             answers: self.answers.clone(),
             pages: Rc::new(MemoryPageRegistry::new()),
             classic: unused.clone(),
@@ -1126,7 +1393,8 @@ impl World {
                 .then(|| self.users.clone() as Rc<dyn Users>),
             avatars: None,
             posts: (!self.posts_unbound).then(|| self.posts.clone() as Rc<dyn Posts>),
-            post_writes: None,
+            post_writes: (!self.posts_unbound)
+                .then(|| self.post_writes.clone() as Rc<dyn PostWrites>),
             post_query: None,
             post_editing: editing.then(|| self.editing.clone() as Rc<dyn PostEditing>),
             post_locks: editing.then(|| self.locks.clone() as Rc<dyn PostLocks>),
@@ -1136,7 +1404,9 @@ impl World {
             list_tables: self
                 .is_bound("list-tables")
                 .then(|| self.list_tables.clone() as Rc<dyn ListTables>),
-            attachments: None,
+            attachments: self
+                .is_bound("media")
+                .then(|| self.attachments.clone() as Rc<dyn AttachmentWrites>),
             uploads: None,
         }
     }
