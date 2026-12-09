@@ -11,8 +11,8 @@
 //! exception its fatal error, and either is reported to the die capture or write scope the route runs it in, which
 //! then answers its own error as the reference's `_wp_admin_die_as_error()` does.
 //!
-//! Patterns: Adapter ([`PhpContentAnswerBuilders`] behind the `AnswerBuilders` port); Strategy (the builder per screen, a
-//! Rust core builder or a plugin's PHP callable).
+//! Patterns: Adapter ([`PhpContentAnswerBuilders`] behind the `AnswerBuilders` port); Strategy (the builder per
+//! screen, a Rust core builder or a plugin's PHP callable).
 
 use speedyspec_admin_contracts::{
     AdminError, AnswerBuilders, AnswerFamily, BuiltAnswer, CoreBuilder,

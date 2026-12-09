@@ -145,18 +145,7 @@ pub(crate) fn integer_key(key: &str) -> Option<i64> {
     if canonical { key.parse().ok() } else { None }
 }
 
-/// `rawurlencode( $s )`: every byte but `A-Z a-z 0-9 - _ . ~` as `%XX`.
-pub(crate) fn rawurlencode(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    for byte in s.bytes() {
-        if byte.is_ascii_alphanumeric() || b"-_.~".contains(&byte) {
-            out.push(byte as char);
-        } else {
-            out.push_str(&format!("%{byte:02X}"));
-        }
-    }
-    out
-}
+pub(crate) use speedyspec_admin::text::rawurlencode;
 
 /// `addslashes( $s )`: a backslash before `'`, `"` and `\`, and NUL as `\0`.
 pub(crate) fn addslashes(s: &str) -> String {
