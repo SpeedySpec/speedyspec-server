@@ -13,6 +13,8 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use speedyspec_secrets_contracts::{Cipher, DATA_KEY_LEN, DataKey, SecretsError, Zeroizing};
 
+use crate::config::{KEY_GENERATE_ENV, KeyGeneration};
+
 /// The current master key: 32 bytes, base64.
 pub const KEY_ENV: &str = "SPEEDYSPEC_SECRETS_KEY";
 /// The previous master key, set only during a rotation: 32 bytes, base64.
@@ -46,7 +48,9 @@ impl fmt::Debug for ResolvedKeys {
 }
 
 /// Resolves the master key in a fixed order: [`KEY_ENV`], then `{site_dir}/secrets/master.key`, then a generated
-/// key written to that file. An empty variable counts as unset.
+/// key written to that file. An empty variable counts as unset. With [`KeyGeneration::Never`]
+/// ([`MasterKeySource::with_generation`]) the last step is skipped: no key directory or file is ever created, and
+/// having no key is [`SecretsError::Unavailable`].
 ///
 /// ## The key file
 ///
@@ -67,11 +71,23 @@ impl fmt::Debug for ResolvedKeys {
 /// It uses the [`Cipher`] port only for random bytes. No error ever carries a key or an environment value.
 pub struct MasterKeySource {
     cipher: Rc<dyn Cipher>,
+    generation: KeyGeneration,
 }
 
 impl MasterKeySource {
+    /// A source that generates the key file when no key exists ([`KeyGeneration::IfMissing`]).
     pub fn new(cipher: Rc<dyn Cipher>) -> MasterKeySource {
-        MasterKeySource { cipher }
+        MasterKeySource {
+            cipher,
+            generation: KeyGeneration::IfMissing,
+        }
+    }
+
+    /// Whether a missing key may be generated (`SecretsConfig::generate`).
+    #[must_use]
+    pub fn with_generation(mut self, generation: KeyGeneration) -> MasterKeySource {
+        self.generation = generation;
+        self
     }
 
     /// The current key, the optional previous key, and the key file when one was generated.
@@ -79,8 +95,8 @@ impl MasterKeySource {
     /// # Errors
     ///
     /// [`SecretsError::Invalid`] when a variable or the key file is not 32 bytes of base64, or the key file or its
-    /// directory is unsafe (naming the variable or the path), and [`SecretsError::Storage`] when the key file can't
-    /// be read or written.
+    /// directory is unsafe (naming the variable or the path), [`SecretsError::Storage`] when the key file can't
+    /// be read or written, and [`SecretsError::Unavailable`] when there is no key and none may be generated.
     pub fn resolve(
         &self,
         env: &dyn Fn(&str) -> Option<String>,
@@ -94,7 +110,18 @@ impl MasterKeySource {
                 generated: None,
             });
         }
-        let (current, generated) = self.key_file(site_dir)?;
+        let (current, generated) = match self.generation {
+            KeyGeneration::Never => match self.existing_key_file(site_dir)? {
+                Some(current) => (current, None),
+                None => {
+                    return Err(SecretsError::Unavailable(format!(
+                        "no master key: set {KEY_ENV}, or provision {}; {KEY_GENERATE_ENV} is never",
+                        site_dir.join(KEY_DIR).join(KEY_FILE).display()
+                    )));
+                }
+            },
+            _ => self.key_file(site_dir)?,
+        };
         Ok(ResolvedKeys {
             current,
             previous,
@@ -105,6 +132,16 @@ impl MasterKeySource {
     #[cfg(unix)]
     fn key_file(&self, site_dir: &Path) -> Result<(DataKey, Option<PathBuf>), SecretsError> {
         unix::from_file(self.cipher.as_ref(), site_dir)
+    }
+
+    #[cfg(unix)]
+    fn existing_key_file(&self, site_dir: &Path) -> Result<Option<DataKey>, SecretsError> {
+        unix::existing(site_dir)
+    }
+
+    #[cfg(not(unix))]
+    fn existing_key_file(&self, _site_dir: &Path) -> Result<Option<DataKey>, SecretsError> {
+        Ok(None)
     }
 
     #[cfg(not(unix))]
@@ -181,6 +218,15 @@ mod unix {
             create_dir(site_dir, &dir)?;
         }
         generate(cipher, &dir, &path)
+    }
+
+    /// The key in an existing, safe key file; `None` when there is none. Creates nothing.
+    pub(super) fn existing(site_dir: &Path) -> Result<Option<DataKey>, SecretsError> {
+        let dir = site_dir.join(KEY_DIR);
+        if !check_dir(&dir)? {
+            return Ok(None);
+        }
+        read_key_file(&dir.join(KEY_FILE))
     }
 
     /// `true` when `secrets/` exists and is safe, `false` when it doesn't exist.

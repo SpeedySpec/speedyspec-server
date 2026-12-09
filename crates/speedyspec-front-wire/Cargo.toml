@@ -1,0 +1,19 @@
+[package]
+name = "speedyspec-front-wire"
+version = "0.1.0"
+publish = false
+description = "Contracts only: the wire between the PHP runtime's front and its hub worker (param and header names, the purpose-bound proof claims, the admit decision, the sealed launch answer)."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[package.metadata.speedyspec]
+seam = "runtime"
+role = "contracts"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+speedyspec-admin-members-contracts.workspace = true
+
+[dev-dependencies]
+serde_json = "1"

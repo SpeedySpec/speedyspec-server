@@ -11,7 +11,8 @@ use std::rc::Rc;
 
 use speedyspec_admin_contracts::{AdminContext, CapturedAsset, Interrupted, ScreenEntry};
 use speedyspec_admin_shell::{
-    ResponseCookies, RestoreGlobals, ScreenExitAnswer, ShellFailure, ShellHelpers, ShellHooks,
+    MemberNetwork, MemberNetworkRoot, ResponseCookies, RestoreGlobals, ScreenExitAnswer,
+    ShellFailure, ShellHelpers, ShellHooks,
 };
 use speedyspec_hooks::{Key, Value as Php};
 use speedyspec_operation_contracts::Value;
@@ -24,9 +25,12 @@ use crate::classic::assets::{Origins, ajax_url, captured};
 use crate::classic::die::Interception;
 use crate::classic_admin::PhpClassicAdmin;
 use crate::convert::{from_php, to_php};
-use crate::hosting::AdminHosting;
+use crate::hosting::{AdminHosting, server_var};
 use crate::php_array::{key_of_str, key_text};
 use crate::wp::{call, constant, object_vars, prop, text_of, truthy};
+use speedyspec_front_wire::{
+    HUB_REST_ORIGIN_PARAM, MEMBER_BLOG_PARAM, MEMBER_ROOT_PARAM, rest_origin,
+};
 
 /// The `rest_endpoints` callback.
 pub(crate) const NO_BATCH_FILTER: &str = "_ss_admin_no_batch";
@@ -732,6 +736,48 @@ impl ShellHelpers for PhpShellHelpers {
     fn take_failure(&self) -> Option<ShellFailure> {
         self.failure.borrow_mut().take()
     }
+
+    fn member_network(&self) -> MemberNetwork {
+        if !self.hosting.is_member() || !self.yes("is_multisite", &[]) {
+            return MemberNetwork::NotNetwork;
+        }
+        let root = server_var(MEMBER_ROOT_PARAM)
+            .and_then(|root| network_root(&root, server_var(MEMBER_BLOG_PARAM).as_deref()));
+        // The origin is the hub's own REST origin, stamped on its admit decision and passed by the front: never the
+        // client's Host, nor the static admin's base, which may be another host.
+        let origin = server_var(HUB_REST_ORIGIN_PARAM)
+            .filter(|origin| rest_origin(origin).as_deref() == Some(origin.as_str()));
+        let (Some(root), Some(origin)) = (root, origin) else {
+            crate::wp::error_log(UNROOTED_LOG);
+            return MemberNetwork::Unrooted;
+        };
+        let main_blog = constant("BLOG_ID_CURRENT_SITE")
+            .and_then(|id| id.parse::<u64>().ok())
+            .filter(|id| *id > 0)
+            .unwrap_or(1);
+        MemberNetwork::Rooted(MemberNetworkRoot {
+            root: format!("{origin}{root}"),
+            main_blog,
+        })
+    }
+}
+
+/// The one line a network member's worker logs when it cannot say where the hub serves its blogs.
+const UNROOTED_LOG: &str = "ss-admin-api: the hub's REST origin is missing; the network's blogs are listed without adminRoot";
+
+/// The member root of the network's main blog: the front's `root` without the `sites/{blog}/` it ends with when the
+/// request addressed `blog`. `None` when `root` is not a path from `/` ending in `/` (a path route) or in a
+/// `rest_route` ending in `/` (a query route), or does not end with the addressed blog.
+fn network_root(root: &str, blog: Option<&str>) -> Option<String> {
+    if !root.starts_with('/') || !root.ends_with('/') {
+        return None;
+    }
+    match blog {
+        None => Some(root.to_owned()),
+        Some(blog) => root
+            .strip_suffix(&format!("sites/{blog}/"))
+            .map(str::to_owned),
+    }
 }
 
 /// WordPress's hooks, in PHP.
@@ -972,4 +1018,34 @@ pub(crate) fn soil(dirty: bool) -> bool {
         FORCED_LOCALE.with(|forced| *forced.borrow_mut() = Some("de_DE".into()));
     }
     FORCED_LOCALE.with(|forced| forced.borrow().is_none())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::network_root;
+
+    #[test]
+    fn the_network_root_drops_the_addressed_blog() {
+        let path = "/wp-json/ss-admin-api/v1/sites/12/";
+        assert_eq!(network_root(path, None).as_deref(), Some(path));
+        assert_eq!(
+            network_root("/wp-json/ss-admin-api/v1/sites/12/sites/3/", Some("3")).as_deref(),
+            Some(path)
+        );
+        let query = "/index.php?rest_route=/ss-admin-api/v1/sites/12/";
+        assert_eq!(
+            network_root(&format!("{query}sites/3/"), Some("3")).as_deref(),
+            Some(query)
+        );
+        // Not the addressed blog, or not a root at all.
+        assert_eq!(
+            network_root("/wp-json/ss-admin-api/v1/sites/12/sites/4/", Some("3")),
+            None
+        );
+        assert_eq!(network_root("https://x/sites/12/", None), None);
+        assert_eq!(
+            network_root("/wp-json/ss-admin-api/v1/sites/12", None),
+            None
+        );
+    }
 }

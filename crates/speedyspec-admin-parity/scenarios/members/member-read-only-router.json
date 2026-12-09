@@ -1,0 +1,24 @@
+{
+  "name": "member-read-only-router",
+  "enabled": false,
+  "note": "Replay drives a hub with no members and signs no one in: this needs replay that drives a front with members (and signs the user in). A read-only member's router answers 200 and writes nothing there (P46). Source: speedyspec-php-runtime/tests/front_members.rs:870-888; speedyspec-admin-shell/tests/router.rs:1392 (a_read_only_request_derives_its_version_without_writing).",
+  "origin": "design",
+  "mount": "rest",
+  "route": "/sites/(?P<site>[1-9][0-9]*)/(?P<rest>.*)",
+  "method": "GET",
+  "path_params": {
+    "site": "20",
+    "rest": "router"
+  },
+  "ignore": [
+    "/body"
+  ],
+  "user": "administrator",
+  "expect": {
+    "status": 200,
+    "body": {},
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}

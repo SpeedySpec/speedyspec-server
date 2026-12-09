@@ -112,6 +112,8 @@ struct Base {
     tree: MenuTree,
     replacements: Value,
     slots: Value,
+    /// The structure's fingerprint, which a read-only request's version is derived from.
+    fingerprint: String,
 }
 
 impl Base {
@@ -133,7 +135,7 @@ impl Base {
         unavailable: &mut Vec<&'static str>,
     ) -> Result<Value, AdminError> {
         let user = self.user;
-        let version = router_version(ports)?;
+        let version = router_version(ports, &self.fingerprint)?;
         let code = match &ports.profiles {
             Some(profiles) => profiles.user_locale(user).map_err(|_| internal(ports))?,
             None => String::new(),
@@ -225,17 +227,15 @@ fn get_item(ports: &ShellPorts, call: &AdminCall) -> Result<AdminReply, AdminErr
     let replacements = winning_replacements(ports);
     let slots = slot_modules(ports);
     // `_wp_admin_current_context()`: an API request is never the network or user admin.
-    refresh_router_version(
-        ports,
-        &fingerprint(&pages, &replacements, &slots),
-        AdminContext::Site,
-    )?;
+    let fingerprint = fingerprint(&pages, &replacements, &slots);
+    refresh_router_version(ports, &fingerprint, AdminContext::Site)?;
     let base = Rc::new(Base {
         user,
         pages,
         tree,
         replacements,
         slots,
+        fingerprint,
     });
     let page = match args.path {
         None => None,

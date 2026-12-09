@@ -330,7 +330,7 @@ dependencies = [
  "regex",
  "rustc-hash",
  "shlex",
- "syn 2.0.119",
+ "syn 3.0.10",
 ]
 
 [[package]]
@@ -1350,7 +1350,31 @@ dependencies = [
  "cc",
  "cfg-if",
  "ext-php-rs-build",
- "ext-php-rs-derive",
+ "ext-php-rs-derive 0.12.5",
+ "ext-php-rs-introspection",
+ "inventory",
+ "native-tls",
+ "once_cell",
+ "parking_lot 0.13.0",
+ "skeptic",
+ "thiserror 2.0.21",
+ "ureq",
+ "zip",
+]
+
+[[package]]
+name = "ext-php-rs"
+version = "0.17.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "05c899bc948194e65460f6cd14d6e33d13d1b0a27fe364b66f21aa606f0957b7"
+dependencies = [
+ "anyhow",
+ "bindgen",
+ "bitflags",
+ "cc",
+ "cfg-if",
+ "ext-php-rs-build",
+ "ext-php-rs-derive 0.13.0",
  "ext-php-rs-introspection",
  "inventory",
  "native-tls",
@@ -1376,6 +1400,20 @@ name = "ext-php-rs-derive"
 version = "0.12.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a28870f7a35eada8b2571d2db76dda8d8ab786c9d645282cb8a8a6c9d9fd4855"
+dependencies = [
+ "convert_case",
+ "darling",
+ "itertools 0.15.0",
+ "proc-macro2",
+ "quote",
+ "syn 3.0.10",
+]
+
+[[package]]
+name = "ext-php-rs-derive"
+version = "0.13.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "538a8f7328e06cce93908fc9741f8bd4165cb8b5cc3aa4f85d3cb553a83fcf16"
 dependencies = [
  "convert_case",
  "darling",
@@ -4961,6 +4999,7 @@ dependencies = [
  "speedyspec-admin",
  "speedyspec-admin-contracts",
  "speedyspec-admin-members-contracts",
+ "speedyspec-front-wire",
  "speedyspec-jws",
  "speedyspec-operation-contracts",
  "speedyspec-php-serialize",
@@ -4968,6 +5007,7 @@ dependencies = [
  "speedyspec-secrets-contracts",
  "speedyspec-wp-sites-contracts",
  "speedyspec-wp-users-contracts",
+ "zeroize",
 ]
 
 [[package]]
@@ -5015,7 +5055,8 @@ dependencies = [
 name = "speedyspec-admin-php"
 version = "0.5.0"
 dependencies = [
- "ext-php-rs",
+ "ext-php-rs 0.16.5",
+ "getrandom 0.4.3",
  "indexmap",
  "regex",
  "serde_json",
@@ -5035,13 +5076,19 @@ dependencies = [
  "speedyspec-data",
  "speedyspec-data-query",
  "speedyspec-data-sqlite",
+ "speedyspec-front-wire",
  "speedyspec-hooks",
  "speedyspec-hooks-memory",
+ "speedyspec-http",
+ "speedyspec-http-message",
+ "speedyspec-jws",
  "speedyspec-live-contracts",
  "speedyspec-operation-contracts",
  "speedyspec-php",
+ "speedyspec-php-front",
  "speedyspec-php-serialize",
  "speedyspec-php-stubs",
+ "speedyspec-rest",
  "speedyspec-rest-contracts",
  "speedyspec-runtime-contract",
  "speedyspec-secrets",
@@ -5078,6 +5125,7 @@ dependencies = [
  "speedyspec-wp-updates-contracts",
  "speedyspec-wp-upgrader-contracts",
  "speedyspec-wp-users-contracts",
+ "zeroize",
 ]
 
 [[package]]
@@ -5106,6 +5154,7 @@ dependencies = [
  "serde_json",
  "speedyspec-admin",
  "speedyspec-admin-contracts",
+ "speedyspec-admin-members",
  "speedyspec-container",
  "speedyspec-http",
  "speedyspec-http-message",
@@ -5564,6 +5613,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "speedyspec-front-wire"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "speedyspec-admin-members-contracts",
+]
+
+[[package]]
 name = "speedyspec-hooks"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5617,6 +5675,7 @@ version = "0.2.0"
 dependencies = [
  "base64 0.22.1",
  "hmac 0.13.0",
+ "ring",
  "serde",
  "serde_json",
  "sha2 0.11.3",
@@ -5707,7 +5766,7 @@ version = "0.8.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f86ed7d1140bbee2dc76af96f4f75815145456c569e95acc7927c98c0bc40314"
 dependencies = [
- "ext-php-rs",
+ "ext-php-rs 0.16.5",
  "speedyspec-hooks",
 ]
 
@@ -5721,6 +5780,28 @@ dependencies = [
  "speedyspec-hooks",
  "speedyspec-php",
  "speedyspec-php-port-macros",
+]
+
+[[package]]
+name = "speedyspec-php-front"
+version = "0.1.0"
+dependencies = [
+ "bytes",
+ "criterion",
+ "futures-util",
+ "getrandom 0.4.3",
+ "libc",
+ "serde",
+ "serde_json",
+ "speedyspec-admin-members-contracts",
+ "speedyspec-fastcgi",
+ "speedyspec-front-wire",
+ "speedyspec-jws",
+ "speedyspec-runtime-contract",
+ "speedyspec-secrets-contracts",
+ "tempfile",
+ "tokio",
+ "zeroize",
 ]
 
 [[package]]
@@ -5744,6 +5825,7 @@ dependencies = [
  "criterion",
  "futures-util",
  "libc",
+ "mysql",
  "semver",
  "serde",
  "serde_json",
@@ -5751,6 +5833,7 @@ dependencies = [
  "speedyspec-admin",
  "speedyspec-admin-contracts",
  "speedyspec-admin-extensions",
+ "speedyspec-admin-members",
  "speedyspec-admin-members-contracts",
  "speedyspec-admin-parity",
  "speedyspec-admin-php",
@@ -5770,14 +5853,17 @@ dependencies = [
  "speedyspec-data-query",
  "speedyspec-fastcgi",
  "speedyspec-ffmpeg-sys",
+ "speedyspec-front-wire",
  "speedyspec-hooks",
  "speedyspec-hooks-memory",
+ "speedyspec-jws",
  "speedyspec-live-contracts",
  "speedyspec-operation-contracts",
  "speedyspec-operation-dispatch",
  "speedyspec-operation-php",
  "speedyspec-php",
  "speedyspec-php-ext",
+ "speedyspec-php-front",
  "speedyspec-rest",
  "speedyspec-rest-contracts",
  "speedyspec-rest-php",
@@ -6044,7 +6130,7 @@ dependencies = [
 name = "speedyspec-secrets-php"
 version = "0.3.0"
 dependencies = [
- "ext-php-rs",
+ "ext-php-rs 0.17.0",
  "speedyspec-container",
  "speedyspec-container-php",
  "speedyspec-hooks",

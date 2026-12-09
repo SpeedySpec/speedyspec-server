@@ -1,0 +1,30 @@
+{
+  "name": "member-read-only-write-refused",
+  "enabled": false,
+  "note": "Replay drives a hub with no members and signs no one in: this needs replay that drives a front with members (and signs the user in). A write to a read-only member (id 20) is refused at the hub: 403 ss_admin_read_only, before any worker runs. Source: speedyspec-php-runtime/tests/front_members.rs:843-860; speedyspec-admin-php/tests/admit.rs:700-708; speedyspec-admin-members/src/strategy.rs:141-143.",
+  "origin": "design",
+  "mount": "rest",
+  "route": "/sites/(?P<site>[1-9][0-9]*)/(?P<rest>.*)",
+  "method": "POST",
+  "path_params": {
+    "site": "20",
+    "rest": "settings/general"
+  },
+  "body": {
+    "blogname": "Changed"
+  },
+  "user": "administrator",
+  "expect": {
+    "status": 403,
+    "body": {
+      "code": "ss_admin_read_only",
+      "message": "This site is read-only for you.",
+      "data": {
+        "status": 403
+      }
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}
