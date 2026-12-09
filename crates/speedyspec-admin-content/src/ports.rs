@@ -20,7 +20,7 @@ use speedyspec_wp_media_contracts::{AttachmentWrites, Uploads};
 use speedyspec_wp_meta_contracts::Metadata;
 use speedyspec_wp_options_contracts::Options;
 use speedyspec_wp_posts_contracts::{PostEditing, PostLocks, PostQuery, PostWrites, Posts};
-use speedyspec_wp_taxonomy_contracts::Taxonomies;
+use speedyspec_wp_taxonomy_contracts::{Taxonomies, TermWrites, Terms};
 use speedyspec_wp_users_contracts::{Avatars, Nonces, UserProfiles, Users};
 
 /// One argument of a hook a content route fires through [`ContentHelpers`]: a value, or a WordPress object the PHP
@@ -99,6 +99,10 @@ pub trait ContentHelpers: TextHelpers {
     fn esc_html(&self, text: &str) -> String;
     /// `esc_url_raw( $url )`.
     fn esc_url_raw(&self, url: &str) -> String;
+    /// `wp_kses_post( $html )`.
+    fn kses_post(&self, html: &str) -> String;
+    /// `sanitize_key( $key )`.
+    fn sanitize_key(&self, key: &str) -> String;
     /// `$_FILES[ $field ]` (`media/upload` alone keeps the multipart `$_FILES`), `None` when it is not set.
     fn uploaded_file(&self, field: &str) -> Option<UploadedFile>;
     /// The first failure a helper met since the last call (its own answer was then empty or false): the route
@@ -153,6 +157,10 @@ pub struct ContentPorts {
     pub post_editing: Option<Rc<dyn PostEditing>>,
     pub post_locks: Option<Rc<dyn PostLocks>>,
     pub taxonomies: Option<Rc<dyn Taxonomies>>,
+    /// `get_term()`, `get_ancestors()`, the term names search and `get_edit_term_link()` (terms).
+    pub terms: Option<Rc<dyn Terms>>,
+    /// `wp_insert_term()`, `wp_update_term()` and `wp_delete_term()` (terms).
+    pub term_writes: Option<Rc<dyn TermWrites>>,
     pub list_tables: Option<Rc<dyn ListTables>>,
     /// `wp_delete_attachment()` and the attach `UPDATE` (media).
     pub attachments: Option<Rc<dyn AttachmentWrites>>,

@@ -1,0 +1,27 @@
+[package]
+name = "speedyspec-admin-terms"
+version = "0.1.0"
+publish = false
+description = "The admin's term routes over ss-admin-api/v1 (add, Quick Edit, the term edit screen's save, delete, bulk actions, the tag search), as plain Rust over the admin, taxonomy and list-tables contracts."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+readme = "README.md"
+
+[package.metadata.speedyspec]
+seam = "admin"
+role = "implementation"
+
+[dependencies]
+indexmap = "2"
+speedyspec-admin = { path = "../speedyspec-admin" }
+speedyspec-admin-content = { path = "../speedyspec-admin-content" }
+speedyspec-admin-contracts.workspace = true
+speedyspec-admin-shell = { path = "../speedyspec-admin-shell" }
+speedyspec-operation-contracts.workspace = true
+speedyspec-php-serialize.workspace = true
+speedyspec-rest-contracts.workspace = true
+speedyspec-wp-taxonomy-contracts.workspace = true
+
+[dev-dependencies]
+speedyspec-admin-content-testing = { path = "../speedyspec-admin-content-testing" }

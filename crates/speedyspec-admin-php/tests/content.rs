@@ -84,6 +84,8 @@ function get_all_post_type_supports($name) {
     return $name === 'page' ? ['title' => true, 'page-attributes' => true] : ['title' => true, 'editor' => true];
 }
 function esc_html($text) { return htmlspecialchars((string) $text, ENT_QUOTES); }
+function wp_kses_post($html) { return str_replace(['<script>', '</script>'], '', $html); }
+function sanitize_key($key) { return preg_replace('/[^a-z0-9_\-]/', '', strtolower($key)); }
 function esc_url_raw($url) { return str_starts_with($url, 'javascript:') ? '' : str_replace(' ', '%20', $url); }
 function mysql2date($format, $date, $translate = true) {
     $formatted = (new DateTime($date, new DateTimeZone('UTC')))->format($format);
@@ -907,6 +909,19 @@ fn case_content_helpers_quick_edit_reads(php: &Php, _env: &Env) -> Result<(), St
     restored(php, &before)
 }
 
+fn case_content_helpers_term_texts(php: &Php, _env: &Env) -> Result<(), String> {
+    let before = reset(php)?;
+    let helpers = PhpContentHelpers::new(PhpShellHelpers::new(AdminHosting::default()));
+    let got = (
+        helpers.kses_post("<b>a</b><script>x</script>"),
+        helpers.sanitize_key("Edit-Tags Ö_1"),
+    );
+    let want = ("<b>a</b>x".to_owned(), "edit-tags_1".to_owned());
+    check(got == want, || format!("{got:?}"))?;
+    check(helpers.take_failure().is_none(), || "a failure".into())?;
+    restored(php, &before)
+}
+
 // ---- content_ports --------------------------------------------------------------------------------------------------
 
 struct NoLocks;
@@ -947,6 +962,8 @@ fn case_content_ports_unbound(php: &Php, env: &Env) -> Result<(), String> {
         ("post_editing", p.post_editing.is_none()),
         ("post_locks", p.post_locks.is_none()),
         ("taxonomies", p.taxonomies.is_none()),
+        ("terms", p.terms.is_none()),
+        ("term_writes", p.term_writes.is_none()),
         ("list_tables", p.list_tables.is_none()),
     ];
     check(unbound.iter().all(|(_, none)| *none), || {
@@ -1028,6 +1045,10 @@ const CASES: &[(&str, Case)] = &[
     (
         "content_helpers_uploaded_file",
         case_content_helpers_uploaded_file,
+    ),
+    (
+        "content_helpers_term_texts",
+        case_content_helpers_term_texts,
     ),
     // Last: it binds ports in the shared container.
     ("content_ports_unbound", case_content_ports_unbound),

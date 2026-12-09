@@ -1,10 +1,18 @@
-//! The fakes the content areas' tests share (`speedyspec-admin-content`, `-posts`, `-media`): the ports a test builds
-//! [`ContentPorts`] from: WordPress's helpers (English, a fixed admin URL, the registered post types), an identity that
-//! grants a fixed set of capabilities and records every check, posts, the post editing facade, locks, taxonomies,
-//! users, list tables, options and the write brackets, each counting its calls, and the rest unreachable.
+//! The fakes the content areas' tests share (`speedyspec-admin-content`, `-posts`, `-media`, `-terms`): the ports a
+//! test builds [`ContentPorts`] from: WordPress's helpers (English, a fixed admin URL, the registered post types), an
+//! identity that grants a fixed set of capabilities and records every check, posts, the post editing facade, locks,
+//! taxonomies, term reads and writes, users, list tables, options and the write brackets, each counting its calls,
+//! and the rest unreachable.
 //!
 //! Every hook the fakes see fired (a filter through the helpers or the shell's hooks, the answer builders' filter) is
 //! written to the world's [`Journal`], in order.
+
+mod terms;
+
+pub use terms::{
+    FakeTermWrites, FakeTerms, TermCapNames, TermWriteAnswer, TermWriteCall, default_term_caps,
+    term,
+};
 
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
@@ -37,7 +45,8 @@ use speedyspec_wp_posts_contracts::{
     PostTypeName, PostWrites, Posts, WriteResult,
 };
 use speedyspec_wp_taxonomy_contracts::{
-    FieldRow, Taxonomies, TaxonomyError, TaxonomyName, TaxonomyObject, TaxonomyState,
+    FieldRow, Taxonomies, TaxonomyError, TaxonomyName, TaxonomyObject, TaxonomyState, TermWrites,
+    Terms,
 };
 use speedyspec_wp_users_contracts::{Avatars, User, UserError, UserField, UserId, Users};
 
@@ -63,7 +72,7 @@ pub const TERM_SCREENS: &[CoreBuilder] = &[
     },
     CoreBuilder {
         screen: "term",
-        function: "wp_admin_term_answer",
+        function: "wp_admin_term_edit_answer",
     },
 ];
 
@@ -240,6 +249,15 @@ impl ContentHelpers for FakeHelpers {
         } else {
             url.replace(' ', "%20")
         }
+    }
+    fn kses_post(&self, html: &str) -> String {
+        html.replace("<script>", "").replace("</script>", "")
+    }
+    fn sanitize_key(&self, key: &str) -> String {
+        key.to_lowercase()
+            .chars()
+            .filter(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == '_' || *c == '-')
+            .collect()
     }
     fn esc_html(&self, text: &str) -> String {
         text.replace('&', "&amp;")
@@ -1479,6 +1497,10 @@ pub struct World {
     pub editing: Rc<FakeEditing>,
     pub locks: Rc<FakeLocks>,
     pub taxonomies: Rc<FakeTaxonomies>,
+    /// Bound with `terms`.
+    pub terms: Rc<FakeTerms>,
+    /// Bound with `terms`.
+    pub term_writes: Rc<FakeTermWrites>,
     pub users: Rc<FakeUsers>,
     pub list_tables: Rc<FakeListTables>,
     /// Bound with `avatars`.
@@ -1496,8 +1518,9 @@ pub struct World {
     pub journal: Journal,
     /// Whether `posts` is bound.
     pub posts_unbound: bool,
-    /// The optional areas bound besides `posts` (`post-editing`, `terms`, `users`, `avatars`, `post-query`,
-    /// `list-tables`, `media`, `uploads`); none by default.
+    /// The optional areas bound besides `posts` (`post-editing`, `terms`, `taxonomies`, `users`, `avatars`,
+    /// `post-query`, `list-tables`, `media`, `uploads`); none by default. `terms` binds the taxonomy registry and the
+    /// term reads and writes; `taxonomies` the registry alone.
     pub bound: RefCell<Vec<&'static str>>,
 }
 
@@ -1534,6 +1557,14 @@ impl Default for World {
             }),
             locks: Rc::default(),
             taxonomies: Rc::default(),
+            terms: Rc::new(FakeTerms {
+                journal: journal.clone(),
+                ..FakeTerms::default()
+            }),
+            term_writes: Rc::new(FakeTermWrites {
+                journal: journal.clone(),
+                ..FakeTermWrites::default()
+            }),
             users: Rc::default(),
             list_tables: Rc::default(),
             avatars: Rc::default(),
@@ -1573,7 +1604,7 @@ impl World {
         world
     }
 
-    /// Binds the optional `areas` (`post-editing`, `terms`, `users`, `list-tables`, `media`).
+    /// Binds the optional `areas` (`post-editing`, `terms`, `taxonomies`, `users`, `list-tables`, `media`, ...).
     pub fn bind(&self, areas: &[&'static str]) {
         self.bound.borrow_mut().extend_from_slice(areas);
     }
@@ -1595,6 +1626,7 @@ impl World {
     pub fn ports(&self) -> ContentPorts {
         let unused = Rc::new(Unused);
         let editing = self.is_bound("post-editing");
+        let terms = self.is_bound("terms");
         ContentPorts {
             identity: self.identity.clone(),
             options: self.options.clone(),
@@ -1625,9 +1657,10 @@ impl World {
                 .then(|| self.post_query.clone() as Rc<dyn PostQuery>),
             post_editing: editing.then(|| self.editing.clone() as Rc<dyn PostEditing>),
             post_locks: editing.then(|| self.locks.clone() as Rc<dyn PostLocks>),
-            taxonomies: self
-                .is_bound("terms")
+            taxonomies: (terms || self.is_bound("taxonomies"))
                 .then(|| self.taxonomies.clone() as Rc<dyn Taxonomies>),
+            terms: terms.then(|| self.terms.clone() as Rc<dyn Terms>),
+            term_writes: terms.then(|| self.term_writes.clone() as Rc<dyn TermWrites>),
             list_tables: self
                 .is_bound("list-tables")
                 .then(|| self.list_tables.clone() as Rc<dyn ListTables>),

@@ -223,6 +223,14 @@ impl ContentHelpers for PhpContentHelpers {
         self.shell.text("esc_url_raw", &[s(url)])
     }
 
+    fn kses_post(&self, html: &str) -> String {
+        self.shell.text("wp_kses_post", &[s(html)])
+    }
+
+    fn sanitize_key(&self, key: &str) -> String {
+        self.shell.text("sanitize_key", &[s(key)])
+    }
+
     fn uploaded_file(&self, field: &str) -> Option<UploadedFile> {
         let files = global_items("_FILES");
         // `empty( $files[ $field ] )`: an empty entry is no file.
@@ -261,7 +269,9 @@ pub(crate) fn ports(
     use speedyspec_wp_screen_contracts::{Screens, keys::SCREENS};
     use speedyspec_wp_scripts_contracts::Dependencies;
     use speedyspec_wp_scripts_contracts::keys::{SCRIPTS, STYLES};
-    use speedyspec_wp_taxonomy_contracts::{TAXONOMIES, Taxonomies};
+    use speedyspec_wp_taxonomy_contracts::{
+        TAXONOMIES, TERM_WRITES, TERMS, Taxonomies, TermWrites, Terms,
+    };
     use speedyspec_wp_users_contracts as users;
 
     let container = &area.state.container;
@@ -306,6 +316,8 @@ pub(crate) fn ports(
         post_editing: port!(dyn posts::PostEditing, posts::POST_EDITING),
         post_locks: port!(dyn posts::PostLocks, posts::POST_LOCKS),
         taxonomies: port!(dyn Taxonomies, TAXONOMIES),
+        terms: port!(dyn Terms, TERMS),
+        term_writes: port!(dyn TermWrites, TERM_WRITES),
         list_tables: port!(dyn ListTables, LIST_TABLES),
         attachments: port!(dyn media::AttachmentWrites, media::ATTACHMENT_WRITES),
         uploads: port!(dyn media::Uploads, media::UPLOADS),
