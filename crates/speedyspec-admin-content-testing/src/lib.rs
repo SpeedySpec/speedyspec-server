@@ -324,8 +324,18 @@ impl ShellHooks for FakeHooks {
         }
         Ok(args.first().cloned().unwrap_or(Value::Null))
     }
-    fn do_action(&self, _: &str, _: &[Value]) -> Result<(), ShellFailure> {
-        unimplemented!()
+    /// Recorded as a filter is (`calls`, the journal), failing as `fail` says.
+    fn do_action(&self, hook: &str, args: &[Value]) -> Result<(), ShellFailure> {
+        self.journal.borrow_mut().push(hook.to_owned());
+        self.calls
+            .borrow_mut()
+            .push((hook.to_owned(), args.to_vec()));
+        if let Some((failing, failure)) = self.fail.borrow().as_ref()
+            && failing == hook
+        {
+            return Err(failure.clone());
+        }
+        Ok(())
     }
     fn apply_filters_with_user(
         &self,
@@ -1209,34 +1219,50 @@ impl PostWrites for FakePostWrites {
     }
 }
 
-/// The attachment writes (the `media` area): `delete` recorded (`attachment_delete:{id}:{force}`), answering `true`
-/// unless its id is in `falsy`; `media_trash` is the `MEDIA_TRASH` constant (off by default, as WordPress's).
+/// The attachment writes (the `media` area), each call recorded and written to the journal: `delete`
+/// (`attachment_delete:{id}:{force}`), answering `true` unless its id is in `falsy`; `set_parent`
+/// (`set_parent:{ids,}:{parent}`), answering `rows` when set, else the number of ids; `clean_cache`
+/// (`clean_cache:{id}`); `trash_ids` (`trash_ids`), answering `in_trash`. `media_trash` is the `MEDIA_TRASH` constant
+/// (off by default, as WordPress's).
 #[derive(Default)]
 pub struct FakeAttachments {
     pub falsy: RefCell<Vec<u64>>,
     pub calls: RefCell<Vec<String>>,
     pub media_trash: Cell<bool>,
+    /// What `set_parent` answers (the rows affected); `None` answers the number of ids.
+    pub rows: Cell<Option<u64>>,
+    /// The attachments in the Trash, as `trash_ids` answers them.
+    pub in_trash: RefCell<Vec<u64>>,
     pub journal: Journal,
+}
+
+impl FakeAttachments {
+    fn record(&self, call: String) {
+        self.calls.borrow_mut().push(call.clone());
+        self.journal.borrow_mut().push(call);
+    }
 }
 
 impl AttachmentWrites for FakeAttachments {
     fn delete(&self, attachment_id: u64, force: bool) -> Result<bool, AttachmentError> {
-        let call = format!("attachment_delete:{attachment_id}:{force}");
-        self.calls.borrow_mut().push(call.clone());
-        self.journal.borrow_mut().push(call);
+        self.record(format!("attachment_delete:{attachment_id}:{force}"));
         Ok(!self.falsy.borrow().contains(&attachment_id))
     }
-    fn set_parent(&self, _: &[u64], _: u64) -> Result<u64, AttachmentError> {
-        unimplemented!()
+    fn set_parent(&self, ids: &[u64], parent: u64) -> Result<u64, AttachmentError> {
+        let list: Vec<String> = ids.iter().map(u64::to_string).collect();
+        self.record(format!("set_parent:{}:{parent}", list.join(",")));
+        Ok(self.rows.get().unwrap_or(ids.len() as u64))
     }
-    fn clean_cache(&self, _: u64) -> Result<(), AttachmentError> {
-        unimplemented!()
+    fn clean_cache(&self, attachment_id: u64) -> Result<(), AttachmentError> {
+        self.record(format!("clean_cache:{attachment_id}"));
+        Ok(())
     }
     fn media_trash(&self) -> bool {
         self.media_trash.get()
     }
     fn trash_ids(&self) -> Result<Vec<u64>, AttachmentError> {
-        unimplemented!()
+        self.record("trash_ids".to_owned());
+        Ok(self.in_trash.borrow().clone())
     }
 }
 

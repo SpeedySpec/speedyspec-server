@@ -76,24 +76,6 @@ fn upload_route_checks_before_501() {
 }
 
 #[test]
-fn bulk_and_attach_answer_501_media() {
-    let world = Rc::new(World::with_types());
-    for operation in media_operations(world.factory())
-        .iter()
-        .filter(|o| o.spec.name.as_str() != "ss-admin-api/media-upload")
-    {
-        match operation
-            .handler
-            .handle(&call(Value::Null, &[], &[]))
-            .unwrap_err()
-        {
-            AdminError::Unavailable { area } => assert_eq!(area, "media"),
-            other => panic!("{other:?}"),
-        }
-    }
-}
-
-#[test]
 fn routes_registered() {
     let world = Rc::new(World::with_types());
     let (pages, routes) = (MemoryPageRegistry::new(), MemoryRouteRegistry::new());

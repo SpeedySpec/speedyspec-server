@@ -5,11 +5,15 @@
 //! - [`media_registrar`] registers every route of the area; [`media_operations`] gives them as operations for the
 //!   runtime to bind (each fires hooks of its own).
 //! - [`permissions`] holds the controllers' permission checks.
+//! - `bulk` is `media/bulk` (`wp_admin_bulk_media()` and the controller's `run()`, which `media/attach` shares);
+//!   `attach` is `media/attach` (`wp_admin_media_attach()`, `_wp_admin_media_attach_redirect()`).
 //!
 //! Patterns: Ports and Adapters (every dependency is a port in `ContentPorts`); Service Locator, optional (the ports
 //! are resolved per request by the factory the registrar is given); Transaction Script (one function per reference
-//! admin function, in the tasks that follow).
+//! admin function: `bulk_media`, `media_attach`, `media_attach_redirect`, `run`).
 
+mod attach;
+mod bulk;
 mod operations;
 pub mod permissions;
 
@@ -30,15 +34,6 @@ pub const MEDIA_BULK: &str = "ss-admin-api/media-bulk";
 pub const MEDIA_ATTACH: &str = "ss-admin-api/media-attach";
 /// `POST media/upload`: the async upload (an operation).
 pub const MEDIA_UPLOAD: &str = "ss-admin-api/media-upload";
-
-/// A route whose task has not landed: 501 `media`.
-pub(crate) struct Unconverted;
-
-impl PlainRouteHandler for Unconverted {
-    fn handle(&self, _: &AdminCall) -> Result<AdminReply, AdminError> {
-        Err(unavailable("media"))
-    }
-}
 
 /// `media/upload` until its task lands: the upload permission check, then 501 `media`.
 pub(crate) struct UploadUnconverted {
