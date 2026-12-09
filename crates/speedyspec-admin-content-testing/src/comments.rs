@@ -122,9 +122,11 @@ pub enum CommentWriteCall {
 
 /// The comment writes: each recorded and written to the journal (`comment_writes:{call}`). Each succeeds (the insert
 /// answering `new_id`) and changes the comment in `comments`, when set, as WordPress would: `approve` gives `"1"`,
-/// `hold` `"0"`, spam and trash their own; untrash and unspam give `"0"`; delete without `force` trashes a comment not
-/// in the Trash or spam and removes the rest. While `refuse` is set every write answers its error; while `falsy` is
-/// set the status writes answer `false` and change nothing.
+/// `hold` `"0"`; trash and spam (`wp_trash_comment()`, `wp_spam_comment()`, and `wp_set_comment_status()`'s `trash`
+/// and `spam`) give their own and keep the status they replace as `_wp_trash_meta_status` ([`Self::trash_meta`]);
+/// untrash and unspam restore that status and drop it, `"0"` when none was kept; delete without `force` trashes a
+/// comment not in the Trash or spam and removes the rest. While `refuse` is set every write, recorded first, answers
+/// its error; while `falsy` is set the status writes and delete answer `false` and change nothing.
 #[derive(Default)]
 pub struct FakeCommentWrites {
     pub calls: RefCell<Vec<CommentWriteCall>>,
@@ -136,6 +138,8 @@ pub struct FakeCommentWrites {
     pub falsy: Cell<bool>,
     /// The error every write answers.
     pub refuse: RefCell<Option<CommentWriteError>>,
+    /// `_wp_trash_meta_status` by comment: the status a trash or spam replaced, which untrash and unspam restore.
+    pub trash_meta: RefCell<BTreeMap<u64, String>>,
 }
 
 impl FakeCommentWrites {
@@ -146,6 +150,15 @@ impl FakeCommentWrites {
         self.calls.borrow_mut().push(call);
     }
 
+    /// A write recorded, then its error while `refuse` is set.
+    fn write(&self, call: CommentWriteCall) -> Result<(), CommentWriteError> {
+        self.record(call);
+        match self.refuse.borrow().clone() {
+            Some(error) => Err(error),
+            None => Ok(()),
+        }
+    }
+
     /// A status write of comment `id`: recorded, then refused, falsy, or `approved` stored.
     fn status_write(
         &self,
@@ -153,43 +166,76 @@ impl FakeCommentWrites {
         id: u64,
         approved: &str,
     ) -> Result<bool, CommentWriteError> {
-        self.record(call);
-        if let Some(error) = self.refuse.borrow().clone() {
-            return Err(error);
-        }
+        self.status_write_with(call, id, |_| approved.to_owned())
+    }
+
+    /// A status write of comment `id` whose new status `next` gives from the current one.
+    fn status_write_with(
+        &self,
+        call: CommentWriteCall,
+        id: u64,
+        next: impl FnOnce(&str) -> String,
+    ) -> Result<bool, CommentWriteError> {
+        self.write(call)?;
         if self.falsy.get() {
             return Ok(false);
         }
         if let Some(comments) = &self.comments
             && let Some(comment) = comments.comments.borrow_mut().get_mut(&id)
         {
-            comment.approved = approved.to_owned();
+            comment.approved = next(&comment.approved);
         }
         Ok(true)
+    }
+
+    /// `wp_trash_comment()` / `wp_spam_comment()`: `to` stored, the status it replaces kept as
+    /// `_wp_trash_meta_status`.
+    fn set_aside(
+        &self,
+        call: CommentWriteCall,
+        id: u64,
+        to: &str,
+    ) -> Result<bool, CommentWriteError> {
+        self.status_write_with(call, id, |current| {
+            self.trash_meta.borrow_mut().insert(id, current.to_owned());
+            to.to_owned()
+        })
+    }
+
+    /// `wp_untrash_comment()` / `wp_unspam_comment()`: `_wp_trash_meta_status` restored (`"0"` when empty) and
+    /// dropped.
+    fn restore(&self, call: CommentWriteCall, id: u64) -> Result<bool, CommentWriteError> {
+        self.status_write_with(call, id, |_| {
+            self.trash_meta
+                .borrow_mut()
+                .remove(&id)
+                .filter(|status| !status.is_empty())
+                .unwrap_or_else(|| "0".to_owned())
+        })
     }
 }
 
 impl CommentWrites for FakeCommentWrites {
     fn set_status(&self, id: u64, status: SetStatus, _: bool) -> Result<bool, CommentWriteError> {
-        let approved = match status {
-            SetStatus::Approve => "1",
-            SetStatus::Hold => "0",
-            SetStatus::Spam => "spam",
-            SetStatus::Trash => "trash",
-        };
-        self.status_write(CommentWriteCall::SetStatus(id, status), id, approved)
+        let call = CommentWriteCall::SetStatus(id, status);
+        match status {
+            SetStatus::Approve => self.status_write(call, id, "1"),
+            SetStatus::Hold => self.status_write(call, id, "0"),
+            SetStatus::Spam => self.set_aside(call, id, "spam"),
+            SetStatus::Trash => self.set_aside(call, id, "trash"),
+        }
     }
     fn trash(&self, id: u64) -> Result<bool, CommentWriteError> {
-        self.status_write(CommentWriteCall::Trash(id), id, "trash")
+        self.set_aside(CommentWriteCall::Trash(id), id, "trash")
     }
     fn untrash(&self, id: u64) -> Result<bool, CommentWriteError> {
-        self.status_write(CommentWriteCall::Untrash(id), id, "0")
+        self.restore(CommentWriteCall::Untrash(id), id)
     }
     fn spam(&self, id: u64) -> Result<bool, CommentWriteError> {
-        self.status_write(CommentWriteCall::Spam(id), id, "spam")
+        self.set_aside(CommentWriteCall::Spam(id), id, "spam")
     }
     fn unspam(&self, id: u64) -> Result<bool, CommentWriteError> {
-        self.status_write(CommentWriteCall::Unspam(id), id, "0")
+        self.restore(CommentWriteCall::Unspam(id), id)
     }
     fn delete(&self, id: u64, force: bool) -> Result<bool, CommentWriteError> {
         let trashes = !force
@@ -201,25 +247,26 @@ impl CommentWrites for FakeCommentWrites {
                     .is_some_and(|c| !matches!(c.approved.as_str(), "trash" | "spam"))
             });
         if trashes {
-            return self.status_write(CommentWriteCall::Delete(id, force), id, "trash");
+            // `wp_delete_comment()` hands a comment not yet in the Trash or spam to `wp_trash_comment()`.
+            return self.set_aside(CommentWriteCall::Delete(id, force), id, "trash");
         }
         let deleted = self.status_write(CommentWriteCall::Delete(id, force), id, "")?;
         if deleted && let Some(comments) = &self.comments {
             comments.comments.borrow_mut().remove(&id);
+            self.trash_meta.borrow_mut().remove(&id);
         }
         Ok(deleted)
     }
     fn update(&self, data: PhpValue) -> Result<u8, CommentWriteError> {
-        self.record(CommentWriteCall::Update(data));
+        self.write(CommentWriteCall::Update(data))?;
         Ok(1)
     }
     fn insert_new(&self, data: PhpValue) -> Result<u64, CommentWriteError> {
-        self.record(CommentWriteCall::InsertNew(data));
+        self.write(CommentWriteCall::InsertNew(data))?;
         Ok(self.new_id.get())
     }
     fn defer_counting(&self, defer: bool) -> Result<(), CommentWriteError> {
-        self.record(CommentWriteCall::DeferCounting(defer));
-        Ok(())
+        self.write(CommentWriteCall::DeferCounting(defer))
     }
 }
 
@@ -268,5 +315,72 @@ impl CommentTemplates for FakeCommentTemplates {
         self.with(id, |c| {
             format!("https://example.test/?p={}#comment-{id}", c.post_id)
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn writes(approved: &str) -> FakeCommentWrites {
+        let comments = Rc::new(FakeComments::default());
+        comments.insert(comment(7, 3, approved));
+        FakeCommentWrites {
+            comments: Some(comments),
+            ..FakeCommentWrites::default()
+        }
+    }
+
+    fn approved(w: &FakeCommentWrites) -> Option<String> {
+        let comments = w.comments.as_ref().unwrap().comments.borrow();
+        comments.get(&7).map(|c| c.approved.clone())
+    }
+
+    #[test]
+    fn untrash_and_unspam_restore_the_kept_status() {
+        for (set_aside, restore) in [
+            (
+                FakeCommentWrites::trash as fn(&FakeCommentWrites, u64) -> _,
+                FakeCommentWrites::untrash as fn(&FakeCommentWrites, u64) -> _,
+            ),
+            (FakeCommentWrites::spam, FakeCommentWrites::unspam),
+        ] {
+            let w = writes("1");
+            assert_eq!(set_aside(&w, 7), Ok(true));
+            assert_eq!(restore(&w, 7), Ok(true));
+            assert_eq!(approved(&w).as_deref(), Some("1"));
+            assert!(w.trash_meta.borrow().is_empty());
+        }
+        // A non-forced delete trashes, and untrash restores.
+        let w = writes("1");
+        assert_eq!(w.delete(7, false), Ok(true));
+        assert_eq!(approved(&w).as_deref(), Some("trash"));
+        assert_eq!(w.untrash(7), Ok(true));
+        assert_eq!(approved(&w).as_deref(), Some("1"));
+        // Nothing kept: `"0"`.
+        let w = writes("trash");
+        assert_eq!(w.untrash(7), Ok(true));
+        assert_eq!(approved(&w).as_deref(), Some("0"));
+    }
+
+    #[test]
+    fn refuse_fails_every_write() {
+        let w = writes("1");
+        let error = CommentWriteError::Failed(CommentError::Database("down".to_owned()));
+        *w.refuse.borrow_mut() = Some(error.clone());
+        assert_eq!(
+            w.set_status(7, SetStatus::Approve, false),
+            Err(error.clone())
+        );
+        assert_eq!(w.trash(7), Err(error.clone()));
+        assert_eq!(w.untrash(7), Err(error.clone()));
+        assert_eq!(w.spam(7), Err(error.clone()));
+        assert_eq!(w.unspam(7), Err(error.clone()));
+        assert_eq!(w.delete(7, false), Err(error.clone()));
+        assert_eq!(w.update(PhpValue::Null), Err(error.clone()));
+        assert_eq!(w.insert_new(PhpValue::Null), Err(error.clone()));
+        assert_eq!(w.defer_counting(true), Err(error));
+        assert_eq!(w.calls.borrow().len(), 9);
+        assert_eq!(approved(&w).as_deref(), Some("1"));
     }
 }

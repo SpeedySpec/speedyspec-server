@@ -13,6 +13,8 @@
 //!   `edit-comments` (`wp_admin_comments_list_answer()`), `comment` (`_wp_admin_comment_edit_answer()`) and
 //!   `comment-moderate` (`_wp_admin_comment_moderate_answer()`).
 //! - [`redirect`] is where the classic `*comment` handlers redirect, `wp_admin_comment_action_redirect()`.
+//! - `comments/{id}` dispatches on the method (`item`): [`delete`] is its `DELETE`, `delete_item()` and
+//!   `wp_admin_delete_comment()`.
 //! - [`status`] is `comments/{id}/status`: `update_status()`, `wp_admin_moderate_comment()` and
 //!   `wp_admin_run_comment_handler()`.
 //!
@@ -26,6 +28,8 @@
 pub mod answer;
 pub mod args;
 pub mod builders;
+pub mod delete;
+mod item;
 mod operations;
 pub mod permissions;
 pub mod redirect;

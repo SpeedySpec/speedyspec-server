@@ -328,7 +328,6 @@ fn routes_501_after_permission_until_their_task() {
             RestMethod::Post,
             Value::map([("action", s("approve"))]),
         ),
-        (COMMENTS_ITEM, RestMethod::Delete, Value::Null),
         (
             COMMENTS_ITEM,
             RestMethod::Post,

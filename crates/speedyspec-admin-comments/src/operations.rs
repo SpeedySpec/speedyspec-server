@@ -13,8 +13,11 @@ use speedyspec_admin_contracts::{
 use speedyspec_operation_contracts::Kind;
 use speedyspec_rest_contracts::RestMethod;
 
+use speedyspec_admin_content::ContentPorts;
+
 use crate::args::{CommentRoute, parse};
-use crate::permissions::{check_edit, check_list, check_moderation, get_comment};
+use crate::item::ItemRoute;
+use crate::permissions::{check_edit, check_list, get_comment};
 use crate::status::UpdateStatus;
 use crate::{COMMENTS_BULK, COMMENTS_ITEM, COMMENTS_LIST, COMMENTS_REPLY, COMMENTS_STATUS};
 
@@ -217,6 +220,7 @@ fn handler(name: &str, ports: &ContentPortsFactory) -> Rc<dyn PlainRouteHandler>
     let ports = ports.clone();
     match name {
         COMMENTS_STATUS => Rc::new(UpdateStatus { ports }),
+        COMMENTS_ITEM => Rc::new(ItemRoute { ports }),
         _ => Rc::new(Pending {
             ports,
             route: name.to_owned(),
@@ -230,18 +234,12 @@ struct Pending {
     route: String,
 }
 
-/// The controller's callback for `name` called with `method`, `None` for a method the route does not serve.
-fn callback(name: &str, method: RestMethod) -> Option<CommentRoute> {
+/// The controller's callback for `name`, `None` for a route with its own handler.
+fn callback(name: &str) -> Option<CommentRoute> {
     Some(match name {
         COMMENTS_LIST => CommentRoute::List,
         COMMENTS_BULK => CommentRoute::Bulk,
-        COMMENTS_STATUS => CommentRoute::Status,
         COMMENTS_REPLY => CommentRoute::Reply,
-        COMMENTS_ITEM => match method {
-            RestMethod::Delete => CommentRoute::Delete,
-            RestMethod::Post | RestMethod::Put | RestMethod::Patch => CommentRoute::Edit,
-            _ => return None,
-        },
         _ => return None,
     })
 }
@@ -249,30 +247,34 @@ fn callback(name: &str, method: RestMethod) -> Option<CommentRoute> {
 impl PlainRouteHandler for Pending {
     fn handle(&self, call: &AdminCall) -> Result<AdminReply, AdminError> {
         let p = (self.ports)();
-        // The router dispatches only the methods the route registers.
-        let Some(route) = callback(&self.route, call.method) else {
+        // `comments/{id}/status` and `comments/{id}` have their own handlers.
+        let Some(route) = callback(&self.route) else {
             return Err(internal(&p));
         };
-        if let Err(reply) = parse(&p, call, route) {
-            return Ok(reply);
-        }
-        match route {
-            CommentRoute::List | CommentRoute::Bulk => check_list(&p, call)?,
-            CommentRoute::Delete => {
-                check_moderation(&p, call, "delete")?;
-            }
-            CommentRoute::Edit => {
-                check_edit(&p, call)?;
-            }
-            CommentRoute::Status => {
-                // `comments/{id}/status` has its own handler (`crate::status`).
-                return Err(internal(&p));
-            }
-            CommentRoute::Reply => {
-                // `create_reply_permissions_check()`'s `wp_admin_can_reply_to_comment()` lands with its route.
-                get_comment(&p, call)?;
-            }
-        }
-        Err(unavailable("comments"))
+        pending(&p, call, route)
     }
+}
+
+/// The endpoint `route` before its work lands: its arguments, its permission check, then 501 area `comments`.
+pub(crate) fn pending(
+    p: &ContentPorts,
+    call: &AdminCall,
+    route: CommentRoute,
+) -> Result<AdminReply, AdminError> {
+    if let Err(reply) = parse(p, call, route) {
+        return Ok(reply);
+    }
+    match route {
+        CommentRoute::List | CommentRoute::Bulk => check_list(p, call)?,
+        CommentRoute::Edit => {
+            check_edit(p, call)?;
+        }
+        CommentRoute::Reply => {
+            // `create_reply_permissions_check()`'s `wp_admin_can_reply_to_comment()` lands with its route.
+            get_comment(p, call)?;
+        }
+        // Their own handlers (`crate::status`, `crate::delete`).
+        CommentRoute::Status | CommentRoute::Delete => return Err(internal(p)),
+    }
+    Err(unavailable("comments"))
 }
