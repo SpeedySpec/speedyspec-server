@@ -1,0 +1,256 @@
+{
+  "name": "inline-save",
+  "enabled": false,
+  "note": "post-editing (posts lane): PostEditing and PostLocks are unbound in the worker today",
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/posts/(?P<id>[\\d]+)/inline",
+  "method": "POST",
+  "path_params": {
+    "id": "20"
+  },
+  "body": {
+    "fields": {
+      "post_title": "Quick Edited"
+    }
+  },
+  "user": "administrator",
+  "watch": {
+    "hooks": [
+      "wp_admin_post_answer_builders",
+      "is_sticky",
+      "editable_slug",
+      "quick_edit_show_taxonomy",
+      "wp_die_handler",
+      "bulk_edit_posts",
+      "trashed_post",
+      "untrashed_post",
+      "deleted_post"
+    ],
+    "options": [
+      "sticky_posts"
+    ],
+    "rows": [
+      {
+        "table": "posts",
+        "key": "ID",
+        "where": "post_type IN ('post','page','attachment')",
+        "columns": [
+          "post_status",
+          "post_parent",
+          "post_name",
+          "post_date"
+        ]
+      },
+      {
+        "table": "postmeta",
+        "key": "meta_id",
+        "where": "meta_key IN ('_wp_trash_meta_status','_wp_trash_meta_time','_edit_lock','_edit_last')"
+      }
+    ]
+  },
+  "mask": [
+    {
+      "pattern": "(https?(://|%3A%2F%2F))?localhost((:|%3A)[0-9]+)?",
+      "replace": "{site}"
+    },
+    {
+      "pattern": "meta_id=[0-9]+",
+      "replace": "meta_id={id}"
+    },
+    {
+      "pattern": "\\b1[0-9]{9}\\b",
+      "replace": "{time}"
+    },
+    {
+      "pattern": "/avatar/[0-9a-f]{32,64}",
+      "replace": "/avatar/{hash}"
+    },
+    {
+      "pattern": "/wp-content/uploads/[0-9]{4}/[0-9]{2}/",
+      "replace": "/wp-content/uploads/{yyyy}/{mm}/"
+    }
+  ],
+  "expect": {
+    "status": 200,
+    "body": {
+      "id": 20,
+      "row": {
+        "actions": [
+          {
+            "action": "edit",
+            "ariaLabel": "Edit “Quick Edited”",
+            "classes": [
+              "edit"
+            ],
+            "newTab": false,
+            "request": null,
+            "text": "Edit",
+            "url": "post.php?post=20&action=edit"
+          },
+          {
+            "action": "inline",
+            "ariaLabel": "Quick edit “Quick Edited” inline",
+            "classes": [
+              "inline",
+              "hide-if-no-js"
+            ],
+            "newTab": false,
+            "request": {
+              "body": [],
+              "method": "POST",
+              "route": "wp-admin/v1/posts/20/inline"
+            },
+            "text": "Quick Edit",
+            "url": null
+          },
+          {
+            "action": "trash",
+            "ariaLabel": "Move “Quick Edited” to the Trash",
+            "classes": [
+              "trash"
+            ],
+            "newTab": false,
+            "request": {
+              "body": [],
+              "method": "POST",
+              "route": "wp-admin/v1/posts/20/trash"
+            },
+            "text": "Trash",
+            "url": null
+          },
+          {
+            "action": "view",
+            "ariaLabel": "View “Quick Edited”",
+            "classes": [
+              "view"
+            ],
+            "newTab": true,
+            "request": null,
+            "text": "View",
+            "url": "{site}/index.php/2026/11/16/quick-edit/"
+          }
+        ],
+        "actionsHtml": null,
+        "actionsVisible": false,
+        "author": {
+          "name": "admin",
+          "url": "edit.php?post_type=post&author=1"
+        },
+        "bubble": {
+          "approved": 0,
+          "approvedLabel": "No comments",
+          "approvedText": "0",
+          "approvedUrl": null,
+          "kind": "none",
+          "pending": 0,
+          "pendingLabel": "No comments",
+          "pendingText": "0",
+          "pendingUrl": null,
+          "postId": 20
+        },
+        "cells": [],
+        "checkboxLabel": "Select Quick Edited",
+        "classes": [
+          "iedit",
+          "author-self",
+          "level-0",
+          "post-20",
+          "type-post",
+          "status-publish",
+          "format-standard",
+          "hentry",
+          "category-uncategorized"
+        ],
+        "coreActions": null,
+        "date": {
+          "missed": false,
+          "status": "Published",
+          "statusHtml": null,
+          "time": "2026/11/16 at 10:00 am",
+          "timeHtml": null
+        },
+        "excerpt": null,
+        "id": 20,
+        "inline": {
+          "_status": "publish",
+          "aa": "2026",
+          "comment_status": "open",
+          "hh": "10",
+          "jj": "16",
+          "menu_order": null,
+          "mm": "11",
+          "mn": "00",
+          "page_template": "default",
+          "ping_status": "open",
+          "post_author": "1",
+          "post_format": "",
+          "post_name": "quick-edit",
+          "post_parent": null,
+          "post_password": "",
+          "post_title": "Quick Edited",
+          "ss": "00",
+          "sticky": false,
+          "tags": {
+            "post_tag": ""
+          },
+          "terms": {
+            "category": [
+              1
+            ]
+          }
+        },
+        "inlineHtml": null,
+        "level": 0,
+        "lock": null,
+        "lockedLabel": "“Quick Edited” is locked",
+        "rowHeaderLabel": "Quick Edited",
+        "selectable": true,
+        "states": [],
+        "statesHtml": null,
+        "terms": {
+          "categories": {
+            "html": null,
+            "links": [
+              {
+                "name": "Uncategorized",
+                "url": "edit.php?category_name=uncategorized"
+              }
+            ],
+            "noTerms": null
+          },
+          "tags": {
+            "html": null,
+            "links": [],
+            "noTerms": "No tags"
+          }
+        },
+        "title": {
+          "childOf": null,
+          "editUrl": "post.php?post=20&action=edit",
+          "html": "Quick Edited",
+          "noTitleExcerpt": null,
+          "pad": 0,
+          "parentText": null
+        }
+      }
+    },
+    "headers": [],
+    "hooks": [
+      "wp_admin_post_answer_builders",
+      "is_sticky",
+      "editable_slug",
+      "quick_edit_show_taxonomy"
+    ],
+    "db_changes": [
+      "row postmeta meta_id={id} inserted",
+      "row postmeta meta_id={id} meta_key = \"_edit_last\"",
+      "row postmeta meta_id={id} meta_value = \"1\"",
+      "row postmeta meta_id={id} post_id = \"20\"",
+      "row postmeta meta_id={id} inserted",
+      "row postmeta meta_id={id} meta_key = \"_edit_lock\"",
+      "row postmeta meta_id={id} meta_value = \"{time}:1\"",
+      "row postmeta meta_id={id} post_id = \"20\""
+    ]
+  }
+}

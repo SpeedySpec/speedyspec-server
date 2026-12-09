@@ -215,7 +215,8 @@
       "methods": [
         "POST"
       ],
-      "state": "pending"
+      "state": "ported",
+      "route": "ss-admin-api/v1/media/bulk"
     },
     {
       "controller": "media",
@@ -223,7 +224,8 @@
       "methods": [
         "POST"
       ],
-      "state": "pending"
+      "state": "ported",
+      "route": "ss-admin-api/v1/media/attach"
     },
     {
       "controller": "media",
@@ -231,7 +233,8 @@
       "methods": [
         "POST"
       ],
-      "state": "pending"
+      "state": "ported",
+      "route": "ss-admin-api/v1/media/upload"
     },
     {
       "controller": "media-settings",
@@ -587,7 +590,8 @@
       "methods": [
         "POST"
       ],
-      "state": "pending"
+      "state": "ported",
+      "route": "ss-admin-api/v1/posts/(?P<id>[\\d]+)/inline"
     },
     {
       "controller": "posts",
@@ -595,7 +599,8 @@
       "methods": [
         "POST"
       ],
-      "state": "pending"
+      "state": "ported",
+      "route": "ss-admin-api/v1/posts/bulk"
     },
     {
       "controller": "posts",
@@ -603,7 +608,8 @@
       "methods": [
         "POST"
       ],
-      "state": "pending"
+      "state": "ported",
+      "route": "ss-admin-api/v1/posts/(?P<id>[\\d]+)/(?P<action>trash|untrash|delete)"
     },
     {
       "controller": "posts",
@@ -611,7 +617,8 @@
       "methods": [
         "GET"
       ],
-      "state": "pending"
+      "state": "ported",
+      "route": "ss-admin-api/v1/posts/locks"
     },
     {
       "controller": "posts",
@@ -619,7 +626,8 @@
       "methods": [
         "GET"
       ],
-      "state": "pending"
+      "state": "ported",
+      "route": "ss-admin-api/v1/posts/find"
     },
     {
       "controller": "privacy-requests",

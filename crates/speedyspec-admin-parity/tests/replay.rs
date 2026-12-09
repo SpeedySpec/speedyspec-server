@@ -143,16 +143,23 @@ const DISABLED_BECAUSE: &[&str] = &[
     "privacy",
     "language-packs",
     "posts",
+    "post-editing",
+    "media",
+    "uploads",
+    "terms",
     "screen",
     // A gap in the replay's stand-in app (`fixtures/apps/admin-api`), not an unbound area.
     "stand-in",
 ];
 
-/// The scenario folders held to an enabled scenario per method and area-named notes (phase 2's shell, phase 8's people).
+/// The scenario folders held to an enabled scenario per method and area-named notes (phase 2's shell, phase 8's people,
+/// phase 7's content).
 const STRICT_AREAS: &[&str] = &[
     "scenarios/shell",
     "scenarios/people",
     "scenarios/people/network",
+    "scenarios/content/posts",
+    "scenarios/content/media",
 ];
 
 /// Whether a disabled scenario's note starts with what it waits for (`users: …`, `Authentication is not bound…`).
@@ -165,14 +172,21 @@ fn names_an_area(note: Option<&str>) -> bool {
     DISABLED_BECAUSE.contains(&first)
 }
 
-/// Every scenario under `scenarios/<area>/`, for every area.
+/// Every scenario under `scenarios/<area>/` and `scenarios/<area>/<part>/`, for every area.
 fn every_area_scenario(root: &Path) -> Vec<speedyspec_admin_parity::scenario::ScenarioFile> {
-    let mut areas: Vec<_> = std::fs::read_dir(root.join("scenarios"))
-        .unwrap()
-        .map(|e| e.unwrap().path())
-        .filter(|p| p.is_dir())
+    let dirs = |dir: &Path| -> Vec<std::path::PathBuf> {
+        let mut dirs: Vec<_> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .filter(|p| p.is_dir())
+            .collect();
+        dirs.sort();
+        dirs
+    };
+    let areas: Vec<_> = dirs(&root.join("scenarios"))
+        .into_iter()
+        .flat_map(|area| std::iter::once(area.clone()).chain(dirs(&area)))
         .collect();
-    areas.sort();
     assert!(!areas.is_empty());
     areas
         .iter()
