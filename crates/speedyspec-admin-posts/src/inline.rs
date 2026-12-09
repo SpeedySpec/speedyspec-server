@@ -10,7 +10,7 @@
 //! Method (the write brackets, `WriteScope::without_posted_body` and `DieCapture::run`); Strategy (the answer builder
 //! per screen, `AnswerBuilders`).
 
-use speedyspec_admin::text::{list_table_text, rest_text_error, sprintf};
+use speedyspec_admin::text::{rest_text_error, sprintf};
 use speedyspec_admin_content::errors::{
     checked, failed, internal, require, run_without_posted_body,
 };
@@ -76,27 +76,29 @@ impl PlainRouteHandler for Inline {
         require(&p.taxonomies, "terms")?;
         require(&p.users, "users")?;
 
+        // As inline_item(): the post, the form's values and the kept fields before the write, so the hooks the kept
+        // fields fire run with the request as it came; only the save runs without the posted body.
+        let post = u64::try_from(id)
+            .ok()
+            .filter(|id| *id > 0)
+            .map(|id| posts.get(PostRef::Id(PostId(id)), Filter::Raw))
+            .transpose()
+            .or_else(|_| checked(&p, Err(internal(&p))))?
+            .flatten()
+            .ok_or_else(|| {
+                error(
+                    "rest_post_invalid_id",
+                    p.helpers.translate("Invalid post ID."),
+                    404,
+                )
+            })?;
         let fields = args.get("fields").cloned().unwrap_or(Value::Null);
+        let given =
+            form_values(&fields, &INLINE_FIELDS, &ARRAY_FIELDS).map_err(|shape| shape.error(&p))?;
+        let kept = inline_kept_fields(&p, user, &post, given)?.slashed_values();
+        let post_id = i64::try_from(post.id.0).unwrap_or(i64::MAX);
         let saved = run_without_posted_body(&p, &mut || {
-            let post = u64::try_from(id)
-                .ok()
-                .filter(|id| *id > 0)
-                .map(|id| posts.get(PostRef::Id(PostId(id)), Filter::Raw))
-                .transpose()
-                .or_else(|_| checked(&p, Err(internal(&p))))?
-                .flatten()
-                .ok_or_else(|| {
-                    error(
-                        "rest_post_invalid_id",
-                        p.helpers.translate("Invalid post ID."),
-                        404,
-                    )
-                })?;
-            let given = form_values(&fields, &INLINE_FIELDS, &ARRAY_FIELDS)
-                .map_err(|shape| shape.error(&p))?;
-            let kept = inline_kept_fields(&p, user, &post, given)?;
-            let post_id = i64::try_from(post.id.0).unwrap_or(i64::MAX);
-            inline_save_post(&p, user, post_id, kept.slashed_values()).map(Value::Int)
+            inline_save_post(&p, user, post_id, kept.clone()).map(Value::Int)
         })?;
         let saved = match saved {
             Value::Int(id) => id,
@@ -122,10 +124,11 @@ impl PlainRouteHandler for Inline {
     }
 }
 
-/// `wp_admin_inline_save_post( $post_id, $fields )`: `fields` (slashed, as `$_POST` is) checked and prepared
-/// ([`inline_save_data`]), `edit_date` added when all six date fields are given, then `edit_post()` inside the die
-/// capture. A die answers `admin_inline_save_refused` with its message made text and its status when it is an error
-/// status (400 otherwise); an error `edit_post()` gives answers its own code, its message made text.
+/// `wp_admin_inline_save_post( $post_id, $fields )` as the route answers it: `fields` (slashed, as `$_POST` is)
+/// checked and prepared ([`inline_save_data`]), `edit_date` added when all six date fields are given, then
+/// `edit_post()` inside the die capture. A die answers `admin_inline_save_refused` with its status when it is an error
+/// status (400 otherwise); an error `edit_post()` gives answers its own code (400 when it has no status). Every
+/// refusal's message is made text once, as `_wp_admin_rest_text_error()` does in the controller.
 pub(crate) fn inline_save_post(
     p: &ContentPorts,
     user: Option<u64>,
@@ -143,6 +146,9 @@ pub(crate) fn inline_save_post(
 
     let editing = require(&p.post_editing, "post-editing")?;
     let posted = data.to_php();
+    // Inside, the refusals are the WP_Errors the reference returns (a die's message with its tags stripped, as
+    // _wp_admin_die_as_error() leaves it); the one text pass is applied to whatever comes out, the capture's own die
+    // included.
     let saved = p
         .die_capture
         .run(
@@ -152,16 +158,21 @@ pub(crate) fn inline_save_post(
                 Ok(id) => Ok(Value::Int(id)),
                 Err(EditRefused::Died { message, status }) => Err(AdminError::Handler {
                     code: "admin_inline_save_refused".to_owned(),
-                    message: list_table_text(p.helpers.as_ref(), &message),
+                    message: p.helpers.strip_all_tags(&message),
                     status: if status >= 400 { status } else { 400 },
                 }),
                 Err(EditRefused::Error {
                     code,
                     message,
                     status,
-                }) => Err(rest_text_error(p.helpers.as_ref(), &code, &message, status)),
+                }) => Err(AdminError::Handler {
+                    code,
+                    message,
+                    status: status.unwrap_or(400),
+                }),
             },
-        )?;
+        )
+        .map_err(|refused| text_error(p, refused))?;
     Ok(match saved {
         Value::Int(id) => id,
         _ => 0,
@@ -199,10 +210,13 @@ pub(crate) fn inline_save_data(
         ("edit_post", "Sorry, you are not allowed to edit this post.")
     };
     if !p.identity.can(user, capability, &[Value::Int(post_id)]) {
-        return Err(error(
-            "admin_inline_save_forbidden",
-            p.helpers.translate(refusal),
-            403,
+        return Err(text_error(
+            p,
+            error(
+                "admin_inline_save_forbidden",
+                p.helpers.translate(refusal),
+                403,
+            ),
         ));
     }
 
@@ -235,10 +249,13 @@ pub(crate) fn inline_save_data(
         .get(reference(), Filter::Raw)
         .or_else(|_| checked(p, Err(internal(p))))?
         .ok_or_else(|| {
-            error(
-                "admin_inline_save_missing",
-                p.helpers.translate("Invalid post ID."),
-                404,
+            text_error(
+                p,
+                error(
+                    "admin_inline_save_missing",
+                    p.helpers.translate("Invalid post ID."),
+                    404,
+                ),
             )
         })?;
 
@@ -324,6 +341,19 @@ pub(crate) fn inline_save_data(
     }
 
     Ok(())
+}
+
+/// `_wp_admin_rest_text_error( $error )` over a refusal of the save: its message made text (tags stripped, entities
+/// decoded), its status kept. Anything that is not a `WP_Error` of the save (an unbound area) passes as it is.
+fn text_error(p: &ContentPorts, refused: AdminError) -> AdminError {
+    match refused {
+        AdminError::Handler {
+            code,
+            message,
+            status,
+        } => rest_text_error(p.helpers.as_ref(), &code, &message, Some(status)),
+        other => other,
+    }
 }
 
 /// `unset( $data['tax_input'][ $taxonomy ] )`: a list loses its order of keys, as PHP's would.

@@ -101,6 +101,7 @@ impl TextHelpers for FakeHelpers {
             .replace("&gt;", ">")
             .replace("&quot;", "\"")
             .replace("&#039;", "'")
+            .replace("&#8217;", "\u{2019}")
             .replace("&amp;", "&")
     }
     fn admin_url(&self, path: &str) -> String {
@@ -370,6 +371,8 @@ pub struct FakePosts {
     pub reads: Cell<usize>,
     /// Each post's ancestors (`get_post_ancestors()`).
     pub ancestors: RefCell<BTreeMap<u64, Vec<u64>>>,
+    /// How many times the ancestors were read.
+    pub ancestor_reads: Cell<usize>,
 }
 
 impl FakePosts {
@@ -411,6 +414,7 @@ impl Posts for FakePosts {
         unimplemented!()
     }
     fn ancestors(&self, id: PostRef) -> Result<Vec<PostId>, PostError> {
+        self.ancestor_reads.set(self.ancestor_reads.get() + 1);
         let PostRef::Id(PostId(id)) = id else {
             return Ok(Vec::new());
         };
@@ -685,10 +689,26 @@ impl Options for FakeOptions {
     }
 }
 
-/// The write brackets, run as given, each use recorded (`run:{prefix}` or `without_posted_body`).
+/// The write brackets, run as given, each use recorded (`run:{prefix}` or `without_posted_body`), and written to the
+/// journal as `{use}:enter` and `{use}:exit` around the write.
 #[derive(Default)]
 pub struct FakeWriteScope {
     pub used: RefCell<Vec<String>>,
+    pub journal: Journal,
+}
+
+impl FakeWriteScope {
+    fn bracket(
+        &self,
+        name: String,
+        write: &mut dyn FnMut() -> Result<Value, AdminError>,
+    ) -> Result<Value, AdminError> {
+        self.used.borrow_mut().push(name.clone());
+        self.journal.borrow_mut().push(format!("{name}:enter"));
+        let answer = write();
+        self.journal.borrow_mut().push(format!("{name}:exit"));
+        answer
+    }
 }
 
 impl WriteScope for FakeWriteScope {
@@ -697,24 +717,25 @@ impl WriteScope for FakeWriteScope {
         prefix: &str,
         write: &mut dyn FnMut() -> Result<Value, AdminError>,
     ) -> Result<Value, AdminError> {
-        self.used.borrow_mut().push(format!("run:{prefix}"));
-        write()
+        self.bracket(format!("run:{prefix}"), write)
     }
     fn without_posted_body(
         &self,
         write: &mut dyn FnMut() -> Result<Value, AdminError>,
     ) -> Result<Value, AdminError> {
-        self.used
-            .borrow_mut()
-            .push("without_posted_body".to_owned());
-        write()
+        self.bracket("without_posted_body".to_owned(), write)
     }
 }
 
-/// The die capture, run as given, each use recorded (its code and default status).
+/// The die capture, run as given, each use recorded (its code and default status) and written to the journal as
+/// `wp_die_handler` (the filter it hooks). With `die` set, the write dies inside: the capture answers it as
+/// `PhpDieCapture` does, the message as given (its tags already stripped) and the response when it is an error status.
 #[derive(Default)]
 pub struct FakeDieCapture {
     pub runs: RefCell<Vec<(String, u16)>>,
+    /// A `wp_die( $message, '', $response )` met inside the write.
+    pub die: RefCell<Option<(String, u16)>>,
+    pub journal: Journal,
 }
 
 impl DieCapture for FakeDieCapture {
@@ -727,7 +748,20 @@ impl DieCapture for FakeDieCapture {
         self.runs
             .borrow_mut()
             .push((code.to_owned(), default_status));
-        write()
+        self.journal.borrow_mut().push("wp_die_handler".to_owned());
+        let answer = write();
+        match self.die.borrow().clone() {
+            Some((message, response)) => Err(AdminError::Handler {
+                code: code.to_owned(),
+                message,
+                status: if response >= 400 {
+                    response
+                } else {
+                    default_status
+                },
+            }),
+            None => answer,
+        }
     }
 }
 
@@ -1017,8 +1051,14 @@ impl Default for World {
                 ..FakeHooks::default()
             }),
             options: Rc::default(),
-            write_scope: Rc::default(),
-            die_capture: Rc::default(),
+            write_scope: Rc::new(FakeWriteScope {
+                journal: journal.clone(),
+                ..FakeWriteScope::default()
+            }),
+            die_capture: Rc::new(FakeDieCapture {
+                journal: journal.clone(),
+                ..FakeDieCapture::default()
+            }),
             editing: Rc::default(),
             locks: Rc::default(),
             taxonomies: Rc::default(),

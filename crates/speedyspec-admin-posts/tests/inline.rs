@@ -723,7 +723,10 @@ fn inline_hook_order() {
             "is_sticky",
             "quick_edit_show_taxonomy",
             "quick_edit_show_taxonomy",
+            "without_posted_body:enter",
             "quick_edit_show_taxonomy",
+            "wp_die_handler",
+            "without_posted_body:exit",
             "wp_admin_post_answer_builders",
         ]
     );
@@ -752,4 +755,112 @@ fn inline_post_superglobal_empty() {
         *world.write_scope.used.borrow(),
         vec!["without_posted_body".to_owned()]
     );
+}
+
+#[test]
+fn inline_kept_fields_see_the_posted_body() {
+    let world = world();
+    let reply = inline(&world, fields(&[("post_title", s("x"))]));
+    assert_eq!(reply.status, 200, "{:?}", reply.body);
+    // As inline_item(): the kept fields' hooks fire before _wp_admin_without_posted_body(), which wraps only the save.
+    let fired = world.fired();
+    let enter = fired
+        .iter()
+        .position(|hook| hook == "without_posted_body:enter")
+        .expect("the save ran in the bracket");
+    let first_quick_edit = fired
+        .iter()
+        .position(|hook| hook == "quick_edit_show_taxonomy")
+        .unwrap();
+    for hook in ["is_sticky", "editable_slug"] {
+        let at = fired.iter().position(|h| h == hook).unwrap();
+        assert!(at < enter, "{hook} in the bracket: {fired:?}");
+    }
+    assert!(first_quick_edit < enter, "{fired:?}");
+    assert_eq!(
+        fired
+            .iter()
+            .filter(|hook| *hook == "quick_edit_show_taxonomy")
+            .count(),
+        3
+    );
+    // The save's own taxonomy check and edit_post run inside.
+    let exit = fired
+        .iter()
+        .position(|hook| hook == "without_posted_body:exit")
+        .unwrap();
+    let die = fired
+        .iter()
+        .position(|hook| hook == "wp_die_handler")
+        .unwrap();
+    assert!(enter < die && die < exit, "{fired:?}");
+}
+
+#[test]
+fn inline_kept_fields_errors_before_the_bracket() {
+    let world = world();
+    let reply = inline(&world, fields(&[("post_title", Value::List(vec![s("x")]))]));
+    assert_eq!(reply.status, 400);
+    let reply = inline_as(&world, "77", fields(&[]), Some(1));
+    assert_eq!(reply.status, 404);
+    assert!(world.write_scope.used.borrow().is_empty());
+}
+
+#[test]
+fn inline_captured_die_is_text_once() {
+    for (response, answered) in [(200, 400), (409, 409)] {
+        let world = world();
+        // PhpDieCapture strips the tags of wp_die()'s message, and decodes nothing.
+        *world.die_capture.die.borrow_mut() = Some((
+            "Can&#8217;t save &amp;lt;b&amp;gt; now".to_owned(),
+            response,
+        ));
+        let reply = inline(&world, fields(&[("post_title", s("x"))]));
+        assert_eq!(
+            error_of(&reply),
+            err(
+                answered,
+                "admin_inline_save_refused",
+                "Can\u{2019}t save &lt;b&gt; now"
+            ),
+            "{response}"
+        );
+    }
+}
+
+#[test]
+fn inline_edit_post_died_is_decoded_once() {
+    let world = world();
+    *world.editing.refuse.borrow_mut() = Some(EditRefused::Died {
+        message: "<p>Can&#8217;t &amp;amp; won&#039;t</p>".to_owned(),
+        status: 403,
+    });
+    let reply = inline(&world, fields(&[("post_title", s("x"))]));
+    assert_eq!(
+        error_of(&reply),
+        err(403, "admin_inline_save_refused", "Can\u{2019}t &amp; won't")
+    );
+}
+
+#[test]
+fn inline_list_tables_unbound_reads_no_ancestors() {
+    let world = world();
+    world.unbind("list-tables");
+    world.identity.allow(&["edit_page", "edit_pages"]);
+    world.posts.insert(Post {
+        id: PostId(8),
+        post_type: PostTypeName::new("page"),
+        ..Post::default()
+    });
+    world.posts.ancestors.borrow_mut().insert(8, vec![4, 2]);
+    let reply = inline_as(&world, "8", fields(&[("post_title", s("P"))]), Some(1));
+    assert_eq!(
+        reply.body,
+        map(&[
+            ("id", Value::Int(8)),
+            ("row", Value::Null),
+            ("unavailable", Value::List(vec![s("list-tables")])),
+        ])
+    );
+    assert_eq!(world.posts.ancestor_reads.get(), 0);
 }

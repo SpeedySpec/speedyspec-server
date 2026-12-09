@@ -16,7 +16,9 @@ use crate::post_types::cap;
 
 /// `wp_admin_posts_list_answer( array( 'id' => $id, 'list' => $list ) )`: `{"id": id, "row": …}`, the row `null`
 /// without the post, its type or the type's `edit_posts`, or when the table could not build it. With the list tables
-/// unbound the row is `null` and `list-tables` is named unavailable.
+/// unbound the row is `null` and `list-tables` is named unavailable. A `Posts` port error reads as no post (row `null`)
+/// or no ancestors (level 0): an answer builder after a save that succeeded does not fail the request, and the
+/// reference cannot fail there.
 pub(crate) fn posts_list_answer(
     p: &ContentPorts,
     user: Option<u64>,
@@ -50,6 +52,11 @@ pub(crate) fn posts_list_answer(
         }
     }
 
+    // Unbound, the row is not built: nothing more is read.
+    let Some(tables) = &p.list_tables else {
+        return with_unavailable(answer(Value::Null), &["list-tables"]);
+    };
+
     // As wp_ajax_inline_save(): the row's level is its number of ancestors.
     let level = if info.hierarchical {
         posts
@@ -59,9 +66,6 @@ pub(crate) fn posts_list_answer(
         0
     };
 
-    let Some(tables) = &p.list_tables else {
-        return with_unavailable(answer(Value::Null), &["list-tables"]);
-    };
     let row = tables
         .build(&ListRequest {
             table: ListTable::Posts,
