@@ -10,7 +10,8 @@
 # - Restores the seed, records scenarios/people; restores it again, records scenarios/people/network.
 # - Takes the project down with its volumes (KEEP=1 leaves it up). The site dir stays.
 #
-# PARITY names the parity binary (default: `cargo run --quiet -p speedyspec-admin-parity --`).
+# PARITY names the parity binary, a path that may hold spaces (default: `cargo run --quiet -p
+# speedyspec-admin-parity --`).
 set -eu
 
 if [ $# -ne 2 ]; then
@@ -21,7 +22,16 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 CRATE=$(cd "$HERE/../../.." && pwd)
 REF=$(cd "$1" && pwd)
 SITE=$2
-PARITY=${PARITY:-cargo run --quiet -p speedyspec-admin-parity --}
+PARITY=${PARITY:-}
+
+# parity runs the parity binary, quoted so a path with spaces stays one word.
+parity() {
+	if [ -n "$PARITY" ]; then
+		"$PARITY" "$@"
+	else
+		cargo run --quiet -p speedyspec-admin-parity -- "$@"
+	fi
+}
 
 PIN=$(sed -n 's/^ *"reference_commit": "\([0-9a-f]*\)".*/\1/p' "$CRATE/inventory.json")
 if [ "$(git -C "$REF" rev-parse HEAD)" != "$PIN" ]; then
@@ -56,7 +66,7 @@ reset() {
 	compose exec -T mysql sh -c 'mysql -uroot -ppassword 2>/dev/null' <"$SITE/seed.sql"
 }
 record() {
-	(cd "$CRATE" && PARITY_TRACE_DIR="$SITE/parity-trace" $PARITY record "$1" "$CRATE/$2")
+	(cd "$CRATE" && export PARITY_TRACE_DIR="$SITE/parity-trace" && parity record "$1" "$CRATE/$2")
 }
 
 compose up -d wordpress-develop php mysql cli
