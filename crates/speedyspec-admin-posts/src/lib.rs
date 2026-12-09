@@ -6,11 +6,18 @@
 //!   their own (`posts/{id}/inline`, `posts/bulk`) as operations for the runtime to bind.
 //! - [`permissions`] holds the controllers' permission checks (`check_list`, `check_inline`, `check_action`) and
 //!   [`PostAction`].
+//! - `posts/{id}/inline` (Quick Edit) is `inline_save_post` with `inline_save_data`, the kept fields
+//!   (`inline_kept_fields`) and the core answer (`posts_list_answer`).
 //!
 //! Patterns: Ports and Adapters (every dependency is a port in `ContentPorts`); Service Locator, optional (the ports
 //! are resolved per request by the factory the registrar is given); Transaction Script (one function per reference
-//! admin function, in the tasks that follow).
+//! admin function: `inline_save_post`, `inline_save_data`, `inline_kept_fields`, `posts_list_answer`); Template Method
+//! (the write brackets, `WriteScope::without_posted_body` and `DieCapture::run`); Strategy (the answer builder per
+//! screen).
 
+mod inline;
+mod kept_fields;
+mod list_answer;
 mod operations;
 pub mod permissions;
 mod post_types;

@@ -148,7 +148,7 @@ pub(crate) fn integer_key(key: &str) -> Option<i64> {
 pub(crate) use speedyspec_admin::text::rawurlencode;
 
 /// `addslashes( $s )`: a backslash before `'`, `"` and `\`, and NUL as `\0`.
-pub(crate) fn addslashes(s: &str) -> String {
+pub fn addslashes(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for c in s.chars() {
         match c {

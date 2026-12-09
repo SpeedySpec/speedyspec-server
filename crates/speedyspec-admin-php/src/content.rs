@@ -215,6 +215,10 @@ impl ContentHelpers for PhpContentHelpers {
         }
     }
 
+    fn esc_html(&self, text: &str) -> String {
+        self.shell.text("esc_html", &[s(text)])
+    }
+
     fn uploaded_file(&self, field: &str) -> Option<UploadedFile> {
         let files = global_items("_FILES");
         let Some(Php::Array(file)) = get(&files, &key_of_str(field)) else {

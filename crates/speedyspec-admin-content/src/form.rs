@@ -123,6 +123,21 @@ fn entries(value: &Value) -> Vec<(String, &Value)> {
 }
 
 impl FormValue {
+    /// The value slashed, as `wp_slash()` leaves it.
+    pub fn slashed(&self) -> FormValue {
+        match self {
+            FormValue::Text(text) => FormValue::Text(addslashes(text)),
+            FormValue::List(items) => {
+                FormValue::List(items.iter().map(FormValue::slashed).collect())
+            }
+            FormValue::Map(map) => FormValue::Map(
+                map.iter()
+                    .map(|(key, value)| (key.clone(), value.slashed()))
+                    .collect(),
+            ),
+        }
+    }
+
     fn php(&self, slash: bool) -> PhpValue {
         match self {
             FormValue::Text(text) => PhpValue::Str(
@@ -170,6 +185,17 @@ impl FormValues {
     /// other classic save functions expect of `$_POST`.
     pub fn slashed(&self) -> PhpValue {
         php_array(&self.0, true)
+    }
+
+    /// The fields slashed, as `wp_slash()` leaves them (the strings, not the keys), still as form values: what a
+    /// classic save function prepares further before it takes them.
+    pub fn slashed_values(&self) -> FormValues {
+        FormValues(
+            self.0
+                .iter()
+                .map(|(key, value)| (key.clone(), value.slashed()))
+                .collect(),
+        )
     }
 
     /// The field `name`, if the form has it.

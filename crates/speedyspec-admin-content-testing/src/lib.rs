@@ -1,6 +1,10 @@
-//! The fakes the content areas' tests share (`speedyspec-admin-content`, `-posts`, `-media`): the ports a test builds [`ContentPorts`] from: WordPress's helpers (English, a fixed admin URL, the
-//! registered post types), an identity that grants a fixed set of capabilities and records every check, posts, and the
-//! rest unreachable.
+//! The fakes the content areas' tests share (`speedyspec-admin-content`, `-posts`, `-media`): the ports a test builds
+//! [`ContentPorts`] from: WordPress's helpers (English, a fixed admin URL, the registered post types), an identity that
+//! grants a fixed set of capabilities and records every check, posts, the post editing facade, locks, taxonomies,
+//! users, list tables, options and the write brackets, each counting its calls, and the rest unreachable.
+//!
+//! Every hook the fakes see fired (a filter through the helpers or the shell's hooks, the answer builders' filter) is
+//! written to the world's [`Journal`], in order.
 
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
@@ -18,20 +22,36 @@ use speedyspec_admin_contracts::{
 };
 use speedyspec_admin_shell::{ShellFailure, ShellHooks};
 use speedyspec_operation_contracts::{Identity, Value};
-use speedyspec_php_serialize::PhpValue;
+use speedyspec_php_serialize::{PhpKey, PhpValue};
 use speedyspec_rest_contracts::RestMethod;
 use speedyspec_wp_hooks_contracts::HookValue;
+use speedyspec_wp_list_tables_contracts::{ListParts, ListRequest, ListTableError, ListTables};
 use speedyspec_wp_meta_contracts::{
     Meta, MetaId, MetaKey, MetaType, Metadata, MetadataError, ObjectId, UpdateOutcome,
 };
 use speedyspec_wp_options_contracts::{Options, OptionsError};
 use speedyspec_wp_posts_contracts::{
-    Filter, MimeFilter, MimeType, Post, PostError, PostId, PostRef, PostStatusName, PostTypeArg,
-    PostTypeName, Posts,
+    BulkEditDone, EditRefused, Filter, MimeFilter, MimeType, Post, PostEditing, PostError, PostId,
+    PostLocks, PostObject, PostRef, PostStatusName, PostTypeArg, PostTypeName, Posts,
 };
-use speedyspec_wp_users_contracts::UserId;
+use speedyspec_wp_taxonomy_contracts::{
+    FieldRow, Taxonomies, TaxonomyError, TaxonomyName, TaxonomyObject, TaxonomyState,
+};
+use speedyspec_wp_users_contracts::{User, UserError, UserField, UserId, Users};
 
 pub const ADMIN: &str = "https://example.test/wp-admin/";
+
+/// The hooks fired, in order, shared by the fakes of one [`World`].
+pub type Journal = Rc<RefCell<Vec<String>>>;
+
+/// A test's answer to a filter: `Some` replaces what the fake would return (its first value argument).
+pub type Respond = Rc<dyn Fn(&str, &[Value]) -> Option<Value>>;
+
+/// A test's answer to a filter the helpers fire, by hook: `Some` replaces what the fake would return; `Err` fails it.
+pub type RespondWith = Rc<dyn Fn(&str) -> Option<Result<Value, ShellFailure>>>;
+
+/// A `unique_post_slug` call: the slug, the post, the status, the type and the parent.
+pub type SlugCall = (String, i64, String, String, i64);
 
 /// The core screens of the term family: `edit-tags` and `term`.
 pub const TERM_SCREENS: &[CoreBuilder] = &[
@@ -52,6 +72,11 @@ pub struct FakeHelpers {
     pub failure: RefCell<Option<ShellFailure>>,
     /// The registered post types.
     pub types: RefCell<Vec<PostTypeInfo>>,
+    pub journal: Journal,
+    /// Every `apply_filters_with` call: the hook and its arguments.
+    pub applied: RefCell<Vec<(String, Vec<HookArg>)>>,
+    /// What a filter answers instead of its first value argument; `Err` makes it fail.
+    pub respond: RefCell<Option<RespondWith>>,
 }
 
 impl TextHelpers for FakeHelpers {
@@ -59,10 +84,24 @@ impl TextHelpers for FakeHelpers {
         html.to_owned()
     }
     fn strip_all_tags(&self, s: &str) -> String {
-        s.to_owned()
+        let mut text = String::with_capacity(s.len());
+        let mut in_tag = false;
+        for c in s.chars() {
+            match c {
+                '<' => in_tag = true,
+                '>' if in_tag => in_tag = false,
+                _ if !in_tag => text.push(c),
+                _ => {}
+            }
+        }
+        text.trim().to_owned()
     }
     fn entity_decode(&self, s: &str) -> String {
-        s.to_owned()
+        s.replace("&lt;", "<")
+            .replace("&gt;", ">")
+            .replace("&quot;", "\"")
+            .replace("&#039;", "'")
+            .replace("&amp;", "&")
     }
     fn admin_url(&self, path: &str) -> String {
         format!("{ADMIN}{path}")
@@ -102,8 +141,20 @@ fn join(base: &str, pairs: &[(String, String)]) -> String {
 }
 
 impl ContentHelpers for FakeHelpers {
-    fn apply_filters_with(&self, _: &str, _: &[HookArg]) -> Result<Value, ShellFailure> {
-        unimplemented!()
+    fn apply_filters_with(&self, hook: &str, args: &[HookArg]) -> Result<Value, ShellFailure> {
+        self.journal.borrow_mut().push(hook.to_owned());
+        self.applied
+            .borrow_mut()
+            .push((hook.to_owned(), args.to_vec()));
+        if let Some(respond) = self.respond.borrow().as_ref()
+            && let Some(answer) = respond(hook)
+        {
+            return answer;
+        }
+        Ok(match args.first() {
+            Some(HookArg::Value(value)) => value.clone(),
+            _ => Value::Null,
+        })
     }
     fn do_action_with(&self, _: &str, _: &[HookArg]) -> Result<(), ShellFailure> {
         unimplemented!()
@@ -144,8 +195,18 @@ impl ContentHelpers for FakeHelpers {
     fn post_status_exists(&self, status: &str) -> bool {
         ["publish", "draft", "pending", "private", "future", "trash"].contains(&status)
     }
-    fn mysql2date(&self, _: &str, _: &str, _: bool) -> String {
-        unimplemented!()
+    fn mysql2date(&self, format: &str, date: &str, _: bool) -> String {
+        // `Y-m-d H:i:s`, read for the one-letter formats the routes use.
+        let part = |from: usize, to: usize| date.get(from..to).unwrap_or("").to_owned();
+        match format {
+            "Y" => part(0, 4),
+            "m" => part(5, 7),
+            "d" => part(8, 10),
+            "H" => part(11, 13),
+            "i" => part(14, 16),
+            "s" => part(17, 19),
+            other => unimplemented!("mysql2date format {other}"),
+        }
     }
     fn html_excerpt(&self, _: &str, _: usize, _: &str) -> String {
         unimplemented!()
@@ -156,16 +217,29 @@ impl ContentHelpers for FakeHelpers {
     fn uploaded_file(&self, _: &str) -> Option<UploadedFile> {
         unimplemented!()
     }
+    fn esc_html(&self, text: &str) -> String {
+        text.replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;")
+            .replace('"', "&quot;")
+            .replace('\'', "&#039;")
+    }
     fn take_failure(&self) -> Option<ShellFailure> {
         self.failure.borrow_mut().take()
     }
 }
 
-/// The answer builders: the core screens, then `extra` (a plugin's), each time the filter fires.
+/// The answer builders: the core screens, then `extra` and `plugins` (a plugin's), each time the filter fires. A screen
+/// of `plugins` builds its value; any other the core builder (or the fallback).
 #[derive(Default)]
 pub struct FakeAnswers {
     pub extra: Vec<String>,
     pub fired: RefCell<Vec<AnswerFamily>>,
+    /// A plugin's screens and what their builder answers.
+    pub plugins: RefCell<Vec<(String, Value)>>,
+    /// Every `build`: the screen, the fallback and the arguments.
+    pub built: RefCell<Vec<(String, String, Value)>>,
+    pub journal: Journal,
 }
 
 impl AnswerBuilders for FakeAnswers {
@@ -175,33 +249,73 @@ impl AnswerBuilders for FakeAnswers {
         core: &[CoreBuilder],
     ) -> Result<Vec<String>, AdminError> {
         self.fired.borrow_mut().push(family);
+        self.journal.borrow_mut().push(family.filter().to_owned());
         Ok(core
             .iter()
             .map(|b| b.screen.to_owned())
             .chain(self.extra.iter().cloned())
+            .chain(
+                self.plugins
+                    .borrow()
+                    .iter()
+                    .map(|(screen, _)| screen.clone()),
+            )
             .collect())
     }
     fn build(
         &self,
-        _: AnswerFamily,
-        _: &[CoreBuilder],
-        _: &str,
-        _: &'static str,
-        _: &Value,
+        family: AnswerFamily,
+        core: &[CoreBuilder],
+        screen: &str,
+        fallback: &'static str,
+        args: &Value,
     ) -> Result<BuiltAnswer, AdminError> {
-        unimplemented!()
+        self.fired.borrow_mut().push(family);
+        self.journal.borrow_mut().push(family.filter().to_owned());
+        self.built
+            .borrow_mut()
+            .push((screen.to_owned(), fallback.to_owned(), args.clone()));
+        if let Some((_, answer)) = self.plugins.borrow().iter().find(|(s, _)| s == screen) {
+            return Ok(BuiltAnswer::Plugin(answer.clone()));
+        }
+        Ok(BuiltAnswer::Core(
+            core.iter()
+                .find(|b| b.screen == screen)
+                .map_or(fallback, |b| b.function),
+        ))
     }
 }
 
-/// WordPress's hooks: each filter recorded; `wp_sprintf_l` and the rest answer their first argument.
+/// WordPress's hooks: each filter recorded; `wp_sprintf_l` and the rest answer their first argument, unless `respond`
+/// answers for them.
 #[derive(Default)]
 pub struct FakeHooks {
     pub filters: RefCell<Vec<String>>,
+    /// Every filter applied, with its arguments.
+    pub calls: RefCell<Vec<(String, Vec<Value>)>>,
+    pub respond: RefCell<Option<Respond>>,
+    /// A filter that fails, and how.
+    pub fail: RefCell<Option<(String, ShellFailure)>>,
+    pub journal: Journal,
 }
 
 impl ShellHooks for FakeHooks {
     fn apply_filters(&self, hook: &str, args: &[Value]) -> Result<Value, ShellFailure> {
         self.filters.borrow_mut().push(hook.to_owned());
+        self.journal.borrow_mut().push(hook.to_owned());
+        self.calls
+            .borrow_mut()
+            .push((hook.to_owned(), args.to_vec()));
+        if let Some((failing, failure)) = self.fail.borrow().as_ref()
+            && failing == hook
+        {
+            return Err(failure.clone());
+        }
+        if let Some(respond) = self.respond.borrow().as_ref()
+            && let Some(answer) = respond(hook, args)
+        {
+            return Ok(answer);
+        }
         Ok(args.first().cloned().unwrap_or(Value::Null))
     }
     fn do_action(&self, _: &str, _: &[Value]) -> Result<(), ShellFailure> {
@@ -254,6 +368,8 @@ impl Identity for FakeIdentity {
 pub struct FakePosts {
     pub posts: RefCell<BTreeMap<u64, Post>>,
     pub reads: Cell<usize>,
+    /// Each post's ancestors (`get_post_ancestors()`).
+    pub ancestors: RefCell<BTreeMap<u64, Vec<u64>>>,
 }
 
 impl FakePosts {
@@ -266,6 +382,11 @@ impl FakePosts {
                 ..Post::default()
             },
         );
+    }
+
+    /// Adds `post` under its own id.
+    pub fn insert(&self, post: Post) {
+        self.posts.borrow_mut().insert(post.id.0, post);
     }
 }
 
@@ -283,14 +404,22 @@ impl Posts for FakePosts {
     fn status(&self, _: PostRef) -> Result<Option<PostStatusName>, PostError> {
         unimplemented!()
     }
-    fn post_type(&self, _: PostRef) -> Result<Option<PostTypeName>, PostError> {
-        unimplemented!()
+    fn post_type(&self, id: PostRef) -> Result<Option<PostTypeName>, PostError> {
+        Ok(self.get(id, Filter::Raw)?.map(|post| post.post_type))
     }
     fn mime_type(&self, _: PostRef) -> Result<Option<MimeType>, PostError> {
         unimplemented!()
     }
-    fn ancestors(&self, _: PostRef) -> Result<Vec<PostId>, PostError> {
-        unimplemented!()
+    fn ancestors(&self, id: PostRef) -> Result<Vec<PostId>, PostError> {
+        let PostRef::Id(PostId(id)) = id else {
+            return Ok(Vec::new());
+        };
+        Ok(self
+            .ancestors
+            .borrow()
+            .get(&id)
+            .map(|ids| ids.iter().map(|id| PostId(*id)).collect())
+            .unwrap_or_default())
     }
     fn parent_id(&self, _: PostRef) -> Result<Option<PostId>, PostError> {
         unimplemented!()
@@ -517,16 +646,389 @@ impl ClassicAdmin for Unused {
     }
 }
 
-/// The fakes behind one [`ContentPorts`].
+/// The options, by name (`get_option()` answers the default, else `false`, for one not set).
 #[derive(Default)]
+pub struct FakeOptions {
+    pub values: RefCell<BTreeMap<String, HookValue>>,
+    pub reads: RefCell<Vec<String>>,
+}
+
+impl Options for FakeOptions {
+    fn get_option(
+        &self,
+        name: &str,
+        default: Option<HookValue>,
+    ) -> Result<HookValue, OptionsError> {
+        self.reads.borrow_mut().push(name.to_owned());
+        Ok(self
+            .values
+            .borrow()
+            .get(name)
+            .cloned()
+            .or(default)
+            .unwrap_or(HookValue::Bool(false)))
+    }
+    fn add_option(
+        &self,
+        _: &str,
+        _: HookValue,
+        _: HookValue,
+        _: HookValue,
+    ) -> Result<bool, OptionsError> {
+        unimplemented!()
+    }
+    fn update_option(&self, _: &str, _: HookValue, _: HookValue) -> Result<bool, OptionsError> {
+        unimplemented!()
+    }
+    fn delete_option(&self, _: &str) -> Result<bool, OptionsError> {
+        unimplemented!()
+    }
+}
+
+/// The write brackets, run as given, each use recorded (`run:{prefix}` or `without_posted_body`).
+#[derive(Default)]
+pub struct FakeWriteScope {
+    pub used: RefCell<Vec<String>>,
+}
+
+impl WriteScope for FakeWriteScope {
+    fn run(
+        &self,
+        prefix: &str,
+        write: &mut dyn FnMut() -> Result<Value, AdminError>,
+    ) -> Result<Value, AdminError> {
+        self.used.borrow_mut().push(format!("run:{prefix}"));
+        write()
+    }
+    fn without_posted_body(
+        &self,
+        write: &mut dyn FnMut() -> Result<Value, AdminError>,
+    ) -> Result<Value, AdminError> {
+        self.used
+            .borrow_mut()
+            .push("without_posted_body".to_owned());
+        write()
+    }
+}
+
+/// The die capture, run as given, each use recorded (its code and default status).
+#[derive(Default)]
+pub struct FakeDieCapture {
+    pub runs: RefCell<Vec<(String, u16)>>,
+}
+
+impl DieCapture for FakeDieCapture {
+    fn run(
+        &self,
+        code: &str,
+        default_status: u16,
+        write: &mut dyn FnMut() -> Result<Value, AdminError>,
+    ) -> Result<Value, AdminError> {
+        self.runs
+            .borrow_mut()
+            .push((code.to_owned(), default_status));
+        write()
+    }
+}
+
+/// The post editing facade: `edit_post()` records its data and answers its `post_ID` (or `refuse`); the term reads
+/// answer what the test set.
+#[derive(Default)]
+pub struct FakeEditing {
+    pub edits: RefCell<Vec<PhpValue>>,
+    pub refuse: RefCell<Option<EditRefused>>,
+    /// `object_term_ids( post, taxonomy )`.
+    pub term_ids: RefCell<BTreeMap<(i64, String), Vec<u64>>>,
+    /// `terms_to_edit( post, taxonomy )`.
+    pub terms_to_edit: RefCell<BTreeMap<(i64, String), String>>,
+    /// Every `unique_post_slug` call: slug, post, status, type, parent.
+    pub slugs: RefCell<Vec<SlugCall>>,
+    /// What `unique_post_slug` answers (the slug given, when `None`).
+    pub unique: RefCell<Option<String>>,
+}
+
+impl FakeEditing {
+    /// The key `name` of the `n`th `edit_post` call's data, as PHP's `(string)` reads it.
+    pub fn field(&self, n: usize, name: &str) -> Option<PhpValue> {
+        match self.edits.borrow().get(n)? {
+            PhpValue::Array(items) => items
+                .iter()
+                .find(|(k, _)| matches!(k, PhpKey::Str(key) if key == name.as_bytes()))
+                .map(|(_, v)| v.clone()),
+            _ => None,
+        }
+    }
+
+    /// The keys of the `n`th `edit_post` call's data, in order.
+    pub fn keys(&self, n: usize) -> Vec<String> {
+        match self.edits.borrow().get(n) {
+            Some(PhpValue::Array(items)) => items
+                .iter()
+                .map(|(k, _)| match k {
+                    PhpKey::Str(key) => String::from_utf8_lossy(key).into_owned(),
+                    PhpKey::Int(i) => i.to_string(),
+                })
+                .collect(),
+            _ => Vec::new(),
+        }
+    }
+}
+
+impl PostEditing for FakeEditing {
+    fn edit_post(&self, data: PhpValue) -> Result<i64, EditRefused> {
+        self.edits.borrow_mut().push(data);
+        if let Some(refused) = self.refuse.borrow().clone() {
+            return Err(refused);
+        }
+        let id = match self.field(self.edits.borrow().len() - 1, "post_ID") {
+            Some(PhpValue::Int(id)) => id,
+            Some(PhpValue::Str(id)) => String::from_utf8_lossy(&id).parse().unwrap_or(0),
+            _ => 0,
+        };
+        Ok(id)
+    }
+    fn default_post_to_edit(&self, _: &str, _: bool) -> Result<PostObject, PostError> {
+        unimplemented!()
+    }
+    fn bulk_edit_posts(&self, _: PhpValue) -> Result<BulkEditDone, EditRefused> {
+        unimplemented!()
+    }
+    fn unique_post_slug(
+        &self,
+        slug: &str,
+        post_id: i64,
+        status: &str,
+        post_type: &str,
+        parent: i64,
+    ) -> Result<String, PostError> {
+        self.slugs.borrow_mut().push((
+            slug.to_owned(),
+            post_id,
+            status.to_owned(),
+            post_type.to_owned(),
+            parent,
+        ));
+        Ok(self
+            .unique
+            .borrow()
+            .clone()
+            .unwrap_or_else(|| slug.to_owned()))
+    }
+    fn previous_status_on_untrash(&self, _: bool) -> Result<(), PostError> {
+        unimplemented!()
+    }
+    fn ids_to_empty(&self, _: &str, _: &str) -> Result<Vec<u64>, PostError> {
+        unimplemented!()
+    }
+    fn object_term_ids(&self, post_id: i64, taxonomy: &str) -> Result<Vec<u64>, PostError> {
+        Ok(self
+            .term_ids
+            .borrow()
+            .get(&(post_id, taxonomy.to_owned()))
+            .cloned()
+            .unwrap_or_default())
+    }
+    fn terms_to_edit(&self, post_id: i64, taxonomy: &str) -> Result<Option<String>, PostError> {
+        Ok(self
+            .terms_to_edit
+            .borrow()
+            .get(&(post_id, taxonomy.to_owned()))
+            .cloned())
+    }
+}
+
+/// The post locks: `holder` holds every post's lock; each check counted.
+#[derive(Default)]
+pub struct FakeLocks {
+    pub holder: Cell<Option<u64>>,
+    pub checks: Cell<usize>,
+}
+
+impl PostLocks for FakeLocks {
+    fn check(&self, _: i64) -> Result<Option<u64>, PostError> {
+        self.checks.set(self.checks.get() + 1);
+        Ok(self.holder.get())
+    }
+    fn set(&self, _: i64) -> Result<Option<(i64, u64)>, PostError> {
+        unimplemented!()
+    }
+}
+
+/// The registered taxonomies, in order.
+#[derive(Default)]
+pub struct FakeTaxonomies {
+    pub list: RefCell<Vec<TaxonomyObject>>,
+}
+
+impl FakeTaxonomies {
+    /// Registers `name` for `object_types`: hierarchical or flat, shown in Quick Edit or not, assigned with `assign`.
+    pub fn add(
+        &self,
+        name: &str,
+        hierarchical: bool,
+        object_types: &[&str],
+        quick_edit: bool,
+        assign: &str,
+    ) {
+        let text = |s: &str| PhpValue::Str(s.as_bytes().to_vec());
+        let state = TaxonomyState {
+            name: text(name),
+            hierarchical: PhpValue::Bool(hierarchical),
+            show_in_quick_edit: PhpValue::Bool(quick_edit),
+            object_type: PhpValue::Array(
+                object_types
+                    .iter()
+                    .enumerate()
+                    .map(|(i, t)| (PhpKey::Int(i as i64), text(t)))
+                    .collect(),
+            ),
+            cap: PhpValue::Object {
+                class: "stdClass".to_owned(),
+                properties: vec![(PhpKey::Str(b"assign_terms".to_vec()), text(assign))],
+            },
+            ..TaxonomyState::default()
+        };
+        self.list.borrow_mut().push(TaxonomyObject {
+            name: TaxonomyName::new(name.as_bytes().to_vec()),
+            state,
+        });
+    }
+}
+
+impl Taxonomies for FakeTaxonomies {
+    fn taxonomy(&self, name: &[u8]) -> Result<Option<TaxonomyObject>, TaxonomyError> {
+        Ok(self
+            .list
+            .borrow()
+            .iter()
+            .find(|t| t.name.as_bytes() == name)
+            .cloned())
+    }
+    fn taxonomies(&self) -> Result<Vec<TaxonomyObject>, TaxonomyError> {
+        Ok(self.list.borrow().clone())
+    }
+    fn exists(&self, name: &[u8]) -> Result<bool, TaxonomyError> {
+        Ok(self.taxonomy(name)?.is_some())
+    }
+    fn field(&self, _: &[u8], _: &str) -> Result<Option<PhpValue>, TaxonomyError> {
+        unimplemented!()
+    }
+    fn fields(&self, _: &[&str]) -> Result<Vec<FieldRow>, TaxonomyError> {
+        unimplemented!()
+    }
+}
+
+/// Users by id, with their display names; each lookup counted.
+#[derive(Default)]
+pub struct FakeUsers {
+    pub names: RefCell<BTreeMap<u64, String>>,
+    pub lookups: Cell<usize>,
+}
+
+impl Users for FakeUsers {
+    fn data_by(&self, _: &PhpValue, _: &PhpValue) -> Result<Option<PhpValue>, UserError> {
+        unimplemented!()
+    }
+    fn user_by(&self, field: UserField, value: &[u8]) -> Result<Option<User>, UserError> {
+        self.lookups.set(self.lookups.get() + 1);
+        assert_eq!(field, UserField::Id, "users are looked up by id");
+        let id: u64 = String::from_utf8_lossy(value).parse().unwrap_or(0);
+        Ok(self.names.borrow().get(&id).map(|name| User {
+            id: UserId(id as i64),
+            login: Vec::new(),
+            pass: Default::default(),
+            nicename: Vec::new(),
+            email: Vec::new(),
+            url: Vec::new(),
+            registered: Vec::new(),
+            activation_key: Default::default(),
+            status: 0,
+            display_name: name.as_bytes().to_vec(),
+            spam: None,
+            deleted: None,
+            extra: Vec::new(),
+        }))
+    }
+}
+
+/// The list tables: every request recorded; `row` answers the `row` part, `fail` refuses to prepare the table.
+#[derive(Default)]
+pub struct FakeListTables {
+    pub requests: RefCell<Vec<ListRequest>>,
+    pub row: RefCell<Option<Value>>,
+    pub fail: Cell<bool>,
+}
+
+impl ListTables for FakeListTables {
+    fn build(&self, request: &ListRequest) -> Result<ListParts, ListTableError> {
+        self.requests.borrow_mut().push(request.clone());
+        if self.fail.get() {
+            return Err(ListTableError::Failed {
+                table: "posts".to_owned(),
+            });
+        }
+        let mut parts = BTreeMap::new();
+        if let Some(row) = self.row.borrow().clone() {
+            parts.insert("row".to_owned(), row);
+        }
+        Ok(ListParts(parts))
+    }
+}
+
+/// The fakes behind one [`ContentPorts`].
 pub struct World {
     pub helpers: Rc<FakeHelpers>,
     pub identity: Rc<FakeIdentity>,
     pub posts: Rc<FakePosts>,
     pub answers: Rc<FakeAnswers>,
     pub hooks: Rc<FakeHooks>,
+    pub options: Rc<FakeOptions>,
+    pub write_scope: Rc<FakeWriteScope>,
+    pub die_capture: Rc<FakeDieCapture>,
+    pub editing: Rc<FakeEditing>,
+    pub locks: Rc<FakeLocks>,
+    pub taxonomies: Rc<FakeTaxonomies>,
+    pub users: Rc<FakeUsers>,
+    pub list_tables: Rc<FakeListTables>,
+    /// The hooks fired, in order, by the helpers, the hooks and the answer builders.
+    pub journal: Journal,
     /// Whether `posts` is bound.
     pub posts_unbound: bool,
+    /// The optional areas bound besides `posts` (`post-editing`, `terms`, `users`, `list-tables`); none by default.
+    pub bound: RefCell<Vec<&'static str>>,
+}
+
+impl Default for World {
+    fn default() -> Self {
+        let journal = Journal::default();
+        World {
+            helpers: Rc::new(FakeHelpers {
+                journal: journal.clone(),
+                ..FakeHelpers::default()
+            }),
+            identity: Rc::default(),
+            posts: Rc::default(),
+            answers: Rc::new(FakeAnswers {
+                journal: journal.clone(),
+                ..FakeAnswers::default()
+            }),
+            hooks: Rc::new(FakeHooks {
+                journal: journal.clone(),
+                ..FakeHooks::default()
+            }),
+            options: Rc::default(),
+            write_scope: Rc::default(),
+            die_capture: Rc::default(),
+            editing: Rc::default(),
+            locks: Rc::default(),
+            taxonomies: Rc::default(),
+            users: Rc::default(),
+            list_tables: Rc::default(),
+            journal,
+            posts_unbound: false,
+            bound: RefCell::default(),
+        }
+    }
 }
 
 impl World {
@@ -541,16 +1043,36 @@ impl World {
         world
     }
 
+    /// Binds the optional `areas` (`post-editing`, `terms`, `users`, `list-tables`).
+    pub fn bind(&self, areas: &[&'static str]) {
+        self.bound.borrow_mut().extend_from_slice(areas);
+    }
+
+    /// Unbinds `area`.
+    pub fn unbind(&self, area: &str) {
+        self.bound.borrow_mut().retain(|a| *a != area);
+    }
+
+    fn is_bound(&self, area: &str) -> bool {
+        self.bound.borrow().contains(&area)
+    }
+
+    /// The hooks fired so far, in order.
+    pub fn fired(&self) -> Vec<String> {
+        self.journal.borrow().clone()
+    }
+
     pub fn ports(&self) -> ContentPorts {
         let unused = Rc::new(Unused);
+        let editing = self.is_bound("post-editing");
         ContentPorts {
             identity: self.identity.clone(),
-            options: unused.clone(),
+            options: self.options.clone(),
             meta: unused.clone(),
             hooks: self.hooks.clone(),
             helpers: self.helpers.clone(),
-            write_scope: unused.clone(),
-            die_capture: unused.clone(),
+            write_scope: self.write_scope.clone(),
+            die_capture: self.die_capture.clone(),
             bulk: unused.clone(),
             answers: self.answers.clone(),
             pages: Rc::new(MemoryPageRegistry::new()),
@@ -559,15 +1081,21 @@ impl World {
             multisite: false,
             nonces: None,
             profiles: None,
-            users: None,
+            users: self
+                .is_bound("users")
+                .then(|| self.users.clone() as Rc<dyn Users>),
             avatars: None,
             posts: (!self.posts_unbound).then(|| self.posts.clone() as Rc<dyn Posts>),
             post_writes: None,
             post_query: None,
-            post_editing: None,
-            post_locks: None,
-            taxonomies: None,
-            list_tables: None,
+            post_editing: editing.then(|| self.editing.clone() as Rc<dyn PostEditing>),
+            post_locks: editing.then(|| self.locks.clone() as Rc<dyn PostLocks>),
+            taxonomies: self
+                .is_bound("terms")
+                .then(|| self.taxonomies.clone() as Rc<dyn Taxonomies>),
+            list_tables: self
+                .is_bound("list-tables")
+                .then(|| self.list_tables.clone() as Rc<dyn ListTables>),
             attachments: None,
             uploads: None,
         }

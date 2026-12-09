@@ -6,10 +6,11 @@ use std::rc::Rc;
 use speedyspec_admin_content::{ContentOperation, ContentPortsFactory, operation};
 use speedyspec_operation_contracts::Kind;
 
+use crate::inline::Inline;
 use crate::{POSTS_BULK, POSTS_INLINE, Unconverted};
 
 /// The posts routes that fire hooks of their own, as operations.
-pub fn posts_operations(_ports: ContentPortsFactory) -> Vec<ContentOperation> {
+pub fn posts_operations(ports: ContentPortsFactory) -> Vec<ContentOperation> {
     vec![
         operation(
             POSTS_INLINE,
@@ -17,7 +18,7 @@ pub fn posts_operations(_ports: ContentPortsFactory) -> Vec<ContentOperation> {
             "Quick Edit a post",
             "Saves Quick Edit's fields of a post and answers the list row.",
             &["id"],
-            Rc::new(Unconverted),
+            Rc::new(Inline { ports }),
         ),
         operation(
             POSTS_BULK,

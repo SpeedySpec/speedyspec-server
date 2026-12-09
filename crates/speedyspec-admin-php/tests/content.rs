@@ -83,6 +83,16 @@ function get_post_type_object($name) { return get_post_types([], 'objects')[$nam
 function get_all_post_type_supports($name) {
     return $name === 'page' ? ['title' => true, 'page-attributes' => true] : ['title' => true, 'editor' => true];
 }
+function esc_html($text) { return htmlspecialchars((string) $text, ENT_QUOTES); }
+function mysql2date($format, $date, $translate = true) {
+    $formatted = (new DateTime($date, new DateTimeZone('UTC')))->format($format);
+    return $translate ? 'i18n:' . $formatted : $formatted;
+}
+function wp_html_excerpt($str, $count, $more = null) { return substr($str, 0, $count) . (strlen($str) > $count ? $more : ''); }
+function get_post_status_object($status) { return 'publish' === $status ? (object) ['name' => 'publish'] : null; }
+function get_edit_post_link($post = 0, $context = 'display') {
+    return 5 === $post ? 'http://x.test/wp-admin/post.php?post=5' . ('display' === $context ? '&amp;' : '&') . 'action=edit' : null;
+}
 function acme_builder($args) { echo 'printed by the builder'; return ['id' => $args['id'], 'builder' => 'acme']; }
 function acme_object_builder($args) { return (object) ['seen' => $args['id']]; }
 function acme_dying_builder($args) { wp_die('<i>Builder</i> refused', '', 409); }
@@ -692,6 +702,36 @@ fn case_content_helpers_post_types(php: &Php, _env: &Env) -> Result<(), String> 
     restored(php, &before)
 }
 
+fn case_content_helpers_quick_edit_reads(php: &Php, _env: &Env) -> Result<(), String> {
+    let before = reset(php)?;
+    let helpers = PhpContentHelpers::new(PhpShellHelpers::new(AdminHosting::default()));
+    let got = (
+        helpers.esc_html("A & <b>'q'</b>"),
+        helpers.mysql2date("d", "2026-01-02 03:04:05", false),
+        helpers.mysql2date("Y", "2026-01-02 03:04:05", true),
+        helpers.html_excerpt("Hello world", 5, "..."),
+        helpers.post_status_exists("publish"),
+        helpers.post_status_exists("nope"),
+        helpers.edit_post_link(5, "raw"),
+        helpers.edit_post_link(5, "display"),
+        helpers.edit_post_link(6, "raw"),
+    );
+    let want = (
+        "A &amp; &lt;b&gt;&#039;q&#039;&lt;/b&gt;".to_owned(),
+        "02".to_owned(),
+        "i18n:2026".to_owned(),
+        "Hello...".to_owned(),
+        true,
+        false,
+        Some("http://x.test/wp-admin/post.php?post=5&action=edit".to_owned()),
+        Some("http://x.test/wp-admin/post.php?post=5&amp;action=edit".to_owned()),
+        None,
+    );
+    check(got == want, || format!("{got:?}"))?;
+    check(helpers.take_failure().is_none(), || "a failure".into())?;
+    restored(php, &before)
+}
+
 // ---- content_ports --------------------------------------------------------------------------------------------------
 
 struct NoLocks;
@@ -801,6 +841,10 @@ const CASES: &[(&str, Case)] = &[
     (
         "content_helpers_post_types",
         case_content_helpers_post_types,
+    ),
+    (
+        "content_helpers_quick_edit_reads",
+        case_content_helpers_quick_edit_reads,
     ),
     // Last: it binds ports in the shared container.
     ("content_ports_unbound", case_content_ports_unbound),
