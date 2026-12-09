@@ -1,10 +1,19 @@
 //! The `edit-comments` builder: `wp_admin_comments_list_answer()`, with the pieces of the Comments list it shares
 //! with `GET comments`: the transient arguments (`_wp_admin_comments_transient_args()`), the list's path
 //! (`_wp_admin_comments_list_path()`) and its title (`_wp_admin_comments_list_title()`).
+//!
+//! The `ListPart::Extra` names the list answer asks the `edit-comments` table for, beside 7C's documented `caption`,
+//! `classes`, `bulkActions`, `filters`, `search`, `screenOptions`, `extra`, `bubble`, `commentStatus` and `mode`:
+//! - `title`: `_wp_admin_comments_list_title( $post_id )` for the prepared table's `global $post_id`, a string;
+//! - `author`: `_wp_admin_list_table_text( wp_strip_all_tags( get_comment_author_link( $comment ) ) )` for the
+//!   answer's comment, a string.
+//!
+//! Both are built inside the entered screen, as the reference's table callback builds them, so
+//! `get_comment_author_link`, `comment_author_link_rel`, `the_title` and `wp_count_comments` fire there.
 
 use speedyspec_admin::text::{list_table_text, sprintf, urlencode};
 use speedyspec_admin_content::errors::{checked, port_failed, require};
-use speedyspec_admin_content::{ContentPorts, ScalarQuery, absint_ids};
+use speedyspec_admin_content::{ContentPorts, ScalarQuery, absint_ids, php_string};
 use speedyspec_admin_contracts::{AdminError, with_unavailable};
 use speedyspec_operation_contracts::Value;
 use speedyspec_wp_comments_contracts::Comment;
@@ -98,8 +107,10 @@ fn author(p: &ContentPorts, c: Option<&Comment>) -> Result<String, AdminError> {
 /// - Without `edit_posts` it answers only `id, postId, status, changed, undo`.
 /// - Otherwise one `ListTables` build in the `edit-comments` screen gives the parts: `rows` (the comment, and for a
 ///   reply the parent, each absent when the list's query no longer lists it), `views`, `pagination`, `extra`,
-///   `bubble` (with a post), and for a reply `row`, the reply's row whatever the view (`replyRow`). The title and
-///   the menu counts are Rust's.
+///   `title` (`_wp_admin_comments_list_title()`) and `author` (`_wp_admin_list_table_text( wp_strip_all_tags(
+///   get_comment_author_link() ) )`, asked only for a comment that exists), both built in the screen as the
+///   reference's table callback builds them, `bubble` (with a post), and for a reply `row`, the reply's row whatever
+///   the view (`replyRow`). The menu counts are Rust's.
 /// - With `list-tables` unbound it answers the base answer with `title` and `undo`, and `"unavailable":
 ///   ["list-tables"]` (Ruling C4). A table that fails answers the base answer, as the reference.
 pub fn list_answer(
@@ -197,6 +208,12 @@ pub fn list_answer(
         path: list_path(&list),
     });
     parts.push(ListPart::Extra("extra".to_owned()));
+    // Built in the screen, as the reference's table callback builds them: the title after the extra rows
+    // (`_wp_admin_comments_list_parts()`), then the author.
+    parts.push(ListPart::Extra("title".to_owned()));
+    if found.is_some() {
+        parts.push(ListPart::Extra("author".to_owned()));
+    }
     if post_id > 0 {
         // The table answers no bubble when the post is gone (`get_post( $post_id )`).
         parts.push(ListPart::Extra("bubble".to_owned()));
@@ -220,7 +237,12 @@ pub fn list_answer(
         Err(_) => return checked(p, Ok(answer)),
     };
 
-    let undo = undo(p, a, &status, &author(p, found.as_ref())?);
+    // A part the table did not build is the reference's default: no author (`''`), no title (the base `''`).
+    let author = match built.get("author") {
+        Some(author) if found.is_some() => php_string(author),
+        _ => String::new(),
+    };
+    let undo = undo(p, a, &status, &author);
     set(&mut answer, "undo", undo);
     let rows = built.get("rows");
     let row_of = |id: u64| {
@@ -236,8 +258,9 @@ pub fn list_answer(
             set(&mut answer, key, value.clone());
         }
     }
-    let title = list_title(p, list_post)?.unwrap_or_default();
-    set(&mut answer, "title", Value::from(title));
+    if let Some(title) = built.get("title") {
+        set(&mut answer, "title", Value::from(php_string(title)));
+    }
     if let Some(extra) = built.get("extra") {
         set(&mut answer, "extra", extra.clone());
     }

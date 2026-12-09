@@ -304,6 +304,8 @@ fn list_answer_parts_from_the_table() {
             "bubble".to_owned(),
             Value::map([("pending", Value::Int(0))]),
         ),
+        ("title".to_owned(), s("Comments (9) from the table")),
+        ("author".to_owned(), s("Ann from the table")),
     ]);
     let mut a = args(5, "approve");
     a.list = Value::map([
@@ -319,9 +321,19 @@ fn list_answer_parts_from_the_table() {
         Some(Value::Int(0))
     );
     assert_eq!(get(&got, "extra"), &Value::List(vec![s("x")]));
-    assert_eq!(get(&got, "title"), &s("Comments (2)"));
+    // Built by the table, in its screen.
+    assert_eq!(get(&got, "title"), &s("Comments (9) from the table"));
     assert!(!keys(&got).contains(&"unavailable".to_owned()));
     assert!(!keys(&got).contains(&"replyRow".to_owned()));
+    // The comment's author link is not read in Rust: the table built it.
+    assert!(
+        !world
+            .helpers
+            .applied
+            .borrow()
+            .iter()
+            .any(|(hook, _)| hook == "comment_author_link_rel")
+    );
 
     let requests = world.list_tables.requests.borrow();
     let request = &requests[0];
@@ -344,9 +356,73 @@ fn list_answer_parts_from_the_table() {
                 path: "edit-comments.php?comment_status=approved&paged=2".to_owned()
             },
             ListPart::Extra("extra".to_owned()),
+            ListPart::Extra("title".to_owned()),
+            ListPart::Extra("author".to_owned()),
             ListPart::Extra("bubble".to_owned()),
         ]
     );
+}
+
+#[test]
+fn list_answer_author_and_title_from_the_table() {
+    let world = world("trash");
+    world.identity.allow(&["edit_posts"]);
+    world.bind(&["list-tables"]);
+    world.list_tables.parts.borrow_mut().extend([
+        ("title".to_owned(), s("Comments (2)")),
+        ("author".to_owned(), s("Ann in the screen")),
+    ]);
+    let got = list_answer(&world.ports(), Some(1), &args(5, "trash")).unwrap();
+    assert_eq!(get(&got, "title"), &s("Comments (2)"));
+    assert_eq!(
+        get(&got, "undo").get("author").cloned(),
+        Some(s("Ann in the screen"))
+    );
+}
+
+#[test]
+fn list_answer_missing_author_and_title_parts_are_the_reference_defaults() {
+    let world = world("trash");
+    world.identity.allow(&["edit_posts"]);
+    world.bind(&["list-tables"]);
+    let got = list_answer(&world.ports(), Some(1), &args(5, "trash")).unwrap();
+    assert_eq!(get(&got, "title"), &s(""));
+    assert_eq!(get(&got, "undo").get("author").cloned(), Some(s("")));
+    assert!(!keys(&got).contains(&"unavailable".to_owned()));
+}
+
+#[test]
+fn list_answer_deleted_comment_asks_no_author() {
+    let world = world("1");
+    world.identity.allow(&["edit_posts"]);
+    world.bind(&["list-tables"]);
+    list_answer(&world.ports(), Some(1), &args(9, "delete")).unwrap();
+    let requests = world.list_tables.requests.borrow();
+    assert!(
+        requests[0]
+            .parts
+            .contains(&ListPart::Extra("title".to_owned()))
+    );
+    assert!(
+        !requests[0]
+            .parts
+            .contains(&ListPart::Extra("author".to_owned()))
+    );
+}
+
+#[test]
+fn a_comment_without_a_status_answers_as_each_reference_builder() {
+    // `wp_get_comment_status()` is false for an unknown `comment_approved`.
+    let world = world("weird");
+    world.identity.allow(&["edit_posts"]);
+    let got = edit_answer(&world.ports(), &args(5, "approve")).unwrap();
+    assert_eq!(get(&got, "status"), &s(""));
+    let got = moderate_answer(&world.ports(), &args(5, "approve")).unwrap();
+    assert_eq!(get(&got, "status"), &s(""));
+    let got = list_answer(&world.ports(), Some(1), &args(5, "approve")).unwrap();
+    assert_eq!(get(&got, "status"), &s("deleted"));
+    let got = moderation_answer(&world.ports(), Some(1), &args(5, "approve")).unwrap();
+    assert_eq!(get(&got, "status"), &s("deleted"));
 }
 
 #[test]
