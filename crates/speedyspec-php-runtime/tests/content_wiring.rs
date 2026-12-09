@@ -97,7 +97,8 @@ fn fill(route: &str) -> String {
 async fn content_registrars_mounted() {
     let shell = shell_requests();
     assert!(!shell.is_empty());
-    // The posts and media routes of 7A and the term routes of 7B, each as its pattern registers it.
+    // The posts and media routes of 7A, the term routes of 7B and the comment routes of 7C, each as its pattern
+    // registers it.
     let mounted: Vec<(String, String)> = [
         ("POST", "/ss-admin-api/v1/posts/5/inline"),
         ("POST", "/ss-admin-api/v1/posts/bulk"),
@@ -115,13 +116,20 @@ async fn content_registrars_mounted() {
         ("DELETE", "/ss-admin-api/v1/terms/5"),
         ("POST", "/ss-admin-api/v1/terms/5/inline"),
         ("GET", "/ss-admin-api/v1/terms/search"),
+        ("GET", "/ss-admin-api/v1/comments"),
+        ("POST", "/ss-admin-api/v1/comments/bulk"),
+        ("DELETE", "/ss-admin-api/v1/comments/5"),
+        ("POST", "/ss-admin-api/v1/comments/5"),
+        ("PUT", "/ss-admin-api/v1/comments/5"),
+        ("PATCH", "/ss-admin-api/v1/comments/5"),
+        ("POST", "/ss-admin-api/v1/comments/5/status"),
+        ("POST", "/ss-admin-api/v1/comments/5/reply"),
     ]
     .iter()
     .map(|(m, p)| ((*m).to_owned(), (*p).to_owned()))
     .collect();
     // Where the other content areas will mount: none answers yet.
     let content: Vec<(String, String)> = [
-        ("POST", "/ss-admin-api/v1/comments/bulk"),
         ("POST", "/ss-admin-api/v1/links/bulk"),
         ("GET", "/ss-admin-api/v1/dashboard/events"),
     ]

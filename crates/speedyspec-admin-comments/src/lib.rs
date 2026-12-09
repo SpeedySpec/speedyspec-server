@@ -1,0 +1,36 @@
+#![doc = include_str!("../README.md")]
+//!
+//! ## In detail
+//!
+//! - [`comments_registrar`] registers the five comment routes, each an operation; [`comments_operations`] gives their
+//!   contracts and handlers for the runtime to bind.
+//! - [`args`] holds the routes' arguments, as the controller registers them ([`args::specs`], [`args::parse`]), and
+//!   the request's own reads (`$request['id']`, `$request['screen']`).
+//! - [`permissions`] holds the controller's checks (`get_comment`, `check_moderation`, `check_edit`, `check_list`,
+//!   `check_screen_post`) and `wp_admin_can_moderate_comment()`.
+//! - [`answer`] is the answer dispatch, `wp_admin_comment_answer()`, over the four core builders and the plugins'.
+//!
+//! The Dashboard's comment row, views and glance, which 7D's widgets share, live in
+//! `speedyspec_admin_content::comments` (Ruling C9).
+//!
+//! Patterns: Ports and Adapters (every dependency is a port in `ContentPorts`); Service Locator, optional (the ports
+//! are resolved per request by the factory the registrar is given); Interpreter (each route's argument list, read
+//! by `speedyspec_admin_content::parse_args`); Strategy (the answer builder per screen, behind `AnswerBuilders`).
+
+pub mod answer;
+pub mod args;
+mod operations;
+pub mod permissions;
+
+pub use operations::{comments_operations, comments_registrar};
+
+/// `GET comments`: the Comments list.
+pub const COMMENTS_LIST: &str = "ss-admin-api/comments-list";
+/// `POST comments/bulk`: the list's bulk actions, Undo, and Empty Spam or Trash.
+pub const COMMENTS_BULK: &str = "ss-admin-api/comments-bulk";
+/// `comments/{id}`: `DELETE` deletes, `POST`, `PUT` and `PATCH` edit; the handler dispatches on the call's method.
+pub const COMMENTS_ITEM: &str = "ss-admin-api/comments-item";
+/// `POST comments/{id}/status`: moderation.
+pub const COMMENTS_STATUS: &str = "ss-admin-api/comments-status";
+/// `POST comments/{id}/reply`: a reply.
+pub const COMMENTS_REPLY: &str = "ss-admin-api/comments-reply";

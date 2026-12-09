@@ -43,9 +43,11 @@ speedyspec-rest-contracts.workspace = true
 speedyspec-runtime-contract.workspace = true
 speedyspec-secrets-contracts = "0.2.0"
 speedyspec-transport-live = { path = "../speedyspec-transport-live" }
+speedyspec-wp-comments-contracts.workspace = true
 speedyspec-wp-db-contracts.workspace = true
 speedyspec-wp-hooks-contracts.workspace = true
 speedyspec-wp-i18n-contracts.workspace = true
+speedyspec-wp-links-contracts.workspace = true
 speedyspec-wp-list-tables-contracts.workspace = true
 speedyspec-wp-media-contracts.workspace = true
 speedyspec-wp-posts-contracts.workspace = true

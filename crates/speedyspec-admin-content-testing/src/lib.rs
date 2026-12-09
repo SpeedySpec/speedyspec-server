@@ -1,13 +1,18 @@
 //! The fakes the content areas' tests share (`speedyspec-admin-content`, `-posts`, `-media`, `-terms`): the ports a
 //! test builds [`ContentPorts`] from: WordPress's helpers (English, a fixed admin URL, the registered post types), an
 //! identity that grants a fixed set of capabilities and records every check, posts, the post editing facade, locks,
-//! taxonomies, term reads and writes, users, list tables, options and the write brackets, each counting its calls,
+//! taxonomies, term reads and writes, comments and their writes and templates, users, list tables, options and the write brackets, each counting its calls,
 //! and the rest unreachable.
 //!
 //! Every hook the fakes see fired (a filter through the helpers or the shell's hooks, the answer builders' filter) is
 //! written to the world's [`Journal`], in order.
 
+mod comments;
 mod terms;
+
+pub use comments::{
+    CommentWriteCall, FakeCommentTemplates, FakeCommentWrites, FakeComments, comment,
+};
 
 pub use terms::{
     FakeTermWrites, FakeTerms, TermCapNames, TermWriteAnswer, TermWriteCall, default_term_caps,
@@ -32,6 +37,7 @@ use speedyspec_admin_shell::{ShellFailure, ShellHooks};
 use speedyspec_operation_contracts::{Identity, Value};
 use speedyspec_php_serialize::{PhpKey, PhpValue};
 use speedyspec_rest_contracts::RestMethod;
+use speedyspec_wp_comments_contracts::{CommentTemplates, CommentWrites, Comments};
 use speedyspec_wp_hooks_contracts::HookValue;
 use speedyspec_wp_list_tables_contracts::{
     ListPart, ListParts, ListRequest, ListTableError, ListTables,
@@ -96,6 +102,38 @@ pub struct FakeHelpers {
     pub edit_links: RefCell<BTreeMap<u64, String>>,
     /// `_x( $text, $context )` by text and context; the text itself for any other.
     pub with_context: RefCell<BTreeMap<(String, String), String>>,
+    /// `_draft_or_post_title( $id )` by id; "(no title)" for any other.
+    pub titles: RefCell<BTreeMap<u64, String>>,
+    /// The posts `post_password_required()` is true of.
+    pub password_required: RefCell<Vec<u64>>,
+    /// The hooks that have callbacks (`_wp_admin_hook_has_other_callbacks()`).
+    pub hooked: RefCell<Vec<String>>,
+    /// `EMPTY_TRASH_DAYS`; 30, WordPress's default, when unset.
+    pub trash_days: Cell<Option<u64>>,
+    /// `get_user_option( $name )` by name.
+    pub user_options: RefCell<BTreeMap<String, String>>,
+}
+
+impl FakeHelpers {
+    /// Hooks a callback on each of `hooks`.
+    pub fn hook(&self, hooks: &[&str]) {
+        self.hooked
+            .borrow_mut()
+            .extend(hooks.iter().map(|h| (*h).to_owned()));
+    }
+}
+
+/// `number_format_i18n()` in English: thousands separated by commas.
+fn number_format(n: u64) -> String {
+    let digits = n.to_string();
+    let mut out = String::with_capacity(digits.len() + digits.len() / 3);
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
 }
 
 impl TextHelpers for FakeHelpers {
@@ -273,6 +311,74 @@ impl ContentHelpers for FakeHelpers {
             .replace('>', "&gt;")
             .replace('"', "&quot;")
             .replace('\'', "&#039;")
+    }
+    fn translate_plural(&self, single: &str, plural: &str, n: u64) -> String {
+        if n == 1 { single } else { plural }.to_owned()
+    }
+    fn translate_plural_with_context(&self, single: &str, plural: &str, n: u64, _: &str) -> String {
+        self.translate_plural(single, plural, n)
+    }
+    fn number_format_i18n(&self, n: u64) -> String {
+        number_format(n)
+    }
+    fn esc_url(&self, url: &str) -> String {
+        self.esc_url_raw(url).replace('&', "&#038;")
+    }
+    fn sanitize_title(&self, title: &str) -> String {
+        title.to_lowercase().replace(' ', "-")
+    }
+    fn current_time_mysql_gmt(&self) -> String {
+        "2026-12-09 12:00:00".to_owned()
+    }
+    fn draft_or_post_title(&self, post_id: u64) -> String {
+        self.titles
+            .borrow()
+            .get(&post_id)
+            .cloned()
+            .unwrap_or_else(|| "(no title)".to_owned())
+    }
+    fn permalink(&self, post_id: u64) -> String {
+        format!("https://example.test/?p={post_id}")
+    }
+    fn create_nonce(&self, action: &str) -> String {
+        format!("nonce-{action}")
+    }
+    fn is_internal_link(&self, url: &str) -> bool {
+        let url = url.to_lowercase();
+        url == "https://example.test" || url.starts_with("https://example.test/")
+    }
+    fn post_password_required(&self, post_id: u64) -> bool {
+        self.password_required.borrow().contains(&post_id)
+    }
+    fn hook_has_other_callbacks(&self, hook: &str) -> bool {
+        self.hooked.borrow().iter().any(|h| h == hook)
+    }
+    fn empty_trash_days(&self) -> u64 {
+        self.trash_days.get().unwrap_or(30)
+    }
+    fn quicktags_settings(&self, id: &str, buttons: &str) -> Value {
+        Value::map([("id", Value::from(id)), ("buttons", Value::from(buttons))])
+    }
+    fn user_option(&self, name: &str) -> Option<String> {
+        self.user_options.borrow().get(name).cloned()
+    }
+    /// Runs `build`, written to the journal as `enter_screen:{id}` and `exit_screen:{id}` around it.
+    fn enter_screen(
+        &self,
+        screen_id: &str,
+        build: &mut dyn FnMut() -> Result<Value, AdminError>,
+    ) -> Result<Value, AdminError> {
+        self.journal
+            .borrow_mut()
+            .push(format!("enter_screen:{screen_id}"));
+        let built = build();
+        self.journal
+            .borrow_mut()
+            .push(format!("exit_screen:{screen_id}"));
+        built
+    }
+    fn dashboard_comment_actions_html(&self, comment_id: u64) -> Option<String> {
+        Some(format!("<span class=\"approve\">{comment_id}</span>"))
     }
     fn take_failure(&self) -> Option<ShellFailure> {
         self.failure.borrow_mut().take()
@@ -476,8 +582,8 @@ impl Posts for FakePosts {
     fn field(&self, _: &str, _: PostRef, _: Filter) -> Result<PhpValue, PostError> {
         unimplemented!()
     }
-    fn status(&self, _: PostRef) -> Result<Option<PostStatusName>, PostError> {
-        unimplemented!()
+    fn status(&self, id: PostRef) -> Result<Option<PostStatusName>, PostError> {
+        Ok(self.get(id, Filter::Raw)?.map(|post| post.status))
     }
     fn post_type(&self, id: PostRef) -> Result<Option<PostTypeName>, PostError> {
         Ok(self.get(id, Filter::Raw)?.map(|post| post.post_type))
@@ -1148,8 +1254,8 @@ impl Avatars for FakeAvatars {
         self.calls.borrow_mut().push((email.to_owned(), size));
         format!("https://avatars.test/{email}?s={size}")
     }
-    fn avatar_html(&self, _: &str, _: u32, _: &str, _: bool) -> String {
-        unimplemented!()
+    fn avatar_html(&self, email: &str, size: u32, _: &str, _: bool) -> String {
+        format!("<img src='https://avatars.test/{email}?s={size}'>")
     }
 }
 
@@ -1562,12 +1668,16 @@ pub struct World {
     /// The `uploads` area.
     pub uploads: Rc<FakeUploads>,
     pub bulk: Rc<FakeBulk>,
+    /// Bound with `comments`, as are the comment writes and templates.
+    pub comments: Rc<FakeComments>,
+    /// Bound with `comments`.
+    pub comment_writes: Rc<FakeCommentWrites>,
     /// The hooks fired, in order, by the helpers, the hooks and the answer builders.
     pub journal: Journal,
     /// Whether `posts` is bound.
     pub posts_unbound: bool,
     /// The optional areas bound besides `posts` (`post-editing`, `terms`, `taxonomies`, `users`, `avatars`,
-    /// `post-query`, `list-tables`, `media`, `uploads`); none by default. `terms` binds the taxonomy registry and the
+    /// `post-query`, `list-tables`, `media`, `uploads`, `comments`); none by default. `terms` binds the taxonomy registry and the
     /// term reads and writes; `taxonomies` the registry alone.
     pub bound: RefCell<Vec<&'static str>>,
 }
@@ -1633,6 +1743,11 @@ impl Default for World {
                 journal: journal.clone(),
                 ..FakeBulk::default()
             }),
+            comments: Rc::default(),
+            comment_writes: Rc::new(FakeCommentWrites {
+                journal: journal.clone(),
+                ..FakeCommentWrites::default()
+            }),
             journal,
             posts_unbound: false,
             bound: RefCell::default(),
@@ -1675,6 +1790,7 @@ impl World {
         let unused = Rc::new(Unused);
         let editing = self.is_bound("post-editing");
         let terms = self.is_bound("terms");
+        let comments = self.is_bound("comments");
         ContentPorts {
             identity: self.identity.clone(),
             options: self.options.clone(),
@@ -1718,6 +1834,15 @@ impl World {
             uploads: self
                 .is_bound("uploads")
                 .then(|| self.uploads.clone() as Rc<dyn Uploads>),
+            comments: comments.then(|| self.comments.clone() as Rc<dyn Comments>),
+            comment_writes: comments.then(|| self.comment_writes.clone() as Rc<dyn CommentWrites>),
+            comment_templates: comments.then(|| {
+                Rc::new(FakeCommentTemplates {
+                    comments: self.comments.clone(),
+                }) as Rc<dyn CommentTemplates>
+            }),
+            bookmarks: None,
+            bookmark_writes: None,
         }
     }
 

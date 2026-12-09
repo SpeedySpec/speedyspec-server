@@ -1,0 +1,26 @@
+[package]
+name = "speedyspec-admin-comments"
+version = "0.1.0"
+publish = false
+description = "The admin's comment routes over ss-admin-api/v1 (the Comments list, bulk actions, moderation, delete, Quick Edit, reply), as plain Rust over the admin, comments, posts and list-tables contracts."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+readme = "README.md"
+
+[package.metadata.speedyspec]
+seam = "admin"
+role = "implementation"
+
+[dependencies]
+speedyspec-admin = { path = "../speedyspec-admin" }
+speedyspec-admin-content = { path = "../speedyspec-admin-content" }
+speedyspec-admin-contracts.workspace = true
+speedyspec-admin-shell = { path = "../speedyspec-admin-shell" }
+speedyspec-operation-contracts.workspace = true
+speedyspec-rest-contracts.workspace = true
+speedyspec-wp-comments-contracts.workspace = true
+speedyspec-wp-posts-contracts.workspace = true
+
+[dev-dependencies]
+speedyspec-admin-content-testing = { path = "../speedyspec-admin-content-testing" }

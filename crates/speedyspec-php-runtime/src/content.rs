@@ -34,6 +34,10 @@ const AREAS: &[Area] = &[
         speedyspec_admin_terms::terms_registrar,
         speedyspec_admin_terms::terms_operations,
     ),
+    (
+        speedyspec_admin_comments::comments_registrar,
+        speedyspec_admin_comments::comments_operations,
+    ),
 ];
 
 /// Mounts every content area: adds its registrar to `admin`, binds each of its operations in `container` and adds the

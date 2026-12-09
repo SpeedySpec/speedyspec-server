@@ -16,6 +16,7 @@ use std::rc::Rc;
 
 use speedyspec_admin::text::TextHelpers;
 use speedyspec_admin_content::{ContentHelpers, ContentPorts, HookArg, PostTypeInfo, UploadedFile};
+use speedyspec_admin_contracts::{AdminError, ClassicEnvironment, ScreenEntry};
 use speedyspec_admin_shell::{ShellFailure, ShellHelpers};
 use speedyspec_hooks::Value as Php;
 use speedyspec_operation_contracts::{Identity, Value};
@@ -26,27 +27,125 @@ use crate::AdminArea;
 use crate::answers::PhpContentAnswerBuilders;
 use crate::bulk_actions::PhpBulkActions;
 use crate::classic::PhpClassicEnvironment;
+use crate::classic::capture::{ob_level, unwind_to};
 use crate::convert::{from_php, to_php};
 use crate::die_capture::PhpDieCapture;
 use crate::hosting::request_admin_origin;
-use crate::php_array::{get, global_items, key_of_str, key_text};
+use crate::people_form::run_intercepting;
+use crate::php_array::{get, global_items, key_of_str, key_text, list};
 use crate::shell::{PhpShellHelpers, PhpShellHooks, guarded};
-use crate::wp::{is_string, object_vars, php_int, prop, text_of, truthy};
+use crate::wp::{constant, is_string, object_vars, php_int, prop, text_of, truthy};
 use crate::write_scope::PhpWriteScope;
 
 fn s(text: &str) -> Php {
     Php::Str(text.to_owned())
 }
 
+/// `_draft_or_post_title( $post_id )`, the admin's includes loaded first when a request has not loaded them.
+const DRAFT_OR_POST_TITLE: &str =
+    "$in = $GLOBALS['_ss_admin_form_hook']; unset( $GLOBALS['_ss_admin_form_hook'] );
+if ( ! function_exists( '_draft_or_post_title' ) ) {
+	require_once ABSPATH . 'wp-admin/includes/admin.php';
+}
+return _draft_or_post_title( $in );";
+
+/// `_wp_admin_dashboard_comment_actions_html( $comment )`: `_wp_dashboard_recent_comments_row()` printed and its
+/// `p.row-actions` content kept; `''` when the row has none, `null` without the comment.
+const DASHBOARD_COMMENT_ACTIONS_HTML: &str =
+    "$in = $GLOBALS['_ss_admin_form_hook']; unset( $GLOBALS['_ss_admin_form_hook'] );
+if ( ! function_exists( '_wp_dashboard_recent_comments_row' ) ) {
+	require_once ABSPATH . 'wp-admin/includes/admin.php';
+	require_once ABSPATH . 'wp-admin/includes/dashboard.php';
+}
+$comment = get_comment( $in );
+if ( ! $comment instanceof WP_Comment ) {
+	return null;
+}
+$level = ob_get_level();
+ob_start();
+try {
+	_wp_dashboard_recent_comments_row( $comment );
+	$row = (string) ob_get_clean();
+} finally {
+	while ( ob_get_level() > $level ) {
+		ob_end_clean();
+	}
+}
+if ( preg_match( '#<p class=\"row-actions\">(.*?)</p>\\s*</div>\\s*</li>\\s*$#s', $row, $matches ) ) {
+	return $matches[1];
+}
+return '';";
+
+/// `wp_admin_quicktags_settings( $editor_id, $buttons )`: the `qtInit` entry `_WP_Editors::editor_settings()`
+/// makes for a plain-text editor, after `wp_editor_settings` and `quicktags_settings`; `[]` when Quicktags is off.
+const QUICKTAGS_SETTINGS: &str =
+    "$in = $GLOBALS['_ss_admin_form_hook']; unset( $GLOBALS['_ss_admin_form_hook'] );
+list( $editor_id, $buttons ) = $in;
+$settings = apply_filters(
+	'wp_editor_settings',
+	array(
+		'tinymce'   => false,
+		'quicktags' => array( 'buttons' => $buttons ),
+	),
+	$editor_id
+);
+$set = wp_parse_args(
+	$settings,
+	array(
+		'_content_editor_dfw' => false,
+		'quicktags'           => true,
+	)
+);
+if ( ! $set['quicktags'] ) {
+	return array();
+}
+$qt_init = array(
+	'id'      => $editor_id,
+	'buttons' => '',
+);
+if ( is_array( $set['quicktags'] ) ) {
+	$qt_init = array_merge( $qt_init, $set['quicktags'] );
+}
+if ( empty( $qt_init['buttons'] ) ) {
+	$qt_init['buttons'] = 'strong,em,link,block,del,ins,img,ul,ol,li,code,more,close';
+}
+if ( $set['_content_editor_dfw'] ) {
+	$qt_init['buttons'] .= ',dfw';
+}
+$qt_init = apply_filters( 'quicktags_settings', $qt_init, $editor_id );
+return is_array( $qt_init ) ? $qt_init : array();";
+
 /// The WordPress helpers the content routes call, in PHP, over the shell's helpers (whose failure they share).
 pub struct PhpContentHelpers {
     shell: PhpShellHelpers,
+    /// The classic screens `enter_screen` enters; none, and the build runs without a screen.
+    classic: Option<Rc<dyn ClassicEnvironment>>,
 }
 
 impl PhpContentHelpers {
     /// The content helpers over `shell` (the text helpers are its own).
     pub fn new(shell: PhpShellHelpers) -> Self {
-        PhpContentHelpers { shell }
+        PhpContentHelpers {
+            shell,
+            classic: None,
+        }
+    }
+
+    /// The helpers, entering classic screens through `classic`.
+    pub fn with_classic(mut self, classic: Rc<dyn ClassicEnvironment>) -> Self {
+        self.classic = Some(classic);
+        self
+    }
+
+    /// `code` run with `input` (see `run_intercepting`); a failure kept as the helpers keep theirs.
+    fn code(&self, name: &str, input: Php, code: &str) -> Option<Php> {
+        match run_intercepting(name, input, code, true) {
+            Ok(value) => Some(value),
+            Err(failure) => {
+                self.shell.keep_failure(failure);
+                None
+            }
+        }
     }
 
     /// `name( $hook, ...$args )`, each [`HookArg`] loaded in order; a load or a callback that fails fails the call.
@@ -250,6 +349,158 @@ impl ContentHelpers for PhpContentHelpers {
         })
     }
 
+    fn translate_plural(&self, single: &str, plural: &str, n: u64) -> String {
+        crate::wp::call("_n", &[s(single), s(plural), Php::Int(id_arg(n))])
+            .map(|v| text_of(&v))
+            .unwrap_or_else(|_| if n == 1 { single } else { plural }.to_owned())
+    }
+
+    fn translate_plural_with_context(
+        &self,
+        single: &str,
+        plural: &str,
+        n: u64,
+        context: &str,
+    ) -> String {
+        crate::wp::call(
+            "_nx",
+            &[s(single), s(plural), Php::Int(id_arg(n)), s(context)],
+        )
+        .map(|v| text_of(&v))
+        .unwrap_or_else(|_| if n == 1 { single } else { plural }.to_owned())
+    }
+
+    fn number_format_i18n(&self, n: u64) -> String {
+        self.shell
+            .text("number_format_i18n", &[Php::Int(id_arg(n))])
+    }
+
+    fn esc_url(&self, url: &str) -> String {
+        self.shell.text("esc_url", &[s(url)])
+    }
+
+    fn sanitize_title(&self, title: &str) -> String {
+        self.shell.text("sanitize_title", &[s(title)])
+    }
+
+    fn current_time_mysql_gmt(&self) -> String {
+        self.shell
+            .text("current_time", &[s("mysql"), Php::Bool(true)])
+    }
+
+    fn draft_or_post_title(&self, post_id: u64) -> String {
+        self.code(
+            "draft-or-post-title",
+            Php::Int(id_arg(post_id)),
+            DRAFT_OR_POST_TITLE,
+        )
+        .map(|v| text_of(&v))
+        .unwrap_or_default()
+    }
+
+    fn permalink(&self, post_id: u64) -> String {
+        match self
+            .shell
+            .run("get_the_permalink", &[Php::Int(id_arg(post_id))])
+            .map(|v| v.read().into_owned())
+        {
+            Some(Php::Str(link)) => link,
+            _ => String::new(),
+        }
+    }
+
+    fn create_nonce(&self, action: &str) -> String {
+        self.shell.text("wp_create_nonce", &[s(action)])
+    }
+
+    fn is_internal_link(&self, url: &str) -> bool {
+        self.shell.yes("wp_is_internal_link", &[s(url)])
+    }
+
+    fn post_password_required(&self, post_id: u64) -> bool {
+        self.shell
+            .yes("post_password_required", &[Php::Int(id_arg(post_id))])
+    }
+
+    fn hook_has_other_callbacks(&self, hook: &str) -> bool {
+        // `_wp_admin_hook_has_other_callbacks( $hook )` with no core callbacks named: any callback counts, which is
+        // `has_filter( $hook )`.
+        self.shell.yes("has_filter", &[s(hook)])
+    }
+
+    fn empty_trash_days(&self) -> u64 {
+        // WordPress defines it in wp_functionality_constants(), 30 unless wp-config.php sets it.
+        match constant("EMPTY_TRASH_DAYS") {
+            Some(days) => days
+                .trim()
+                .parse::<i64>()
+                .map_or(0, |d| u64::try_from(d).unwrap_or(0)),
+            None => 30,
+        }
+    }
+
+    fn quicktags_settings(&self, id: &str, buttons: &str) -> Value {
+        self.code(
+            "quicktags-settings",
+            list(vec![s(id), s(buttons)]),
+            QUICKTAGS_SETTINGS,
+        )
+        .map_or(Value::List(Vec::new()), |v| from_php(&v))
+    }
+
+    fn user_option(&self, name: &str) -> Option<String> {
+        let value = self.shell.run("get_user_option", &[s(name)])?;
+        match &*value.read() {
+            Php::Bool(false) => None,
+            other => Some(text_of(other)),
+        }
+    }
+
+    fn enter_screen(
+        &self,
+        screen_id: &str,
+        build: &mut dyn FnMut() -> Result<Value, AdminError>,
+    ) -> Result<Value, AdminError> {
+        let entry = ScreenEntry {
+            screen_id: screen_id.to_owned(),
+            query: BTreeMap::new(),
+            pagenow: None,
+            hook_suffix: None,
+            plugin_page: None,
+            title: None,
+            parent_file: None,
+            submenu_file: None,
+            typenow: None,
+            page_hook: None,
+        };
+        // A screen that cannot be entered (a current_screen callback failed: everything is restored already) leaves
+        // the build to run without it, as `_wp_admin_comment_in_dashboard()`.
+        let scope = self
+            .classic
+            .as_ref()
+            .and_then(|classic| classic.enter_screen(&entry, None).ok());
+        // What the build's filters print would corrupt the answer: it is discarded.
+        let level = ob_level().filter(|_| crate::wp::call("ob_start", &[]).is_ok());
+        let built = build();
+        if let Some(level) = level {
+            unwind_to(level);
+        }
+        drop(scope);
+        built
+    }
+
+    fn dashboard_comment_actions_html(&self, comment_id: u64) -> Option<String> {
+        let html = self.code(
+            "dashboard-comment-actions",
+            Php::Int(id_arg(comment_id)),
+            DASHBOARD_COMMENT_ACTIONS_HTML,
+        )?;
+        match &*html.read() {
+            Php::Null => None,
+            other => Some(text_of(other)),
+        }
+    }
+
     fn take_failure(&self) -> Option<ShellFailure> {
         ShellHelpers::take_failure(&self.shell)
     }
@@ -263,6 +514,8 @@ pub(crate) fn ports(
     options: Rc<dyn Options>,
     meta: Rc<dyn Metadata>,
 ) -> ContentPorts {
+    use speedyspec_wp_comments_contracts as comments;
+    use speedyspec_wp_links_contracts as links;
     use speedyspec_wp_list_tables_contracts::{ListTables, keys::LIST_TABLES};
     use speedyspec_wp_media_contracts as media;
     use speedyspec_wp_posts_contracts as posts;
@@ -297,7 +550,7 @@ pub(crate) fn ports(
         options,
         meta,
         hooks: Rc::new(PhpShellHooks),
-        helpers: Rc::new(PhpContentHelpers::new(shell)),
+        helpers: Rc::new(PhpContentHelpers::new(shell).with_classic(classic.clone())),
         write_scope: Rc::new(PhpWriteScope),
         die_capture: Rc::new(PhpDieCapture),
         bulk: Rc::new(PhpBulkActions::new(classic.clone())),
@@ -321,6 +574,14 @@ pub(crate) fn ports(
         list_tables: port!(dyn ListTables, LIST_TABLES),
         attachments: port!(dyn media::AttachmentWrites, media::ATTACHMENT_WRITES),
         uploads: port!(dyn media::Uploads, media::UPLOADS),
+        comments: port!(dyn comments::Comments, comments::keys::COMMENTS),
+        comment_writes: port!(dyn comments::CommentWrites, comments::keys::COMMENT_WRITES),
+        comment_templates: port!(
+            dyn comments::CommentTemplates,
+            comments::keys::COMMENT_TEMPLATES
+        ),
+        bookmarks: port!(dyn links::Bookmarks, links::keys::BOOKMARKS),
+        bookmark_writes: port!(dyn links::BookmarkWrites, links::keys::BOOKMARK_WRITES),
     }
 }
 

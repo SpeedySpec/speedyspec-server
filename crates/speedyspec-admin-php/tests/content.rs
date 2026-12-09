@@ -96,6 +96,15 @@ function get_post_status_object($status) { return 'publish' === $status ? (objec
 function get_edit_post_link($post = 0, $context = 'display') {
     return 5 === $post ? 'http://x.test/wp-admin/post.php?post=5' . ('display' === $context ? '&amp;' : '&') . 'action=edit' : null;
 }
+function _n($single, $plural, $number, $domain = 'default') { return 1 == $number ? $single : $plural; }
+function _nx($single, $plural, $number, $context, $domain = 'default') { return (1 == $number ? $single : $plural) . '|' . $context; }
+function number_format_i18n($number, $decimals = 0) { return number_format($number); }
+function wp_parse_args($args, $defaults = array()) { return array_merge($defaults, (array) $args); }
+function get_user_option($name) { return 'comments_list_mode' === $name ? 'excerpt' : false; }
+function get_the_permalink($post = 0) { return 5 === $post ? 'http://x.test/?p=5' : false; }
+function wp_create_nonce($action = -1) { return 'n-' . $action; }
+function wp_is_internal_link($link) { return str_starts_with($link, 'http://x.test/'); }
+function acme_quicktags($settings, $id) { $settings['seen'] = $id; return $settings; }
 function acme_builder($args) { echo 'printed by the builder'; return ['id' => $args['id'], 'builder' => 'acme']; }
 function acme_object_builder($args) { return (object) ['seen' => $args['id']]; }
 function acme_dying_builder($args) { wp_die('<i>Builder</i> refused', '', 409); }
@@ -922,6 +931,88 @@ fn case_content_helpers_term_texts(php: &Php, _env: &Env) -> Result<(), String> 
     restored(php, &before)
 }
 
+fn case_content_helpers_comment_texts(php: &Php, _env: &Env) -> Result<(), String> {
+    let before = reset(php)?;
+    let helpers = PhpContentHelpers::new(PhpShellHelpers::new(AdminHosting::default()));
+    let got = (
+        helpers.translate_plural("%s Comment", "%s Comments", 1),
+        helpers.translate_plural("%s Comment", "%s Comments", 2),
+        helpers.translate_plural_with_context("a", "b", 3, "comments"),
+        helpers.number_format_i18n(1234567),
+        helpers.permalink(5),
+        helpers.permalink(6),
+        helpers.create_nonce("approve-comment_7"),
+        helpers.is_internal_link("http://x.test/a"),
+        helpers.is_internal_link("http://elsewhere.test/"),
+        helpers.user_option("comments_list_mode"),
+        helpers.user_option("nope"),
+    );
+    let want = (
+        "%s Comment".to_owned(),
+        "%s Comments".to_owned(),
+        "b|comments".to_owned(),
+        "1,234,567".to_owned(),
+        "http://x.test/?p=5".to_owned(),
+        String::new(),
+        "n-approve-comment_7".to_owned(),
+        true,
+        false,
+        Some("excerpt".to_owned()),
+        None,
+    );
+    check(got == want, || format!("{got:?}"))?;
+    // `_wp_admin_hook_has_other_callbacks()` with no core callbacks: anything hooked.
+    check(
+        !helpers.hook_has_other_callbacks("comment_row_actions"),
+        || "hooked before a callback".into(),
+    )?;
+    run(
+        php,
+        "add_filter('comment_row_actions', 'acme_quicktags', 10, 2);",
+    )?;
+    check(
+        helpers.hook_has_other_callbacks("comment_row_actions"),
+        || "the callback is not seen".into(),
+    )?;
+    run(
+        php,
+        "remove_filter('comment_row_actions', 'acme_quicktags', 10);",
+    )?;
+    // Quicktags: core's defaults, then the filters.
+    let settings = helpers.quicktags_settings("replycontent", "strong,em");
+    let want = Neutral::map([
+        ("id", Neutral::from("replycontent")),
+        ("buttons", Neutral::from("strong,em")),
+    ]);
+    check(settings == want, || format!("{settings:?}"))?;
+    run(
+        php,
+        "add_filter('quicktags_settings', 'acme_quicktags', 10, 2);",
+    )?;
+    let settings = helpers.quicktags_settings("replycontent", "");
+    run(
+        php,
+        "remove_filter('quicktags_settings', 'acme_quicktags', 10);",
+    )?;
+    let want = Neutral::map([
+        ("id", Neutral::from("replycontent")),
+        (
+            "buttons",
+            Neutral::from("strong,em,link,block,del,ins,img,ul,ol,li,code,more,close"),
+        ),
+        ("seen", Neutral::from("replycontent")),
+    ]);
+    check(settings == want, || format!("{settings:?}"))?;
+    // Without a classic environment the build runs as it is; what it prints is discarded.
+    let built = helpers.enter_screen("dashboard", &mut || {
+        run(php, "echo 'printed';").map_err(|_| AdminError::Unavailable { area: "x".into() })?;
+        Ok(Neutral::from("built"))
+    });
+    check(built == Ok(Neutral::from("built")), || format!("{built:?}"))?;
+    check(helpers.take_failure().is_none(), || "a failure".into())?;
+    restored(php, &before)
+}
+
 // ---- content_ports --------------------------------------------------------------------------------------------------
 
 struct NoLocks;
@@ -965,6 +1056,11 @@ fn case_content_ports_unbound(php: &Php, env: &Env) -> Result<(), String> {
         ("terms", p.terms.is_none()),
         ("term_writes", p.term_writes.is_none()),
         ("list_tables", p.list_tables.is_none()),
+        ("comments", p.comments.is_none()),
+        ("comment_writes", p.comment_writes.is_none()),
+        ("comment_templates", p.comment_templates.is_none()),
+        ("bookmarks", p.bookmarks.is_none()),
+        ("bookmark_writes", p.bookmark_writes.is_none()),
     ];
     check(unbound.iter().all(|(_, none)| *none), || {
         format!("bound without a binding: {unbound:?}")
@@ -1049,6 +1145,10 @@ const CASES: &[(&str, Case)] = &[
     (
         "content_helpers_term_texts",
         case_content_helpers_term_texts,
+    ),
+    (
+        "content_helpers_comment_texts",
+        case_content_helpers_comment_texts,
     ),
     // Last: it binds ports in the shared container.
     ("content_ports_unbound", case_content_ports_unbound),

@@ -11,6 +11,8 @@
 //!   [`validate_screen`] is the controllers' `screen` check.
 //! - [`errors`] gives the REST errors the content routes answer, and the rule for a write's helper failures
 //!   ([`errors::run_write`]).
+//! - [`comments`] holds the comment pieces the Dashboard and the comment routes share (the row, the views, the
+//!   glance, a moderation route's request).
 //! - [`operation`] builds an area's operations, on the shell's model: each area crate exports
 //!   `<area>_registrar( ports ) -> Registrar` and `<area>_operations( ports ) -> Vec<ContentOperation>`.
 //!
@@ -21,6 +23,7 @@
 
 mod answers;
 mod args;
+pub mod comments;
 pub mod errors;
 mod form;
 mod operations;

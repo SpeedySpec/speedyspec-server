@@ -9,12 +9,15 @@ use std::rc::Rc;
 
 use speedyspec_admin::RedirectHelpers;
 use speedyspec_admin::text::TextHelpers;
+use speedyspec_admin_contracts::AdminError;
 use speedyspec_admin_contracts::{
     AnswerBuilders, BulkActions, ClassicAdmin, ClassicEnvironment, DieCapture, PageRegistry,
     WriteScope,
 };
 use speedyspec_admin_shell::{ShellFailure, ShellHooks};
 use speedyspec_operation_contracts::{Identity, Value};
+use speedyspec_wp_comments_contracts::{CommentTemplates, CommentWrites, Comments};
+use speedyspec_wp_links_contracts::{BookmarkWrites, Bookmarks};
 use speedyspec_wp_list_tables_contracts::ListTables;
 use speedyspec_wp_media_contracts::{AttachmentWrites, Uploads};
 use speedyspec_wp_meta_contracts::Metadata;
@@ -105,6 +108,54 @@ pub trait ContentHelpers: TextHelpers {
     fn sanitize_key(&self, key: &str) -> String;
     /// `$_FILES[ $field ]` (`media/upload` alone keeps the multipart `$_FILES`), `None` when it is not set.
     fn uploaded_file(&self, field: &str) -> Option<UploadedFile>;
+    /// `_n( $single, $plural, $number )`.
+    fn translate_plural(&self, single: &str, plural: &str, n: u64) -> String;
+    /// `_nx( $single, $plural, $number, $context )`, as `translate_nooped_plural()` translates an `_nx_noop()`.
+    fn translate_plural_with_context(
+        &self,
+        single: &str,
+        plural: &str,
+        n: u64,
+        context: &str,
+    ) -> String;
+    /// `number_format_i18n( $number )`.
+    fn number_format_i18n(&self, n: u64) -> String;
+    /// `esc_url( $url )`.
+    fn esc_url(&self, url: &str) -> String;
+    /// `sanitize_title( $title )`.
+    fn sanitize_title(&self, title: &str) -> String;
+    /// `current_time( 'mysql', true )`.
+    fn current_time_mysql_gmt(&self) -> String;
+    /// `_draft_or_post_title( $post_id )`: the title, escaped, or "(no title)".
+    fn draft_or_post_title(&self, post_id: u64) -> String;
+    /// `get_the_permalink( $post_id )`, `""` where WordPress answers `false`.
+    fn permalink(&self, post_id: u64) -> String;
+    /// `wp_create_nonce( $action )`.
+    fn create_nonce(&self, action: &str) -> String;
+    /// `wp_is_internal_link( $url )`.
+    fn is_internal_link(&self, url: &str) -> bool;
+    /// `post_password_required( $post_id )`.
+    fn post_password_required(&self, post_id: u64) -> bool;
+    /// `_wp_admin_hook_has_other_callbacks( $hook )` (no core callbacks named): whether anything is hooked.
+    fn hook_has_other_callbacks(&self, hook: &str) -> bool;
+    /// `EMPTY_TRASH_DAYS`, 0 when the trash is off.
+    fn empty_trash_days(&self) -> u64;
+    /// `wp_admin_quicktags_settings( $id, $buttons )`: the settings of a Quicktags editor.
+    fn quicktags_settings(&self, id: &str, buttons: &str) -> Value;
+    /// `get_user_option( $name )`, `None` where WordPress answers `false`.
+    fn user_option(&self, name: &str) -> Option<String>;
+    /// `_wp_admin_comment_in_dashboard( $build )` generalised: `build` runs in the classic screen `screen_id`
+    /// (`wp_admin_enter_screen()`, so `current_screen` fires), what it prints is discarded, and the screen and the
+    /// request are restored after. A screen that cannot be entered (a `current_screen` callback failed) runs `build`
+    /// without it, as the reference.
+    fn enter_screen(
+        &self,
+        screen_id: &str,
+        build: &mut dyn FnMut() -> Result<Value, AdminError>,
+    ) -> Result<Value, AdminError>;
+    /// `_wp_admin_dashboard_comment_actions_html( $comment )`: the row actions of the Recent Comments row, HTML, as
+    /// `_wp_dashboard_recent_comments_row()` prints them after `comment_row_actions`; `None` when it failed.
+    fn dashboard_comment_actions_html(&self, comment_id: u64) -> Option<String>;
     /// The first failure a helper met since the last call (its own answer was then empty or false): the route
     /// answers it instead of what it computed.
     fn take_failure(&self) -> Option<ShellFailure>;
@@ -166,6 +217,16 @@ pub struct ContentPorts {
     pub attachments: Option<Rc<dyn AttachmentWrites>>,
     /// `media_handle_upload()` and the attachment readers (media).
     pub uploads: Option<Rc<dyn Uploads>>,
+    /// `get_comment()`, `wp_get_comment_status()`, `wp_count_comments()` and the comment queries (comments).
+    pub comments: Option<Rc<dyn Comments>>,
+    /// `wp_set_comment_status()`, the trash and spam writes, `wp_update_comment()` and `wp_new_comment()` (comments).
+    pub comment_writes: Option<Rc<dyn CommentWrites>>,
+    /// The comment template functions the Dashboard row reads (comments).
+    pub comment_templates: Option<Rc<dyn CommentTemplates>>,
+    /// `get_bookmark()` and the link reads (links).
+    pub bookmarks: Option<Rc<dyn Bookmarks>>,
+    /// `wp_insert_link()` and `wp_delete_link()` (links).
+    pub bookmark_writes: Option<Rc<dyn BookmarkWrites>>,
     // Each area adds its own ports here in its crate task (terms, comments, links, dashboard).
 }
 
