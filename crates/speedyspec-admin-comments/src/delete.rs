@@ -27,6 +27,8 @@ pub fn delete_comment(
     w: &dyn CommentWrites,
     id: u64,
 ) -> Result<bool, AdminError> {
+    // Any `Err`, `Refused` included, is a port's failure: unlike `wp_set_comment_status()`, which
+    // `run_comment_handler()` lets refuse, `wp_delete_comment()` has no `WP_Error` to give.
     let deleted = w.delete(id, false).or_else(|_| port_failed(p))?;
     if !deleted {
         return Err(error(

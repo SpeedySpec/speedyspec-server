@@ -121,12 +121,14 @@ pub enum CommentWriteCall {
 }
 
 /// The comment writes: each recorded and written to the journal (`comment_writes:{call}`). Each succeeds (the insert
-/// answering `new_id`) and changes the comment in `comments`, when set, as WordPress would: `approve` gives `"1"`,
-/// `hold` `"0"`; trash and spam (`wp_trash_comment()`, `wp_spam_comment()`, and `wp_set_comment_status()`'s `trash`
-/// and `spam`) give their own and keep the status they replace as `_wp_trash_meta_status` ([`Self::trash_meta`]);
-/// untrash and unspam restore that status and drop it, `"0"` when none was kept; delete without `force` trashes a
-/// comment not in the Trash or spam and removes the rest. While `refuse` is set every write, recorded first, answers
-/// its error; while `falsy` is set the status writes and delete answer `false` and change nothing.
+/// answering `new_id`) and changes the comment in `comments`, when set, as WordPress would: `wp_set_comment_status()`
+/// stores `"1"` (approve), `"0"` (hold), `"spam"` or `"trash"` and nothing else; `wp_trash_comment()` and
+/// `wp_spam_comment()` store their own and keep the status they replace as `_wp_trash_meta_status`
+/// ([`Self::trash_meta`]); untrash and unspam restore that status and drop it, `"0"` when none was kept; delete
+/// without `force` trashes a comment not in the Trash or spam (as `wp_trash_comment()`) and removes the rest. A status
+/// write to the status the comment already has updates no row, so it answers `false` and changes nothing, the meta
+/// included (`wp_set_comment_status()`'s `$wpdb->update` of no row). While `refuse` is set every write, recorded
+/// first, answers its error; while `falsy` is set the status writes and delete answer `false` and change nothing.
 #[derive(Default)]
 pub struct FakeCommentWrites {
     pub calls: RefCell<Vec<CommentWriteCall>>,
@@ -159,22 +161,24 @@ impl FakeCommentWrites {
         }
     }
 
-    /// A status write of comment `id`: recorded, then refused, falsy, or `approved` stored.
+    /// `wp_set_comment_status()` of comment `id` to `approved`: recorded, then refused, falsy, or stored.
     fn status_write(
         &self,
         call: CommentWriteCall,
         id: u64,
         approved: &str,
     ) -> Result<bool, CommentWriteError> {
-        self.status_write_with(call, id, |_| approved.to_owned())
+        self.status_write_with(call, id, |_| approved.to_owned(), |_| {})
     }
 
-    /// A status write of comment `id` whose new status `next` gives from the current one.
+    /// A status write of comment `id` to the status `next` gives from the current one. The same status updates no
+    /// row: `false`, nothing changed. Else it is stored and `changed` runs with the status it replaced.
     fn status_write_with(
         &self,
         call: CommentWriteCall,
         id: u64,
         next: impl FnOnce(&str) -> String,
+        changed: impl FnOnce(&str),
     ) -> Result<bool, CommentWriteError> {
         self.write(call)?;
         if self.falsy.get() {
@@ -183,35 +187,52 @@ impl FakeCommentWrites {
         if let Some(comments) = &self.comments
             && let Some(comment) = comments.comments.borrow_mut().get_mut(&id)
         {
-            comment.approved = next(&comment.approved);
+            let to = next(&comment.approved);
+            if to == comment.approved {
+                return Ok(false);
+            }
+            let before = std::mem::replace(&mut comment.approved, to);
+            changed(&before);
         }
         Ok(true)
     }
 
-    /// `wp_trash_comment()` / `wp_spam_comment()`: `to` stored, the status it replaces kept as
-    /// `_wp_trash_meta_status`.
+    /// `wp_trash_comment()` / `wp_spam_comment()`: `to` stored and the status it replaces kept as
+    /// `_wp_trash_meta_status`, only when the status write changed it.
     fn set_aside(
         &self,
         call: CommentWriteCall,
         id: u64,
         to: &str,
     ) -> Result<bool, CommentWriteError> {
-        self.status_write_with(call, id, |current| {
-            self.trash_meta.borrow_mut().insert(id, current.to_owned());
-            to.to_owned()
-        })
+        self.status_write_with(
+            call,
+            id,
+            |_| to.to_owned(),
+            |before| {
+                self.trash_meta.borrow_mut().insert(id, before.to_owned());
+            },
+        )
     }
 
-    /// `wp_untrash_comment()` / `wp_unspam_comment()`: `_wp_trash_meta_status` restored (`"0"` when empty) and
-    /// dropped.
+    /// `wp_untrash_comment()` / `wp_unspam_comment()`: `_wp_trash_meta_status` restored (`"0"` when empty), and
+    /// dropped only when the status write changed the comment.
     fn restore(&self, call: CommentWriteCall, id: u64) -> Result<bool, CommentWriteError> {
-        self.status_write_with(call, id, |_| {
-            self.trash_meta
-                .borrow_mut()
-                .remove(&id)
-                .filter(|status| !status.is_empty())
-                .unwrap_or_else(|| "0".to_owned())
-        })
+        let kept = self
+            .trash_meta
+            .borrow()
+            .get(&id)
+            .filter(|status| !status.is_empty())
+            .cloned()
+            .unwrap_or_else(|| "0".to_owned());
+        self.status_write_with(
+            call,
+            id,
+            |_| kept,
+            |_| {
+                self.trash_meta.borrow_mut().remove(&id);
+            },
+        )
     }
 }
 
@@ -221,8 +242,9 @@ impl CommentWrites for FakeCommentWrites {
         match status {
             SetStatus::Approve => self.status_write(call, id, "1"),
             SetStatus::Hold => self.status_write(call, id, "0"),
-            SetStatus::Spam => self.set_aside(call, id, "spam"),
-            SetStatus::Trash => self.set_aside(call, id, "trash"),
+            // `wp_set_comment_status()` writes no meta; `wp_spam_comment()` and `wp_trash_comment()` do.
+            SetStatus::Spam => self.status_write(call, id, "spam"),
+            SetStatus::Trash => self.status_write(call, id, "trash"),
         }
     }
     fn trash(&self, id: u64) -> Result<bool, CommentWriteError> {
@@ -250,12 +272,15 @@ impl CommentWrites for FakeCommentWrites {
             // `wp_delete_comment()` hands a comment not yet in the Trash or spam to `wp_trash_comment()`.
             return self.set_aside(CommentWriteCall::Delete(id, force), id, "trash");
         }
-        let deleted = self.status_write(CommentWriteCall::Delete(id, force), id, "")?;
-        if deleted && let Some(comments) = &self.comments {
+        self.write(CommentWriteCall::Delete(id, force))?;
+        if self.falsy.get() {
+            return Ok(false);
+        }
+        if let Some(comments) = &self.comments {
             comments.comments.borrow_mut().remove(&id);
             self.trash_meta.borrow_mut().remove(&id);
         }
-        Ok(deleted)
+        Ok(true)
     }
     fn update(&self, data: PhpValue) -> Result<u8, CommentWriteError> {
         self.write(CommentWriteCall::Update(data))?;
@@ -360,6 +385,47 @@ mod tests {
         // Nothing kept: `"0"`.
         let w = writes("trash");
         assert_eq!(w.untrash(7), Ok(true));
+        assert_eq!(approved(&w).as_deref(), Some("0"));
+    }
+
+    #[test]
+    fn set_status_to_trash_or_spam_keeps_no_meta() {
+        for status in [SetStatus::Trash, SetStatus::Spam] {
+            let w = writes("1");
+            assert_eq!(w.set_status(7, status, false), Ok(true));
+            assert!(w.trash_meta.borrow().is_empty(), "{status:?}");
+            // So untrash or unspam has nothing to restore: `"0"`.
+            assert_eq!(w.untrash(7), Ok(true));
+            assert_eq!(approved(&w).as_deref(), Some("0"));
+        }
+    }
+
+    #[test]
+    fn a_write_to_the_same_status_is_falsy_and_keeps_the_meta() {
+        // Trash on a trashed comment: no row updated, the kept status stays.
+        let w = writes("1");
+        assert_eq!(w.trash(7), Ok(true));
+        assert_eq!(w.trash(7), Ok(false));
+        assert_eq!(w.trash_meta.borrow().get(&7).map(String::as_str), Some("1"));
+        assert_eq!(w.set_status(7, SetStatus::Trash, false), Ok(false));
+        assert_eq!(w.untrash(7), Ok(true));
+        assert_eq!(approved(&w).as_deref(), Some("1"));
+        // Spam on spam.
+        let w = writes("spam");
+        assert_eq!(w.spam(7), Ok(false));
+        assert!(w.trash_meta.borrow().is_empty());
+        // Approve on approved, hold on pending.
+        assert_eq!(
+            writes("1").set_status(7, SetStatus::Approve, false),
+            Ok(false)
+        );
+        assert_eq!(writes("0").set_status(7, SetStatus::Hold, false), Ok(false));
+        // Untrash restoring the status the comment has (`"0"` kept, or none): falsy, the meta kept.
+        let w = writes("0");
+        w.trash_meta.borrow_mut().insert(7, "0".to_owned());
+        assert_eq!(w.untrash(7), Ok(false));
+        assert_eq!(w.unspam(7), Ok(false));
+        assert_eq!(w.trash_meta.borrow().get(&7).map(String::as_str), Some("0"));
         assert_eq!(approved(&w).as_deref(), Some("0"));
     }
 

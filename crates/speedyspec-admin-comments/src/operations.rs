@@ -6,14 +6,14 @@
 use std::rc::Rc;
 
 use speedyspec_admin_content::errors::{internal, unavailable};
-use speedyspec_admin_content::{ContentOperation, ContentPortsFactory, operation, route_name};
+use speedyspec_admin_content::{
+    ContentOperation, ContentPorts, ContentPortsFactory, operation, route_name,
+};
 use speedyspec_admin_contracts::{
     AdminCall, AdminError, AdminReply, AdminRoute, PlainRouteHandler, Registrar, RouteHandler,
 };
 use speedyspec_operation_contracts::Kind;
 use speedyspec_rest_contracts::RestMethod;
-
-use speedyspec_admin_content::ContentPorts;
 
 use crate::args::{CommentRoute, parse};
 use crate::item::ItemRoute;
