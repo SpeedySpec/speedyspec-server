@@ -1,6 +1,8 @@
 //! PHP's casts and string functions the shared pieces stand on, over the request's values.
 
 use speedyspec_operation_contracts::Value;
+use speedyspec_php_serialize::semantics::is_empty;
+use speedyspec_wp_posts_contracts::PostReturn;
 
 /// `is_scalar( $value )` then `(string) $value`, `true` as `"1"` and `false` as `""`; `None` for `null`, arrays and
 /// anything else that is not a PHP scalar.
@@ -161,6 +163,24 @@ pub fn addslashes(s: &str) -> String {
         }
     }
     out
+}
+
+/// PHP's `(string)` of a request value: a scalar as PHP writes it, `null` empty, an array `Array`.
+pub fn php_string(value: &Value) -> String {
+    match value {
+        Value::Null => String::new(),
+        Value::List(_) | Value::Map(_) => "Array".to_owned(),
+        other => speedyspec_admin_shell::area::php_strval(other).unwrap_or_default(),
+    }
+}
+
+/// Whether `wp_trash_post()`, `wp_untrash_post()` or `wp_delete_post()` returned something truthy (the reference's
+/// `! wp_trash_post( $post_id )` is the failure).
+pub fn returned(answer: &PostReturn) -> bool {
+    match answer {
+        PostReturn::Post(_) => true,
+        PostReturn::Value(value) => !is_empty(value),
+    }
 }
 
 #[cfg(test)]

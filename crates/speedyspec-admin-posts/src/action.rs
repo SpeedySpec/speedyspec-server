@@ -14,9 +14,10 @@
 
 use speedyspec_admin::redirect_target;
 use speedyspec_admin::text::sprintf;
-use speedyspec_admin_content::errors::{require, run_without_posted_body, text_error};
+use speedyspec_admin_content::errors::{port_failed, require, run_without_posted_body, text_error};
 use speedyspec_admin_content::{
     ArgSpec, ArgType, ContentHelpers, ContentPorts, ContentPortsFactory, TextRedirects, parse_args,
+    returned,
 };
 use speedyspec_admin_contracts::{AdminCall, AdminError, AdminReply, PlainRouteHandler};
 use speedyspec_admin_shell::errors::error;
@@ -24,7 +25,6 @@ use speedyspec_operation_contracts::Value;
 use speedyspec_wp_posts_contracts::{Filter, Post, PostArg, PostRef};
 use speedyspec_wp_users_contracts::UserField;
 
-use crate::bulk::{port_failed, returned};
 use crate::permissions::{PostAction, check_action};
 
 /// The route's handler.

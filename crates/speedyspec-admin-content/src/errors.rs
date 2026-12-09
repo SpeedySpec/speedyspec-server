@@ -74,6 +74,12 @@ pub fn checked<T>(ports: &ContentPorts, result: Result<T, AdminError>) -> Result
     }
 }
 
+/// A port's failure, as the Global Constraints answer it: a die or throw a helper recorded, else 500
+/// `ss_admin_error`.
+pub fn port_failed<T>(ports: &ContentPorts) -> Result<T, AdminError> {
+    checked(ports, Err(internal(ports)))
+}
+
 /// `_wp_admin_rest_write( $write, $prefix )` (the terms and links writes): a helper failure met before the write
 /// stops the route here (PHP would never have entered the write); one met inside belongs to the scope, which answers
 /// it (`{prefix}_write_died`, `{prefix}_write_failed`), so the helpers' own copy of it is discarded.

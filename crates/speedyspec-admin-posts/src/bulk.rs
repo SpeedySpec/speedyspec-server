@@ -15,12 +15,12 @@
 
 use speedyspec_admin::redirect_target;
 use speedyspec_admin_content::errors::{
-    checked, failed, internal, require, run_without_posted_body, text_error,
+    checked, failed, internal, port_failed, require, run_without_posted_body, text_error,
 };
 use speedyspec_admin_content::{
     ArgSpec, ArgType, ContentPorts, ContentPortsFactory, FormValue, FormValues,
     POSTS_TRANSIENT_ARGS, ScalarQuery, TextRedirects, absint_ids, form_values, parse_args,
-    posts_sendback,
+    php_string, posts_sendback, returned,
 };
 use speedyspec_admin_contracts::{
     AdminCall, AdminError, AdminReply, BulkHandlers, BulkRun, PlainRouteHandler,
@@ -30,7 +30,7 @@ use speedyspec_admin_shell::errors::error;
 use speedyspec_operation_contracts::Value;
 use speedyspec_php_serialize::semantics::is_empty;
 use speedyspec_php_serialize::{PhpKey, PhpValue};
-use speedyspec_wp_posts_contracts::{EditRefused, Filter, PostArg, PostId, PostRef, PostReturn};
+use speedyspec_wp_posts_contracts::{EditRefused, Filter, PostArg, PostId, PostRef};
 
 use crate::permissions::check_list;
 
@@ -489,29 +489,6 @@ pub(crate) fn bulk_posts(
     let _ = post_type;
 
     Ok(h.remove_query_arg(&BULK_REMOVED_ARGS, &sendback))
-}
-
-/// A port's failure, as the Global Constraints answer it.
-pub(crate) fn port_failed<T>(p: &ContentPorts) -> Result<T, AdminError> {
-    checked(p, Err(internal(p)))
-}
-
-/// Whether `wp_trash_post()`, `wp_untrash_post()` or `wp_delete_post()` returned something truthy (the reference's
-/// `! wp_trash_post( $post_id )` is the failure).
-pub(crate) fn returned(answer: &PostReturn) -> bool {
-    match answer {
-        PostReturn::Post(_) => true,
-        PostReturn::Value(value) => !is_empty(value),
-    }
-}
-
-/// PHP's `(string)` of a request value: a scalar as PHP writes it, `null` empty, an array `Array`.
-fn php_string(value: &Value) -> String {
-    match value {
-        Value::Null => String::new(),
-        Value::List(_) | Value::Map(_) => "Array".to_owned(),
-        other => speedyspec_admin_shell::area::php_strval(other).unwrap_or_default(),
-    }
 }
 
 /// `$list[ $key ]`, when the list has it (`null` counts as absent, as `??` reads it).
