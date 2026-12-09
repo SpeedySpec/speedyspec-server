@@ -691,7 +691,7 @@
       "methods": [
         "POST"
       ],
-      "state": "ported",
+      "state": "pending",
       "route": "ss-admin-api/v1/users/(?P<id>[\\d]+)"
     },
     {
