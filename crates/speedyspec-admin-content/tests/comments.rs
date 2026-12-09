@@ -219,6 +219,37 @@ fn dashboard_row_hooked_parts_and_avatars() {
 }
 
 #[test]
+fn dashboard_row_brackets_the_global_comment() {
+    let world = comment_world();
+    world.identity.allow(&["edit_comment"]);
+    world.helpers.hook(&["comment_row_actions"]);
+    world.helpers.global_comment.set(Some(99));
+    let c = comment(7, 3, "1");
+    world.comments.insert(c.clone());
+    world.helpers.journal.borrow_mut().clear();
+    dashboard_comment_row(&world.ports(), Some(1), &c).unwrap();
+    // Every filter the row fires sees the row's comment as `$GLOBALS['comment']`.
+    let seen = world.helpers.seen_comment.borrow();
+    assert!(
+        seen.iter()
+            .any(|(hook, _)| hook == "comment_author_link_rel"),
+        "{seen:?}"
+    );
+    assert!(seen.iter().all(|(_, id)| *id == Some(7)), "{seen:?}");
+    // The previous one is back after, though the hooked actionsHtml path left the row's there.
+    assert_eq!(world.helpers.global_comment.get(), Some(99));
+    let journal = world.helpers.journal.borrow();
+    assert_eq!(
+        journal.first().map(String::as_str),
+        Some("global_comment:7")
+    );
+    assert_eq!(
+        journal.last().map(String::as_str),
+        Some("restore_global_comment:Some(99)")
+    );
+}
+
+#[test]
 fn dashboard_row_no_actions_without_edit_comment() {
     let world = comment_world();
     world.helpers.hook(&["comment_row_actions"]);

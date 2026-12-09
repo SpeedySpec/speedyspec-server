@@ -12,6 +12,7 @@
 //! Patterns: Transaction Script (one function per reference function, named after it); Value Object (the row, as
 //! the reference's array).
 
+use speedyspec_admin::text::sprintf;
 use speedyspec_admin_contracts::AdminError;
 use speedyspec_operation_contracts::Value;
 use speedyspec_wp_comments_contracts::{Comment, CommentError, CommentTemplates, Comments};
@@ -144,6 +145,21 @@ fn avatar_email(ports: &ContentPorts, comment: &Comment) -> Result<Option<String
 /// `avatar` is `null` when avatars are on but the `avatars` area is unbound; [`row_avatars_unavailable`] tells the
 /// caller to name it in `unavailable`.
 pub fn dashboard_comment_row(
+    ports: &ContentPorts,
+    user: Option<u64>,
+    comment: &Comment,
+) -> Result<Value, AdminError> {
+    require(&ports.comments, "comments")?;
+    require(&ports.comment_templates, "comments")?;
+    // The reference makes the row's comment `$GLOBALS['comment']` first and puts the previous one back last, so every
+    // filter the row fires sees it, and nothing the row ran (`_wp_dashboard_recent_comments_row()` sets it) leaks.
+    ports
+        .helpers
+        .with_global_comment(comment.id, &mut || comment_row(ports, user, comment))
+}
+
+/// [`dashboard_comment_row`]'s body, run with the row's comment as `$GLOBALS['comment']`.
+fn comment_row(
     ports: &ContentPorts,
     user: Option<u64>,
     comment: &Comment,
@@ -535,11 +551,7 @@ fn dashboard_comment_views(ports: &ContentPorts, _user: Option<u64>) -> Result<V
             ("key", Value::from(status)),
             (
                 "label",
-                Value::from(h.entity_decode(&h.strip_all_tags(&format.replacen(
-                    "%s",
-                    &count_text,
-                    1,
-                )))),
+                Value::from(h.entity_decode(&h.strip_all_tags(&sprintf(&format, &[&count_text])))),
             ),
             ("format", Value::from(format)),
             ("countText", Value::from(count_text)),
@@ -562,16 +574,14 @@ pub fn glance_comments(ports: &ContentPorts, _user: Option<u64>) -> Result<Value
     if counts.approved == 0 && counts.moderated == 0 {
         return Ok(Value::Null);
     }
-    let approved = h
-        .translate_plural("%s Comment", "%s Comments", counts.approved)
-        .replacen("%s", &h.number_format_i18n(counts.approved), 1);
-    let moderated = h
-        .translate_plural(
-            "%s Comment in moderation",
-            "%s Comments in moderation",
-            counts.moderated,
-        )
-        .replacen("%s", &h.number_format_i18n(counts.moderated), 1);
+    let approved = h.translate_plural("%s Comment", "%s Comments", counts.approved);
+    let approved = sprintf(&approved, &[&h.number_format_i18n(counts.approved)]);
+    let moderated = h.translate_plural(
+        "%s Comment in moderation",
+        "%s Comments in moderation",
+        counts.moderated,
+    );
+    let moderated = sprintf(&moderated, &[&h.number_format_i18n(counts.moderated)]);
     checked(
         ports,
         Ok(Value::map([

@@ -112,6 +112,10 @@ pub struct FakeHelpers {
     pub trash_days: Cell<Option<u64>>,
     /// `get_user_option( $name )` by name.
     pub user_options: RefCell<BTreeMap<String, String>>,
+    /// `$GLOBALS['comment']`'s comment id.
+    pub global_comment: Cell<Option<u64>>,
+    /// The `$GLOBALS['comment']` each `apply_filters_with` call saw, by hook.
+    pub seen_comment: RefCell<Vec<(String, Option<u64>)>>,
 }
 
 impl FakeHelpers {
@@ -205,6 +209,9 @@ fn join(base: &str, pairs: &[(String, String)]) -> String {
 impl ContentHelpers for FakeHelpers {
     fn apply_filters_with(&self, hook: &str, args: &[HookArg]) -> Result<Value, ShellFailure> {
         self.journal.borrow_mut().push(hook.to_owned());
+        self.seen_comment
+            .borrow_mut()
+            .push((hook.to_owned(), self.global_comment.get()));
         self.applied
             .borrow_mut()
             .push((hook.to_owned(), args.to_vec()));
@@ -377,7 +384,25 @@ impl ContentHelpers for FakeHelpers {
             .push(format!("exit_screen:{screen_id}"));
         built
     }
+    fn with_global_comment(
+        &self,
+        comment_id: u64,
+        build: &mut dyn FnMut() -> Result<Value, AdminError>,
+    ) -> Result<Value, AdminError> {
+        let previous = self.global_comment.replace(Some(comment_id));
+        self.journal
+            .borrow_mut()
+            .push(format!("global_comment:{comment_id}"));
+        let built = build();
+        self.global_comment.set(previous);
+        self.journal
+            .borrow_mut()
+            .push(format!("restore_global_comment:{previous:?}"));
+        built
+    }
+    /// As `_wp_dashboard_recent_comments_row()`, it leaves the comment as `$GLOBALS['comment']`.
     fn dashboard_comment_actions_html(&self, comment_id: u64) -> Option<String> {
+        self.global_comment.set(Some(comment_id));
         Some(format!("<span class=\"approve\">{comment_id}</span>"))
     }
     fn take_failure(&self) -> Option<ShellFailure> {

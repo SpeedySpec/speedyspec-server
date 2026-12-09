@@ -931,6 +931,33 @@ fn case_content_helpers_term_texts(php: &Php, _env: &Env) -> Result<(), String> 
     restored(php, &before)
 }
 
+/// `with_global_comment` makes the row's comment `$GLOBALS['comment']` while the build runs, and puts the previous one
+/// back after, even when the build left another there (as `_wp_dashboard_recent_comments_row()` does).
+fn case_content_helpers_global_comment(php: &Php, _env: &Env) -> Result<(), String> {
+    let before = reset(php)?;
+    let helpers = PhpContentHelpers::new(PhpShellHelpers::new(AdminHosting::default()));
+    run(
+        php,
+        "$GLOBALS['comment'] = (object) ['comment_ID' => '99'];",
+    )?;
+    let mut seen = None;
+    let built = helpers.with_global_comment(7, &mut || {
+        seen = Some(run(php, "return $GLOBALS['comment']->comment_ID;"));
+        run(php, "$GLOBALS['comment'] = (object) ['comment_ID' => '8'];")
+            .map_err(|_| AdminError::Unavailable { area: "x".into() })?;
+        Ok(Neutral::from("built"))
+    });
+    check(built == Ok(Neutral::from("built")), || format!("{built:?}"))?;
+    check(seen == Some(Ok(Value::Str("7".into()))), || {
+        format!("{seen:?}")
+    })?;
+    let after = run(php, "return $GLOBALS['comment']->comment_ID;")?;
+    check(after == Value::Str("99".into()), || format!("{after:?}"))?;
+    check(helpers.take_failure().is_none(), || "a failure".into())?;
+    run(php, "unset( $GLOBALS['comment'] );")?;
+    restored(php, &before)
+}
+
 fn case_content_helpers_comment_texts(php: &Php, _env: &Env) -> Result<(), String> {
     let before = reset(php)?;
     let helpers = PhpContentHelpers::new(PhpShellHelpers::new(AdminHosting::default()));
@@ -1149,6 +1176,10 @@ const CASES: &[(&str, Case)] = &[
     (
         "content_helpers_comment_texts",
         case_content_helpers_comment_texts,
+    ),
+    (
+        "content_helpers_global_comment",
+        case_content_helpers_global_comment,
     ),
     // Last: it binds ports in the shared container.
     ("content_ports_unbound", case_content_ports_unbound),

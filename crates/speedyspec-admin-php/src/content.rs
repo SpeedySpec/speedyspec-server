@@ -76,6 +76,21 @@ if ( preg_match( '#<p class=\"row-actions\">(.*?)</p>\\s*</div>\\s*</li>\\s*$#s'
 }
 return '';";
 
+/// `wp_admin_dashboard_comment_row()`'s first lines: the previous `$GLOBALS['comment']` is answered, and the comment
+/// the input names (a clone) takes its place.
+const SET_GLOBAL_COMMENT: &str =
+    "$in = $GLOBALS['_ss_admin_form_hook']; unset( $GLOBALS['_ss_admin_form_hook'] );
+$previous = $GLOBALS['comment'] ?? null;
+$comment  = get_comment( $in );
+if ( $comment ) {
+	$GLOBALS['comment'] = clone $comment;
+}
+return $previous;";
+
+/// `wp_admin_dashboard_comment_row()`'s last line: `$GLOBALS['comment'] = $previous`, the input.
+const RESTORE_GLOBAL_COMMENT: &str = "$GLOBALS['comment'] = $GLOBALS['_ss_admin_form_hook']; unset( $GLOBALS['_ss_admin_form_hook'] );
+return null;";
+
 /// `wp_admin_quicktags_settings( $editor_id, $buttons )`: the `qtInit` entry `_WP_Editors::editor_settings()`
 /// makes for a plain-text editor, after `wp_editor_settings` and `quicktags_settings`; `[]` when Quicktags is off.
 const QUICKTAGS_SETTINGS: &str =
@@ -486,6 +501,24 @@ impl ContentHelpers for PhpContentHelpers {
             unwind_to(level);
         }
         drop(scope);
+        built
+    }
+
+    fn with_global_comment(
+        &self,
+        comment_id: u64,
+        build: &mut dyn FnMut() -> Result<Value, AdminError>,
+    ) -> Result<Value, AdminError> {
+        // A set that failed (kept for the answer) changed nothing, so there is nothing to put back.
+        let previous = self.code(
+            "global-comment-set",
+            Php::Int(id_arg(comment_id)),
+            SET_GLOBAL_COMMENT,
+        );
+        let built = build();
+        if let Some(previous) = previous {
+            self.code("global-comment-restore", previous, RESTORE_GLOBAL_COMMENT);
+        }
         built
     }
 

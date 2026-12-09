@@ -153,6 +153,14 @@ pub trait ContentHelpers: TextHelpers {
         screen_id: &str,
         build: &mut dyn FnMut() -> Result<Value, AdminError>,
     ) -> Result<Value, AdminError>;
+    /// `wp_admin_dashboard_comment_row()`'s bracket: `build` runs with the comment `comment_id` (a clone) as
+    /// `$GLOBALS['comment']`, and the value it had before is put back after, whatever `build` returns and whatever it
+    /// left there.
+    fn with_global_comment(
+        &self,
+        comment_id: u64,
+        build: &mut dyn FnMut() -> Result<Value, AdminError>,
+    ) -> Result<Value, AdminError>;
     /// `_wp_admin_dashboard_comment_actions_html( $comment )`: the row actions of the Recent Comments row, HTML, as
     /// `_wp_dashboard_recent_comments_row()` prints them after `comment_row_actions`; `None` when it failed.
     fn dashboard_comment_actions_html(&self, comment_id: u64) -> Option<String>;
