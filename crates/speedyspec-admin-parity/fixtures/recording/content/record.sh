@@ -1,14 +1,14 @@
 #!/bin/sh
-# Records the Content scenarios (posts and media) against stock WordPress at a pin, from scratch.
+# Records the Content scenarios (posts, media and terms) against stock WordPress at a pin, from scratch.
 #
 # Usage: record.sh <wordpress-develop checkout, built> <pin> <new site dir>
 #
 # - Exports the pin into the site dir and overlays the checkout's built files (its git-ignored files under src/). The
-#   checkout may sit at another commit: the posts and media controllers read no built file.
+#   checkout may sit at another commit: the posts, media and terms controllers read no built file.
 # - Starts compose project `ss-p7-content`: the site on 127.0.0.1:8975, MySQL on 127.0.0.1:8976.
 # - Seeds the database (seed.sh) and dumps it to <site dir>/seed.sql.
-# - Restores the seed and records scenarios/content/posts, in file-name order; restores it again and records
-#   scenarios/content/media.
+# - For each of scenarios/content/posts, media and terms (or the folders `DIRS` names, e.g. `DIRS=terms`), restores
+#   the seed and records the folder's scenarios, in file-name order.
 # - Takes the project down with its volumes (KEEP=1 leaves it up). The site dir stays.
 #
 # PARITY names the parity binary (default: `cargo run -p speedyspec-admin-parity`).
@@ -67,7 +67,7 @@ compose exec -T mysql sh -c 'mysqldump -uroot -ppassword --skip-dump-date --data
 
 # Each writing scenario has posts of its own in the seed (see seed.sh), so file-name order only matters for the
 # auto-increment ids of the rows written, which the scenarios mask.
-for dir in posts media; do
+for dir in ${DIRS:-posts media terms}; do
 	reset
 	(cd "$CRATE" && export PARITY_TRACE_DIR="$SITE/parity-trace" && parity record http://localhost:8975 "$CRATE/scenarios/content/$dir")
 done

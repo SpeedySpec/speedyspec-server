@@ -1,0 +1,65 @@
+{
+  "name": "inline-duplicate-slug",
+  "enabled": false,
+  "note": "terms (taxonomy lane: Terms, TermWrites unbound)",
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/terms/(?P<id>[\\d]+)/inline",
+  "method": "POST",
+  "path_params": {
+    "id": "4"
+  },
+  "body": {
+    "name": "Inline Dup",
+    "slug": "inline-taken",
+    "taxonomy": "category"
+  },
+  "user": "administrator",
+  "watch": {
+    "hooks": [
+      "wp_admin_term_answer_builders",
+      "current_screen",
+      "edited_term"
+    ],
+    "rows": [
+      {
+        "table": "terms",
+        "key": "term_id"
+      },
+      {
+        "table": "term_taxonomy",
+        "key": "term_taxonomy_id"
+      },
+      {
+        "table": "termmeta",
+        "key": "meta_id"
+      },
+      {
+        "table": "term_relationships",
+        "key": "object_id",
+        "where": "term_taxonomy_id BETWEEN 2 AND 20"
+      }
+    ]
+  },
+  "mask": [
+    {
+      "pattern": "(https?(://|%3A%2F%2F))?localhost((:|%3A)[0-9]+)?",
+      "replace": "{site}"
+    }
+  ],
+  "expect": {
+    "status": 400,
+    "body": {
+      "code": "duplicate_term_slug",
+      "data": {
+        "status": 400
+      },
+      "message": "The slug “inline-taken” is already in use by another term."
+    },
+    "headers": [],
+    "hooks": [
+      "wp_admin_term_answer_builders"
+    ],
+    "db_changes": []
+  }
+}

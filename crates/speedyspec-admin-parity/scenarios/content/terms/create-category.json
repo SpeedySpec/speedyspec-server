@@ -1,0 +1,336 @@
+{
+  "name": "create-category",
+  "enabled": false,
+  "note": "terms (taxonomy lane: Terms, TermWrites unbound); then list-tables: the edit-tags answer's row, parentOptions and pagination come from WP_Terms_List_Table",
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/terms",
+  "method": "POST",
+  "body": {
+    "description": "",
+    "list": {
+      "taxonomy": "category"
+    },
+    "name": "Created Category",
+    "parent": -1,
+    "slug": "",
+    "taxonomy": "category"
+  },
+  "user": "administrator",
+  "watch": {
+    "hooks": [
+      "wp_admin_term_answer_builders",
+      "term_updated_messages",
+      "current_screen",
+      "created_term",
+      "edited_term"
+    ],
+    "rows": [
+      {
+        "table": "terms",
+        "key": "term_id"
+      },
+      {
+        "table": "term_taxonomy",
+        "key": "term_taxonomy_id"
+      },
+      {
+        "table": "termmeta",
+        "key": "meta_id"
+      },
+      {
+        "table": "term_relationships",
+        "key": "object_id",
+        "where": "term_taxonomy_id BETWEEN 2 AND 20"
+      }
+    ]
+  },
+  "mask": [
+    {
+      "pattern": "(https?(://|%3A%2F%2F))?localhost((:|%3A)[0-9]+)?",
+      "replace": "{site}"
+    }
+  ],
+  "expect": {
+    "status": 200,
+    "body": {
+      "id": 22,
+      "noItems": "No categories found.",
+      "notice": {
+        "markup": "Category added."
+      },
+      "pagination": {
+        "links": {
+          "first": null,
+          "last": null,
+          "next": null,
+          "prev": null
+        },
+        "page": 1,
+        "pages": 1,
+        "pagesText": "1",
+        "perPage": 20,
+        "total": 14,
+        "totalText": "14 items"
+      },
+      "parentOptions": {
+        "html": null,
+        "options": [
+          {
+            "label": "None",
+            "level": null,
+            "value": "-1"
+          },
+          {
+            "label": "Created Category",
+            "level": 0,
+            "value": "22"
+          },
+          {
+            "label": "Created For Acme",
+            "level": 0,
+            "value": "21"
+          },
+          {
+            "label": "Delete List",
+            "level": 0,
+            "value": "10"
+          },
+          {
+            "label": "Delete Screen",
+            "level": 0,
+            "value": "11"
+          },
+          {
+            "label": "Duplicate Name",
+            "level": 0,
+            "value": "15"
+          },
+          {
+            "label": "Inline Backslash",
+            "level": 0,
+            "value": "5"
+          },
+          {
+            "label": "Inline Dup",
+            "level": 0,
+            "value": "4"
+          },
+          {
+            "label": "Inline Quick",
+            "level": 0,
+            "value": "2"
+          },
+          {
+            "label": "Inline Taken",
+            "level": 0,
+            "value": "3"
+          },
+          {
+            "label": "Uncategorized",
+            "level": 0,
+            "value": "1"
+          },
+          {
+            "label": "Update Dup",
+            "level": 0,
+            "value": "7"
+          },
+          {
+            "label": "Update Location",
+            "level": 0,
+            "value": "9"
+          },
+          {
+            "label": "Update Referer",
+            "level": 0,
+            "value": "8"
+          },
+          {
+            "label": "Update Save",
+            "level": 0,
+            "value": "6"
+          }
+        ],
+        "selected": null
+      },
+      "parentRow": {
+        "actions": [
+          {
+            "action": "edit",
+            "ariaLabel": "Edit “Created Category”",
+            "classes": [
+              "edit"
+            ],
+            "newTab": false,
+            "request": null,
+            "text": "Edit",
+            "url": "term.php?taxonomy=category&tag_ID=22&post_type=post&wp_http_referer=%2Fwp-admin%2Fedit-tags.php%3Ftaxonomy%3Dcategory"
+          },
+          {
+            "action": "inline",
+            "ariaLabel": "Quick edit “Created Category” inline",
+            "classes": [
+              "inline",
+              "hide-if-no-js"
+            ],
+            "newTab": false,
+            "request": null,
+            "text": "Quick Edit",
+            "url": null
+          },
+          {
+            "action": "delete",
+            "ariaLabel": "Delete “Created Category”",
+            "classes": [
+              "delete"
+            ],
+            "newTab": false,
+            "request": {
+              "method": "DELETE",
+              "path": "terms/22"
+            },
+            "text": "Delete",
+            "url": null
+          },
+          {
+            "action": "view",
+            "ariaLabel": "View “Created Category” archive",
+            "classes": [
+              "view"
+            ],
+            "newTab": true,
+            "request": null,
+            "text": "View",
+            "url": "{site}/index.php/category/created-category/"
+          }
+        ],
+        "actionsHtml": null,
+        "cells": [],
+        "checkboxLabel": "Select Created Category",
+        "classes": [
+          "level-0"
+        ],
+        "coreActions": null,
+        "count": {
+          "text": "0",
+          "url": "edit.php?category_name=created-category"
+        },
+        "description": null,
+        "id": 22,
+        "inline": {
+          "name": "Created Category",
+          "parent": 0,
+          "slug": "created-category"
+        },
+        "level": 0,
+        "name": {
+          "editUrl": "term.php?taxonomy=category&tag_ID=22&post_type=post&wp_http_referer=%2Fwp-admin%2Fedit-tags.php%3Ftaxonomy%3Dcategory",
+          "html": " Created Category",
+          "pad": 0
+        },
+        "rowHeaderLabel": "Created Category",
+        "selectable": true,
+        "slug": "created-category"
+      },
+      "row": {
+        "actions": [
+          {
+            "action": "edit",
+            "ariaLabel": "Edit “Created Category”",
+            "classes": [
+              "edit"
+            ],
+            "newTab": false,
+            "request": null,
+            "text": "Edit",
+            "url": "term.php?taxonomy=category&tag_ID=22&post_type=post&wp_http_referer=%2Fwp-admin%2Fedit-tags.php%3Ftaxonomy%3Dcategory"
+          },
+          {
+            "action": "inline",
+            "ariaLabel": "Quick edit “Created Category” inline",
+            "classes": [
+              "inline",
+              "hide-if-no-js"
+            ],
+            "newTab": false,
+            "request": null,
+            "text": "Quick Edit",
+            "url": null
+          },
+          {
+            "action": "delete",
+            "ariaLabel": "Delete “Created Category”",
+            "classes": [
+              "delete"
+            ],
+            "newTab": false,
+            "request": {
+              "method": "DELETE",
+              "path": "terms/22"
+            },
+            "text": "Delete",
+            "url": null
+          },
+          {
+            "action": "view",
+            "ariaLabel": "View “Created Category” archive",
+            "classes": [
+              "view"
+            ],
+            "newTab": true,
+            "request": null,
+            "text": "View",
+            "url": "{site}/index.php/category/created-category/"
+          }
+        ],
+        "actionsHtml": null,
+        "cells": [],
+        "checkboxLabel": "Select Created Category",
+        "classes": [
+          "level-0"
+        ],
+        "coreActions": null,
+        "count": {
+          "text": "0",
+          "url": "edit.php?category_name=created-category"
+        },
+        "description": null,
+        "id": 22,
+        "inline": {
+          "name": "Created Category",
+          "parent": 0,
+          "slug": "created-category"
+        },
+        "level": 0,
+        "name": {
+          "editUrl": "term.php?taxonomy=category&tag_ID=22&post_type=post&wp_http_referer=%2Fwp-admin%2Fedit-tags.php%3Ftaxonomy%3Dcategory",
+          "html": " Created Category",
+          "pad": 0
+        },
+        "rowHeaderLabel": "Created Category",
+        "selectable": true,
+        "slug": "created-category"
+      }
+    },
+    "headers": [],
+    "hooks": [
+      "wp_admin_term_answer_builders",
+      "created_term",
+      "term_updated_messages",
+      "current_screen"
+    ],
+    "db_changes": [
+      "row term_taxonomy term_taxonomy_id=22 count = \"0\"",
+      "row term_taxonomy term_taxonomy_id=22 description = \"\"",
+      "row term_taxonomy term_taxonomy_id=22 inserted",
+      "row term_taxonomy term_taxonomy_id=22 parent = \"0\"",
+      "row term_taxonomy term_taxonomy_id=22 taxonomy = \"category\"",
+      "row term_taxonomy term_taxonomy_id=22 term_id = \"22\"",
+      "row terms term_id=22 inserted",
+      "row terms term_id=22 name = \"Created Category\"",
+      "row terms term_id=22 slug = \"created-category\"",
+      "row terms term_id=22 term_group = \"0\""
+    ]
+  }
+}

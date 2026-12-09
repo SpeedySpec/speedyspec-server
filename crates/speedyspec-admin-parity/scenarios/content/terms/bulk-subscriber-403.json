@@ -1,0 +1,62 @@
+{
+  "name": "bulk-subscriber-403",
+  "enabled": true,
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/terms/bulk",
+  "method": "POST",
+  "body": {
+    "action": "delete",
+    "ids": [
+      13
+    ],
+    "taxonomy": "category"
+  },
+  "user": "subscriber",
+  "watch": {
+    "hooks": [
+      "current_screen",
+      "handle_bulk_actions-edit-category",
+      "redirect_term_location",
+      "delete_term"
+    ],
+    "rows": [
+      {
+        "table": "terms",
+        "key": "term_id"
+      },
+      {
+        "table": "term_taxonomy",
+        "key": "term_taxonomy_id"
+      },
+      {
+        "table": "termmeta",
+        "key": "meta_id"
+      },
+      {
+        "table": "term_relationships",
+        "key": "object_id",
+        "where": "term_taxonomy_id BETWEEN 2 AND 20"
+      }
+    ]
+  },
+  "mask": [
+    {
+      "pattern": "(https?(://|%3A%2F%2F))?localhost((:|%3A)[0-9]+)?",
+      "replace": "{site}"
+    }
+  ],
+  "expect": {
+    "status": 403,
+    "body": {
+      "code": "term_forbidden",
+      "data": {
+        "status": 403
+      },
+      "message": "Sorry, you are not allowed to manage terms in this taxonomy."
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}

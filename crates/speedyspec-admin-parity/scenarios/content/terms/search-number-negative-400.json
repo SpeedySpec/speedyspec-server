@@ -1,0 +1,77 @@
+{
+  "name": "search-number-negative-400",
+  "enabled": true,
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/terms/search",
+  "method": "GET",
+  "query": [
+    [
+      "taxonomy",
+      "post_tag"
+    ],
+    [
+      "q",
+      "sea"
+    ],
+    [
+      "number",
+      "-1"
+    ]
+  ],
+  "user": "administrator",
+  "watch": {
+    "hooks": [
+      "term_search_min_chars",
+      "ajax_term_search_results"
+    ],
+    "rows": [
+      {
+        "table": "terms",
+        "key": "term_id"
+      },
+      {
+        "table": "term_taxonomy",
+        "key": "term_taxonomy_id"
+      },
+      {
+        "table": "termmeta",
+        "key": "meta_id"
+      },
+      {
+        "table": "term_relationships",
+        "key": "object_id",
+        "where": "term_taxonomy_id BETWEEN 2 AND 20"
+      }
+    ]
+  },
+  "mask": [
+    {
+      "pattern": "(https?(://|%3A%2F%2F))?localhost((:|%3A)[0-9]+)?",
+      "replace": "{site}"
+    }
+  ],
+  "expect": {
+    "status": 400,
+    "body": {
+      "code": "rest_invalid_param",
+      "data": {
+        "details": {
+          "number": {
+            "code": "rest_out_of_bounds",
+            "data": null,
+            "message": "number must be greater than or equal to 0"
+          }
+        },
+        "params": {
+          "number": "number must be greater than or equal to 0"
+        },
+        "status": 400
+      },
+      "message": "Invalid parameter(s): number"
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}

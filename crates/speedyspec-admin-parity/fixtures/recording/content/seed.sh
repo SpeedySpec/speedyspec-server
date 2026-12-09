@@ -1,7 +1,7 @@
 #!/bin/sh
 # Seeds the Content recording site with WP-CLI. Usage: seed.sh <site dir>
 #
-# The scenarios name users, posts and attachments by id, and each writing scenario has posts of its own, so no
+# The scenarios name users, posts, attachments and terms by id, and each writing scenario has rows of its own, so no
 # scenario's answer depends on what the ones before it wrote (a disabled scenario writes on the recording side only).
 # The checks below stop the seed if an id comes out other than the scenarios expect. Every post has a fixed date, so
 # Find Posts answers the same on any day.
@@ -123,3 +123,58 @@ expect "the attachments" "$(
 wp eval 'foreach ( array( 10, 11, 12, 13, 14, 17, 19, 32 ) as $id ) { wp_trash_post( $id ); }'
 expect "the trash" "$(wp eval 'global $wpdb; echo implode( ",", $wpdb->get_col( "SELECT ID FROM $wpdb->posts WHERE post_status = '"'"'trash'"'"' ORDER BY ID" ) );')" \
 	"10,11,12,13,14,17,19,32"
+
+# Terms 2-20, as the terms scenarios use them (the install's own is 1, Uncategorized, the default category). A
+# fresh install's term ids and term_taxonomy ids are the same. Each writing scenario has a term of its own.
+expect "the categories" "$(
+	wp term create category 'Inline Quick' --porcelain
+	wp term create category 'Inline Taken' --slug=inline-taken --porcelain
+	wp term create category 'Inline Dup' --porcelain
+	wp term create category 'Inline Backslash' --porcelain
+	wp term create category 'Update Save' --porcelain
+	wp term create category 'Update Dup' --porcelain
+	wp term create category 'Update Referer' --porcelain
+	wp term create category 'Update Location' --porcelain
+	wp term create category 'Delete List' --porcelain
+	wp term create category 'Delete Screen' --porcelain
+	wp term create category 'Bulk Delete A' --porcelain
+	wp term create category 'Bulk Delete B' --porcelain
+	wp term create category 'Bulk Paged' --porcelain
+	wp term create category 'Duplicate Name' --porcelain
+)" "2
+3
+4
+5
+6
+7
+8
+9
+10
+11
+12
+13
+14
+15"
+expect "the tags" "$(
+	wp term create post_tag 'Seashell' --porcelain
+	wp term create post_tag 'Seaweed' --porcelain
+	wp term create post_tag 'Mountain' --porcelain
+)" "16
+17
+18"
+# The fixture plugin's taxonomies, registered here as its `init` callback does.
+expect "the plugin's terms" "$(
+	wp eval 'require PARITY_PLUGIN_DIR . "/acme-terms/acme-terms.php"; acme_terms_register();
+		echo wp_insert_term( "Genre Parent", "acme_genre" )["term_id"], "\n";
+		echo wp_insert_term( "Hidden Sea", "acme_hidden" )["term_id"], "\n";'
+)" "19
+20"
+# Term 5's description holds a backslash, stored as it is (wp_insert_term() would unslash it).
+wp eval 'global $wpdb; $wpdb->update( $wpdb->term_taxonomy, array( "description" => "a" . chr( 92 ) . "b" ), array( "term_id" => 5 ) ); clean_term_cache( 5, "category" );'
+expect "the backslash description" "$(wp term get category 5 --field=description)" 'a\b'
+expect "the term_taxonomy ids" \
+	"$(wp eval 'global $wpdb; echo implode( ",", $wpdb->get_col( "SELECT term_taxonomy_id FROM $wpdb->term_taxonomy WHERE term_taxonomy_id <> term_id OR term_taxonomy_id > 20" ) );')" ""
+# Post 44 (after the revisions 37-43 that trashing made) is in Bulk Delete A alone, and the term has a meta of its
+# own: deleting the term moves the post to Uncategorized and deletes the meta.
+expect "the term holder" "$(post --post_title='Term Holder' --post_status=publish --post_category=12)" "44"
+wp term meta add 12 acme_note kept

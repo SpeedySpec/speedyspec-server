@@ -8,7 +8,8 @@
 # - Starts a worker with `SPEEDYSPEC_APP_ROLE=admin-api` serving `fixtures/apps/admin-api-content` (the stand-in app,
 #   which loads the recording site's recorder, so the replay writes the same traces: hooks, options and rows; and the
 #   site's own `WP_Post` and `WP_Post_Type` classes, which the native posts area builds its objects with).
-# - Restores the seed and replays scenarios/content/posts; restores it again and replays scenarios/content/media.
+# - For each of scenarios/content/posts, media and terms (or the folders `DIRS` names), restores the seed and replays
+#   the folder's scenarios.
 # - Stops the worker. Exits non-zero when a scenario fails.
 #
 # The binary defaults to the workspace's target/debug/speedyspec-php-runtime. A new binary can take minutes to start
@@ -63,7 +64,7 @@ until [ -S "$SOCKET" ]; do
 done
 
 status=0
-for dir in posts media; do
+for dir in ${DIRS:-posts media terms}; do
 	reset
 	(cd "$CRATE" && export PARITY_TRACE_DIR="$TRACE" && parity replay "fastcgi:$SOCKET?script=$APP/index.php" \
 		"$CRATE/scenarios/content/$dir") || status=1

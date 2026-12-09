@@ -1,0 +1,279 @@
+{
+  "name": "create-genre-parent",
+  "enabled": false,
+  "note": "terms (taxonomy lane: Terms, TermWrites unbound); then list-tables: the edit-tags answer's row, parentOptions and pagination come from WP_Terms_List_Table",
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/terms",
+  "method": "POST",
+  "body": {
+    "description": "A child.",
+    "list": {
+      "taxonomy": "acme_genre"
+    },
+    "name": "Created Genre",
+    "parent": 19,
+    "slug": "",
+    "taxonomy": "acme_genre"
+  },
+  "user": "administrator",
+  "plugins": [
+    "acme-terms"
+  ],
+  "watch": {
+    "hooks": [
+      "wp_admin_term_answer_builders",
+      "term_updated_messages",
+      "current_screen",
+      "created_term",
+      "edited_term"
+    ],
+    "rows": [
+      {
+        "table": "terms",
+        "key": "term_id"
+      },
+      {
+        "table": "term_taxonomy",
+        "key": "term_taxonomy_id"
+      },
+      {
+        "table": "termmeta",
+        "key": "meta_id"
+      },
+      {
+        "table": "term_relationships",
+        "key": "object_id",
+        "where": "term_taxonomy_id BETWEEN 2 AND 20"
+      }
+    ]
+  },
+  "mask": [
+    {
+      "pattern": "(https?(://|%3A%2F%2F))?localhost((:|%3A)[0-9]+)?",
+      "replace": "{site}"
+    }
+  ],
+  "expect": {
+    "status": 200,
+    "body": {
+      "id": 23,
+      "noItems": "No genres found.",
+      "notice": {
+        "markup": "Genre added."
+      },
+      "pagination": {
+        "links": {
+          "first": null,
+          "last": null,
+          "next": null,
+          "prev": null
+        },
+        "page": 1,
+        "pages": 1,
+        "pagesText": "1",
+        "perPage": 20,
+        "total": 2,
+        "totalText": "2 items"
+      },
+      "parentOptions": {
+        "html": null,
+        "options": [
+          {
+            "label": "None",
+            "level": null,
+            "value": "-1"
+          },
+          {
+            "label": "Genre Parent",
+            "level": 0,
+            "value": "19"
+          },
+          {
+            "label": "   Created Genre",
+            "level": 1,
+            "value": "23"
+          }
+        ],
+        "selected": null
+      },
+      "parentRow": {
+        "actions": [
+          {
+            "action": "edit",
+            "ariaLabel": "Edit “Created Genre”",
+            "classes": [
+              "edit"
+            ],
+            "newTab": false,
+            "request": null,
+            "text": "Edit",
+            "url": "term.php?taxonomy=acme_genre&tag_ID=23&post_type=post&wp_http_referer=%2Fwp-admin%2Fedit-tags.php%3Ftaxonomy%3Dacme_genre"
+          },
+          {
+            "action": "inline",
+            "ariaLabel": "Quick edit “Created Genre” inline",
+            "classes": [
+              "inline",
+              "hide-if-no-js"
+            ],
+            "newTab": false,
+            "request": null,
+            "text": "Quick Edit",
+            "url": null
+          },
+          {
+            "action": "delete",
+            "ariaLabel": "Delete “Created Genre”",
+            "classes": [
+              "delete"
+            ],
+            "newTab": false,
+            "request": {
+              "method": "DELETE",
+              "path": "terms/23"
+            },
+            "text": "Delete",
+            "url": null
+          },
+          {
+            "action": "view",
+            "ariaLabel": "View “Created Genre” archive",
+            "classes": [
+              "view"
+            ],
+            "newTab": true,
+            "request": null,
+            "text": "View",
+            "url": "{site}/index.php/acme_genre/created-genre/"
+          }
+        ],
+        "actionsHtml": null,
+        "cells": [],
+        "checkboxLabel": "Select Created Genre",
+        "classes": [
+          "level-1"
+        ],
+        "coreActions": null,
+        "count": {
+          "text": "0",
+          "url": "edit.php?acme_genre=created-genre"
+        },
+        "description": "<p>A child.</p>\n",
+        "id": 23,
+        "inline": {
+          "name": "Created Genre",
+          "parent": 19,
+          "slug": "created-genre"
+        },
+        "level": 0,
+        "name": {
+          "editUrl": "term.php?taxonomy=acme_genre&tag_ID=23&post_type=post&wp_http_referer=%2Fwp-admin%2Fedit-tags.php%3Ftaxonomy%3Dacme_genre",
+          "html": " Created Genre",
+          "pad": 0
+        },
+        "rowHeaderLabel": "Created Genre",
+        "selectable": true,
+        "slug": "created-genre"
+      },
+      "row": {
+        "actions": [
+          {
+            "action": "edit",
+            "ariaLabel": "Edit “Created Genre”",
+            "classes": [
+              "edit"
+            ],
+            "newTab": false,
+            "request": null,
+            "text": "Edit",
+            "url": "term.php?taxonomy=acme_genre&tag_ID=23&post_type=post&wp_http_referer=%2Fwp-admin%2Fedit-tags.php%3Ftaxonomy%3Dacme_genre"
+          },
+          {
+            "action": "inline",
+            "ariaLabel": "Quick edit “Created Genre” inline",
+            "classes": [
+              "inline",
+              "hide-if-no-js"
+            ],
+            "newTab": false,
+            "request": null,
+            "text": "Quick Edit",
+            "url": null
+          },
+          {
+            "action": "delete",
+            "ariaLabel": "Delete “Created Genre”",
+            "classes": [
+              "delete"
+            ],
+            "newTab": false,
+            "request": {
+              "method": "DELETE",
+              "path": "terms/23"
+            },
+            "text": "Delete",
+            "url": null
+          },
+          {
+            "action": "view",
+            "ariaLabel": "View “Created Genre” archive",
+            "classes": [
+              "view"
+            ],
+            "newTab": true,
+            "request": null,
+            "text": "View",
+            "url": "{site}/index.php/acme_genre/created-genre/"
+          }
+        ],
+        "actionsHtml": null,
+        "cells": [],
+        "checkboxLabel": "Select Created Genre",
+        "classes": [
+          "level-1"
+        ],
+        "coreActions": null,
+        "count": {
+          "text": "0",
+          "url": "edit.php?acme_genre=created-genre"
+        },
+        "description": "<p>A child.</p>\n",
+        "id": 23,
+        "inline": {
+          "name": "Created Genre",
+          "parent": 19,
+          "slug": "created-genre"
+        },
+        "level": 1,
+        "name": {
+          "editUrl": "term.php?taxonomy=acme_genre&tag_ID=23&post_type=post&wp_http_referer=%2Fwp-admin%2Fedit-tags.php%3Ftaxonomy%3Dacme_genre",
+          "html": "&#8212;  Created Genre",
+          "pad": 1
+        },
+        "rowHeaderLabel": "Created Genre",
+        "selectable": true,
+        "slug": "created-genre"
+      }
+    },
+    "headers": [],
+    "hooks": [
+      "wp_admin_term_answer_builders",
+      "created_term",
+      "term_updated_messages",
+      "current_screen"
+    ],
+    "db_changes": [
+      "row term_taxonomy term_taxonomy_id=23 count = \"0\"",
+      "row term_taxonomy term_taxonomy_id=23 description = \"A child.\"",
+      "row term_taxonomy term_taxonomy_id=23 inserted",
+      "row term_taxonomy term_taxonomy_id=23 parent = \"19\"",
+      "row term_taxonomy term_taxonomy_id=23 taxonomy = \"acme_genre\"",
+      "row term_taxonomy term_taxonomy_id=23 term_id = \"23\"",
+      "row terms term_id=23 inserted",
+      "row terms term_id=23 name = \"Created Genre\"",
+      "row terms term_id=23 slug = \"created-genre\"",
+      "row terms term_id=23 term_group = \"0\""
+    ]
+  }
+}

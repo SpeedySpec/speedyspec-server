@@ -1,0 +1,74 @@
+{
+  "name": "create-screen-term",
+  "enabled": false,
+  "note": "terms (taxonomy lane: Terms, TermWrites unbound)",
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/terms",
+  "method": "POST",
+  "body": {
+    "name": "Created For Term",
+    "parent": -1,
+    "screen": "term",
+    "taxonomy": "category"
+  },
+  "user": "administrator",
+  "watch": {
+    "hooks": [
+      "wp_admin_term_answer_builders",
+      "term_updated_messages",
+      "current_screen",
+      "created_term",
+      "edited_term"
+    ],
+    "rows": [
+      {
+        "table": "terms",
+        "key": "term_id"
+      },
+      {
+        "table": "term_taxonomy",
+        "key": "term_taxonomy_id"
+      },
+      {
+        "table": "termmeta",
+        "key": "meta_id"
+      },
+      {
+        "table": "term_relationships",
+        "key": "object_id",
+        "where": "term_taxonomy_id BETWEEN 2 AND 20"
+      }
+    ]
+  },
+  "mask": [
+    {
+      "pattern": "(https?(://|%3A%2F%2F))?localhost((:|%3A)[0-9]+)?",
+      "replace": "{site}"
+    }
+  ],
+  "expect": {
+    "status": 200,
+    "body": {
+      "location": null,
+      "redirect": "term.php?taxonomy=category&tag_ID=25&post_type=post"
+    },
+    "headers": [],
+    "hooks": [
+      "wp_admin_term_answer_builders",
+      "created_term"
+    ],
+    "db_changes": [
+      "row term_taxonomy term_taxonomy_id=25 count = \"0\"",
+      "row term_taxonomy term_taxonomy_id=25 description = \"\"",
+      "row term_taxonomy term_taxonomy_id=25 inserted",
+      "row term_taxonomy term_taxonomy_id=25 parent = \"0\"",
+      "row term_taxonomy term_taxonomy_id=25 taxonomy = \"category\"",
+      "row term_taxonomy term_taxonomy_id=25 term_id = \"25\"",
+      "row terms term_id=25 inserted",
+      "row terms term_id=25 name = \"Created For Term\"",
+      "row terms term_id=25 slug = \"created-for-term\"",
+      "row terms term_id=25 term_group = \"0\""
+    ]
+  }
+}

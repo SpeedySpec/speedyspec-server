@@ -1,0 +1,70 @@
+{
+  "name": "bulk-plugin-screen-501",
+  "enabled": true,
+  "note": "Design twin of bulk-plugin-redirect: with no Screens port the route answers 501 `screen` after the permission check, before any handler runs.",
+  "origin": "design",
+  "mount": "rest",
+  "route": "/terms/bulk",
+  "method": "POST",
+  "body": {
+    "action": "acme_redirect",
+    "ids": [
+      2
+    ],
+    "list": {
+      "taxonomy": "category"
+    },
+    "taxonomy": "category"
+  },
+  "user": "administrator",
+  "plugins": [
+    "acme-terms"
+  ],
+  "watch": {
+    "hooks": [
+      "current_screen",
+      "handle_bulk_actions-edit-category",
+      "redirect_term_location",
+      "delete_term"
+    ],
+    "rows": [
+      {
+        "table": "terms",
+        "key": "term_id"
+      },
+      {
+        "table": "term_taxonomy",
+        "key": "term_taxonomy_id"
+      },
+      {
+        "table": "termmeta",
+        "key": "meta_id"
+      },
+      {
+        "table": "term_relationships",
+        "key": "object_id",
+        "where": "term_taxonomy_id BETWEEN 2 AND 20"
+      }
+    ]
+  },
+  "mask": [
+    {
+      "pattern": "(https?(://|%3A%2F%2F))?localhost((:|%3A)[0-9]+)?",
+      "replace": "{site}"
+    }
+  ],
+  "expect": {
+    "status": 501,
+    "body": {
+      "code": "ss_admin_unavailable",
+      "message": "This part of the admin is not available yet.",
+      "data": {
+        "area": "screen",
+        "status": 501
+      }
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}

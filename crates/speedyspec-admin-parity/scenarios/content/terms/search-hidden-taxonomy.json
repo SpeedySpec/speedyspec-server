@@ -1,0 +1,68 @@
+{
+  "name": "search-hidden-taxonomy",
+  "enabled": false,
+  "note": "terms (taxonomy lane: Terms, TermWrites unbound)",
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/terms/search",
+  "method": "GET",
+  "query": [
+    [
+      "taxonomy",
+      "acme_hidden"
+    ],
+    [
+      "q",
+      "sea"
+    ]
+  ],
+  "user": "administrator",
+  "plugins": [
+    "acme-terms"
+  ],
+  "watch": {
+    "hooks": [
+      "term_search_min_chars",
+      "ajax_term_search_results"
+    ],
+    "rows": [
+      {
+        "table": "terms",
+        "key": "term_id"
+      },
+      {
+        "table": "term_taxonomy",
+        "key": "term_taxonomy_id"
+      },
+      {
+        "table": "termmeta",
+        "key": "meta_id"
+      },
+      {
+        "table": "term_relationships",
+        "key": "object_id",
+        "where": "term_taxonomy_id BETWEEN 2 AND 20"
+      }
+    ]
+  },
+  "mask": [
+    {
+      "pattern": "(https?(://|%3A%2F%2F))?localhost((:|%3A)[0-9]+)?",
+      "replace": "{site}"
+    }
+  ],
+  "expect": {
+    "status": 200,
+    "body": {
+      "names": [
+        "Hidden Sea"
+      ]
+    },
+    "headers": [],
+    "hooks": [
+      "term_search_min_chars",
+      "ajax_term_search_results"
+    ],
+    "db_changes": []
+  }
+}

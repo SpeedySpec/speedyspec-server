@@ -1,0 +1,69 @@
+{
+  "name": "bulk-delete-terms-501",
+  "enabled": true,
+  "note": "Design twin of bulk-delete-default: with TermWrites unbound the delete answers 501 `terms` after the permission check, before anything is deleted.",
+  "origin": "design",
+  "mount": "rest",
+  "route": "/terms/bulk",
+  "method": "POST",
+  "body": {
+    "taxonomy": "category",
+    "action": "delete",
+    "ids": [
+      1,
+      12,
+      13
+    ],
+    "list": {
+      "taxonomy": "category"
+    }
+  },
+  "user": "administrator",
+  "watch": {
+    "hooks": [
+      "current_screen",
+      "handle_bulk_actions-edit-category",
+      "redirect_term_location",
+      "delete_term"
+    ],
+    "rows": [
+      {
+        "table": "terms",
+        "key": "term_id"
+      },
+      {
+        "table": "term_taxonomy",
+        "key": "term_taxonomy_id"
+      },
+      {
+        "table": "termmeta",
+        "key": "meta_id"
+      },
+      {
+        "table": "term_relationships",
+        "key": "object_id",
+        "where": "term_taxonomy_id BETWEEN 2 AND 20"
+      }
+    ]
+  },
+  "mask": [
+    {
+      "pattern": "(https?(://|%3A%2F%2F))?localhost((:|%3A)[0-9]+)?",
+      "replace": "{site}"
+    }
+  ],
+  "expect": {
+    "status": 501,
+    "body": {
+      "code": "ss_admin_unavailable",
+      "message": "This part of the admin is not available yet.",
+      "data": {
+        "area": "terms",
+        "status": 501
+      }
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}

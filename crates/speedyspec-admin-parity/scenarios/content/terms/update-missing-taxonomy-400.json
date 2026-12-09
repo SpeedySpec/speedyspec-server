@@ -1,0 +1,63 @@
+{
+  "name": "update-missing-taxonomy-400",
+  "enabled": true,
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/terms/(?P<id>[\\d]+)",
+  "method": "POST",
+  "path_params": {
+    "id": "6"
+  },
+  "body": {
+    "name": "No Taxonomy"
+  },
+  "user": null,
+  "watch": {
+    "hooks": [
+      "wp_admin_term_answer_builders",
+      "redirect_term_location",
+      "edited_term"
+    ],
+    "rows": [
+      {
+        "table": "terms",
+        "key": "term_id"
+      },
+      {
+        "table": "term_taxonomy",
+        "key": "term_taxonomy_id"
+      },
+      {
+        "table": "termmeta",
+        "key": "meta_id"
+      },
+      {
+        "table": "term_relationships",
+        "key": "object_id",
+        "where": "term_taxonomy_id BETWEEN 2 AND 20"
+      }
+    ]
+  },
+  "mask": [
+    {
+      "pattern": "(https?(://|%3A%2F%2F))?localhost((:|%3A)[0-9]+)?",
+      "replace": "{site}"
+    }
+  ],
+  "expect": {
+    "status": 400,
+    "body": {
+      "code": "rest_missing_callback_param",
+      "data": {
+        "params": [
+          "taxonomy"
+        ],
+        "status": 400
+      },
+      "message": "Missing parameter(s): taxonomy"
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}

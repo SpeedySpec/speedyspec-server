@@ -147,6 +147,8 @@ const DISABLED_BECAUSE: &[&str] = &[
     "media",
     "uploads",
     "screen",
+    "terms",
+    "list-tables",
     // A gap in the replay's stand-in app (`fixtures/apps/admin-api`), not an unbound area.
     "stand-in",
 ];
@@ -159,6 +161,7 @@ const STRICT_AREAS: &[&str] = &[
     "scenarios/people/network",
     "scenarios/content/posts",
     "scenarios/content/media",
+    "scenarios/content/terms",
 ];
 
 /// Whether a disabled scenario's note starts with what it waits for (`users: …`, `Authentication is not bound…`).
