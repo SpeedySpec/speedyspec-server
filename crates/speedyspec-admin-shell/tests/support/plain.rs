@@ -14,8 +14,9 @@ use speedyspec_admin_contracts::{
     PageData, PageRegistry, RouteHandler, RouteName, RouteRegistry, ScreenEntry, ScreenScope,
 };
 use speedyspec_admin_shell::{
-    DataExitAnswer, DatabaseHealth, MemberSite, MemberSites, MemberSitesError, ResponseCookies,
-    RestoreGlobals, ShellFailure, ShellHelpers, ShellHooks, ShellPorts, shell_registrar,
+    DataExitAnswer, DatabaseHealth, MemberNetwork, MemberSite, MemberSites, MemberSitesError,
+    ResponseCookies, RestoreGlobals, ShellFailure, ShellHelpers, ShellHooks, ShellPorts,
+    shell_registrar,
 };
 use speedyspec_operation_contracts::{Identity, Value};
 use speedyspec_php_serialize::PhpValue;
@@ -342,6 +343,9 @@ pub struct FakeHelpers {
     pub script_json: RefCell<HashMap<(String, String), String>>,
     pub script_calls: RefCell<Vec<ScriptCall>>,
     pub failure: RefCell<Option<ShellFailure>>,
+    /// Whether this is a connected network's member worker, and where the hub serves it; counts its asks.
+    pub network: RefCell<MemberNetwork>,
+    pub network_asks: std::cell::Cell<usize>,
 }
 
 impl RedirectHelpers for FakeHelpers {
@@ -519,6 +523,10 @@ impl ShellHelpers for FakeHelpers {
     fn take_failure(&self) -> Option<ShellFailure> {
         self.failure.borrow_mut().take()
     }
+    fn member_network(&self) -> MemberNetwork {
+        self.network_asks.set(self.network_asks.get() + 1);
+        self.network.borrow().clone()
+    }
 }
 
 // ---- Connected installations -----------------------------------------------------------------------------------
@@ -689,6 +697,7 @@ impl World {
             runtime_version: "0.0.0-test",
             database: Rc::new(Unused),
             members: self.members.clone().map(|m| m as Rc<dyn MemberSites>),
+            read_only: Rc::new(|| false),
         }
     }
 

@@ -60,7 +60,7 @@ trait Link {
 }
 
 /// `%XX` and `+` decoded, as PHP decodes a query value.
-fn query_decode(value: &str) -> String {
+pub(crate) fn query_decode(value: &str) -> String {
     let hex = |b: u8| (b as char).to_digit(16);
     let bytes = value.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());

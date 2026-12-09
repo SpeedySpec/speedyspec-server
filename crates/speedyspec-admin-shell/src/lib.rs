@@ -71,8 +71,9 @@ pub use operations::{
     admin_operation as rest_operation, shell_operations, with_route_id,
 };
 pub use ports::{
-    DataExitAnswer, DatabaseHealth, MemberSite, MemberSites, MemberSitesError, ResponseCookies,
-    RestoreGlobals, ScreenExitAnswer, ShellFailure, ShellHelpers, ShellHooks, ShellPorts,
+    DataExitAnswer, DatabaseHealth, MemberNetwork, MemberNetworkRoot, MemberSite, MemberSites,
+    MemberSitesError, ReadOnlyRequest, ResponseCookies, RestoreGlobals, ScreenExitAnswer,
+    ShellFailure, ShellHelpers, ShellHooks, ShellPorts,
 };
 pub use screens::{
     AdminPostTarget, OptionsTarget, PageTarget, PostTarget, ScreenOutcome, ScreenRun,

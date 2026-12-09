@@ -4,8 +4,15 @@
 //! The header is fixed. A token whose header is anything but exactly [`HEADER`], byte for byte, is refused before
 //! the signature is looked at, so neither `alg` nor any other header field is ever chosen by the token.
 //!
-//! Patterns: Value Object ([`Hs256`] is an immutable derived key with sign and verify), Strategy by context (each
-//! purpose derives its own key from the same secret, so a token for one purpose never verifies for another).
+//! It also holds the two other primitives the runtime front shares with its hub: per-installation key derivation
+//! ([`member_assertion_secret`]) and the sealed box ([`Sealer`], ChaCha20-Poly1305) the launch secret travels in.
+//!
+//! Patterns: Value Object ([`Hs256`] and [`Sealer`] are immutable derived keys), Strategy by context (each purpose
+//! derives its own key from the same secret, so a token or box for one purpose never opens for another).
+
+mod seal;
+
+pub use seal::{SealRejected, Sealer};
 
 use std::fmt;
 
@@ -27,6 +34,26 @@ pub const SESSION_CONTEXT: &str = "ss-admin-api session v1";
 pub const ASSERTION_CONTEXT: &str = "ss-admin-api assertion v1";
 /// The context of the front proof.
 pub const FRONT_PROOF_CONTEXT: &str = "ss-front proof v1";
+/// The context of the key the hub's launch answer seals its secret under.
+pub const LAUNCH_SEAL_CONTEXT: &str = "ss-front launch v1";
+/// The context of a member installation's own assertion secret ([`member_assertion_secret`]).
+pub const MEMBER_ASSERTION_CONTEXT: &str = "ss-member assertion v1";
+
+/// The assertion secret of one member installation: HMAC-SHA256 with key `front_key` over the bytes of
+/// [`MEMBER_ASSERTION_CONTEXT`], one `0x00` byte, then the bytes of `installation` (its id as text). Neither the
+/// context nor an installation id holds a `0x00`, so no two installations share a message.
+///
+/// A member's worker gets this secret, never the front key: assertions for it are signed with
+/// `Hs256::derive(secret, ASSERTION_CONTEXT)`, so it can verify (or forge) assertions for itself alone.
+pub fn member_assertion_secret(front_key: &[u8], installation: &str) -> Zeroizing<[u8; 32]> {
+    let mut message = Zeroizing::new(Vec::with_capacity(
+        MEMBER_ASSERTION_CONTEXT.len() + 1 + installation.len(),
+    ));
+    message.extend_from_slice(MEMBER_ASSERTION_CONTEXT.as_bytes());
+    message.push(0);
+    message.extend_from_slice(installation.as_bytes());
+    mac(front_key, &message)
+}
 
 type HmacSha256 = Hmac<Sha256>;
 
@@ -114,7 +141,7 @@ impl Hs256 {
 }
 
 /// HMAC-SHA256 of `message` under `key`.
-fn mac(key: &[u8], message: &[u8]) -> Zeroizing<[u8; 32]> {
+pub(crate) fn mac(key: &[u8], message: &[u8]) -> Zeroizing<[u8; 32]> {
     // HMAC takes a key of any length.
     let mut mac =
         <HmacSha256 as KeyInit>::new_from_slice(key).expect("HMAC accepts any key length");
@@ -124,7 +151,7 @@ fn mac(key: &[u8], message: &[u8]) -> Zeroizing<[u8; 32]> {
     out
 }
 
-fn encode(bytes: &[u8]) -> String {
+pub(crate) fn encode(bytes: &[u8]) -> String {
     URL_SAFE_NO_PAD.encode(bytes)
 }
 

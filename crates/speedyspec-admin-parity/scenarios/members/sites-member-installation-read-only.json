@@ -1,0 +1,36 @@
+{
+  "name": "sites-member-installation-read-only",
+  "enabled": false,
+  "note": "Replay drives a hub with no members and signs no one in: this needs replay that drives a front with members (and signs the user in). A read-only installation (id 20) is connected; the super admin lists My Sites: the hub, then the member, with kind, access and an adminRoot under the hub's REST origin (P45). Source: speedyspec-admin-shell/tests/sites.rs:194 (members_follow_the_hub_blogs_as_the_port_shapes_them), entry at :215-222.",
+  "origin": "design",
+  "mount": "rest",
+  "route": "/sites",
+  "method": "GET",
+  "user": "administrator",
+  "expect": {
+    "status": 200,
+    "body": [
+      {
+        "id": 1,
+        "name": "Parity Site",
+        "home": "http://localhost:8995",
+        "restRoot": "http://localhost:8995/wp-json/",
+        "kind": "site",
+        "access": "read-write",
+        "adminRoot": "http://localhost:8995/wp-json/ss-admin-api/v1/"
+      },
+      {
+        "id": 20,
+        "name": "M20",
+        "home": "https://member20.test/",
+        "restRoot": "https://member20.test/wp-json/",
+        "kind": "installation",
+        "access": "read-only",
+        "adminRoot": "http://localhost:8995/wp-json/ss-admin-api/v1/sites/20/"
+      }
+    ],
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}

@@ -8,8 +8,8 @@ use std::rc::Rc;
 use std::sync::{Arc, Barrier};
 
 use speedyspec_secrets::{
-    KEY_ENV, KEY_PREVIOUS_ENV, KeyringKind, LocalKeyring, MasterKeySource, ResolvedKeys,
-    STORAGE_ENV, SecretsConfig, StorageKind,
+    KEY_ENV, KEY_GENERATE_ENV, KEY_PREVIOUS_ENV, KeyGeneration, KeyringKind, LocalKeyring,
+    MasterKeySource, ResolvedKeys, STORAGE_ENV, SecretsConfig, StorageKind,
 };
 use speedyspec_secrets_contracts::conformance::keyring_suite;
 use speedyspec_secrets_contracts::{DataKey, Keyring, Scope, SecretsError};
@@ -270,6 +270,7 @@ fn empty_env_value_means_default() {
         (KEY_PREVIOUS_ENV, ""),
         (STORAGE_ENV, ""),
         ("SPEEDYSPEC_SECRETS_KEYRING", ""),
+        (KEY_GENERATE_ENV, ""),
     ];
     let got = resolve(&empty, dir.path()).unwrap();
     assert_eq!(got.current.as_bytes(), &[7u8; 32]);
@@ -395,6 +396,7 @@ fn config_never_echoes_values() {
         (KEY_PREVIOUS_ENV, SENTINEL),
         (STORAGE_ENV, SENTINEL),
         ("SPEEDYSPEC_SECRETS_KEYRING", SENTINEL),
+        (KEY_GENERATE_ENV, SENTINEL),
     ];
     let mut messages = Vec::new();
     for (name, value) in vars {
@@ -406,7 +408,7 @@ fn config_never_echoes_values() {
             messages.push(format!("{e} {e:?}"));
         }
     }
-    assert_eq!(messages.len(), 4, "{messages:?}");
+    assert_eq!(messages.len(), 5, "{messages:?}");
     assert!(
         messages.iter().all(|m| !m.contains(SENTINEL)),
         "{messages:?}"
@@ -417,4 +419,86 @@ fn config_never_echoes_values() {
     let shown = format!("{got:?}");
     let shown = format!("{shown} {:?}", keyring(got));
     assert!(!shown.contains(KEY_A) && !shown.contains("7, 7"), "{shown}");
+}
+
+#[test]
+fn config_reads_key_generation() {
+    assert_eq!(
+        SecretsConfig::from_env(&env(&[])).unwrap().generate,
+        KeyGeneration::IfMissing
+    );
+    assert_eq!(
+        SecretsConfig::from_env(&env(&[(KEY_GENERATE_ENV, "if-missing")]))
+            .unwrap()
+            .generate,
+        KeyGeneration::IfMissing
+    );
+    assert_eq!(
+        SecretsConfig::from_env(&env(&[(KEY_GENERATE_ENV, "never")]))
+            .unwrap()
+            .generate,
+        KeyGeneration::Never
+    );
+    assert!(matches!(
+        SecretsConfig::from_env(&env(&[(KEY_GENERATE_ENV, "always")])),
+        Err(SecretsError::Invalid(m)) if m.contains(KEY_GENERATE_ENV)
+    ));
+}
+
+fn never() -> MasterKeySource {
+    source().with_generation(KeyGeneration::Never)
+}
+
+#[test]
+fn never_generates_nor_creates_the_key_directory() {
+    let dir = tempfile::tempdir().unwrap();
+    match never().resolve(&env(&[]), dir.path()) {
+        Err(SecretsError::Unavailable(m)) => {
+            assert!(m.contains(KEY_ENV) && m.contains(KEY_GENERATE_ENV), "{m}");
+        }
+        other => panic!("{other:?}"),
+    }
+    assert!(!dir.path().join("secrets").exists());
+    // An empty key directory is no key either, and still nothing is written into it.
+    std::fs::create_dir(dir.path().join("secrets")).unwrap();
+    std::fs::set_permissions(
+        dir.path().join("secrets"),
+        std::fs::Permissions::from_mode(0o700),
+    )
+    .unwrap();
+    assert!(matches!(
+        never().resolve(&env(&[]), dir.path()),
+        Err(SecretsError::Unavailable(_))
+    ));
+    assert_eq!(
+        std::fs::read_dir(dir.path().join("secrets"))
+            .unwrap()
+            .count(),
+        0
+    );
+}
+
+#[test]
+fn never_reads_the_environment_or_an_existing_key_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let got = never()
+        .resolve(&env(&[(KEY_ENV, KEY_B)]), dir.path())
+        .unwrap();
+    assert_eq!(got.current.as_bytes(), &[9u8; 32]);
+    assert!(got.generated.is_none() && !dir.path().join("secrets").exists());
+    write_key_file(dir.path(), KEY_A);
+    let got = never().resolve(&env(&[]), dir.path()).unwrap();
+    assert_eq!(got.current.as_bytes(), &[7u8; 32]);
+    assert!(got.generated.is_none());
+}
+
+#[test]
+fn never_still_refuses_an_unsafe_key_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = write_key_file(dir.path(), KEY_A);
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+    assert!(matches!(
+        never().resolve(&env(&[]), dir.path()),
+        Err(SecretsError::Invalid(_))
+    ));
 }
