@@ -21,6 +21,7 @@ speedyspec-operation-contracts.workspace = true
 speedyspec-php-serialize.workspace = true
 speedyspec-rest-contracts.workspace = true
 speedyspec-wp-list-tables-contracts.workspace = true
+speedyspec-wp-media-contracts.workspace = true
 speedyspec-wp-meta-contracts.workspace = true
 speedyspec-wp-options-contracts.workspace = true
 speedyspec-wp-posts-contracts.workspace = true

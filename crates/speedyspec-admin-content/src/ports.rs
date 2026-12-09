@@ -16,6 +16,7 @@ use speedyspec_admin_contracts::{
 use speedyspec_admin_shell::{ShellFailure, ShellHooks};
 use speedyspec_operation_contracts::{Identity, Value};
 use speedyspec_wp_list_tables_contracts::ListTables;
+use speedyspec_wp_media_contracts::{AttachmentWrites, Uploads};
 use speedyspec_wp_meta_contracts::Metadata;
 use speedyspec_wp_options_contracts::Options;
 use speedyspec_wp_posts_contracts::{PostEditing, PostLocks, PostQuery, PostWrites, Posts};
@@ -53,6 +54,15 @@ pub struct PostTypeInfo {
     pub supports: Vec<String>,
 }
 
+/// One entry of `$_FILES` (an upload's name and error code), as `media/upload` reads it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct UploadedFile {
+    /// `$_FILES[ $field ]['name']`.
+    pub name: String,
+    /// `$_FILES[ $field ]['error']`: `UPLOAD_ERR_OK` (0), or the error PHP met.
+    pub error: i64,
+}
+
 /// The WordPress helpers the content routes still call in PHP. Each area task adds the methods it uses.
 ///
 /// Only [`TextHelpers`] is a supertrait: `RedirectHelpers` names `admin_url` and `validate_redirect` with other
@@ -77,6 +87,16 @@ pub trait ContentHelpers: TextHelpers {
     fn post_type(&self, name: &str) -> Option<PostTypeInfo>;
     /// `get_post_types( array(), 'objects' )`, in registration order.
     fn post_types(&self) -> Vec<PostTypeInfo>;
+    /// `get_post_status_object( $status )` as a boolean: whether the status is registered.
+    fn post_status_exists(&self, status: &str) -> bool;
+    /// `mysql2date( $format, $date, $translate )`.
+    fn mysql2date(&self, format: &str, date: &str, translate: bool) -> String;
+    /// `wp_html_excerpt( $text, $length, $more )`.
+    fn html_excerpt(&self, text: &str, length: usize, more: &str) -> String;
+    /// `get_edit_post_link( $id, 'raw' )`, `None` where WordPress returns `null`.
+    fn edit_post_link(&self, post_id: u64) -> Option<String>;
+    /// `$_FILES[ $field ]` (`media/upload` alone keeps the multipart `$_FILES`), `None` when it is not set.
+    fn uploaded_file(&self, field: &str) -> Option<UploadedFile>;
     /// The first failure a helper met since the last call (its own answer was then empty or false): the route
     /// answers it instead of what it computed.
     fn take_failure(&self) -> Option<ShellFailure>;
@@ -130,7 +150,11 @@ pub struct ContentPorts {
     pub post_locks: Option<Rc<dyn PostLocks>>,
     pub taxonomies: Option<Rc<dyn Taxonomies>>,
     pub list_tables: Option<Rc<dyn ListTables>>,
-    // Each area adds its own ports here in its crate task (attachments, terms, comments, links, dashboard).
+    /// `wp_delete_attachment()` and the attach `UPDATE` (media).
+    pub attachments: Option<Rc<dyn AttachmentWrites>>,
+    /// `media_handle_upload()` and the attachment readers (media).
+    pub uploads: Option<Rc<dyn Uploads>>,
+    // Each area adds its own ports here in its crate task (terms, comments, links, dashboard).
 }
 
 /// Builds the ports for one call (they are resolved per request: what is bound can change between requests).

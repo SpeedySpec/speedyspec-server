@@ -9,7 +9,7 @@ use std::rc::Rc;
 
 use speedyspec_admin::MemoryPageRegistry;
 use speedyspec_admin::text::TextHelpers;
-use speedyspec_admin_content::{ContentHelpers, ContentPorts, HookArg, PostTypeInfo};
+use speedyspec_admin_content::{ContentHelpers, ContentPorts, HookArg, PostTypeInfo, UploadedFile};
 use speedyspec_admin_contracts::{
     AdminCall, AdminError, AdminPath, AnswerBuilders, AnswerFamily, BuiltAnswer, BulkActions,
     BulkHandlers, BulkOutcome, BulkRun, ClassicAdmin, ClassicEnvironment, CoreBuilder, DieCapture,
@@ -132,6 +132,21 @@ impl ContentHelpers for FakeHelpers {
         unimplemented!()
     }
     fn post_types(&self) -> Vec<PostTypeInfo> {
+        unimplemented!()
+    }
+    fn post_status_exists(&self, _: &str) -> bool {
+        unimplemented!()
+    }
+    fn mysql2date(&self, _: &str, _: &str, _: bool) -> String {
+        unimplemented!()
+    }
+    fn html_excerpt(&self, _: &str, _: usize, _: &str) -> String {
+        unimplemented!()
+    }
+    fn edit_post_link(&self, _: u64) -> Option<String> {
+        unimplemented!()
+    }
+    fn uploaded_file(&self, _: &str) -> Option<UploadedFile> {
         unimplemented!()
     }
     fn take_failure(&self) -> Option<ShellFailure> {
@@ -424,6 +439,8 @@ impl World {
             post_locks: None,
             taxonomies: None,
             list_tables: None,
+            attachments: None,
+            uploads: None,
         }
     }
 }

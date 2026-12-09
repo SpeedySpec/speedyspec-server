@@ -1,0 +1,14 @@
+# speedyspec-admin-posts
+
+The admin's posts routes under `ss-admin-api/v1`, in plain Rust over ports: what the detached admin's Posts list
+writes and reads (`wp-includes/admin/post-actions.php` and `posts-page.php` in the reference).
+
+- `POST posts/{id}/inline` (`ss-admin-api/posts-inline`): Quick Edit.
+- `POST posts/bulk` (`ss-admin-api/posts-bulk`): the Posts list's bulk actions.
+- `POST posts/{id}/{trash|untrash|delete}` (`ss-admin-api/posts-action`): the row actions.
+- `GET posts/locks` (`ss-admin-api/posts-locks`): the lock indicator.
+- `GET posts/find` (`ss-admin-api/posts-find`): Find Posts.
+
+Every route answers 501 `ss_admin_unavailable` (area `posts`) until its task lands. The permission checks
+([`permissions`]) are the controllers': argument validation first (`speedyspec_admin_content::parse_args`), then 401,
+then the route's own order, then the 501 checks.

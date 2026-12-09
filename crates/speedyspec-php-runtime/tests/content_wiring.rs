@@ -1,6 +1,5 @@
-//! The content routes mounted in the admin API worker. No content area is mounted yet, so mounting the (empty)
-//! content areas adds no route and leaves every shell route served. The first area's routes are asserted here when
-//! it mounts (7A).
+//! The content routes mounted in the admin API worker: the posts and media areas' routes (7A) are served, the areas
+//! not mounted yet answer no route, and every shell route stays served.
 
 mod support;
 
@@ -98,10 +97,24 @@ fn fill(route: &str) -> String {
 async fn content_registrars_mounted() {
     let shell = shell_requests();
     assert!(!shell.is_empty());
-    // Where the content areas will mount: none answers yet.
-    let content: Vec<(String, String)> = [
+    // The posts and media routes of 7A, each as its pattern registers it.
+    let mounted: Vec<(String, String)> = [
+        ("POST", "/ss-admin-api/v1/posts/5/inline"),
         ("POST", "/ss-admin-api/v1/posts/bulk"),
+        ("POST", "/ss-admin-api/v1/posts/5/trash"),
+        ("POST", "/ss-admin-api/v1/posts/5/untrash"),
+        ("POST", "/ss-admin-api/v1/posts/5/delete"),
+        ("GET", "/ss-admin-api/v1/posts/locks"),
+        ("GET", "/ss-admin-api/v1/posts/find"),
         ("POST", "/ss-admin-api/v1/media/bulk"),
+        ("POST", "/ss-admin-api/v1/media/attach"),
+        ("POST", "/ss-admin-api/v1/media/upload"),
+    ]
+    .iter()
+    .map(|(m, p)| ((*m).to_owned(), (*p).to_owned()))
+    .collect();
+    // Where the other content areas will mount: none answers yet.
+    let content: Vec<(String, String)> = [
         ("POST", "/ss-admin-api/v1/terms/bulk"),
         ("POST", "/ss-admin-api/v1/comments/bulk"),
         ("POST", "/ss-admin-api/v1/links/bulk"),
@@ -110,7 +123,12 @@ async fn content_registrars_mounted() {
     .iter()
     .map(|(m, p)| ((*m).to_owned(), (*p).to_owned()))
     .collect();
-    let requests: Vec<(String, String)> = shell.iter().chain(&content).cloned().collect();
+    let requests: Vec<(String, String)> = shell
+        .iter()
+        .chain(&mounted)
+        .chain(&content)
+        .cloned()
+        .collect();
 
     let dir = tempfile::tempdir().unwrap();
     let app = support::release(dir.path(), "app", &probe(&requests));
@@ -127,7 +145,7 @@ async fn content_registrars_mounted() {
         if is_content {
             assert_eq!(
                 code, &no_route,
-                "{method} {path}: no content area is mounted yet"
+                "{method} {path}: this content area is not mounted yet"
             );
         } else {
             assert_ne!(

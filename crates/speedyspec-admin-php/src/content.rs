@@ -15,7 +15,7 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use speedyspec_admin::text::TextHelpers;
-use speedyspec_admin_content::{ContentHelpers, ContentPorts, HookArg, PostTypeInfo};
+use speedyspec_admin_content::{ContentHelpers, ContentPorts, HookArg, PostTypeInfo, UploadedFile};
 use speedyspec_admin_shell::{ShellFailure, ShellHelpers};
 use speedyspec_hooks::Value as Php;
 use speedyspec_operation_contracts::{Identity, Value};
@@ -29,7 +29,7 @@ use crate::classic::PhpClassicEnvironment;
 use crate::convert::{from_php, to_php};
 use crate::die_capture::PhpDieCapture;
 use crate::hosting::request_admin_origin;
-use crate::php_array::{key_of_str, key_text};
+use crate::php_array::{get, global_items, key_of_str, key_text};
 use crate::shell::{PhpShellHelpers, PhpShellHooks, guarded};
 use crate::wp::{object_vars, php_int, prop, text_of, truthy};
 use crate::write_scope::PhpWriteScope;
@@ -189,6 +189,44 @@ impl ContentHelpers for PhpContentHelpers {
         }
     }
 
+    fn post_status_exists(&self, status: &str) -> bool {
+        self.shell.yes("get_post_status_object", &[s(status)])
+    }
+
+    fn mysql2date(&self, format: &str, date: &str, translate: bool) -> String {
+        self.shell
+            .text("mysql2date", &[s(format), s(date), Php::Bool(translate)])
+    }
+
+    fn html_excerpt(&self, text: &str, length: usize, more: &str) -> String {
+        let length = i64::try_from(length).unwrap_or(i64::MAX);
+        self.shell
+            .text("wp_html_excerpt", &[s(text), Php::Int(length), s(more)])
+    }
+
+    fn edit_post_link(&self, post_id: u64) -> Option<String> {
+        let link = self
+            .shell
+            .run("get_edit_post_link", &[Php::Int(id_arg(post_id)), s("raw")])?;
+        match &*link.read() {
+            Php::Str(link) if !link.is_empty() => Some(link.clone()),
+            _ => None,
+        }
+    }
+
+    fn uploaded_file(&self, field: &str) -> Option<UploadedFile> {
+        let files = global_items("_FILES");
+        let Some(Php::Array(file)) = get(&files, &key_of_str(field)) else {
+            return None;
+        };
+        Some(UploadedFile {
+            name: get(file, &key_of_str("name"))
+                .map(text_of)
+                .unwrap_or_default(),
+            error: get(file, &key_of_str("error")).map_or(0, php_int),
+        })
+    }
+
     fn take_failure(&self) -> Option<ShellFailure> {
         ShellHelpers::take_failure(&self.shell)
     }
@@ -203,6 +241,7 @@ pub(crate) fn ports(
     meta: Rc<dyn Metadata>,
 ) -> ContentPorts {
     use speedyspec_wp_list_tables_contracts::{ListTables, keys::LIST_TABLES};
+    use speedyspec_wp_media_contracts as media;
     use speedyspec_wp_posts_contracts as posts;
     use speedyspec_wp_screen_contracts::{Screens, keys::SCREENS};
     use speedyspec_wp_scripts_contracts::Dependencies;
@@ -253,6 +292,8 @@ pub(crate) fn ports(
         post_locks: port!(dyn posts::PostLocks, posts::POST_LOCKS),
         taxonomies: port!(dyn Taxonomies, TAXONOMIES),
         list_tables: port!(dyn ListTables, LIST_TABLES),
+        attachments: port!(dyn media::AttachmentWrites, media::ATTACHMENT_WRITES),
+        uploads: port!(dyn media::Uploads, media::UPLOADS),
     }
 }
 

@@ -21,7 +21,16 @@ type Area = (
 );
 
 /// The content areas the worker serves. Each area adds its own line: `(<area>_registrar, <area>_operations)`.
-const AREAS: &[Area] = &[];
+const AREAS: &[Area] = &[
+    (
+        speedyspec_admin_posts::posts_registrar,
+        speedyspec_admin_posts::posts_operations,
+    ),
+    (
+        speedyspec_admin_media::media_registrar,
+        speedyspec_admin_media::media_operations,
+    ),
+];
 
 /// Mounts every content area: adds its registrar to `admin`, binds each of its operations in `container` and adds the
 /// operation's contract to `operations`, as `worker.rs` does for the shell.

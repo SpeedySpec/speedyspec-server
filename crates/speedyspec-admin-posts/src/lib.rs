@@ -1,0 +1,101 @@
+#![doc = include_str!("../README.md")]
+//!
+//! ## In detail
+//!
+//! - [`posts_registrar`] registers every route of the area; [`posts_operations`] gives the two that fire hooks of
+//!   their own (`posts/{id}/inline`, `posts/bulk`) as operations for the runtime to bind.
+//! - [`permissions`] holds the controllers' permission checks (`check_list`, `check_inline`, `check_action`) and
+//!   [`PostAction`].
+//!
+//! Patterns: Ports and Adapters (every dependency is a port in `ContentPorts`); Service Locator, optional (the ports
+//! are resolved per request by the factory the registrar is given); Transaction Script (one function per reference
+//! admin function, in the tasks that follow).
+
+mod operations;
+pub mod permissions;
+mod post_types;
+
+use std::rc::Rc;
+
+use speedyspec_admin_content::{ContentPortsFactory, errors::unavailable, route_name};
+use speedyspec_admin_contracts::{
+    AdminCall, AdminError, AdminReply, AdminRoute, PlainRouteHandler, Registrar, RouteHandler,
+};
+use speedyspec_rest_contracts::RestMethod;
+
+pub use operations::posts_operations;
+pub use permissions::PostAction;
+
+/// `POST posts/{id}/inline`: Quick Edit (an operation).
+pub const POSTS_INLINE: &str = "ss-admin-api/posts-inline";
+/// `POST posts/bulk`: the Posts list's bulk actions (an operation).
+pub const POSTS_BULK: &str = "ss-admin-api/posts-bulk";
+/// `POST posts/{id}/{trash|untrash|delete}`: the row actions (a plain route).
+pub const POSTS_ACTION: &str = "ss-admin-api/posts-action";
+/// `GET posts/locks`: the lock indicator (a plain route).
+pub const POSTS_LOCKS: &str = "ss-admin-api/posts-locks";
+/// `GET posts/find`: Find Posts (a plain route).
+pub const POSTS_FIND: &str = "ss-admin-api/posts-find";
+
+/// A route whose task has not landed: 501 `posts`.
+pub(crate) struct Unconverted;
+
+impl PlainRouteHandler for Unconverted {
+    fn handle(&self, _: &AdminCall) -> Result<AdminReply, AdminError> {
+        Err(unavailable("posts"))
+    }
+}
+
+/// The posts routes, registered at the start of every request.
+pub fn posts_registrar(_ports: ContentPortsFactory) -> Registrar {
+    Rc::new(move |_pages, routes| {
+        let plain = |name: &str, route: &str, method: RestMethod| AdminRoute {
+            name: route_name(name),
+            route: route.to_owned(),
+            methods: vec![method],
+            handler: RouteHandler::Plain(Rc::new(Unconverted)),
+            capability: None,
+            hooks: Vec::new(),
+        };
+        let operation = |name: &str, route: &str, hooks: &[&str]| AdminRoute {
+            name: route_name(name),
+            route: route.to_owned(),
+            methods: vec![RestMethod::Post],
+            handler: RouteHandler::Operation(name.into()),
+            capability: None,
+            hooks: hooks.iter().map(|h| (*h).to_owned()).collect(),
+        };
+        for route in [
+            operation(
+                POSTS_INLINE,
+                "/posts/(?P<id>[\\d]+)/inline",
+                &[
+                    "wp_admin_post_answer_builders",
+                    "is_sticky",
+                    "editable_slug",
+                    "quick_edit_show_taxonomy",
+                    "wp_die_handler",
+                ],
+            ),
+            operation(
+                POSTS_BULK,
+                "/posts/bulk",
+                &[
+                    "current_screen",
+                    "wp_untrash_post_status",
+                    "handle_bulk_actions-edit-{post_type}",
+                ],
+            ),
+            plain(
+                POSTS_ACTION,
+                "/posts/(?P<id>[\\d]+)/(?P<action>trash|untrash|delete)",
+                RestMethod::Post,
+            ),
+            plain(POSTS_LOCKS, "/posts/locks", RestMethod::Get),
+            plain(POSTS_FIND, "/posts/find", RestMethod::Get),
+        ] {
+            // The area's own patterns always compile.
+            let _ = routes.register(route);
+        }
+    })
+}

@@ -112,6 +112,8 @@ speedyspec-transport-contracts.workspace = true
 speedyspec-admin = { path = "../speedyspec-admin" }
 speedyspec-admin-contracts.workspace = true
 speedyspec-admin-content = { path = "../speedyspec-admin-content" }
+speedyspec-admin-media = { path = "../speedyspec-admin-media" }
+speedyspec-admin-posts = { path = "../speedyspec-admin-posts" }
 speedyspec-admin-extensions = { path = "../speedyspec-admin-extensions" }
 speedyspec-admin-members-contracts.workspace = true
 speedyspec-admin-php = { path = "../speedyspec-admin-php" }
