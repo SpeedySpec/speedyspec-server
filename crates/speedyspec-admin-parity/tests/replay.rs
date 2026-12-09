@@ -183,7 +183,7 @@ fn every_area_scenario(root: &Path) -> Vec<speedyspec_admin_parity::scenario::Sc
 /// Every route the inventory marks ported has its scenarios, in whichever area's folder: for each of its methods, one
 /// signed out and one as an administrator. Every scenario file holds an expectation, and a disabled one says
 /// why. The shell and people scenarios hold to more: each of their routes' methods has an enabled scenario, and a
-/// disabled one's note starts with what it waits for ([`names_an_area`]). Their signed-in scenario may be any user.
+/// disabled one's note starts with what it waits for ([`names_an_area`]).
 #[test]
 fn scenarios_cover_the_ported_routes() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -235,15 +235,11 @@ fn scenarios_cover_the_ported_routes() {
                 "{method} {} has no enabled scenario",
                 route.path
             );
-            // A people route any signed-in user may use is recorded as its least role (a subscriber), not as an
-            // administrator.
             for user in [None, Some("administrator")] {
-                let signed_in_will_do = held && user.is_some();
                 assert!(
                     files.iter().any(|f| f.scenario.route == route.path
                         && &f.scenario.method == method
-                        && (f.scenario.user.as_deref() == user
-                            || signed_in_will_do && f.scenario.user.is_some())),
+                        && f.scenario.user.as_deref() == user),
                     "{} has no {method} scenario for {user:?}",
                     route.path
                 );
