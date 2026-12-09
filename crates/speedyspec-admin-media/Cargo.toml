@@ -30,3 +30,11 @@ speedyspec-wp-hooks-contracts.workspace = true
 speedyspec-wp-meta-contracts.workspace = true
 speedyspec-wp-options-contracts.workspace = true
 speedyspec-wp-users-contracts.workspace = true
+# The bench: the parity transport, its timing and the worker's temporary folders.
+criterion = { version = "0.8", default-features = false }
+speedyspec-admin-parity = { path = "../speedyspec-admin-parity" }
+tempfile = "3"
+
+[[bench]]
+name = "media"
+harness = false
