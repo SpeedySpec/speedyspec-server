@@ -54,6 +54,16 @@ pub struct TermArgs {
     pub fields: Value,
 }
 
+impl TermArgs {
+    /// `(string) $request['taxonomy']`, once the permission check has found it a registered taxonomy's name.
+    pub fn taxonomy_name(&self) -> String {
+        match &self.taxonomy {
+            Value::String(name) => name.clone(),
+            _ => String::new(),
+        }
+    }
+}
+
 /// The route's arguments: the route's own `id` first, as `register_rest_route()` merges the route's common args
 /// before the endpoint's.
 fn specs(route: TermRoute) -> Vec<ArgSpec> {

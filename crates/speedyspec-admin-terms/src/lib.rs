@@ -15,6 +15,7 @@
 //! - [`inline`] is `terms/{id}/inline` POST: `inline_item()` over `wp_admin_inline_save_term()`
 //!   ([`inline::inline_save_term`]).
 //! - [`update`] is `terms/{id}` POST: `update_item()` over `wp_admin_update_term()` ([`update::update_term`]).
+//! - [`delete`] is `terms/{id}` DELETE: `delete_item()` over `wp_admin_delete_term()` ([`delete::delete_term`]).
 //! - [`answers`] builds a write's answer for its screen (`wp_admin_term_answer()` and the `edit-tags` and `term`
 //!   builders); [`list`] the list's query and path; [`redirect`] the referer and the redirect; [`messages`] the
 //!   term screens' messages.
@@ -27,6 +28,7 @@
 pub mod answers;
 pub mod args;
 pub mod create;
+pub mod delete;
 pub mod errors;
 pub mod inline;
 pub mod list;
@@ -49,6 +51,7 @@ use speedyspec_rest_contracts::RestMethod;
 
 use args::TermRoute;
 use create::CreateTerm;
+use delete::DeleteTerm;
 use inline::InlineTerm;
 use routes::Pending;
 use update::UpdateTerm;
@@ -221,6 +224,9 @@ fn handler(
             ports: ports.clone(),
         }),
         TERMS_UPDATE => Rc::new(UpdateTerm {
+            ports: ports.clone(),
+        }),
+        TERMS_DELETE => Rc::new(DeleteTerm {
             ports: ports.clone(),
         }),
         _ => Rc::new(Pending {

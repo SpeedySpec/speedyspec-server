@@ -112,10 +112,7 @@ impl PlainRouteHandler for UpdateTerm {
         let terms = require(&p.terms, "terms")?;
         let writes = require(&p.term_writes, "terms")?;
 
-        let taxonomy = match &args.taxonomy {
-            Value::String(name) => name.clone(),
-            _ => String::new(),
-        };
+        let taxonomy = args.taxonomy_name();
         let fields = fields(&args.fields, &TERM_FIELDS);
         let mut saved = None;
         write(&p, &mut || {

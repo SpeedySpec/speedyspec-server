@@ -105,10 +105,7 @@ impl PlainRouteHandler for InlineTerm {
         let terms = require(&p.terms, "terms")?;
         let writes = require(&p.term_writes, "terms")?;
 
-        let taxonomy = match &args.taxonomy {
-            Value::String(name) => name.clone(),
-            _ => String::new(),
-        };
+        let taxonomy = args.taxonomy_name();
         let fields = fields(&args.fields, &INLINE_FIELDS);
         let mut saved = None;
         write(&p, &mut || {
