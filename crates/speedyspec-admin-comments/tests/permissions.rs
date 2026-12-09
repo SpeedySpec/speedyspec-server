@@ -340,11 +340,6 @@ fn routes_501_after_permission_until_their_task() {
             ]),
         ),
         (
-            COMMENTS_STATUS,
-            RestMethod::Post,
-            Value::map([("status", s("spam"))]),
-        ),
-        (
             COMMENTS_REPLY,
             RestMethod::Post,
             Value::map([("content", s("Hi"))]),

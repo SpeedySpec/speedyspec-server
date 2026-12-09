@@ -120,13 +120,22 @@ pub enum CommentWriteCall {
     DeferCounting(bool),
 }
 
-/// The comment writes: each recorded and written to the journal (`comment_writes:{call}`); each succeeds, the
-/// insert answering `new_id`.
+/// The comment writes: each recorded and written to the journal (`comment_writes:{call}`). Each succeeds (the insert
+/// answering `new_id`) and changes the comment in `comments`, when set, as WordPress would: `approve` gives `"1"`,
+/// `hold` `"0"`, spam and trash their own; untrash and unspam give `"0"`; delete without `force` trashes a comment not
+/// in the Trash or spam and removes the rest. While `refuse` is set every write answers its error; while `falsy` is
+/// set the status writes answer `false` and change nothing.
 #[derive(Default)]
 pub struct FakeCommentWrites {
     pub calls: RefCell<Vec<CommentWriteCall>>,
     pub new_id: Cell<u64>,
     pub journal: Journal,
+    /// The comments the writes change; `None` leaves every comment as it is.
+    pub comments: Option<Rc<FakeComments>>,
+    /// A falsy `wp_set_comment_status()`, `wp_trash_comment()`, ...: `false`, nothing changed.
+    pub falsy: Cell<bool>,
+    /// The error every write answers.
+    pub refuse: RefCell<Option<CommentWriteError>>,
 }
 
 impl FakeCommentWrites {
@@ -136,32 +145,69 @@ impl FakeCommentWrites {
             .push(format!("comment_writes:{call:?}"));
         self.calls.borrow_mut().push(call);
     }
+
+    /// A status write of comment `id`: recorded, then refused, falsy, or `approved` stored.
+    fn status_write(
+        &self,
+        call: CommentWriteCall,
+        id: u64,
+        approved: &str,
+    ) -> Result<bool, CommentWriteError> {
+        self.record(call);
+        if let Some(error) = self.refuse.borrow().clone() {
+            return Err(error);
+        }
+        if self.falsy.get() {
+            return Ok(false);
+        }
+        if let Some(comments) = &self.comments
+            && let Some(comment) = comments.comments.borrow_mut().get_mut(&id)
+        {
+            comment.approved = approved.to_owned();
+        }
+        Ok(true)
+    }
 }
 
 impl CommentWrites for FakeCommentWrites {
     fn set_status(&self, id: u64, status: SetStatus, _: bool) -> Result<bool, CommentWriteError> {
-        self.record(CommentWriteCall::SetStatus(id, status));
-        Ok(true)
+        let approved = match status {
+            SetStatus::Approve => "1",
+            SetStatus::Hold => "0",
+            SetStatus::Spam => "spam",
+            SetStatus::Trash => "trash",
+        };
+        self.status_write(CommentWriteCall::SetStatus(id, status), id, approved)
     }
     fn trash(&self, id: u64) -> Result<bool, CommentWriteError> {
-        self.record(CommentWriteCall::Trash(id));
-        Ok(true)
+        self.status_write(CommentWriteCall::Trash(id), id, "trash")
     }
     fn untrash(&self, id: u64) -> Result<bool, CommentWriteError> {
-        self.record(CommentWriteCall::Untrash(id));
-        Ok(true)
+        self.status_write(CommentWriteCall::Untrash(id), id, "0")
     }
     fn spam(&self, id: u64) -> Result<bool, CommentWriteError> {
-        self.record(CommentWriteCall::Spam(id));
-        Ok(true)
+        self.status_write(CommentWriteCall::Spam(id), id, "spam")
     }
     fn unspam(&self, id: u64) -> Result<bool, CommentWriteError> {
-        self.record(CommentWriteCall::Unspam(id));
-        Ok(true)
+        self.status_write(CommentWriteCall::Unspam(id), id, "0")
     }
     fn delete(&self, id: u64, force: bool) -> Result<bool, CommentWriteError> {
-        self.record(CommentWriteCall::Delete(id, force));
-        Ok(true)
+        let trashes = !force
+            && self.comments.as_ref().is_some_and(|comments| {
+                comments
+                    .comments
+                    .borrow()
+                    .get(&id)
+                    .is_some_and(|c| !matches!(c.approved.as_str(), "trash" | "spam"))
+            });
+        if trashes {
+            return self.status_write(CommentWriteCall::Delete(id, force), id, "trash");
+        }
+        let deleted = self.status_write(CommentWriteCall::Delete(id, force), id, "")?;
+        if deleted && let Some(comments) = &self.comments {
+            comments.comments.borrow_mut().remove(&id);
+        }
+        Ok(deleted)
     }
     fn update(&self, data: PhpValue) -> Result<u8, CommentWriteError> {
         self.record(CommentWriteCall::Update(data));

@@ -13,6 +13,8 @@
 //!   `edit-comments` (`wp_admin_comments_list_answer()`), `comment` (`_wp_admin_comment_edit_answer()`) and
 //!   `comment-moderate` (`_wp_admin_comment_moderate_answer()`).
 //! - [`redirect`] is where the classic `*comment` handlers redirect, `wp_admin_comment_action_redirect()`.
+//! - [`status`] is `comments/{id}/status`: `update_status()`, `wp_admin_moderate_comment()` and
+//!   `wp_admin_run_comment_handler()`.
 //!
 //! The Dashboard's comment row, views and glance, which 7D's widgets share, live in
 //! `speedyspec_admin_content::comments` (Ruling C9).
@@ -27,6 +29,7 @@ pub mod builders;
 mod operations;
 pub mod permissions;
 pub mod redirect;
+pub mod status;
 
 pub use operations::{comments_operations, comments_registrar};
 

@@ -1710,6 +1710,7 @@ pub struct World {
 impl Default for World {
     fn default() -> Self {
         let journal = Journal::default();
+        let comments: Rc<FakeComments> = Rc::default();
         World {
             helpers: Rc::new(FakeHelpers {
                 journal: journal.clone(),
@@ -1768,11 +1769,12 @@ impl Default for World {
                 journal: journal.clone(),
                 ..FakeBulk::default()
             }),
-            comments: Rc::default(),
             comment_writes: Rc::new(FakeCommentWrites {
                 journal: journal.clone(),
+                comments: Some(comments.clone()),
                 ..FakeCommentWrites::default()
             }),
+            comments,
             journal,
             posts_unbound: false,
             bound: RefCell::default(),
