@@ -1,15 +1,16 @@
-//! The ports a content test builds [`ContentPorts`] from: WordPress's URL helpers over a fixed admin URL, the answer
-//! builders' screens (recording each time their filter fires), the hooks (recording each filter), and the rest
-//! unreachable.
-#![allow(dead_code)]
+//! The fakes the content areas' tests share (`speedyspec-admin-content`, `-posts`, `-media`): the ports a test builds [`ContentPorts`] from: WordPress's helpers (English, a fixed admin URL, the
+//! registered post types), an identity that grants a fixed set of capabilities and records every check, posts, and the
+//! rest unreachable.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use speedyspec_admin::MemoryPageRegistry;
 use speedyspec_admin::text::TextHelpers;
-use speedyspec_admin_content::{ContentHelpers, ContentPorts, HookArg, PostTypeInfo, UploadedFile};
+use speedyspec_admin_content::{
+    ContentHelpers, ContentPorts, ContentPortsFactory, HookArg, PostTypeInfo, UploadedFile,
+};
 use speedyspec_admin_contracts::{
     AdminCall, AdminError, AdminPath, AnswerBuilders, AnswerFamily, BuiltAnswer, BulkActions,
     BulkHandlers, BulkOutcome, BulkRun, ClassicAdmin, ClassicEnvironment, CoreBuilder, DieCapture,
@@ -24,6 +25,10 @@ use speedyspec_wp_meta_contracts::{
     Meta, MetaId, MetaKey, MetaType, Metadata, MetadataError, ObjectId, UpdateOutcome,
 };
 use speedyspec_wp_options_contracts::{Options, OptionsError};
+use speedyspec_wp_posts_contracts::{
+    Filter, MimeFilter, MimeType, Post, PostError, PostId, PostRef, PostStatusName, PostTypeArg,
+    PostTypeName, Posts,
+};
 use speedyspec_wp_users_contracts::UserId;
 
 pub const ADMIN: &str = "https://example.test/wp-admin/";
@@ -45,6 +50,8 @@ pub const TERM_SCREENS: &[CoreBuilder] = &[
 #[derive(Default)]
 pub struct FakeHelpers {
     pub failure: RefCell<Option<ShellFailure>>,
+    /// The registered post types.
+    pub types: RefCell<Vec<PostTypeInfo>>,
 }
 
 impl TextHelpers for FakeHelpers {
@@ -128,14 +135,14 @@ impl ContentHelpers for FakeHelpers {
     fn current_user_id(&self) -> u64 {
         1
     }
-    fn post_type(&self, _: &str) -> Option<PostTypeInfo> {
-        unimplemented!()
+    fn post_type(&self, name: &str) -> Option<PostTypeInfo> {
+        self.types.borrow().iter().find(|t| t.name == name).cloned()
     }
     fn post_types(&self) -> Vec<PostTypeInfo> {
-        unimplemented!()
+        self.types.borrow().clone()
     }
-    fn post_status_exists(&self, _: &str) -> bool {
-        unimplemented!()
+    fn post_status_exists(&self, status: &str) -> bool {
+        ["publish", "draft", "pending", "private", "future", "trash"].contains(&status)
     }
     fn mysql2date(&self, _: &str, _: &str, _: bool) -> String {
         unimplemented!()
@@ -143,7 +150,7 @@ impl ContentHelpers for FakeHelpers {
     fn html_excerpt(&self, _: &str, _: usize, _: &str) -> String {
         unimplemented!()
     }
-    fn edit_post_link(&self, _: u64) -> Option<String> {
+    fn edit_post_link(&self, _: u64, _: &str) -> Option<String> {
         unimplemented!()
     }
     fn uploaded_file(&self, _: &str) -> Option<UploadedFile> {
@@ -213,8 +220,115 @@ impl ShellHooks for FakeHooks {
 /// The ports no shared piece reaches.
 pub struct Unused;
 
-impl Identity for Unused {
-    fn can(&self, _: Option<u64>, _: &str, _: &[Value]) -> bool {
+/// An identity that grants the capabilities in `allowed` (whatever the arguments) and records every check.
+#[derive(Default)]
+pub struct FakeIdentity {
+    pub allowed: RefCell<Vec<String>>,
+    pub checks: RefCell<Vec<(String, Vec<Value>)>>,
+}
+
+impl FakeIdentity {
+    pub fn allow(&self, caps: &[&str]) {
+        *self.allowed.borrow_mut() = caps.iter().map(|c| (*c).to_owned()).collect();
+    }
+    pub fn checked(&self) -> Vec<String> {
+        self.checks
+            .borrow()
+            .iter()
+            .map(|(c, _)| c.clone())
+            .collect()
+    }
+}
+
+impl Identity for FakeIdentity {
+    fn can(&self, _: Option<u64>, capability: &str, args: &[Value]) -> bool {
+        self.checks
+            .borrow_mut()
+            .push((capability.to_owned(), args.to_vec()));
+        self.allowed.borrow().iter().any(|c| c == capability)
+    }
+}
+
+/// Posts by id, counting every read.
+#[derive(Default)]
+pub struct FakePosts {
+    pub posts: RefCell<BTreeMap<u64, Post>>,
+    pub reads: Cell<usize>,
+}
+
+impl FakePosts {
+    pub fn add(&self, id: u64, post_type: &str) {
+        self.posts.borrow_mut().insert(
+            id,
+            Post {
+                id: PostId(id),
+                post_type: PostTypeName::new(post_type),
+                ..Post::default()
+            },
+        );
+    }
+}
+
+impl Posts for FakePosts {
+    fn get(&self, id: PostRef, _: Filter) -> Result<Option<Post>, PostError> {
+        self.reads.set(self.reads.get() + 1);
+        let PostRef::Id(PostId(id)) = id else {
+            return Ok(None);
+        };
+        Ok(self.posts.borrow().get(&id).cloned())
+    }
+    fn field(&self, _: &str, _: PostRef, _: Filter) -> Result<PhpValue, PostError> {
+        unimplemented!()
+    }
+    fn status(&self, _: PostRef) -> Result<Option<PostStatusName>, PostError> {
+        unimplemented!()
+    }
+    fn post_type(&self, _: PostRef) -> Result<Option<PostTypeName>, PostError> {
+        unimplemented!()
+    }
+    fn mime_type(&self, _: PostRef) -> Result<Option<MimeType>, PostError> {
+        unimplemented!()
+    }
+    fn ancestors(&self, _: PostRef) -> Result<Vec<PostId>, PostError> {
+        unimplemented!()
+    }
+    fn parent_id(&self, _: PostRef) -> Result<Option<PostId>, PostError> {
+        unimplemented!()
+    }
+    fn page_by_path(&self, _: &str, _: &PostTypeArg) -> Result<Option<Post>, PostError> {
+        unimplemented!()
+    }
+    fn page_uri(&self, _: PostRef) -> Result<Option<Vec<u8>>, PostError> {
+        unimplemented!()
+    }
+    fn all_page_ids(&self) -> Result<Vec<PostId>, PostError> {
+        unimplemented!()
+    }
+    fn count_posts(&self, _: &PostTypeName, _: &str) -> Result<PhpValue, PostError> {
+        unimplemented!()
+    }
+    fn count_attachments(&self, _: Option<&MimeFilter>) -> Result<PhpValue, PostError> {
+        unimplemented!()
+    }
+    fn last_post_date(&self, _: &str, _: &PostTypeName) -> Result<PhpValue, PostError> {
+        unimplemented!()
+    }
+    fn last_post_modified(&self, _: &str, _: &PostTypeName) -> Result<PhpValue, PostError> {
+        unimplemented!()
+    }
+    fn available_mime_types(&self, _: &PostTypeName) -> Result<Vec<MimeType>, PostError> {
+        unimplemented!()
+    }
+    fn update_cache(&self, _: &[Post]) -> Result<(), PostError> {
+        unimplemented!()
+    }
+    fn clean_cache(&self, _: PostId) -> Result<(), PostError> {
+        unimplemented!()
+    }
+    fn prime_caches(&self, _: &[PostId], _: bool, _: bool) -> Result<(), PostError> {
+        unimplemented!()
+    }
+    fn prime_parent_caches(&self, _: &[PostId]) -> Result<(), PostError> {
         unimplemented!()
     }
 }
@@ -407,15 +521,30 @@ impl ClassicAdmin for Unused {
 #[derive(Default)]
 pub struct World {
     pub helpers: Rc<FakeHelpers>,
+    pub identity: Rc<FakeIdentity>,
+    pub posts: Rc<FakePosts>,
     pub answers: Rc<FakeAnswers>,
     pub hooks: Rc<FakeHooks>,
+    /// Whether `posts` is bound.
+    pub posts_unbound: bool,
 }
 
 impl World {
+    /// A world where `post` and `page` are registered, shown in the admin, with their own capabilities.
+    pub fn with_types() -> Self {
+        let world = World::default();
+        *world.helpers.types.borrow_mut() = vec![
+            post_type("post", "edit_posts"),
+            post_type("page", "edit_pages"),
+            post_type("attachment", "edit_posts"),
+        ];
+        world
+    }
+
     pub fn ports(&self) -> ContentPorts {
         let unused = Rc::new(Unused);
         ContentPorts {
-            identity: unused.clone(),
+            identity: self.identity.clone(),
             options: unused.clone(),
             meta: unused.clone(),
             hooks: self.hooks.clone(),
@@ -432,7 +561,7 @@ impl World {
             profiles: None,
             users: None,
             avatars: None,
-            posts: None,
+            posts: (!self.posts_unbound).then(|| self.posts.clone() as Rc<dyn Posts>),
             post_writes: None,
             post_query: None,
             post_editing: None,
@@ -442,6 +571,26 @@ impl World {
             attachments: None,
             uploads: None,
         }
+    }
+
+    /// The ports as the factory the registrars take.
+    pub fn factory(self: &Rc<Self>) -> ContentPortsFactory {
+        let world = self.clone();
+        Rc::new(move || world.ports())
+    }
+}
+
+/// A registered post type that is shown in the admin, whose `edit_posts` capability is `edit_cap`.
+pub fn post_type(name: &str, edit_cap: &str) -> PostTypeInfo {
+    PostTypeInfo {
+        name: name.to_owned(),
+        label: name.to_owned(),
+        singular_name: name.to_owned(),
+        public: true,
+        show_ui: true,
+        hierarchical: name == "page",
+        caps: BTreeMap::from([("edit_posts".to_owned(), edit_cap.to_owned())]),
+        supports: Vec::new(),
     }
 }
 

@@ -330,7 +330,10 @@ fn a_refused_type_list_names_every_type() {
 
 #[test]
 fn an_unbound_area_is_unavailable() {
-    let world = World::default();
+    let world = World {
+        posts_unbound: true,
+        ..World::default()
+    };
     let ports = world.ports();
     assert_eq!(
         require(&ports.posts, "posts").err(),

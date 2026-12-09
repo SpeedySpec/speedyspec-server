@@ -204,10 +204,11 @@ impl ContentHelpers for PhpContentHelpers {
             .text("wp_html_excerpt", &[s(text), Php::Int(length), s(more)])
     }
 
-    fn edit_post_link(&self, post_id: u64) -> Option<String> {
-        let link = self
-            .shell
-            .run("get_edit_post_link", &[Php::Int(id_arg(post_id)), s("raw")])?;
+    fn edit_post_link(&self, post_id: u64, context: &str) -> Option<String> {
+        let link = self.shell.run(
+            "get_edit_post_link",
+            &[Php::Int(id_arg(post_id)), s(context)],
+        )?;
         match &*link.read() {
             Php::Str(link) if !link.is_empty() => Some(link.clone()),
             _ => None,

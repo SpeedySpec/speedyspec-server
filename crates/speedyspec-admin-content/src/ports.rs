@@ -93,8 +93,8 @@ pub trait ContentHelpers: TextHelpers {
     fn mysql2date(&self, format: &str, date: &str, translate: bool) -> String;
     /// `wp_html_excerpt( $text, $length, $more )`.
     fn html_excerpt(&self, text: &str, length: usize, more: &str) -> String;
-    /// `get_edit_post_link( $id, 'raw' )`, `None` where WordPress returns `null`.
-    fn edit_post_link(&self, post_id: u64) -> Option<String>;
+    /// `get_edit_post_link( $id, $context )`, `None` where WordPress returns `null`.
+    fn edit_post_link(&self, post_id: u64, context: &str) -> Option<String>;
     /// `$_FILES[ $field ]` (`media/upload` alone keeps the multipart `$_FILES`), `None` when it is not set.
     fn uploaded_file(&self, field: &str) -> Option<UploadedFile>;
     /// The first failure a helper met since the last call (its own answer was then empty or false): the route
