@@ -13,7 +13,7 @@ role = "php"
 
 [dependencies]
 # The native class (#[php_class]): the version speedyspec-php links.
-ext-php-rs = "=0.17.0"
+ext-php-rs = "=0.16.5"
 indexmap = "2"
 regex = "1"
 # The personal data steps' port answers JSON.
