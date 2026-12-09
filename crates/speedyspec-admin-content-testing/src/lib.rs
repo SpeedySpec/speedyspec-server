@@ -33,13 +33,13 @@ use speedyspec_wp_meta_contracts::{
 use speedyspec_wp_options_contracts::{Options, OptionsError};
 use speedyspec_wp_posts_contracts::{
     BulkEditDone, EditRefused, Filter, MimeFilter, MimeType, Post, PostArg, PostEditing, PostError,
-    PostId, PostLocks, PostObject, PostRef, PostReturn, PostStatusName, PostTypeArg, PostTypeName,
-    PostWrites, Posts, WriteResult,
+    PostId, PostLocks, PostObject, PostQuery, PostRef, PostReturn, PostStatusName, PostTypeArg,
+    PostTypeName, PostWrites, Posts, WriteResult,
 };
 use speedyspec_wp_taxonomy_contracts::{
     FieldRow, Taxonomies, TaxonomyError, TaxonomyName, TaxonomyObject, TaxonomyState,
 };
-use speedyspec_wp_users_contracts::{User, UserError, UserField, UserId, Users};
+use speedyspec_wp_users_contracts::{Avatars, User, UserError, UserField, UserId, Users};
 
 pub const ADMIN: &str = "https://example.test/wp-admin/";
 
@@ -207,6 +207,7 @@ impl ContentHelpers for FakeHelpers {
             "Y" => part(0, 4),
             "m" => part(5, 7),
             "d" => part(8, 10),
+            "Y/m/d" => format!("{}/{}/{}", part(0, 4), part(5, 7), part(8, 10)),
             "H" => part(11, 13),
             "i" => part(14, 16),
             "s" => part(17, 19),
@@ -1012,7 +1013,7 @@ impl Users for FakeUsers {
             login: Vec::new(),
             pass: Default::default(),
             nicename: Vec::new(),
-            email: Vec::new(),
+            email: format!("user{id}@example.test").into_bytes(),
             url: Vec::new(),
             registered: Vec::new(),
             activation_key: Default::default(),
@@ -1022,6 +1023,75 @@ impl Users for FakeUsers {
             deleted: None,
             extra: Vec::new(),
         }))
+    }
+}
+
+/// Avatar URLs, `https://avatars.test/{email}?s={size}`; each call recorded as `(email, size)`.
+#[derive(Default)]
+pub struct FakeAvatars {
+    pub calls: RefCell<Vec<(String, u32)>>,
+}
+
+impl Avatars for FakeAvatars {
+    fn avatar_url(&self, email: &str, size: u32, _: &str, _: bool) -> String {
+        self.calls.borrow_mut().push((email.to_owned(), size));
+        format!("https://avatars.test/{email}?s={size}")
+    }
+    fn avatar_html(&self, _: &str, _: u32, _: &str, _: bool) -> String {
+        unimplemented!()
+    }
+}
+
+/// `get_posts()`: answers `rows` whatever the arguments, and records each call's arguments.
+#[derive(Default)]
+pub struct FakePostQuery {
+    pub rows: RefCell<Vec<PhpValue>>,
+    pub calls: RefCell<Vec<PhpValue>>,
+}
+
+impl FakePostQuery {
+    /// The argument `name` of call `n`.
+    pub fn arg(&self, n: usize, name: &str) -> Option<PhpValue> {
+        match self.calls.borrow().get(n)? {
+            PhpValue::Array(items) => {
+                speedyspec_php_serialize::semantics::get(items, name).cloned()
+            }
+            _ => None,
+        }
+    }
+}
+
+impl PostQuery for FakePostQuery {
+    fn query(&self, _: PhpValue) -> Result<PhpValue, PostError> {
+        unimplemented!()
+    }
+    fn get_posts(&self, args: PhpValue) -> Result<PhpValue, PostError> {
+        self.calls.borrow_mut().push(args);
+        Ok(PhpValue::Array(
+            self.rows
+                .borrow()
+                .iter()
+                .cloned()
+                .enumerate()
+                .map(|(i, row)| (PhpKey::Int(i as i64), row))
+                .collect(),
+        ))
+    }
+}
+
+/// A `WP_Post` as `get_posts()` returns it, with the fields Find Posts reads.
+pub fn post_row(id: i64, post_type: &str, title: &str, status: &str, date: &str) -> PhpValue {
+    let text = |v: &str| PhpValue::Str(v.as_bytes().to_vec());
+    let key = |k: &str| PhpKey::Str(k.as_bytes().to_vec());
+    PhpValue::Object {
+        class: "WP_Post".to_owned(),
+        properties: vec![
+            (key("ID"), PhpValue::Int(id)),
+            (key("post_type"), text(post_type)),
+            (key("post_title"), text(title)),
+            (key("post_status"), text(status)),
+            (key("post_date"), text(date)),
+        ],
     }
 }
 
@@ -1273,6 +1343,10 @@ pub struct World {
     pub taxonomies: Rc<FakeTaxonomies>,
     pub users: Rc<FakeUsers>,
     pub list_tables: Rc<FakeListTables>,
+    /// Bound with `avatars`.
+    pub avatars: Rc<FakeAvatars>,
+    /// Bound with `post-query` (the `post_query` port, whose area name in answers is `posts`).
+    pub post_query: Rc<FakePostQuery>,
     /// Bound with `posts`.
     pub post_writes: Rc<FakePostWrites>,
     /// The `media` area's attachment writes.
@@ -1282,7 +1356,7 @@ pub struct World {
     pub journal: Journal,
     /// Whether `posts` is bound.
     pub posts_unbound: bool,
-    /// The optional areas bound besides `posts` (`post-editing`, `terms`, `users`, `list-tables`, `media`); none by
+    /// The optional areas bound besides `posts` (`post-editing`, `terms`, `users`, `avatars`, `post-query`, `list-tables`, `media`); none by
     /// default.
     pub bound: RefCell<Vec<&'static str>>,
 }
@@ -1322,6 +1396,8 @@ impl Default for World {
             taxonomies: Rc::default(),
             users: Rc::default(),
             list_tables: Rc::default(),
+            avatars: Rc::default(),
+            post_query: Rc::default(),
             post_writes: Rc::new(FakePostWrites {
                 journal: journal.clone(),
                 ..FakePostWrites::default()
@@ -1394,11 +1470,15 @@ impl World {
             users: self
                 .is_bound("users")
                 .then(|| self.users.clone() as Rc<dyn Users>),
-            avatars: None,
+            avatars: self
+                .is_bound("avatars")
+                .then(|| self.avatars.clone() as Rc<dyn Avatars>),
             posts: (!self.posts_unbound).then(|| self.posts.clone() as Rc<dyn Posts>),
             post_writes: (!self.posts_unbound)
                 .then(|| self.post_writes.clone() as Rc<dyn PostWrites>),
-            post_query: None,
+            post_query: self
+                .is_bound("post-query")
+                .then(|| self.post_query.clone() as Rc<dyn PostQuery>),
             post_editing: editing.then(|| self.editing.clone() as Rc<dyn PostEditing>),
             post_locks: editing.then(|| self.locks.clone() as Rc<dyn PostLocks>),
             taxonomies: self
