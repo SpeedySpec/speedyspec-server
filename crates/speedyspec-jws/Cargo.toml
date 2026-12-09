@@ -12,7 +12,7 @@ seam = "auth"
 role = "platform"
 
 [dependencies]
-base64 = "0.22"
+base64 = "0.23"
 hmac = { version = "0.13", features = ["zeroize"] }
 ring = "0.17"
 serde = "1"

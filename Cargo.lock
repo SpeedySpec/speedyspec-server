@@ -4993,7 +4993,7 @@ dependencies = [
 name = "speedyspec-admin-members"
 version = "0.2.0"
 dependencies = [
- "base64 0.22.1",
+ "base64 0.23.1",
  "getrandom 0.4.3",
  "serde_json",
  "speedyspec-admin",
@@ -5673,7 +5673,7 @@ dependencies = [
 name = "speedyspec-jws"
 version = "0.2.0"
 dependencies = [
- "base64 0.22.1",
+ "base64 0.23.1",
  "hmac 0.13.0",
  "ring",
  "serde",
@@ -6435,7 +6435,7 @@ dependencies = [
 name = "speedyspec-wp-auth-jwt"
 version = "0.2.0"
 dependencies = [
- "base64 0.22.1",
+ "base64 0.23.1",
  "getrandom 0.4.3",
  "hmac 0.13.0",
  "serde_json",
@@ -8047,7 +8047,7 @@ dependencies = [
 name = "speedyspec-wp-users"
 version = "0.5.0"
 dependencies = [
- "base64 0.22.1",
+ "base64 0.23.1",
  "getrandom 0.4.3",
  "hmac 0.13.0",
  "md-5",
@@ -8154,7 +8154,7 @@ dependencies = [
 name = "speedyspec-wp-users-tests"
 version = "0.1.4"
 dependencies = [
- "base64 0.22.1",
+ "base64 0.23.1",
  "serde_json",
  "speedyspec-data",
  "speedyspec-php-serialize",

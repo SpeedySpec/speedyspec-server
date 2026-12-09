@@ -12,7 +12,7 @@ seam = "admin"
 role = "domain"
 
 [dependencies]
-base64 = "0.22"
+base64 = "0.23"
 getrandom = "0.4"
 speedyspec-admin-contracts.workspace = true
 speedyspec-admin-members-contracts.workspace = true
