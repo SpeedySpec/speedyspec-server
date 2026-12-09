@@ -31,7 +31,7 @@ use crate::die_capture::PhpDieCapture;
 use crate::hosting::request_admin_origin;
 use crate::php_array::{get, global_items, key_of_str, key_text};
 use crate::shell::{PhpShellHelpers, PhpShellHooks, guarded};
-use crate::wp::{object_vars, php_int, prop, text_of, truthy};
+use crate::wp::{is_string, object_vars, php_int, prop, text_of, truthy};
 use crate::write_scope::PhpWriteScope;
 
 fn s(text: &str) -> Php {
@@ -219,13 +219,23 @@ impl ContentHelpers for PhpContentHelpers {
         self.shell.text("esc_html", &[s(text)])
     }
 
+    fn esc_url_raw(&self, url: &str) -> String {
+        self.shell.text("esc_url_raw", &[s(url)])
+    }
+
     fn uploaded_file(&self, field: &str) -> Option<UploadedFile> {
         let files = global_items("_FILES");
+        // `empty( $files[ $field ] )`: an empty entry is no file.
         let Some(Php::Array(file)) = get(&files, &key_of_str(field)) else {
             return None;
         };
+        if file.is_empty() {
+            return None;
+        }
         Some(UploadedFile {
+            // `is_string( $files[ $field ]['name'] ) ? ... : ''`: a multi-file field's array of names is none.
             name: get(file, &key_of_str("name"))
+                .filter(|name| is_string(name))
                 .map(text_of)
                 .unwrap_or_default(),
             error: get(file, &key_of_str("error")).map_or(0, php_int),

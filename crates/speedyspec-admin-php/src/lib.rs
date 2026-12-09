@@ -167,6 +167,7 @@ impl AdminArea {
         "_wp_admin_die_handler",
         "_wp_admin_throw_die",
         "_wp_admin_redirect_filter",
+        "_wp_admin_upload_prefilters_ran",
         "_wp_admin_answer_guard_echo",
         "_wp_admin_answer_guard_serve",
         "_ss_admin_allowed_http_origins",
@@ -572,6 +573,9 @@ impl AdminArea {
             (classic::die::THROW_DIE, |_, a| classic::die::throw_die(a)),
             (classic::die::REDIRECT_FILTER, |_, a| {
                 classic::die::redirect_filter(a)
+            }),
+            (die_capture::PREFILTERS_RAN, |_, a| {
+                die_capture::prefilters_ran(a)
             }),
             (exit_answer::ANSWER_GUARD_ECHO, |_, a| {
                 exit_answer::answer_guard_echo(a)

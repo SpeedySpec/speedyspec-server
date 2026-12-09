@@ -63,14 +63,17 @@ fn upload_route_checks_before_501() {
         handler(upload.handler.handle(&signed_out).unwrap_err()).1,
         401
     );
+    // Refused, the upload's own failure (403), not `rest_forbidden`.
     let signed_in = call(Value::Null, &[], &[]);
+    let refused = upload.handler.handle(&signed_in).unwrap();
+    assert_eq!(refused.status, 403);
     assert_eq!(
-        handler(upload.handler.handle(&signed_in).unwrap_err()).1,
-        403
+        refused.body.get("code"),
+        Some(&Value::from("upload_failed"))
     );
     world.identity.allow(&["upload_files"]);
     match upload.handler.handle(&signed_in).unwrap_err() {
-        AdminError::Unavailable { area } => assert_eq!(area, "media"),
+        AdminError::Unavailable { area } => assert_eq!(area, "uploads"),
         other => panic!("{other:?}"),
     }
 }

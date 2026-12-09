@@ -140,6 +140,12 @@ pub(crate) fn stubs() -> Vec<StubFunction> {
             "The admin's one wp_redirect filter: records the redirect and throws while a classic screen's callback runs, remembers it during the guarded admin_init; otherwise the location is returned unchanged.",
         ),
         f(
+            "_wp_admin_upload_prefilters_ran",
+            vec![p("file", "array", None)],
+            "array",
+            "Puts the wp_die() handlers back once the upload's prefilters ran (a wp_handle_upload_prefilter filter at PHP_INT_MAX, while the media upload route runs), so that only a prefilter's wp_die() is the upload's failure; the file is returned unchanged.",
+        ),
+        f(
             "_wp_admin_answer_guard_echo",
             vec![p("result", "", None)],
             "mixed",

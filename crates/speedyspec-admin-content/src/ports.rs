@@ -97,6 +97,8 @@ pub trait ContentHelpers: TextHelpers {
     fn edit_post_link(&self, post_id: u64, context: &str) -> Option<String>;
     /// `esc_html( $text )`.
     fn esc_html(&self, text: &str) -> String;
+    /// `esc_url_raw( $url )`.
+    fn esc_url_raw(&self, url: &str) -> String;
     /// `$_FILES[ $field ]` (`media/upload` alone keeps the multipart `$_FILES`), `None` when it is not set.
     fn uploaded_file(&self, field: &str) -> Option<UploadedFile>;
     /// The first failure a helper met since the last call (its own answer was then empty or false): the route

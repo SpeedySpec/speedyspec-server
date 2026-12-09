@@ -13,7 +13,7 @@ use std::process::ExitCode;
 use std::rc::Rc;
 
 use speedyspec_admin::text::TextHelpers;
-use speedyspec_admin_content::{ContentHelpers, ContentPorts, HookArg, PostTypeInfo};
+use speedyspec_admin_content::{ContentHelpers, ContentPorts, HookArg, PostTypeInfo, UploadedFile};
 use speedyspec_admin_contracts::{
     AdminError, AnswerBuilders, AnswerFamily, BuiltAnswer, CoreBuilder, DieCapture,
 };
@@ -84,6 +84,7 @@ function get_all_post_type_supports($name) {
     return $name === 'page' ? ['title' => true, 'page-attributes' => true] : ['title' => true, 'editor' => true];
 }
 function esc_html($text) { return htmlspecialchars((string) $text, ENT_QUOTES); }
+function esc_url_raw($url) { return str_starts_with($url, 'javascript:') ? '' : str_replace(' ', '%20', $url); }
 function mysql2date($format, $date, $translate = true) {
     $formatted = (new DateTime($date, new DateTimeZone('UTC')))->format($format);
     return $translate ? 'i18n:' . $formatted : $formatted;
@@ -564,6 +565,172 @@ fn case_die_capture_hooked_dies_read_as_direct(php: &Php, _env: &Env) -> Result<
     restored(php, &before)
 }
 
+/// `WP_REST_Admin_Media_Controller::upload_item()`'s bracket: a prefilter's `wp_die()` (over the quota) is the
+/// capture's, its raw message without the Back link; the die handlers are WordPress's own again once the last
+/// prefilter ran; `$_POST` and `$_FILES` are the request's throughout, so a posted `upload_post_params` field reaches
+/// the prefilters.
+fn case_die_capture_until_prefilters(php: &Php, _env: &Env) -> Result<(), String> {
+    let before = reset(php)?;
+    let request = "$_POST = ['post_id' => '5', 'acme_field' => 'kept'];
+        $_FILES = ['async-upload' => ['name' => 'a.png', 'type' => 'image/png', 'tmp_name' => '/tmp/x', 'error' => 0, 'size' => 3]];";
+    run(php, request)?;
+    let posted = run(php, "return serialize([$_POST, $_FILES]);")?;
+    let unchanged = |php: &Php, label: &str| -> Result<(), String> {
+        let now = run(php, "return serialize([$_POST, $_FILES]);")?;
+        check(now == posted, || {
+            format!("{label}: $_POST/$_FILES changed: {now:?}")
+        })
+    };
+    let filters = "return [has_filter('wp_die_handler'), has_filter('wp_die_json_handler'),
+        has_filter('wp_handle_upload_prefilter', '_wp_admin_upload_prefilters_ran')];";
+    let none = run(php, filters)?;
+
+    // Over the quota: the prefilter sees the posted field, and its die is the upload's failure.
+    run(
+        php,
+        r#"add_filter('wp_handle_upload_prefilter', function ($file) {
+            $GLOBALS['acme_seen'] = $_POST['acme_field'] ?? null;
+            $GLOBALS['acme_file'] = $file['name'];
+            wp_die('<strong>Not enough space</strong> to upload. 9 KB needed.  <a href="javascript:history.go(-1)">Back</a>  ');
+        });"#,
+    )?;
+    let got = PhpDieCapture.run_until_prefilters("upload_error", 400, &mut || {
+        run(
+            php,
+            "echo 'noise'; apply_filters('wp_handle_upload_prefilter', $_FILES['async-upload']); return 1;",
+        )
+        .map_err(php_failed)?;
+        Ok(Neutral::Int(1))
+    });
+    check(
+        got == Err(handler(
+            "upload_error",
+            "<strong>Not enough space</strong> to upload. 9 KB needed.",
+            400,
+        )),
+        || format!("{got:?}"),
+    )?;
+    let seen = run(
+        php,
+        "return [$GLOBALS['acme_seen'], $GLOBALS['acme_file']];",
+    )?;
+    let want = run(php, "return ['kept', 'a.png'];")?;
+    check(seen == want, || format!("the prefilter saw {seen:?}"))?;
+    unchanged(php, "over the quota")?;
+    let after = run(php, filters)?;
+    check(after == none, || format!("filters left: {after:?}"))?;
+    run(php, "remove_all_filters('wp_handle_upload_prefilter');")?;
+
+    // Under the quota: once the prefilters ran, a die is WordPress's own again (its handler is unchanged), and the
+    // write's answer passes through.
+    run(
+        php,
+        "add_filter('wp_handle_upload_prefilter', function ($file) {
+            $GLOBALS['acme_during'] = apply_filters('wp_die_handler', 'own');
+            return $file;
+        });",
+    )?;
+    let got = PhpDieCapture.run_until_prefilters("upload_error", 400, &mut || {
+        let after = run(
+            php,
+            "apply_filters('wp_handle_upload_prefilter', $_FILES['async-upload']);
+             return [$GLOBALS['acme_during'], apply_filters('wp_die_handler', 'own'), apply_filters('wp_die_json_handler', 'own')];",
+        )
+        .map_err(php_failed)?;
+        let want = run(php, "return ['_wp_admin_throw_die', 'own', 'own'];").map_err(php_failed)?;
+        if after == want {
+            Ok(Neutral::Int(12))
+        } else {
+            Err(php_failed(format!("handlers: {after:?}")))
+        }
+    });
+    check(got == Ok(Neutral::Int(12)), || format!("{got:?}"))?;
+    unchanged(php, "under the quota")?;
+    let after = run(php, filters)?;
+    check(after == none, || format!("filters left: {after:?}"))?;
+    run(php, "remove_all_filters('wp_handle_upload_prefilter');")?;
+
+    // A die before the prefilters is caught too, its response kept when it is an error status; a WP_Error's
+    // message is its own, markup kept.
+    run(
+        php,
+        "if (!class_exists('WP_Error')) { class WP_Error {
+            public function __construct(private $code = '', private $message = '', private $data = '') {}
+            public function get_error_code() { return $this->code; }
+            public function get_error_message() { return $this->message; }
+            public function get_error_data() { return $this->data; }
+        } }",
+    )?;
+    for (code, want) in [
+        (
+            "wp_die('Quota <em>gone</em>', '', 403);",
+            handler("upload_error", "Quota <em>gone</em>", 403),
+        ),
+        (
+            "wp_die(new WP_Error('acme', '<em>No</em> <a href=\"javascript:history.go(-1)\">Back</a>'));",
+            handler("upload_error", "<em>No</em>", 400),
+        ),
+    ] {
+        let got = PhpDieCapture.run_until_prefilters("upload_error", 400, &mut || {
+            run(php, code).map_err(php_failed)?;
+            Ok(Neutral::Null)
+        });
+        check(got == Err(want), || format!("{code}: {got:?}"))?;
+        let after = run(php, filters)?;
+        check(after == none, || format!("{code}: filters left: {after:?}"))?;
+    }
+    // The write's own error passes through.
+    let refused = handler("x", "y", 500);
+    let got = PhpDieCapture.run_until_prefilters("upload_error", 400, &mut || Err(refused.clone()));
+    check(got == Err(refused.clone()), || format!("{got:?}"))?;
+    unchanged(php, "after")?;
+    run(php, "$_POST = []; $_FILES = [];")?;
+    restored(php, &before)
+}
+
+/// `$_FILES[ $field ]` as `upload_failed()` reads it: its name when it is a string (a multi-file field's array of
+/// names is none), its error code; an empty or missing entry is no file.
+fn case_content_helpers_uploaded_file(php: &Php, _env: &Env) -> Result<(), String> {
+    let before = reset(php)?;
+    let helpers = PhpContentHelpers::new(PhpShellHelpers::new(AdminHosting::default()));
+    run(
+        php,
+        "$_FILES = [
+            'one' => ['name' => '<b>a</b>.png', 'type' => '', 'tmp_name' => '', 'error' => 1, 'size' => 0],
+            'many' => ['name' => ['a.png', 'b.png'], 'type' => ['', ''], 'tmp_name' => ['', ''], 'error' => [0, 0], 'size' => [1, 1]],
+            'number' => ['name' => 5, 'error' => 4],
+            'empty' => [],
+            'text' => 'x',
+        ];",
+    )?;
+    let file = |name: &str, error: i64| {
+        Some(UploadedFile {
+            name: name.into(),
+            error,
+        })
+    };
+    let got = (
+        helpers.uploaded_file("one"),
+        helpers.uploaded_file("many").map(|f| f.name),
+        helpers.uploaded_file("number"),
+        helpers.uploaded_file("empty"),
+        helpers.uploaded_file("text"),
+        helpers.uploaded_file("missing"),
+    );
+    let want = (
+        file("<b>a</b>.png", 1),
+        Some(String::new()),
+        file("", 4),
+        None,
+        None,
+        None,
+    );
+    check(got == want, || format!("{got:?}"))?;
+    check(helpers.take_failure().is_none(), || "a failure".into())?;
+    run(php, "$_FILES = [];")?;
+    restored(php, &before)
+}
+
 // ---- ContentHelpers -------------------------------------------------------------------------------------------------
 
 fn ports(env: &Env) -> ContentPorts {
@@ -728,6 +895,14 @@ fn case_content_helpers_quick_edit_reads(php: &Php, _env: &Env) -> Result<(), St
         None,
     );
     check(got == want, || format!("{got:?}"))?;
+    let urls = (
+        helpers.esc_url_raw("http://x.test/a b.png"),
+        helpers.esc_url_raw("javascript:alert(1)"),
+    );
+    check(
+        urls == ("http://x.test/a%20b.png".to_owned(), String::new()),
+        || format!("{urls:?}"),
+    )?;
     check(helpers.take_failure().is_none(), || "a failure".into())?;
     restored(php, &before)
 }
@@ -831,6 +1006,10 @@ const CASES: &[(&str, Case)] = &[
         case_die_capture_hooked_dies_read_as_direct,
     ),
     (
+        "die_capture_until_prefilters",
+        case_die_capture_until_prefilters,
+    ),
+    (
         "content_helpers_hook_args_loaded",
         case_content_helpers_hook_args_loaded,
     ),
@@ -845,6 +1024,10 @@ const CASES: &[(&str, Case)] = &[
     (
         "content_helpers_quick_edit_reads",
         case_content_helpers_quick_edit_reads,
+    ),
+    (
+        "content_helpers_uploaded_file",
+        case_content_helpers_uploaded_file,
     ),
     // Last: it binds ports in the shared container.
     ("content_ports_unbound", case_content_ports_unbound),

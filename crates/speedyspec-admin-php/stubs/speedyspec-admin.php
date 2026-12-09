@@ -76,6 +76,11 @@ function _wp_admin_throw_die($message = '', $title = '', $args = array()): never
 function _wp_admin_redirect_filter($location, $status = 302): mixed {}
 
 /**
+ * Puts the wp_die() handlers back once the upload's prefilters ran (a wp_handle_upload_prefilter filter at PHP_INT_MAX, while the media upload route runs), so that only a prefilter's wp_die() is the upload's failure; the file is returned unchanged.
+ */
+function _wp_admin_upload_prefilters_ran(array $file): array {}
+
+/**
  * Closes the extension routes' answer guard as the REST server is about to echo its answer (a rest_pre_echo_response filter); the result is returned unchanged.
  */
 function _wp_admin_answer_guard_echo($result): mixed {}

@@ -1,5 +1,5 @@
 //! The media routes' operations: their contracts, for the REST transport to register, and their handlers, for the
-//! runtime to bind. Until `media/upload`'s task lands its handler answers 501 `media`.
+//! runtime to bind.
 
 use std::rc::Rc;
 
@@ -8,7 +8,8 @@ use speedyspec_operation_contracts::Kind;
 
 use crate::attach::Attach;
 use crate::bulk::Bulk;
-use crate::{MEDIA_ATTACH, MEDIA_BULK, MEDIA_UPLOAD, UploadUnconverted};
+use crate::upload::Upload;
+use crate::{MEDIA_ATTACH, MEDIA_BULK, MEDIA_UPLOAD};
 
 /// The media routes, all of which fire hooks of their own, as operations.
 pub fn media_operations(ports: ContentPortsFactory) -> Vec<ContentOperation> {
@@ -39,7 +40,7 @@ pub fn media_operations(ports: ContentPortsFactory) -> Vec<ContentOperation> {
             "Upload media",
             "Uploads a file to the Media Library and answers the item.",
             &[],
-            Rc::new(UploadUnconverted { ports }),
+            Rc::new(Upload { ports }),
         ),
     ]
 }

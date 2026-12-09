@@ -26,7 +26,7 @@ use speedyspec_php_serialize::{PhpKey, PhpValue};
 use speedyspec_rest_contracts::RestMethod;
 use speedyspec_wp_hooks_contracts::HookValue;
 use speedyspec_wp_list_tables_contracts::{ListParts, ListRequest, ListTableError, ListTables};
-use speedyspec_wp_media_contracts::{AttachmentError, AttachmentWrites};
+use speedyspec_wp_media_contracts::{AttachmentError, AttachmentWrites, UploadOutcome, Uploads};
 use speedyspec_wp_meta_contracts::{
     Meta, MetaId, MetaKey, MetaType, Metadata, MetadataError, ObjectId, UpdateOutcome,
 };
@@ -79,6 +79,10 @@ pub struct FakeHelpers {
     pub applied: RefCell<Vec<(String, Vec<HookArg>)>>,
     /// What a filter answers instead of its first value argument; `Err` makes it fail.
     pub respond: RefCell<Option<RespondWith>>,
+    /// `$_FILES`, by field.
+    pub files: RefCell<BTreeMap<String, UploadedFile>>,
+    /// `get_edit_post_link( $id, 'raw' )` by id; `null` for any other.
+    pub edit_links: RefCell<BTreeMap<u64, String>>,
 }
 
 impl TextHelpers for FakeHelpers {
@@ -104,6 +108,8 @@ impl TextHelpers for FakeHelpers {
             .replace("&quot;", "\"")
             .replace("&#039;", "'")
             .replace("&#8217;", "\u{2019}")
+            .replace("&#8220;", "\u{201c}")
+            .replace("&#8221;", "\u{201d}")
             .replace("&amp;", "&")
     }
     fn admin_url(&self, path: &str) -> String {
@@ -214,14 +220,26 @@ impl ContentHelpers for FakeHelpers {
             other => unimplemented!("mysql2date format {other}"),
         }
     }
-    fn html_excerpt(&self, _: &str, _: usize, _: &str) -> String {
-        unimplemented!()
+    fn html_excerpt(&self, text: &str, length: usize, more: &str) -> String {
+        // `wp_html_excerpt()` over text without markup: the first `length` characters, `more` when cut.
+        if text.chars().count() <= length {
+            return text.to_owned();
+        }
+        let cut: String = text.chars().take(length).collect();
+        format!("{cut}{more}")
     }
-    fn edit_post_link(&self, _: u64, _: &str) -> Option<String> {
-        unimplemented!()
+    fn edit_post_link(&self, post_id: u64, _: &str) -> Option<String> {
+        self.edit_links.borrow().get(&post_id).cloned()
     }
-    fn uploaded_file(&self, _: &str) -> Option<UploadedFile> {
-        unimplemented!()
+    fn uploaded_file(&self, field: &str) -> Option<UploadedFile> {
+        self.files.borrow().get(field).cloned()
+    }
+    fn esc_url_raw(&self, url: &str) -> String {
+        if url.starts_with("javascript:") {
+            String::new()
+        } else {
+            url.replace(' ', "%20")
+        }
     }
     fn esc_html(&self, text: &str) -> String {
         text.replace('&', "&amp;")
@@ -619,6 +637,14 @@ impl DieCapture for Unused {
     ) -> Result<Value, AdminError> {
         unimplemented!()
     }
+    fn run_until_prefilters(
+        &self,
+        _: &str,
+        _: u16,
+        _: &mut dyn FnMut() -> Result<Value, AdminError>,
+    ) -> Result<Value, AdminError> {
+        unimplemented!()
+    }
 }
 
 impl BulkActions for Unused {
@@ -752,11 +778,17 @@ impl WriteScope for FakeWriteScope {
 /// The die capture, run as given, each use recorded (its code and default status) and written to the journal as
 /// `wp_die_handler` (the filter it hooks). With `die` set, the write dies inside: the capture answers it as
 /// `PhpDieCapture` does, the message as given (its tags already stripped) and the response when it is an error status.
+/// The upload's bracket (`run_until_prefilters`) is recorded in `until_prefilters` and written as
+/// `wp_handle_upload_prefilter`; with `prefilter_die` set, a prefilter dies inside it (the message as the capture
+/// gives it: raw, its Back link already dropped).
 #[derive(Default)]
 pub struct FakeDieCapture {
     pub runs: RefCell<Vec<(String, u16)>>,
     /// A `wp_die( $message, '', $response )` met inside the write.
     pub die: RefCell<Option<(String, u16)>>,
+    pub until_prefilters: RefCell<Vec<(String, u16)>>,
+    /// A `wp_die( $message, '', $response )` met in a `wp_handle_upload_prefilter` callback.
+    pub prefilter_die: RefCell<Option<(String, u16)>>,
     pub journal: Journal,
 }
 
@@ -773,6 +805,32 @@ impl DieCapture for FakeDieCapture {
         self.journal.borrow_mut().push("wp_die_handler".to_owned());
         let answer = write();
         match self.die.borrow().clone() {
+            Some((message, response)) => Err(AdminError::Handler {
+                code: code.to_owned(),
+                message,
+                status: if response >= 400 {
+                    response
+                } else {
+                    default_status
+                },
+            }),
+            None => answer,
+        }
+    }
+    fn run_until_prefilters(
+        &self,
+        code: &str,
+        default_status: u16,
+        write: &mut dyn FnMut() -> Result<Value, AdminError>,
+    ) -> Result<Value, AdminError> {
+        self.until_prefilters
+            .borrow_mut()
+            .push((code.to_owned(), default_status));
+        self.journal
+            .borrow_mut()
+            .push("wp_handle_upload_prefilter".to_owned());
+        let answer = write();
+        match self.prefilter_die.borrow().clone() {
             Some((message, response)) => Err(AdminError::Handler {
                 code: code.to_owned(),
                 message,
@@ -1266,6 +1324,60 @@ impl AttachmentWrites for FakeAttachments {
     }
 }
 
+/// The upload flow: `upload` recorded (`upload:{field}:{post_id}`) and answering `outcome` (the attachment 12 when
+/// unset, an `AttachmentError` with `fail`); the readers answer what the test set, each read recorded.
+#[derive(Default)]
+pub struct FakeUploads {
+    pub calls: RefCell<Vec<String>>,
+    pub outcome: RefCell<Option<UploadOutcome>>,
+    pub fail: Cell<bool>,
+    /// `get_attached_file()` by id.
+    pub files: RefCell<BTreeMap<u64, String>>,
+    /// `wp_get_attachment_image_src( $id, 'thumbnail', true )[0]` by id.
+    pub thumbnails: RefCell<BTreeMap<u64, String>>,
+    /// `wp_get_attachment_url()` by id.
+    pub urls: RefCell<BTreeMap<u64, String>>,
+    pub journal: Journal,
+}
+
+impl FakeUploads {
+    fn record(&self, call: String) {
+        self.calls.borrow_mut().push(call.clone());
+        self.journal.borrow_mut().push(call);
+    }
+}
+
+impl Uploads for FakeUploads {
+    fn upload(&self, field: &str, post_id: u64) -> Result<UploadOutcome, AttachmentError> {
+        self.record(format!("upload:{field}:{post_id}"));
+        if self.fail.get() {
+            return Err(AttachmentError::Db("down".into()));
+        }
+        Ok(self
+            .outcome
+            .borrow()
+            .clone()
+            .unwrap_or(UploadOutcome::Uploaded(12)))
+    }
+    fn attached_file(&self, attachment_id: u64) -> Result<Option<String>, AttachmentError> {
+        self.record(format!("attached_file:{attachment_id}"));
+        Ok(self.files.borrow().get(&attachment_id).cloned())
+    }
+    fn image_src(
+        &self,
+        attachment_id: u64,
+        size: &str,
+        icon: bool,
+    ) -> Result<Option<String>, AttachmentError> {
+        self.record(format!("image_src:{attachment_id}:{size}:{icon}"));
+        Ok(self.thumbnails.borrow().get(&attachment_id).cloned())
+    }
+    fn url(&self, attachment_id: u64) -> Result<Option<String>, AttachmentError> {
+        self.record(format!("url:{attachment_id}"));
+        Ok(self.urls.borrow().get(&attachment_id).cloned())
+    }
+}
+
 /// What a plugin's bulk handler does when [`FakeBulk`]'s handlers are applied.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub enum BulkHandler {
@@ -1377,13 +1489,15 @@ pub struct World {
     pub post_writes: Rc<FakePostWrites>,
     /// The `media` area's attachment writes.
     pub attachments: Rc<FakeAttachments>,
+    /// The `uploads` area.
+    pub uploads: Rc<FakeUploads>,
     pub bulk: Rc<FakeBulk>,
     /// The hooks fired, in order, by the helpers, the hooks and the answer builders.
     pub journal: Journal,
     /// Whether `posts` is bound.
     pub posts_unbound: bool,
-    /// The optional areas bound besides `posts` (`post-editing`, `terms`, `users`, `avatars`, `post-query`, `list-tables`, `media`); none by
-    /// default.
+    /// The optional areas bound besides `posts` (`post-editing`, `terms`, `users`, `avatars`, `post-query`,
+    /// `list-tables`, `media`, `uploads`); none by default.
     pub bound: RefCell<Vec<&'static str>>,
 }
 
@@ -1431,6 +1545,10 @@ impl Default for World {
             attachments: Rc::new(FakeAttachments {
                 journal: journal.clone(),
                 ..FakeAttachments::default()
+            }),
+            uploads: Rc::new(FakeUploads {
+                journal: journal.clone(),
+                ..FakeUploads::default()
             }),
             bulk: Rc::new(FakeBulk {
                 journal: journal.clone(),
@@ -1516,7 +1634,9 @@ impl World {
             attachments: self
                 .is_bound("media")
                 .then(|| self.attachments.clone() as Rc<dyn AttachmentWrites>),
-            uploads: None,
+            uploads: self
+                .is_bound("uploads")
+                .then(|| self.uploads.clone() as Rc<dyn Uploads>),
         }
     }
 
