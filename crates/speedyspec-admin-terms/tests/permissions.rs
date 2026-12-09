@@ -369,10 +369,10 @@ fn operations_declare_kinds_and_path_params() {
     );
 }
 
-/// Until each route's task lands, a route checks its arguments (400) and its permission (401, 403), then answers 501
-/// `terms`, having called no term port.
+/// With the term ports unbound, every route checks its arguments (400) and its permission (401, 403), then answers
+/// 501 `terms`, having called no term port.
 #[test]
-fn pending_routes_501_after_permission() {
+fn routes_501_after_permission_with_terms_unbound() {
     let world = Rc::new(term_world());
     let handler_of = |name: &str| {
         terms_operations(world.factory())

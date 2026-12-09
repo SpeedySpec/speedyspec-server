@@ -6,8 +6,10 @@
 //! The order is the reference's: the arguments (the REST server's validation), the permission check
 //! (`check_manage_terms`), the list's query and URL, no action or no ids (back to the list through
 //! `redirect_term_location`, nothing run), the deletable ids, the term writes (501 before anything is deleted; a
-//! plugin's action needs none), then the action. The write's error and a delete's refusal are made text once, after
-//! the write; a plugin handler's `WP_Error` is a fatal (500, standing ruling 4), as PHP's `(string)` of it throws.
+//! plugin's action needs none), then the action. The write's error, a delete's refusal and a plugin handler's
+//! `WP_Error` are each made text once, after the write (`_wp_admin_rest_text_error()`): `wp_admin_bulk_terms()` returns
+//! the filter's value uncast, so a handler's `WP_Error` keeps its code and status (or 400), unlike the posts and media
+//! routes, whose `(string)` cast of it throws.
 //!
 //! Patterns: Transaction Script ([`bulk_terms`], [`bulk_delete_terms`], [`deletable_term_ids`], after the reference
 //! functions); Template Method (the brackets, `WriteScope::run( "term", .. )` and `BulkActions::in_screen`); Strategy
@@ -15,12 +17,11 @@
 
 use speedyspec_admin::redirect_target;
 use speedyspec_admin::text::{WRITE_FAILED_MESSAGE, write_failed};
-use speedyspec_admin_content::errors::{failed, internal, require, text_error};
+use speedyspec_admin_content::errors::{internal, require, text_error};
 use speedyspec_admin_content::{ContentPorts, ContentPortsFactory, ScalarQuery, TextRedirects};
 use speedyspec_admin_contracts::{
     AdminCall, AdminError, AdminReply, BulkHandlers, BulkRun, PlainRouteHandler,
 };
-use speedyspec_admin_shell::ShellFailure;
 use speedyspec_admin_shell::errors::error;
 use speedyspec_operation_contracts::Value;
 use speedyspec_wp_taxonomy_contracts::{TermWriteError, TermWrites};
@@ -92,8 +93,9 @@ pub fn bulk_delete_terms(
 }
 
 /// `wp_admin_bulk_terms( $taxonomy, $action, $term_ids, $location )`, run in the screen: the delete branch
-/// ([`bulk_delete_terms`], `writes` resolved by the caller), else the screen's `handle_bulk_actions-{$screen}` filter
-/// with `false`, the action and the ids (`handlers`, isolated). `writes` is `None` only for a plugin's action.
+/// ([`bulk_delete_terms`]) when the caller gives the term `writes`, which it resolves exactly for `delete` and
+/// `bulk-delete`; else the screen's `handle_bulk_actions-{$screen}` filter with `false`, the action and the ids
+/// (`handlers`, isolated), its value returned uncast.
 #[allow(clippy::too_many_arguments)]
 pub fn bulk_terms(
     p: &ContentPorts,
@@ -105,11 +107,7 @@ pub fn bulk_terms(
     location: &str,
     handlers: &dyn BulkHandlers,
 ) -> Result<Value, AdminError> {
-    if is_delete(action) {
-        let Some(writes) = writes else {
-            // Unreachable: the route resolves the term writes before it runs a delete.
-            return Err(internal(p));
-        };
+    if let Some(writes) = writes {
         return bulk_delete_terms(p, user, writes, taxonomy, ids, location).map(Value::String);
     }
     let ids = Value::List(ids.iter().map(|id| id_arg(*id)).collect());
@@ -186,21 +184,8 @@ impl PlainRouteHandler for BulkTerms {
         if let Some(redirect) = done.redirect {
             return Ok(target(&redirect));
         }
-        let result = match done.result {
-            Ok(result) => result,
-            // `(string)` of a handler's WP_Error throws in PHP 8, and nothing catches it: WordPress's fatal error
-            // handler answers (standing ruling 4).
-            Err(AdminError::Handler { .. }) if !is_delete(&action) => {
-                return Err(failed(
-                    &p,
-                    ShellFailure::Thrown {
-                        detail: "Object of class WP_Error could not be converted to string"
-                            .to_owned(),
-                    },
-                ));
-            }
-            Err(refused) => return Err(text_error(&p, refused)),
-        };
+        // `is_wp_error( $done['result'] )`: a delete's refusal or a plugin handler's `WP_Error`, made text once.
+        let result = done.result.map_err(|refused| text_error(&p, refused))?;
         let url = match result {
             Value::String(url) if !url.is_empty() => url,
             _ => path.clone(),

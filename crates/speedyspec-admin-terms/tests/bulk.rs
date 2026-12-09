@@ -343,7 +343,7 @@ fn bulk_plugin_action_needs_no_terms_port() {
 }
 
 #[test]
-fn bulk_plugin_wp_error_is_a_fatal() {
+fn bulk_plugin_wp_error_answers_its_text_error() {
     let world = world();
     *world.bulk.handler.borrow_mut() = BulkHandler::Error(AdminError::Handler {
         code: "acme_refused".to_owned(),
@@ -351,15 +351,9 @@ fn bulk_plugin_wp_error_is_a_fatal() {
         status: 409,
     });
     let reply = bulk(&world, body("acme", &[3]));
-    // Standing ruling 4: a plugin bulk handler's WP_Error answers as WordPress's fatal error handler.
-    assert_eq!(
-        handler(reply),
-        err(
-            500,
-            "internal_server_error",
-            "There has been a critical error on this website."
-        )
-    );
+    // wp_admin_bulk_terms() returns the filter's value uncast: bulk_items() answers the WP_Error as a text error,
+    // its code and status kept, its message made text once.
+    assert_eq!(handler(reply), err(409, "acme_refused", "No"));
     assert_eq!(count(&world, "redirect_term_location"), 0);
 }
 
