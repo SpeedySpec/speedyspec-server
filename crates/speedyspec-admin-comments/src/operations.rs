@@ -17,7 +17,8 @@ use speedyspec_rest_contracts::RestMethod;
 
 use crate::args::{CommentRoute, parse};
 use crate::item::ItemRoute;
-use crate::permissions::{check_list, get_comment};
+use crate::permissions::check_list;
+use crate::reply::CreateReply;
 use crate::status::UpdateStatus;
 use crate::{COMMENTS_BULK, COMMENTS_ITEM, COMMENTS_LIST, COMMENTS_REPLY, COMMENTS_STATUS};
 
@@ -221,6 +222,7 @@ fn handler(name: &str, ports: &ContentPortsFactory) -> Rc<dyn PlainRouteHandler>
     match name {
         COMMENTS_STATUS => Rc::new(UpdateStatus { ports }),
         COMMENTS_ITEM => Rc::new(ItemRoute { ports }),
+        COMMENTS_REPLY => Rc::new(CreateReply { ports }),
         _ => Rc::new(Pending {
             ports,
             route: name.to_owned(),
@@ -239,7 +241,6 @@ fn callback(name: &str) -> Option<CommentRoute> {
     Some(match name {
         COMMENTS_LIST => CommentRoute::List,
         COMMENTS_BULK => CommentRoute::Bulk,
-        COMMENTS_REPLY => CommentRoute::Reply,
         _ => return None,
     })
 }
@@ -247,7 +248,7 @@ fn callback(name: &str) -> Option<CommentRoute> {
 impl PlainRouteHandler for Pending {
     fn handle(&self, call: &AdminCall) -> Result<AdminReply, AdminError> {
         let p = (self.ports)();
-        // `comments/{id}/status` and `comments/{id}` have their own handlers.
+        // `comments/{id}/status`, `comments/{id}` and `comments/{id}/reply` have their own handlers.
         let Some(route) = callback(&self.route) else {
             return Err(internal(&p));
         };
@@ -266,12 +267,8 @@ pub(crate) fn pending(
     }
     match route {
         CommentRoute::List | CommentRoute::Bulk => check_list(p, call)?,
-        CommentRoute::Reply => {
-            // `create_reply_permissions_check()`'s `wp_admin_can_reply_to_comment()` lands with its route.
-            get_comment(p, call)?;
-        }
-        // Their own handlers (`crate::status`, `crate::delete`, `crate::edit`).
-        CommentRoute::Status | CommentRoute::Delete | CommentRoute::Edit => {
+        // Their own handlers (`crate::status`, `crate::delete`, `crate::edit`, `crate::reply`).
+        CommentRoute::Status | CommentRoute::Delete | CommentRoute::Edit | CommentRoute::Reply => {
             return Err(internal(p));
         }
     }

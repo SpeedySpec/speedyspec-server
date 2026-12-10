@@ -25,6 +25,7 @@ speedyspec-wp-comments-contracts.workspace = true
 speedyspec-wp-hooks-contracts.workspace = true
 speedyspec-wp-list-tables-contracts.workspace = true
 speedyspec-wp-posts-contracts.workspace = true
+speedyspec-wp-users-contracts.workspace = true
 
 [dev-dependencies]
 speedyspec-admin-content-testing = { path = "../speedyspec-admin-content-testing" }

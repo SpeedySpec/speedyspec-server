@@ -18,6 +18,8 @@
 //!   and `wp_admin_prepare_comment_edit()`.
 //! - [`status`] is `comments/{id}/status`: `update_status()`, `wp_admin_moderate_comment()` and
 //!   `wp_admin_run_comment_handler()`.
+//! - [`reply`] is `comments/{id}/reply`: `create_reply()`, `wp_admin_can_reply_to_comment()` and
+//!   `wp_admin_reply_to_comment()`.
 //!
 //! The Dashboard's comment row, views and glance, which 7D's widgets share, live in
 //! `speedyspec_admin_content::comments` (Ruling C9).
@@ -35,6 +37,7 @@ mod item;
 mod operations;
 pub mod permissions;
 pub mod redirect;
+pub mod reply;
 pub mod status;
 
 pub use operations::{comments_operations, comments_registrar};

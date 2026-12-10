@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use speedyspec_php_serialize::PhpValue;
-use speedyspec_php_serialize::semantics::{get, to_php_int};
+use speedyspec_php_serialize::semantics::{get, to_php_int, to_php_string};
 use speedyspec_wp_comments_contracts::{
     Comment, CommentCounts, CommentError, CommentStatus, CommentTemplates, CommentWriteError,
     CommentWrites, Comments, SetStatus,
@@ -151,7 +151,8 @@ pub enum CommentWriteCall {
 /// write to the status the comment already has updates no row, so it answers `false` and changes nothing, the meta
 /// included (`wp_set_comment_status()`'s `$wpdb->update` of no row). While `refuse` is set every write, recorded
 /// first, answers its error; while `falsy` is set the status writes and delete answer `false` and change nothing.
-/// `update` answers 1, or 0 while `unchanged` is set; it changes no comment.
+/// `update` answers 1, or 0 while `unchanged` is set; it changes no comment. `insert_new` answers `new_id` and, when it
+/// is not 0 and `detached` is not set, stores the new comment under it (approved, from the data's fields, unslashed).
 #[derive(Default)]
 pub struct FakeCommentWrites {
     pub calls: RefCell<Vec<CommentWriteCall>>,
@@ -167,6 +168,53 @@ pub struct FakeCommentWrites {
     pub unchanged: Cell<bool>,
     /// `_wp_trash_meta_status` by comment: the status a trash or spam replaced, which untrash and unspam restore.
     pub trash_meta: RefCell<BTreeMap<u64, String>>,
+    /// `wp_new_comment()` answers `new_id` but stores nothing, so `get_comment()` cannot find it.
+    pub detached: Cell<bool>,
+}
+
+/// `wp_unslash()` of one field: each backslash drops and keeps the byte it escapes.
+fn unslash(bytes: &[u8]) -> String {
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut escaped = false;
+    for &b in bytes {
+        if escaped {
+            out.push(if b == b'0' { 0 } else { b });
+            escaped = false;
+        } else if b == b'\\' {
+            escaped = true;
+        } else {
+            out.push(b);
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// The comment `wp_new_comment( $data )` stores under `id`: approved, from the data's fields.
+fn new_comment(id: u64, data: &PhpValue) -> Comment {
+    let items = match data {
+        PhpValue::Array(items) => items.as_slice(),
+        _ => &[],
+    };
+    let text =
+        |name: &str| get(items, name).map_or_else(String::new, |v| unslash(&to_php_string(v)));
+    let int = |name: &str| get(items, name).map_or(0, |v| to_php_int(v).max(0) as u64);
+    Comment {
+        id,
+        post_id: int("comment_post_ID"),
+        author: text("comment_author"),
+        author_email: text("comment_author_email"),
+        author_url: text("comment_author_url"),
+        author_ip: String::new(),
+        date: "2026-12-10 09:00:00".to_owned(),
+        date_gmt: "2026-12-10 09:00:00".to_owned(),
+        content: text("comment_content"),
+        karma: 0,
+        approved: "1".to_owned(),
+        agent: String::new(),
+        comment_type: text("comment_type"),
+        parent: int("comment_parent"),
+        user_id: int("user_id"),
+    }
 }
 
 impl FakeCommentWrites {
@@ -312,8 +360,15 @@ impl CommentWrites for FakeCommentWrites {
         Ok(if self.unchanged.get() { 0 } else { 1 })
     }
     fn insert_new(&self, data: PhpValue) -> Result<u64, CommentWriteError> {
-        self.write(CommentWriteCall::InsertNew(data))?;
-        Ok(self.new_id.get())
+        self.write(CommentWriteCall::InsertNew(data.clone()))?;
+        let id = self.new_id.get();
+        if id > 0
+            && !self.detached.get()
+            && let Some(comments) = &self.comments
+        {
+            comments.insert(new_comment(id, &data));
+        }
+        Ok(id)
     }
     fn defer_counting(&self, defer: bool) -> Result<(), CommentWriteError> {
         self.write(CommentWriteCall::DeferCounting(defer))

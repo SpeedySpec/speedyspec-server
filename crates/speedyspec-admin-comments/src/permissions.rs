@@ -24,7 +24,8 @@ fn authorization_code(user: Option<u64>) -> u16 {
     if user.is_some() { 403 } else { 401 }
 }
 
-fn cannot(p: &ContentPorts, user: Option<u64>, code: &str, message: &str) -> AdminError {
+/// A refusal `code` with `message` (translated), at `rest_authorization_required_code()`.
+pub(crate) fn cannot(p: &ContentPorts, user: Option<u64>, code: &str, message: &str) -> AdminError {
     error(code, p.helpers.translate(message), authorization_code(user))
 }
 

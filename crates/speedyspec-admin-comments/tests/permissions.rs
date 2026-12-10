@@ -328,11 +328,6 @@ fn routes_501_after_permission_until_their_task() {
             RestMethod::Post,
             Value::map([("action", s("approve"))]),
         ),
-        (
-            COMMENTS_REPLY,
-            RestMethod::Post,
-            Value::map([("content", s("Hi"))]),
-        ),
     ];
     for (name, method, body) in cases {
         let mut c = on("7", body.clone(), None);
