@@ -12,6 +12,7 @@
 //! - [`builders`] holds the four core builders: `dashboard` (`wp_admin_comment_moderation_answer()`),
 //!   `edit-comments` (`wp_admin_comments_list_answer()`), `comment` (`_wp_admin_comment_edit_answer()`) and
 //!   `comment-moderate` (`_wp_admin_comment_moderate_answer()`).
+//! - [`bulk`] is `comments/bulk`: `bulk_items()`, `wp_admin_bulk_comments()` and the list URLs it starts from.
 //! - [`redirect`] is where the classic `*comment` handlers redirect, `wp_admin_comment_action_redirect()`.
 //! - `comments/{id}` dispatches on the method (`item`): [`delete`] is its `DELETE`, `delete_item()` and
 //!   `wp_admin_delete_comment()`; [`edit`] its `POST`, `PUT` and `PATCH`, `update_item()`, `wp_admin_edit_comment()`
@@ -31,6 +32,7 @@
 pub mod answer;
 pub mod args;
 pub mod builders;
+pub mod bulk;
 pub mod delete;
 pub mod edit;
 mod item;

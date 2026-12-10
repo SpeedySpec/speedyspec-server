@@ -321,14 +321,8 @@ fn invalid_screen_400_lists_core_builders() {
 fn routes_501_after_permission_until_their_task() {
     let world = Rc::new(comment_world());
     world.identity.allow(&["edit_comment", "edit_posts"]);
-    let cases = [
-        (COMMENTS_LIST, RestMethod::Get, Value::Null),
-        (
-            COMMENTS_BULK,
-            RestMethod::Post,
-            Value::map([("action", s("approve"))]),
-        ),
-    ];
+    // `comments/bulk` has its own handler and tests (`tests/bulk.rs`).
+    let cases = [(COMMENTS_LIST, RestMethod::Get, Value::Null)];
     for (name, method, body) in cases {
         let mut c = on("7", body.clone(), None);
         c.method = method;

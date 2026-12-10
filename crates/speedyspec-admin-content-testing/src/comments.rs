@@ -47,6 +47,8 @@ pub struct FakeComments {
     pub count_answer: Cell<u64>,
     /// Every `ids_to_empty` call: the status and the time.
     pub to_empty: RefCell<Vec<(String, String)>>,
+    /// What `ids_to_empty` answers: the comments older than the time given.
+    pub empty_ids: RefCell<Vec<u64>>,
     /// Every `ids` query.
     pub id_queries: RefCell<Vec<PhpValue>>,
     pub fail: Cell<bool>,
@@ -124,7 +126,7 @@ impl Comments for FakeComments {
         self.to_empty
             .borrow_mut()
             .push((status.to_owned(), before_gmt.to_owned()));
-        Ok(Vec::new())
+        Ok(self.empty_ids.borrow().clone())
     }
 }
 
@@ -170,6 +172,8 @@ pub struct FakeCommentWrites {
     pub trash_meta: RefCell<BTreeMap<u64, String>>,
     /// `wp_new_comment()` answers `new_id` but stores nothing, so `get_comment()` cannot find it.
     pub detached: Cell<bool>,
+    /// The comments whose writes fail (the database down), each recorded first: one comment of a batch failing.
+    pub failing_ids: RefCell<Vec<u64>>,
 }
 
 /// `wp_unslash()` of one field: each backslash drops and keeps the byte it escapes.
@@ -225,9 +229,23 @@ impl FakeCommentWrites {
         self.calls.borrow_mut().push(call);
     }
 
-    /// A write recorded, then its error while `refuse` is set.
+    /// A write recorded, then its error while `refuse` is set, or a database failure for one of `failing_ids`.
     fn write(&self, call: CommentWriteCall) -> Result<(), CommentWriteError> {
+        let id = match &call {
+            CommentWriteCall::SetStatus(id, _)
+            | CommentWriteCall::Trash(id)
+            | CommentWriteCall::Untrash(id)
+            | CommentWriteCall::Spam(id)
+            | CommentWriteCall::Unspam(id)
+            | CommentWriteCall::Delete(id, _) => Some(*id),
+            _ => None,
+        };
         self.record(call);
+        if id.is_some_and(|id| self.failing_ids.borrow().contains(&id)) {
+            return Err(CommentWriteError::Failed(CommentError::Database(
+                "down".to_owned(),
+            )));
+        }
         match self.refuse.borrow().clone() {
             Some(error) => Err(error),
             None => Ok(()),
