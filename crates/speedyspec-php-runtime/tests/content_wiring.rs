@@ -97,8 +97,8 @@ fn fill(route: &str) -> String {
 async fn content_registrars_mounted() {
     let shell = shell_requests();
     assert!(!shell.is_empty());
-    // The posts and media routes of 7A, the term routes of 7B and the comment and link routes of 7C, each as its
-    // pattern registers it.
+    // The posts and media routes of 7A, the term routes of 7B, the comment and link routes of 7C and the Dashboard
+    // routes of 7D, each as its pattern registers it.
     let mounted: Vec<(String, String)> = [
         ("POST", "/ss-admin-api/v1/posts/5/inline"),
         ("POST", "/ss-admin-api/v1/posts/bulk"),
@@ -129,15 +129,17 @@ async fn content_registrars_mounted() {
         ("DELETE", "/ss-admin-api/v1/links/5"),
         ("POST", "/ss-admin-api/v1/links/categories"),
         ("POST", "/ss-admin-api/v1/links/bulk"),
+        ("GET", "/ss-admin-api/v1/dashboard"),
+        ("POST", "/ss-admin-api/v1/dashboard/quick-draft"),
+        ("GET", "/ss-admin-api/v1/dashboard/events"),
+        ("POST", "/ss-admin-api/v1/dashboard/events"),
+        ("GET", "/ss-admin-api/v1/dashboard/news"),
     ]
     .iter()
     .map(|(m, p)| ((*m).to_owned(), (*p).to_owned()))
     .collect();
-    // Where the other content areas will mount: none answers yet.
-    let content: Vec<(String, String)> = [("GET", "/ss-admin-api/v1/dashboard/events")]
-        .iter()
-        .map(|(m, p)| ((*m).to_owned(), (*p).to_owned()))
-        .collect();
+    // Where content areas still to come will mount (none answers yet): every phase 7 area is mounted now.
+    let content: Vec<(String, String)> = Vec::new();
     let requests: Vec<(String, String)> = shell
         .iter()
         .chain(&mounted)

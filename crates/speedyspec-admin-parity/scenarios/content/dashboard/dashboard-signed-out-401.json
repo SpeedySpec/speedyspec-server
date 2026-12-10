@@ -1,0 +1,189 @@
+{
+  "name": "dashboard-signed-out-401",
+  "enabled": true,
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/dashboard",
+  "method": "GET",
+  "headers": [
+    [
+      "User-Agent",
+      "ParityAgent/1.0"
+    ],
+    [
+      "X-Forwarded-For",
+      "203.0.113.9"
+    ]
+  ],
+  "user": null,
+  "setup": [
+    [
+      "_transient_dash_v2_feeds_88ae138922fe95674369b1cb3d215a2b",
+      null
+    ],
+    [
+      "_transient_timeout_dash_v2_feeds_88ae138922fe95674369b1cb3d215a2b",
+      null
+    ],
+    [
+      "_transient_feed_9bbd59226dc36b9b26cd43f15694c5c3",
+      null
+    ],
+    [
+      "_transient_feed_mod_9bbd59226dc36b9b26cd43f15694c5c3",
+      null
+    ],
+    [
+      "_transient_feed_d117b5738fbd35bd8c0391cda1f2b5d9",
+      null
+    ],
+    [
+      "_transient_feed_mod_d117b5738fbd35bd8c0391cda1f2b5d9",
+      null
+    ],
+    [
+      "_site_transient_browser_74e12eb09ecc3b737925f849f7d4f233",
+      null
+    ],
+    [
+      "_site_transient_browser_053cfd1631892609d4dc649045b4bd05",
+      null
+    ],
+    [
+      "_site_transient_php_check_637eaccc5b778c2cb4c9682878ba311a",
+      null
+    ],
+    [
+      "_site_transient_community-events-d991a8eb7669229940a150bad97b84b1",
+      null
+    ],
+    [
+      "_site_transient_timeout_community-events-d991a8eb7669229940a150bad97b84b1",
+      null
+    ],
+    [
+      "acme_dashboard_features",
+      null
+    ],
+    [
+      "acme_dashboard_events_location",
+      null
+    ]
+  ],
+  "plugins": [
+    "dashboard-http-stub",
+    "acme-dashboard"
+  ],
+  "watch": {
+    "hooks": [
+      "wp_parse_str",
+      "_admin_menu",
+      "admin_menu",
+      "network_admin_menu",
+      "user_admin_menu",
+      "admin_init",
+      "current_screen",
+      "wp_dashboard_setup",
+      "wp_dashboard_widgets",
+      "wp_network_dashboard_setup",
+      "wp_network_dashboard_widgets",
+      "wp_user_dashboard_setup",
+      "wp_user_dashboard_widgets",
+      "do_meta_boxes",
+      "default_hidden_meta_boxes",
+      "hidden_meta_boxes",
+      "browse-happy-notice",
+      "dashboard_glance_items",
+      "privacy_on_link_title",
+      "privacy_on_link_text",
+      "rightnow_end",
+      "activity_box_end",
+      "update_right_now_text",
+      "wpmuadminresult",
+      "mu_rightnow_end",
+      "mu_activity_box_end",
+      "dashboard_recent_posts_query_args",
+      "loop_no_results",
+      "loop_start",
+      "the_post",
+      "loop_end",
+      "the_title",
+      "comment_row_actions",
+      "comment_author_link_rel",
+      "get_avatar_comment_types",
+      "get_avatar",
+      "get_comment_author_link",
+      "comment_excerpt",
+      "wp_count_comments",
+      "comment_status_links",
+      "views_dashboard",
+      "wp_editor_settings",
+      "quicktags_settings",
+      "enter_title_here",
+      "dashboard_recent_drafts_query_args",
+      "screen_layout_columns",
+      "welcome_panel",
+      "admin_email_remind_interval",
+      "human_time_diff",
+      "manage_dashboard_columns",
+      "screen_settings",
+      "screen_options_show_screen",
+      "parity_http_blocked"
+    ],
+    "rows": [
+      {
+        "table": "posts",
+        "key": "ID",
+        "where": "post_type = 'post' AND ID >= 49",
+        "columns": [
+          "post_author",
+          "post_title",
+          "post_content",
+          "post_status",
+          "post_type",
+          "comment_status",
+          "ping_status"
+        ]
+      },
+      {
+        "table": "usermeta",
+        "key": "umeta_id",
+        "where": "meta_key IN ('community-events-location', 'show_welcome_panel', 'wp_dashboard_quick_press_last_post_id')"
+      }
+    ]
+  },
+  "ignore": [
+    "/body/widgets/dashboard_quick_press/postId"
+  ],
+  "mask": [
+    {
+      "pattern": "(https?(://|%3A%2F%2F))?localhost((:|%3A)[0-9]+)?",
+      "replace": "{site}"
+    },
+    {
+      "pattern": "(wp-admin|ss-admin-api)(/|%2F)v1",
+      "replace": "{namespace}$2v1"
+    },
+    {
+      "pattern": "(_wpnonce|_ajax_nonce)(=|%3D)[0-9a-f]{10}",
+      "replace": "$1$2{nonce}"
+    },
+    {
+      "pattern": "^(Today|Tomorrow|[A-Z][a-z]{2} [0-9]{1,2}(st|nd|rd|th)(, [0-9]{4})?), [0-9]{1,2}:[0-9]{2} [ap]m$",
+      "replace": "{date}"
+    }
+  ],
+  "expect": {
+    "status": 401,
+    "body": {
+      "code": "rest_not_logged_in",
+      "data": {
+        "status": 401
+      },
+      "message": "You are not currently logged in."
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}

@@ -153,6 +153,9 @@ const DISABLED_BECAUSE: &[&str] = &[
     // No note starts with it yet: the terms list-table notes read `terms (…); then list-tables: …` until the terms
     // lane binds Terms, when they are re-headed `list-tables: …`.
     "list-tables",
+    "dashboard",
+    "community-events",
+    "feeds",
     // A gap in the replay's stand-in app (`fixtures/apps/admin-api`), not an unbound area.
     "stand-in",
 ];
@@ -168,6 +171,7 @@ const STRICT_AREAS: &[&str] = &[
     "scenarios/content/terms",
     "scenarios/content/comments",
     "scenarios/content/links",
+    "scenarios/content/dashboard",
 ];
 
 /// Whether a disabled scenario's note starts with what it waits for (`users: …`, `Authentication is not bound…`).

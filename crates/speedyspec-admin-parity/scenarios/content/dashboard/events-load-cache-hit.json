@@ -1,0 +1,203 @@
+{
+  "name": "events-load-cache-hit",
+  "enabled": false,
+  "note": "community-events (contracts only, phase 7D): CommunityEvents is unbound in the worker today; the editor's saved location (seed) and its cached events",
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/dashboard/events",
+  "method": "GET",
+  "query": [
+    [
+      "timezone",
+      "Asia/Tokyo"
+    ]
+  ],
+  "headers": [
+    [
+      "User-Agent",
+      "ParityAgent/1.0"
+    ],
+    [
+      "X-Forwarded-For",
+      "203.0.113.9"
+    ]
+  ],
+  "user": "editor",
+  "setup": [
+    [
+      "_transient_dash_v2_feeds_88ae138922fe95674369b1cb3d215a2b",
+      null
+    ],
+    [
+      "_transient_timeout_dash_v2_feeds_88ae138922fe95674369b1cb3d215a2b",
+      null
+    ],
+    [
+      "_transient_feed_9bbd59226dc36b9b26cd43f15694c5c3",
+      null
+    ],
+    [
+      "_transient_feed_mod_9bbd59226dc36b9b26cd43f15694c5c3",
+      null
+    ],
+    [
+      "_transient_feed_d117b5738fbd35bd8c0391cda1f2b5d9",
+      null
+    ],
+    [
+      "_transient_feed_mod_d117b5738fbd35bd8c0391cda1f2b5d9",
+      null
+    ],
+    [
+      "_site_transient_browser_74e12eb09ecc3b737925f849f7d4f233",
+      null
+    ],
+    [
+      "_site_transient_browser_053cfd1631892609d4dc649045b4bd05",
+      null
+    ],
+    [
+      "_site_transient_php_check_637eaccc5b778c2cb4c9682878ba311a",
+      null
+    ],
+    [
+      "_site_transient_community-events-d991a8eb7669229940a150bad97b84b1",
+      {
+        "events": [
+          {
+            "date": "2030-03-05 18:00:00",
+            "end_date": "2030-03-05 20:00:00",
+            "end_unix_timestamp": 1898992800,
+            "location": {
+              "country": "us",
+              "latitude": 41.878,
+              "location": "Chicago, IL, USA",
+              "longitude": -87.63
+            },
+            "meetup": "Chicago WordPress",
+            "meetup_url": "https://www.meetup.com/chicago-wordpress/",
+            "start_unix_timestamp": 1898985600,
+            "title": "Chicago WordPress Meetup &amp; Friends",
+            "type": "meetup",
+            "url": "https://www.meetup.com/chicago-wordpress/events/1/"
+          },
+          {
+            "date": "2030-04-19 09:00:00",
+            "end_date": "2030-04-20 18:00:00",
+            "end_unix_timestamp": 1902906000,
+            "location": {
+              "country": "jp",
+              "latitude": 35.689,
+              "location": "Tokyo, Japan",
+              "longitude": 139.692
+            },
+            "meetup": null,
+            "meetup_url": null,
+            "start_unix_timestamp": 1902787200,
+            "title": "WordCamp Tokyo 2030",
+            "type": "wordcamp",
+            "url": "https://tokyo.wordcamp.org/2030/"
+          }
+        ],
+        "location": {
+          "ip": "203.0.113.0"
+        },
+        "sandboxed": false
+      }
+    ],
+    [
+      "_site_transient_timeout_community-events-d991a8eb7669229940a150bad97b84b1",
+      null
+    ],
+    [
+      "acme_dashboard_features",
+      null
+    ],
+    [
+      "acme_dashboard_events_location",
+      "keep"
+    ]
+  ],
+  "plugins": [
+    "dashboard-http-stub",
+    "acme-dashboard"
+  ],
+  "watch": {
+    "hooks": [
+      "pre_http_request",
+      "setted_site_transient",
+      "update_user_metadata",
+      "wp_date",
+      "pre_option_timezone_string",
+      "parity_http_blocked"
+    ],
+    "rows": [
+      {
+        "table": "usermeta",
+        "key": "umeta_id",
+        "where": "meta_key IN ('community-events-location', 'show_welcome_panel', 'wp_dashboard_quick_press_last_post_id')"
+      }
+    ]
+  },
+  "mask": [
+    {
+      "pattern": "(https?(://|%3A%2F%2F))?localhost((:|%3A)[0-9]+)?",
+      "replace": "{site}"
+    },
+    {
+      "pattern": "(wp-admin|ss-admin-api)(/|%2F)v1",
+      "replace": "{namespace}$2v1"
+    },
+    {
+      "pattern": "(_wpnonce|_ajax_nonce)(=|%3D)[0-9a-f]{10}",
+      "replace": "$1$2{nonce}"
+    }
+  ],
+  "expect": {
+    "status": 200,
+    "body": {
+      "error": false,
+      "events": [
+        {
+          "city": "Chicago, IL, USA",
+          "date": "Wednesday, Mar 6, 2030",
+          "time": "9:00 am",
+          "timeZone": {
+            "abbreviation": "GMT+9",
+            "offset": "+9"
+          },
+          "title": "Chicago WordPress Meetup & Friends",
+          "type": "meetup",
+          "typeLabel": "Meetup",
+          "url": "https://www.meetup.com/chicago-wordpress/events/1/"
+        },
+        {
+          "city": "Tokyo, Japan",
+          "date": "April 19–20, 2030",
+          "time": null,
+          "timeZone": {
+            "abbreviation": "GMT+9",
+            "offset": "+9"
+          },
+          "title": "WordCamp Tokyo 2030",
+          "type": "wordcamp",
+          "typeLabel": "WordCamp",
+          "url": "https://tokyo.wordcamp.org/2030/"
+        }
+      ],
+      "formOpen": false,
+      "initiatedBy": "app",
+      "location": null,
+      "message": "near-you",
+      "moreEvents": true,
+      "results": "list",
+      "unknownCity": null
+    },
+    "headers": [],
+    "hooks": [
+      "pre_option_timezone_string",
+      "wp_date"
+    ],
+    "db_changes": []
+  }
+}

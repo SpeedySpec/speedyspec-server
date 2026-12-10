@@ -233,3 +233,46 @@ expect "the links" "$(
 2
 3
 4"
+
+# The dashboard scenarios' rows (record.sh and replay.sh restore the seed before each of them). User 6 has no role, so
+# it may not open the Dashboard. Post 49 (after the revision 48 that trashing post 46 made) is the administrator's
+# Quick Draft auto-draft, kept in their `dashboard_quick_press_last_post_id` as the Dashboard keeps it; post 50 is the
+# editor's, which the administrator may not save.
+expect "the user with no role" "$(wp user create norole norole@example.com --role=subscriber --user_pass=password --display_name='No Role' --porcelain)" "6"
+wp user remove-role 6 subscriber
+expect "the no-role user's roles" "$(wp eval 'echo implode( ",", get_userdata( 6 )->roles );')" ""
+expect "the Quick Draft auto-drafts" "$(
+	wp eval 'require_once ABSPATH . WPINC . "/admin/post.php";
+		foreach ( array( 1, 2 ) as $user_id ) {
+			wp_set_current_user( $user_id );
+			$post = get_default_post_to_edit( "post", true );
+			update_user_option( $user_id, "dashboard_quick_press_last_post_id", (int) $post->ID );
+			echo $post->ID, "\n";
+		}'
+)" "49
+50"
+# The auto-drafts on a fixed date, in SQL (no revision, no hook).
+wp eval 'global $wpdb; $wpdb->query( "UPDATE $wpdb->posts SET post_date = '"'"'2026-11-25 10:00:00'"'"', post_date_gmt = '"'"'2026-11-25 10:00:00'"'"', post_modified = '"'"'2026-11-25 10:00:00'"'"', post_modified_gmt = '"'"'2026-11-25 10:00:00'"'"' WHERE ID IN ( 49, 50 )" ); clean_post_cache( 49 ); clean_post_cache( 50 );'
+# The editor's saved WordPress Events location, as the Events API located it by the scenarios' address
+# (`X-Forwarded-For: 203.0.113.9`, anonymized): the cached-events scenario reads it.
+wp user meta update 2 community-events-location '{"ip":"203.0.113.0"}' --format=json
+expect "the editor's events location" "$(wp eval 'echo wp_json_encode( get_user_meta( 2, "community-events-location", true ) );')" '{"ip":"203.0.113.0"}'
+# Core, plugin and theme updates checked just now, with none found: the Dashboard's `admin_init` would otherwise check
+# them on api.wordpress.org, which the `dashboard-http-stub` fixture refuses (`parity_http_blocked`). The checks stay
+# fresh for twelve hours from the seed, the length of a recording.
+wp eval '
+	$core                  = new stdClass();
+	$core->updates         = array();
+	$core->version_checked = wp_get_wp_version();
+	$core->translations    = array();
+	$core->last_checked    = time();
+	set_site_transient( "update_core", $core );
+	foreach ( array( "update_plugins", "update_themes" ) as $transient ) {
+		$current               = new stdClass();
+		$current->last_checked = time();
+		$current->checked      = array();
+		$current->response     = array();
+		$current->no_update    = array();
+		$current->translations = array();
+		set_site_transient( $transient, $current );
+	}'

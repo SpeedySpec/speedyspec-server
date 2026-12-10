@@ -8,9 +8,9 @@
 # - Starts a worker with `SPEEDYSPEC_APP_ROLE=admin-api` serving `fixtures/apps/admin-api-content` (the stand-in app,
 #   which loads the recording site's recorder, so the replay writes the same traces: hooks, options and rows; and the
 #   site's own `WP_Post` and `WP_Post_Type` classes, which the native posts area builds its objects with).
-# - For each of scenarios/content/posts, media, terms, comments and links (or the folders `DIRS` names), restores the
-#   seed and replays the folder's scenarios; a folder `EACH` names (default `terms comments links`) has the seed
-#   restored before each scenario, as record.sh records it.
+# - For each of scenarios/content/posts, media, terms, comments, links and dashboard (or the folders `DIRS` names),
+#   restores the seed and replays the folder's scenarios; a folder `EACH` names (default
+#   `terms comments links dashboard`) has the seed restored before each scenario, as record.sh records it.
 # - Stops the worker. Exits non-zero when a scenario fails.
 #
 # The binary defaults to the workspace's target/debug/speedyspec-php-runtime. A new binary can take minutes to start
@@ -65,8 +65,8 @@ until [ -S "$SOCKET" ]; do
 done
 
 status=0
-for dir in ${DIRS:-posts media terms comments links}; do
-	case " ${EACH:-terms comments links} " in
+for dir in ${DIRS:-posts media terms comments links dashboard}; do
+	case " ${EACH:-terms comments links dashboard} " in
 	*" $dir "*)
 		# Each scenario from the seed, as record.sh records them; the counts summed at the end.
 		: >"$RUN/each.log"

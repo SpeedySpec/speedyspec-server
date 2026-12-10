@@ -2,7 +2,7 @@
 //!
 //! ## In detail
 //!
-//! - [`dashboard_registrar`] registers the five route-method pairs: `dashboard` (GET), `dashboard/quick-draft`
+//! - [`dashboard_registrar`] registers the three Dashboard pages ([`pages`]) and the five route-method pairs: `dashboard` (GET), `dashboard/quick-draft`
 //!   (POST) and `dashboard/news` (GET) as operations, `dashboard/events` (GET and POST) as one plain route that fires
 //!   no hook. [`dashboard_operations`] gives the operations' contracts and handlers for the runtime to bind.
 //! - [`args`] holds each route's arguments ([`args::dashboard_specs`], ...) and the raw `context` the admin context
@@ -34,6 +34,7 @@ pub mod event_dates;
 pub mod events;
 pub mod help;
 pub mod news;
+pub mod pages;
 pub mod permissions;
 pub mod quick_draft;
 pub mod screen_options;
@@ -70,7 +71,10 @@ pub const NEWS: &str = "ss-admin-api/dashboard-news";
 
 /// What `GET dashboard` fires, in order: `wp_parse_str` (the controller parses `path`), the menu (`admin_menu`, or
 /// `network_admin_menu`/`user_admin_menu` in their contexts) and `admin_init`, the screen, the setup and the meta
-/// boxes, then the core widgets' hooks and the screen options'.
+/// boxes, then the core widgets' hooks and the screen options'. The screen's own hooks that fire inside the
+/// `DashboardSetup` adapter are listed where the recordings show them: `default_hidden_meta_boxes` and
+/// `hidden_meta_boxes` after the meta boxes, `manage_dashboard_columns` and `screen_settings` before the Screen
+/// Options.
 const DASHBOARD_HOOKS: &[&str] = &[
     "wp_parse_str",
     "_admin_menu",
@@ -86,6 +90,8 @@ const DASHBOARD_HOOKS: &[&str] = &[
     "wp_user_dashboard_setup",
     "wp_user_dashboard_widgets",
     "do_meta_boxes",
+    "default_hidden_meta_boxes",
+    "hidden_meta_boxes",
     "browse-happy-notice",
     "dashboard_glance_items",
     "privacy_on_link_title",
@@ -120,6 +126,8 @@ const DASHBOARD_HOOKS: &[&str] = &[
     "welcome_panel",
     "admin_email_remind_interval",
     "human_time_diff",
+    "manage_dashboard_columns",
+    "screen_settings",
     "screen_options_show_screen",
     // The help's version page.
     "clean_url",
@@ -143,7 +151,8 @@ const NEWS_HOOKS: &[&str] = &[
 /// The Dashboard routes, registered at the start of every request. `dashboard/events` is one plain route whose
 /// handler answers `GET` and `POST` ([`Events`]), so it keeps one name; the others are operations.
 pub fn dashboard_registrar(ports: ContentPortsFactory) -> Registrar {
-    Rc::new(move |_pages, routes| {
+    Rc::new(move |pages, routes| {
+        pages::register_dashboard_pages(pages, &ports);
         let operation_route =
             |name: &str, route: &str, method: RestMethod, hooks: &[&str]| AdminRoute {
                 name: route_name(name),

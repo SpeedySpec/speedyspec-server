@@ -85,7 +85,8 @@
       "methods": [
         "GET"
       ],
-      "state": "pending"
+      "state": "ported",
+      "route": "ss-admin-api/v1/dashboard"
     },
     {
       "controller": "dashboard",
@@ -93,7 +94,8 @@
       "methods": [
         "POST"
       ],
-      "state": "pending"
+      "state": "ported",
+      "route": "ss-admin-api/v1/dashboard/quick-draft"
     },
     {
       "controller": "dashboard",
@@ -102,7 +104,8 @@
         "GET",
         "POST"
       ],
-      "state": "pending"
+      "state": "ported",
+      "route": "ss-admin-api/v1/dashboard/events"
     },
     {
       "controller": "dashboard",
@@ -110,7 +113,8 @@
       "methods": [
         "GET"
       ],
-      "state": "pending"
+      "state": "ported",
+      "route": "ss-admin-api/v1/dashboard/news"
     },
     {
       "controller": "discussion-settings",
