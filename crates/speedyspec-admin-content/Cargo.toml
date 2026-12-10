@@ -32,5 +32,3 @@ speedyspec-wp-posts-contracts.workspace = true
 speedyspec-wp-taxonomy-contracts.workspace = true
 speedyspec-wp-users-contracts.workspace = true
 
-[dev-dependencies]
-speedyspec-admin-content-testing = { path = "../speedyspec-admin-content-testing" }

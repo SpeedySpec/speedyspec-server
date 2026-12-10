@@ -145,6 +145,14 @@
   "crates/speedyspec-admin-privacy": "0.1.0",
   "crates/speedyspec-admin-settings": "0.1.0",
   "crates/speedyspec-admin-users": "0.1.0",
+  "crates/speedyspec-admin-comments": "0.1.0",
+  "crates/speedyspec-admin-content": "0.1.0",
+  "crates/speedyspec-admin-content-testing": "0.1.0",
+  "crates/speedyspec-admin-dashboard": "0.1.0",
+  "crates/speedyspec-admin-links": "0.1.0",
+  "crates/speedyspec-admin-media": "0.1.0",
+  "crates/speedyspec-admin-posts": "0.1.0",
+  "crates/speedyspec-admin-terms": "0.1.0",
   "crates/speedyspec-wp-settings": "0.1.0",
   "crates/speedyspec-wp-settings-php": "0.1.0"
 }
