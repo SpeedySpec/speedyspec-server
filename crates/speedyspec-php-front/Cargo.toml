@@ -1,6 +1,6 @@
 [package]
 name = "speedyspec-php-front"
-version = "0.1.0"
+version = "0.2.0"
 publish = false
 description = "The PHP runtime's FastCGI front: accepts the web server's requests and proxies them to the hub's worker pool or a member installation's."
 edition.workspace = true

@@ -1,6 +1,6 @@
 [package]
 name = "speedyspec-wp-users-sql"
-version = "0.5.0"
+version = "0.6.0"
 publish = false
 description = "wp_users over the wpdb port: the user repository and its row mapper."
 edition.workspace = true

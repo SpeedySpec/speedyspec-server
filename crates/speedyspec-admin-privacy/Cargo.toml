@@ -1,6 +1,6 @@
 [package]
 name = "speedyspec-admin-privacy"
-version = "0.1.0"
+version = "0.2.0"
 publish = false
 description = "The admin's personal data request routes over ss-admin-api/v1 (add, bulk actions, retry), as plain Rust over the admin, privacy, posts and users contracts."
 edition.workspace = true

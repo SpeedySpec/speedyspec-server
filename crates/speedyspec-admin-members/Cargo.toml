@@ -1,6 +1,6 @@
 [package]
 name = "speedyspec-admin-members"
-version = "0.2.0"
+version = "0.3.0"
 publish = false
 description = "Connected installations on the hub: the access policy, the connection strategies, the admit service and the HMAC identity assertion signer."
 edition.workspace = true
