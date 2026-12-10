@@ -30,7 +30,7 @@ speedyspec-wp-hooks-memory.workspace = true
 speedyspec-wp-hooks-php.workspace = true
 serde_json = { version = "1", features = ["float_roundtrip"] }
 sha2 = "0.11"
-ureq = "3"
+ureq.workspace = true
 
 [[test]]
 name = "php"

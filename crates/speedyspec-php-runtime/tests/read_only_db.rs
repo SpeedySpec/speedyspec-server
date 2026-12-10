@@ -11,6 +11,7 @@
 mod support;
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use speedyspec_admin_members::{GRANT_APPLIED_META, HmacAssertionSigner, LINK_META, link_mark};
@@ -24,7 +25,7 @@ use speedyspec_front_wire::{
     MEMBER_ASSERTION_KEY_ENV,
 };
 use speedyspec_jws::member_assertion_secret;
-use support::{mysql_env, release, spawn};
+use support::{Answer, Worker, mysql_env, release, spawn};
 
 const PREFIX: &str = "readonly_";
 const HUB: &str = "00000000-0000-4000-8000-0000000000aa";
@@ -51,13 +52,10 @@ fn id(text: &str) -> InstallationId {
     InstallationId::parse(text).unwrap()
 }
 
-/// A release whose script runs `body` after WordPress's database setup, `$table` naming the probe table.
-fn script(dir: &Path, name: &str, body: &str) -> PathBuf {
-    release(
-        dir,
-        name,
-        &format!(
-            r#"<?php
+/// A probe script: `body` after WordPress's database setup, `$table` naming the probe table.
+fn probe(body: &str) -> String {
+    format!(
+        r#"<?php
 require {stubs:?};
 if ( ! function_exists( 'get_locale' ) ) {{ function get_locale() {{ return 'en_US'; }} }}
 if ( ! function_exists( 'is_multisite' ) ) {{ function is_multisite() {{ return false; }} }}
@@ -67,9 +65,33 @@ wp_cache_init();
 $table = $wpdb->prefix . 'read_only_probe';
 {body}
 "#,
-            stubs = stubs(),
-        ),
+        stubs = stubs(),
     )
+}
+
+/// A release whose `index.php` is the probe `body`.
+fn script(dir: &Path, name: &str, body: &str) -> PathBuf {
+    release(dir, name, &probe(body))
+}
+
+/// Another probe, `file`, in `release`: a worker runs only its own release's scripts, so every probe a test sends to
+/// one worker lives in that worker's release.
+fn add_script(release: &Path, file: &str, body: &str) -> PathBuf {
+    let path = release.join(file);
+    std::fs::write(&path, probe(body)).unwrap();
+    path
+}
+
+/// The admin API route a member worker runs a plugin screen on. A member worker serves the admin API and nothing
+/// else, so a probe reaches it as that screen, with the hub's assertion; any other path answers `rest_no_route`.
+const SCREEN: &str = "/wp-json/ss-admin-api/v1/screens/acme";
+
+/// Runs `script` on a member `worker` as the screen, under an assertion granting `access`.
+async fn as_member(worker: &Worker, script: &Path, access: AssertedAccess) -> Answer {
+    let assertion = assertion(access);
+    worker
+        .get_with(script, SCREEN, &[(ASSERTION_PARAM, &assertion)])
+        .await
 }
 
 /// A probe that writes row `id` through wpdb and answers whether it was refused and whether the row is there.
@@ -135,6 +157,7 @@ fn member(env: &[(String, String)], access: &str) -> Vec<(String, String)> {
 
 /// The hub's assertion for local user 1 (hub user 7, editor), with `access`.
 fn assertion(access: AssertedAccess) -> String {
+    static SENT: AtomicU32 = AtomicU32::new(0);
     let issued = now();
     HmacAssertionSigner::new(&FRONT_KEY, id(HUB))
         .sign(&AssertionClaims {
@@ -151,7 +174,7 @@ fn assertion(access: AssertedAccess) -> String {
             admin_base: None,
             issued,
             expires: issued + 30,
-            id: "read-only-db".into(),
+            id: format!("read-only-db-{}", SENT.fetch_add(1, Ordering::Relaxed)),
         })
         .unwrap()
 }
@@ -187,30 +210,33 @@ async fn a_read_only_member_connection_cannot_write_even_after_a_reconnect() {
     // The member-access path: no SPEEDYSPEC_DB_READ_ONLY, only the member's read-only connection.
     let env = member(&env, "read-only");
     assert!(!env.iter().any(|(k, _)| k == DB_READ_ONLY_ENV));
-    let reader = script(dir.path(), "reader", &write_probe(8));
+    let member_release = script(dir.path(), "member", &write_probe(8));
+    let reader = member_release.join("index.php");
     // The worker's session ends under it (a failover, a timeout): the store reconnects on a later request.
-    let killer = script(
-        dir.path(),
-        "killer",
+    let killer = add_script(
+        &member_release,
+        "killer.php",
         r#"$wpdb->query( "KILL CONNECTION_ID()" ); echo 'killed';"#,
     );
-    let mode = script(
-        dir.path(),
-        "mode",
+    let mode = add_script(
+        &member_release,
+        "mode.php",
         r#"echo $wpdb->get_var( "SELECT @@session.transaction_read_only" ) ?? $wpdb->get_var( "SELECT @@session.tx_read_only" );"#,
     );
-    let mut worker = spawn(dir.path(), &reader, None, &env);
+    let mut worker = spawn(dir.path(), &member_release, None, &env);
     worker.ready().await;
-    let answer = worker.get(&reader.join("index.php"), "/").await;
+    // A read-write grant: only the connection's own access makes the session read-only.
+    let rw = AssertedAccess::ReadWrite;
+    let answer = as_member(&worker, &reader, rw).await;
     assert_eq!(answer.body(), "refused|0", "{}", answer.stdout);
-    let answer = worker.get(&killer.join("index.php"), "/").await;
+    let answer = as_member(&worker, &killer, rw).await;
     assert!(answer.body().contains("killed"), "{}", answer.stdout);
     for _ in 0..2 {
         // Whichever session serves these, the replaced one included, is read-only.
-        let answer = worker.get(&reader.join("index.php"), "/").await;
+        let answer = as_member(&worker, &reader, rw).await;
         assert_eq!(answer.body(), "refused|0", "{}", answer.stdout);
     }
-    let answer = worker.get(&mode.join("index.php"), "/").await;
+    let answer = as_member(&worker, &mode, rw).await;
     assert_eq!(answer.body(), "1", "{}", answer.stdout);
 }
 
@@ -230,35 +256,22 @@ async fn a_read_only_grant_on_a_read_write_member_locks_the_session_before_its_s
             write_probe(id)
         )
     };
-    let read_only = script(dir.path(), "screen-ro", &screen(9));
-    let read_write = script(dir.path(), "screen-rw", &screen(10));
-    let mut worker = spawn(dir.path(), &read_only, None, &env);
-    worker.ready().await;
-    let ro = assertion(AssertedAccess::ReadOnly);
-    let answer = worker
-        .get_with(
-            &read_only.join("index.php"),
-            "/wp-json/ss-admin-api/v1/screens/acme",
-            &[(ASSERTION_PARAM, &ro)],
-        )
-        .await;
-    assert_eq!(answer.body(), "1|refused|0", "{}", answer.stdout);
-    // The request's end restores the connection's own access mode: a read-write grant writes.
-    let rw = assertion(AssertedAccess::ReadWrite);
-    let answer = worker
-        .get_with(
-            &read_write.join("index.php"),
-            "/wp-json/ss-admin-api/v1/screens/acme",
-            &[(ASSERTION_PARAM, &rw)],
-        )
-        .await;
-    assert_eq!(answer.body(), "1|wrote|1", "{}", answer.stdout);
-    // And the read-only request's row never landed.
-    let check = script(
-        dir.path(),
-        "check",
+    let screens = script(dir.path(), "screens", &screen(9));
+    let read_only = screens.join("index.php");
+    let read_write = add_script(&screens, "screen-rw.php", &screen(10));
+    let check = add_script(
+        &screens,
+        "check.php",
         r#"echo $wpdb->get_var( "SELECT COUNT(*) FROM {$table} WHERE id = 9" );"#,
     );
-    let answer = worker.get(&check.join("index.php"), "/").await;
+    let mut worker = spawn(dir.path(), &screens, None, &env);
+    worker.ready().await;
+    let answer = as_member(&worker, &read_only, AssertedAccess::ReadOnly).await;
+    assert_eq!(answer.body(), "1|refused|0", "{}", answer.stdout);
+    // The request's end restores the connection's own access mode: a read-write grant writes.
+    let answer = as_member(&worker, &read_write, AssertedAccess::ReadWrite).await;
+    assert_eq!(answer.body(), "1|wrote|1", "{}", answer.stdout);
+    // And the read-only request's row never landed.
+    let answer = as_member(&worker, &check, AssertedAccess::ReadWrite).await;
     assert_eq!(answer.body(), "0", "{}", answer.stdout);
 }
