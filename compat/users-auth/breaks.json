@@ -128,11 +128,11 @@
     },
     {
       "test": "Tests_Auth::test_user_password_against_old_users_table_schema",
-      "why": "Documented break: SpeedySpec's password area hashes with argon2id by default, on purpose (speedyspec-wp-password-php). The test expects RC2's bcrypt ($wp$2y$, 60 bytes, cost from wp_hash_password_options): an argon2id hash is about 97 bytes, doesn't start with $wp$2y$, and isn't shaped by the bcrypt cost options. compat/users-auth replays the sign-in's rehashing with the algorithm read as RC2's."
+      "why": "Documented break, and a real lockout on old-schema sites: SpeedySpec's password area hashes with argon2id by default (speedyspec-wp-password-php), and an argon2id PHC string is about 97 bytes. A site that kept the pre-4.4 wp_users schema (DO_NOT_UPGRADE_GLOBAL_TABLES; wordpress.org among them) has a 64-byte user_pass column, which RC2's 60-byte bcrypt fits. There, sign-in rehashes every bcrypt user's password (argon2id is the default, so wp_password_needs_rehash() is true for $wp$2y$), MySQL truncates the 97-byte hash to 64 bytes (or refuses the write in strict mode), and the user can no longer sign in; every new user and every password reset is broken the same way. The argon2id default belongs to the password lane; the policy is raised with the owner."
     },
     {
       "test": "Tests_Auth::test_user_activation_key_against_old_users_table_schema",
-      "why": "Documented break: SpeedySpec's password area hashes with argon2id by default, on purpose (speedyspec-wp-password-php). The test expects RC2's bcrypt ($wp$2y$, 60 bytes, cost from wp_hash_password_options): an argon2id hash is about 97 bytes, doesn't start with $wp$2y$, and isn't shaped by the bcrypt cost options. compat/users-auth replays the sign-in's rehashing with the algorithm read as RC2's."
+      "why": "Documented break, and a real lockout on old-schema sites: SpeedySpec's password area hashes with argon2id by default (speedyspec-wp-password-php), and an argon2id PHC string is about 97 bytes. A site that kept the pre-4.4 wp_users schema (DO_NOT_UPGRADE_GLOBAL_TABLES; wordpress.org among them) has a 64-byte user_pass column, which RC2's 60-byte bcrypt fits. The test fails before its reset key is checked: creating its user stores a 97-byte user_pass, which the old-schema filter refuses (in MySQL it is truncated to 64 bytes, or the write is refused in strict mode). On such a site every new user and every password reset stores a hash that no longer verifies, and sign-in rehashes every bcrypt user's password the same way (argon2id is the default, so wp_password_needs_rehash() is true for $wp$2y$), locking the user out. The argon2id default belongs to the password lane; the policy is raised with the owner."
     },
     {
       "test": "Tests_Auth::test_bcrypt_password_is_rehashed_with_new_cost_after_successful_user_password_authentication",
@@ -141,6 +141,24 @@
     {
       "test": "Tests_Auth::test_password_hashing_options_can_be_filtered",
       "why": "Documented break: SpeedySpec's password area hashes with argon2id by default, on purpose (speedyspec-wp-password-php). The test expects RC2's bcrypt ($wp$2y$, 60 bytes, cost from wp_hash_password_options): an argon2id hash is about 97 bytes, doesn't start with $wp$2y$, and isn't shaped by the bcrypt cost options. compat/users-auth replays the sign-in's rehashing with the algorithm read as RC2's."
+    }
+  ],
+  "rulings": [
+    {
+      "topic": "auth_redirect() and an unset REQUEST_URI or HTTP_HOST (carry-over 8)",
+      "why": "Documented break: auth_redirect() reads $_SERVER['REQUEST_URI'] and $_SERVER['HTTP_HOST'] as '' when they are unset, without RC2's 'Undefined array key' warning (redirect.rs). A worker always sets both from the request, so only a CLI or test request without them differs. Only REQUEST_METHOD's warning is raised, because the recordings compare it (validate_edges_*)."
+    },
+    {
+      "topic": "When the cookie constants are defined (review I2)",
+      "why": "The area defines the cookie constants on muplugins_loaded at PHP_INT_MAX (added at request start): ms_cookie_constants() on multisite, then wp_cookie_constants(), each skipping a constant already defined. That is wp-settings.php L582-L586's point, right after the action, so a must-use plugin's own COOKIE_DOMAIN or COOKIEPATH stands and wp-settings.php's own calls define nothing more. Two differences remain. A must-use plugin calling the sign-in pluggables while it loads (before muplugins_loaded) gets PHP's 'Undefined constant' error, where RC2 has no such function yet (pluggable.php loads at L640). The Rust surface (Authentication, for the admin API) defines the constants itself when the request has none, since it runs without wp-settings.php."
+    },
+    {
+      "topic": "REST requests are read from the request (review I3, owner decision 4)",
+      "why": "Owner decision 4's guard (a cookie on a REST request signs nobody in while rest_cookie_collect_status() or rest_cookie_check_errors() is undeclared) decides 'REST request' from the request itself: REST_REQUEST, a rest_route query var, or a path under the REST prefix below the home path. RC2 validates the cookie in WP::init() before rest_api_loaded() defines REST_REQUEST, so the constant alone could not say. RC2 has no such guard: with both functions declared (the worker's case) nothing differs."
+    },
+    {
+      "topic": "The late lines are wired once a request (review M2)",
+      "why": "The application password callbacks and owner decision 4's REST lines are wired when their functions are declared (at request start, or by wp_cookie_constants()), each at most once a request, so a plugin's later remove_filter() stands as in RC2. They land after other callbacks at the same priority, not in default-filters.php's order."
     }
   ]
 }

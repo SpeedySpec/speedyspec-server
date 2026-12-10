@@ -1020,6 +1020,7 @@ impl NativeArea for UsersArea {
                 shared.response_cookies.reset();
             }
         });
+        auth_native::reset_wiring();
         for (label, code, what) in SHIMS {
             if let Err(err) = speedyspec_php::eval(label, code) {
                 // Without keys.php (and every file before it), pluggable.php's own copies would run over WordPress's
@@ -1096,6 +1097,15 @@ impl NativeArea for UsersArea {
             "wp_validate_logged_in_cookie",
             20,
             1,
+        );
+        // The cookie constants, defined at wp-settings.php L582-L586's point: once the network is known and the
+        // must-use plugins (which may define their own) have loaded, before anything can run determine_current_user's
+        // cookie callbacks (RC2 loads pluggable.php at L640).
+        self.action(
+            "muplugins_loaded",
+            "SpeedySpec\\WpUsers\\Php\\cookie_constants",
+            i64::MAX,
+            0,
         );
         if let Err(err) = adapters::rust_entry(auth_native::wire_late) {
             eprintln!("speedyspec_wordpress: wiring the sign-in's late lines failed: {err}");

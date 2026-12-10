@@ -269,7 +269,11 @@ impl Authentication for NativeAuthentication {
     fn session_active(&self, user: UserId, verifier: &str) -> Result<bool, UserError> {
         rust_entry(|| {
             let shared = shared()?;
-            let Some(session) = shared.session_manager.get_session(user, verifier)? else {
+            // The store the session was made in: the class `session_token_manager` names (I1).
+            let session = authed(|_, ports| {
+                sessions::with_store(ports, |store| store.get_session(user, verifier))
+            })?;
+            let Some(session) = session else {
                 return Ok(false);
             };
             if is_empty(&session) {
@@ -293,10 +297,8 @@ impl Authentication for NativeAuthentication {
     }
 
     fn end_session(&self, user: UserId, verifier: &str) -> Result<(), UserError> {
-        rust_entry(|| {
-            shared()?
-                .session_manager
-                .update_session(user, verifier, None)
+        authed(|_, ports| {
+            sessions::with_store(ports, |store| store.update_session(user, verifier, None))
         })
     }
 
@@ -349,23 +351,22 @@ fn seconds(micro: Vec<u8>) -> Result<i64, UserError> {
         .ok_or_else(|| UserError::Hook("microtime() answered no readable seconds".into()))
 }
 
-/// A user's sessions by verifier, for the admin's sessions screens, bound at `USER_SESSIONS`: through the store bound
-/// at `SESSION_MANAGER`.
+/// A user's sessions by verifier, for the admin's sessions screens, bound at `USER_SESSIONS`: through the store
+/// `WP_Session_Tokens::get_instance()` answers (the class `session_token_manager` names), where the sessions were made.
 pub struct NativeUserSessions;
 
 impl UserSessions for NativeUserSessions {
     /// `destroy_others()`: the others when the kept session exists, else every one.
     fn destroy_others(&self, user: UserId, keep: &str) -> Result<(), UserError> {
-        rust_entry(|| {
-            let store = shared()?.session_manager.clone();
-            match store.get_session(user, keep)? {
+        authed(|_, ports| {
+            sessions::with_store(ports, |store| match store.get_session(user, keep)? {
                 Some(session) if !is_empty(&session) => store.destroy_other_sessions(user, keep),
                 _ => store.destroy_all_sessions(user),
-            }
+            })
         })
     }
 
     fn destroy_all(&self, user: UserId) -> Result<(), UserError> {
-        rust_entry(|| shared()?.session_manager.destroy_all_sessions(user))
+        authed(|_, ports| sessions::with_store(ports, |store| store.destroy_all_sessions(user)))
     }
 }

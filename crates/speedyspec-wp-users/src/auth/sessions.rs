@@ -405,6 +405,19 @@ fn instance<'a>(ports: &AuthPorts<'a>) -> Result<Instance<'a>, UserError> {
     }
 }
 
+/// Runs `body` over the store `WP_Session_Tokens::get_instance()` answers: the bound [`SessionManager`] for
+/// `WP_User_Meta_Session_Tokens`, else the class the `session_token_manager` filter names. The same lookup [`verify`],
+/// [`create`] and [`destroy`] use, for a caller that reads or revokes sessions by verifier (the admin API's), so a
+/// session lives and dies in one store. A name nothing can be made of is an error: the caller treats the session as
+/// gone.
+pub fn with_store<T>(
+    ports: &AuthPorts,
+    body: impl FnOnce(&dyn SessionManager) -> Result<T, UserError>,
+) -> Result<T, UserError> {
+    let instance = instance(ports)?;
+    body(instance.store())
+}
+
 /// `WP_Session_Tokens::get_instance( $user )->verify( $token )`: `(bool) $this->get_session( $this->hash_token(
 /// $token ) )`, through the class's store.
 pub fn verify(ports: &AuthPorts, user: &PhpValue, token: &PhpValue) -> Result<bool, UserError> {

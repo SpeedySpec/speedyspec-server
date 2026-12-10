@@ -365,18 +365,21 @@ pub fn fixture_code(root: &std::path::Path, multisite: bool) -> String {
 }
 
 /// [`fixture_code`] for `compat/<area>`: `users-read`'s fixture has the users the user read tests name
-/// (`$GLOBALS['speedyspec_compat_users_ids']['user:ed']` and the rest).
+/// (`$GLOBALS['speedyspec_compat_users_ids']['user:ed']` and the rest). Between the setup (the bootstrap) and the
+/// fixture, `muplugins_loaded`, as wp-settings.php fires it before anything can reach the current user: the users area
+/// defines the cookie constants there, so the fixture's and a case's `determine_current_user` find them, as in a
+/// worker.
 pub fn area_fixture_code(area: &str, root: &std::path::Path, multisite: bool) -> String {
     format!(
         "if (!class_exists('SpeedySpecCompat')) {{ final class SpeedySpecCompat {{ public static $report_globals = true; \
          public static $exact_bytes = false; public static array $labels = array(); }} }} {} \
-         speedyspec_compat_area_setup();",
+         do_action('muplugins_loaded'); speedyspec_compat_area_setup();",
         area_setup_code(area, root, multisite)
     )
 }
 
 /// A runner of the scenarios through the native classes, single site while `multisite` holds false, with the setup
-/// of the area `area` names (`users-capabilities` or `users-read`).
+/// of the area `area` names (`users-capabilities` or `users-read`), then the bootstrap's `muplugins_loaded`.
 pub fn runner(
     php: Php,
     root: PathBuf,
@@ -384,7 +387,17 @@ pub fn runner(
     area: Rc<Cell<&'static str>>,
 ) -> speedyspec_compat::PhpRunner {
     speedyspec_compat::PhpRunner::new(php, move |php| {
-        let code = area_setup_code(area.get(), &root, multisite.get());
+        // The bootstrap's `muplugins_loaded`, where the users area defines the cookie constants (as wp-settings.php
+        // L579-L586), for every area but users-auth, whose first step runs RC2's constant functions itself.
+        let bootstrap = if area.get() == "users-auth" {
+            ""
+        } else {
+            " do_action('muplugins_loaded');"
+        };
+        let code = format!(
+            "{}{bootstrap}",
+            area_setup_code(area.get(), &root, multisite.get())
+        );
         php.eval("speedyspec://compat/users-setup", &code)
             .map(|_| ())
             .map_err(|e| e.to_string())

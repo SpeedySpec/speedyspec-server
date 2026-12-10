@@ -29,7 +29,7 @@ use speedyspec_wp_users_contracts::{
 };
 
 use crate::Shared;
-use crate::adapters::{call_php, exists, rust_entry, rust_value, truthy};
+use crate::adapters::{call_helper, call_php, exists, rust_entry, rust_value, truthy};
 use crate::auth_adapters::{PhpProfiles, PhpSessionManagers, PhpSignInSteps};
 use crate::keys_native::PhpProperties;
 use crate::native::{Native, R, a, back, port_error, rust};
@@ -225,6 +225,12 @@ pub(crate) fn wire(
     priority: i64,
     accepted: i64,
 ) -> Result<(), UserError> {
+    // Review M2: each line at most once a request, so a plugin's later remove_filter() stands, as in RC2.
+    let line = format!("{hook}|{callback}");
+    if WIRED.with(|wired| wired.borrow().contains(&line)) {
+        return Ok(());
+    }
+    WIRED.with(|wired| wired.borrow_mut().insert(line));
     if hooked(hook, callback)? {
         return Ok(());
     }
@@ -269,16 +275,29 @@ pub(crate) fn wire_late() -> Result<(), UserError> {
     Ok(())
 }
 
+thread_local! {
+    /// The lines [`wire`] has wired (or found hooked) this request, as `hook|callback`.
+    static WIRED: std::cell::RefCell<std::collections::HashSet<String>> =
+        std::cell::RefCell::new(std::collections::HashSet::new());
+}
+
+/// Forgets the lines [`wire`] wired, at the start of a request.
+pub(crate) fn reset_wiring() {
+    WIRED.with(|wired| wired.borrow_mut().clear());
+}
+
 /// Owner decision 4: a REST request may be signed in by cookie only while rest-api.php's nonce check can run.
-fn rest_refused(shared: &Shared) -> Result<bool, UserError> {
-    if !shared.constants.is_true("REST_REQUEST")? {
-        return Ok(false);
-    }
+///
+/// Whether the request is a REST request is read from the request, as the worker routes it (review I3): RC2's
+/// `WP::init()` validates the cookie before `rest_api_loaded()` defines `REST_REQUEST`, so the constant can't say. The
+/// helper `rest_request()` (auth.php) answers `true` for `REST_REQUEST`, a `rest_route` query var (`$_GET` or `$_POST`,
+/// as `WP::parse_request()` reads it), or a path under the REST prefix below the home path (with or without
+/// `/index.php`).
+fn rest_refused() -> Result<bool, UserError> {
     if exists(REST_STATUS) && exists(REST_ERRORS) {
-        wire_late()?;
         return Ok(false);
     }
-    Ok(true)
+    Ok(truthy(&call_helper("rest_request", &[])?))
 }
 
 // ----- The defaults bound at the pluggables' keys
@@ -311,8 +330,8 @@ pub struct NativeAuthCookieValidator;
 
 impl AuthCookieValidator for NativeAuthCookieValidator {
     fn validate(&self, cookie: &HookValue, scheme: &HookValue) -> Result<PhpValue, UserError> {
-        authed(|shared, ports| {
-            if rest_refused(shared)? {
+        authed(|_, ports| {
+            if rest_refused()? {
                 return Ok(PhpValue::Bool(false));
             }
             cookies::validate(ports, &plain_in(cookie)?, &plain_in(scheme)?)
@@ -348,7 +367,6 @@ pub struct NativeAuthCookieParser;
 
 impl AuthCookieParser for NativeAuthCookieParser {
     fn parse(&self, cookie: &HookValue, scheme: &HookValue) -> Result<PhpValue, UserError> {
-        ensure_cookie_constants()?;
         authed(|_, ports| cookies::parse(ports, &plain_in(cookie)?, &plain_in(scheme)?))
     }
 }
@@ -364,7 +382,6 @@ impl AuthCookieSetter for NativeAuthCookieSetter {
         secure: &HookValue,
         token: &HookValue,
     ) -> Result<(), UserError> {
-        ensure_cookie_constants()?;
         authed(|_, ports| {
             cookies::set(
                 ports,
@@ -382,7 +399,6 @@ pub struct NativeAuthCookieClearer;
 
 impl AuthCookieClearer for NativeAuthCookieClearer {
     fn clear(&self) -> Result<(), UserError> {
-        ensure_cookie_constants()?;
         authed(|_, ports| cookies::clear(ports))
     }
 }
@@ -397,16 +413,6 @@ impl AuthRedirect for NativeAuthRedirect {
     fn auth_redirect(&self) -> Result<(), UserError> {
         authed(|_, ports| redirect::auth_redirect(ports).map(|_| ()))
     }
-}
-
-/// Defines the cookie constants when `LOGGED_IN_COOKIE` isn't, before a default reads them: a request that never
-/// reached wp-settings.php's `wp_cookie_constants()` (a worker's bare request, the admin API) still has cookie names
-/// where RC2 would raise "Undefined constant". A request that called it, or defined them itself, keeps its own.
-fn ensure_cookie_constants() -> Result<(), UserError> {
-    if shared()?.constants.is_defined("LOGGED_IN_COOKIE")? {
-        return Ok(());
-    }
-    define_cookie_constants(None)
 }
 
 /// Defines the cookie constants not yet defined, as `wp_cookie_constants()` (and, on multisite,

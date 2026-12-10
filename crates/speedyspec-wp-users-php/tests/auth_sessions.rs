@@ -17,9 +17,14 @@
 
 mod support;
 
+use std::rc::Rc;
+
 use sha2::{Digest, Sha256};
 use speedyspec_php::Php;
 use speedyspec_php_ext::Value;
+use speedyspec_secrets_contracts::{
+    SECRETS_STORE, Scope, Secret, SecretName, SecretsError, SecretsStore, Zeroizing,
+};
 use speedyspec_wp_users::set_cookie_line;
 use speedyspec_wp_users_contracts::{
     AUTHENTICATION, Authentication, Credentials, SetCookie, USER_SESSIONS, UserId, UserSessions,
@@ -115,8 +120,10 @@ fn main() {
     cookie_rest_needs_nonce(php, &single, &root, &mut failures);
     carrier_cookie_never_signs_in(php, &single, &mut failures);
     authentication_captures_cookies(&booted, &single, &mut failures);
+    rust_surfaces_use_the_named_manager(&booted, &single, &mut failures);
     application_password_session_fails_closed_without_class(&booted, &single, &mut failures);
     constants_per_request(php, &bare, &mut failures);
+    stand_in_cookie_is_refused(&booted, &bare, &mut failures);
     line_matches_php(php, &mut failures);
     rebinding_a_pluggable(php, &single, &mut failures);
     outside_calls_are_bound(php, &single, &multi, &mut failures);
@@ -233,9 +240,13 @@ fn determine_current_user_order(php: &Php, bare: &str, failures: &mut usize) {
 /// wires `rest_cookie_collect_status` (five actions) and `rest_cookie_check_errors` (at 100); no nonce is user 0, a
 /// bad one `rest_cookie_invalid_nonce` (403), a good one signs in. Without either function on a REST request, the
 /// cookie callbacks answer `false`.
+///
+/// Each case runs in WordPress's order (review I3): the cookie is validated first, as `WP::init()` does, and
+/// `REST_REQUEST` is defined only afterwards, as `rest_api_loaded()` does on `parse_request`; the request is a REST
+/// request by its path or its `rest_route`.
 fn cookie_rest_needs_nonce(php: &Php, setup: &str, root: &std::path::Path, failures: &mut usize) {
     let rest = format!(
-        "require_once {}; define('REST_REQUEST', true); wp_cookie_constants(); \
+        "require_once {}; wp_cookie_constants(); $_SERVER['REQUEST_URI'] = '/wp-json/wp/v2/users/me'; \
          $GLOBALS['wp_rest_server'] = new class {{ public $sent = array(); public function send_header($k, $v) {{ $this->sent[] = $k; }} }}; \
          $id = {ADMIN}; $_COOKIE[LOGGED_IN_COOKIE] = speedyspec_compat_auth_make_cookie(array('scheme' => 'logged_in')); \
          speedyspec_compat_auth_preset_sessions(array('admin' => array('A' => 3600))); $GLOBALS['current_user'] = null;",
@@ -253,19 +264,20 @@ fn cookie_rest_needs_nonce(php: &Php, setup: &str, root: &std::path::Path, failu
         ),
         (
             "cookie_rest_needs_nonce: no nonce is nobody",
-            "$before = get_current_user_id(); $result = apply_filters('rest_authentication_errors', null); \
+            "$before = get_current_user_id(); define('REST_REQUEST', true); \
+             $result = apply_filters('rest_authentication_errors', null); \
              return $id === $before && true === $result && 0 === get_current_user_id();",
         ),
         (
             "cookie_rest_needs_nonce: a bad nonce is refused",
-            "get_current_user_id(); $_SERVER['HTTP_X_WP_NONCE'] = 'bad'; \
+            "get_current_user_id(); define('REST_REQUEST', true); $_SERVER['HTTP_X_WP_NONCE'] = 'bad'; \
              $result = apply_filters('rest_authentication_errors', null); unset($_SERVER['HTTP_X_WP_NONCE']); \
              return $result instanceof WP_Error && 'rest_cookie_invalid_nonce' === $result->get_error_code() \
                  && array('status' => 403) === $result->get_error_data();",
         ),
         (
             "cookie_rest_needs_nonce: a good nonce signs in",
-            "get_current_user_id(); $_SERVER['HTTP_X_WP_NONCE'] = wp_create_nonce('wp_rest'); \
+            "get_current_user_id(); define('REST_REQUEST', true); $_SERVER['HTTP_X_WP_NONCE'] = wp_create_nonce('wp_rest'); \
              $result = apply_filters('rest_authentication_errors', null); unset($_SERVER['HTTP_X_WP_NONCE']); \
              return true === $result && $id === get_current_user_id() \
                  && array('X-WP-Nonce') === $GLOBALS['wp_rest_server']->sent;",
@@ -273,21 +285,67 @@ fn cookie_rest_needs_nonce(php: &Php, setup: &str, root: &std::path::Path, failu
     ] {
         support::yes(php, setup, failures, name, &format!("{rest} {code}"));
     }
-    // A REST request without rest-api.php: the cookie callbacks sign nobody in.
-    support::yes(
-        php,
-        setup,
-        failures,
-        "cookie_rest_needs_nonce: undeclared refuses",
-        &format!(
-            "define('REST_REQUEST', true); $id = {ADMIN}; \
-             speedyspec_compat_auth_preset_sessions(array('admin' => array('A' => 3600))); \
-             $cookie = speedyspec_compat_auth_make_cookie(array('scheme' => 'logged_in')); $_COOKIE[LOGGED_IN_COOKIE] = $cookie; \
-             $GLOBALS['current_user'] = null; \
-             return 0 === get_current_user_id() && false === wp_validate_auth_cookie($cookie, 'logged_in') \
-                 && false === wp_validate_logged_in_cookie(false);"
+    // A REST request without rest-api.php: the cookie callbacks sign nobody in, though nothing has defined
+    // REST_REQUEST yet (WP::init() validates first). The request says it is one: its path under the REST prefix (with
+    // or without index.php, below the home path) or its rest_route. The control, an admin page, signs in.
+    for (name, request, home, signs_in) in [
+        (
+            "undeclared refuses: path",
+            "$_SERVER['REQUEST_URI'] = '/wp-json/wp/v2/users/me';",
+            "",
+            false,
         ),
-    );
+        (
+            "undeclared refuses: index.php path",
+            "$_SERVER['REQUEST_URI'] = '/index.php/wp-json/';",
+            "",
+            false,
+        ),
+        (
+            "undeclared refuses: rest_route",
+            "$_SERVER['REQUEST_URI'] = '/?rest_route=/wp/v2/users/me'; $_GET['rest_route'] = '/wp/v2/users/me';",
+            "",
+            false,
+        ),
+        (
+            "undeclared refuses: below the home path",
+            "$_SERVER['REQUEST_URI'] = '/blog/wp-json/wp/v2/users/me';",
+            "/blog",
+            false,
+        ),
+        (
+            "undeclared control: an admin page",
+            "$_SERVER['REQUEST_URI'] = '/wp-admin/';",
+            "",
+            true,
+        ),
+        (
+            "undeclared control: the prefix outside the home path",
+            "$_SERVER['REQUEST_URI'] = '/wp-json/wp/v2/users/me';",
+            "/blog",
+            true,
+        ),
+    ] {
+        let expect = if signs_in {
+            "$id === get_current_user_id() && $id === wp_validate_auth_cookie($cookie, 'logged_in')"
+        } else {
+            "0 === get_current_user_id() && false === wp_validate_auth_cookie($cookie, 'logged_in') \
+             && false === wp_validate_logged_in_cookie(false)"
+        };
+        support::yes(
+            php,
+            setup,
+            failures,
+            &format!("cookie_rest_needs_nonce: {name}"),
+            &format!(
+                "update_option('home', 'http://example.org{home}'); {request} $id = {ADMIN}; \
+                 speedyspec_compat_auth_preset_sessions(array('admin' => array('A' => 3600))); \
+                 $cookie = speedyspec_compat_auth_make_cookie(array('scheme' => 'logged_in')); $_COOKIE[LOGGED_IN_COOKIE] = $cookie; \
+                 $GLOBALS['current_user'] = null; \
+                 return !defined('REST_REQUEST') && function_exists('rest_cookie_check_errors') === false && {expect};"
+            ),
+        );
+    }
 }
 
 /// The admin's carrier cookie (`ss_admin_session_*`) signs in nobody inside WordPress, even holding a valid auth or
@@ -562,6 +620,167 @@ fn authentication_captures_cookies(booted: &support::Booted, setup: &str, failur
         name_ok,
         &name,
     );
+}
+
+/// The Rust surfaces read and revoke sessions in the store `session_token_manager` names, where the sign-in made them
+/// (review I1): under a subclass manager a fresh session is active, `end_session`, `destroy_others` and `destroy_all`
+/// remove it from the subclass's store, and user meta is never written.
+fn rust_surfaces_use_the_named_manager(
+    booted: &support::Booted,
+    setup: &str,
+    failures: &mut usize,
+) {
+    let php = &booted.php;
+    let name = "rust_surfaces_use_the_named_manager";
+    let (Ok(auth), Ok(sessions)) = (
+        booted
+            .container
+            .make_port::<dyn Authentication>(AUTHENTICATION),
+        booted
+            .container
+            .make_port::<dyn UserSessions>(USER_SESSIONS),
+    ) else {
+        support::check(
+            failures,
+            name,
+            false,
+            "Authentication or UserSessions is not bound",
+        );
+        return;
+    };
+    let eval = |code: &str| php.eval("speedyspec://users/auth_case", code);
+    php.restart_request().unwrap();
+    if let Err(e) = eval(&format!(
+        "{setup} add_filter('session_token_manager', fn () => 'SpeedySpec_Compat_Session_Tokens');"
+    )) {
+        support::check(failures, name, false, e);
+        return;
+    }
+    let admin = match eval(&format!("return {ADMIN};")) {
+        Ok(Value::Int(i)) => UserId(i),
+        _ => {
+            support::check(failures, name, false, "no admin");
+            return;
+        }
+    };
+    let credentials = Credentials {
+        login: "admin".into(),
+        password: "compat-password".into(),
+        remember: false,
+        secure: false,
+        cookies: false,
+    };
+    // The subclass store's verifiers for the admin, and whether user meta was left alone.
+    let stored = |want: &[&str]| {
+        let mut want: Vec<String> = want.iter().map(|v| format!("'{v}'")).collect();
+        want.sort();
+        matches!(
+            eval(&format!(
+                "$have = array_keys(SpeedySpec_Compat_Session_Tokens::$store[{id}] ?? array()); sort($have); \
+                 $want = array({want}); sort($want); \
+                 return $have === $want && '' === (string) get_user_meta({id}, 'session_tokens', true);",
+                id = admin.0,
+                want = want.join(", ")
+            )),
+            Ok(Value::Bool(true))
+        )
+    };
+    let verifier = |signed: Result<speedyspec_wp_users_contracts::SignedIn, _>| {
+        signed.map(|s| s.session.verifier).unwrap_or_default()
+    };
+    let (first, second) = (
+        verifier(auth.sign_on(&credentials)),
+        verifier(auth.sign_on(&credentials)),
+    );
+    let made = !first.is_empty() && !second.is_empty() && stored(&[&first, &second]);
+    let active = matches!(auth.session_active(admin, &first), Ok(true))
+        && matches!(auth.session_active(admin, "no-such-verifier"), Ok(false));
+    let ended = auth.end_session(admin, &first).is_ok()
+        && matches!(auth.session_active(admin, &first), Ok(false))
+        && stored(&[&second]);
+    let third = verifier(auth.sign_on(&credentials));
+    let others = sessions.destroy_others(admin, &third).is_ok() && stored(&[&third]);
+    let everywhere = sessions.destroy_all(admin).is_ok()
+        && stored(&[])
+        && matches!(auth.session_active(admin, &third), Ok(false));
+    support::check(
+        failures,
+        name,
+        made && active && ended && others && everywhere,
+        (made, active, ended, others, everywhere),
+    );
+}
+
+/// A Secrets store that is down: `wp_salt()` answers a per-request stand-in.
+struct Unavailable;
+
+impl SecretsStore for Unavailable {
+    fn get(&self, _: &Scope, _: &SecretName) -> Result<Option<Secret>, SecretsError> {
+        Err(SecretsError::Unavailable(
+            "the guide's backend is down".into(),
+        ))
+    }
+
+    fn get_or_create(
+        &self,
+        _: &Scope,
+        _: &SecretName,
+        _: &dyn Fn() -> Result<Zeroizing<Vec<u8>>, SecretsError>,
+    ) -> Result<Secret, SecretsError> {
+        Err(SecretsError::Unavailable(
+            "the guide's backend is down".into(),
+        ))
+    }
+}
+
+/// Carry-over 2, through the worker's own wiring (review I4): with the Secrets API down, `wp_salt( 'logged_in' )`
+/// answers a stand-in, and a cookie whose HMAC matches under that stand-in (made by `wp_generate_auth_cookie()` in the
+/// same request) is refused through `auth_cookie_bad_hash`. That holds only while the cookie rules' stand-in check
+/// reads the `SaltCache` the hasher filled. The control, with the Secrets API up, signs the same cookie in.
+fn stand_in_cookie_is_refused(booted: &support::Booted, bare: &str, failures: &mut usize) {
+    let (php, container) = (&booted.php, &booted.container);
+    for (name, down) in [
+        ("stand_in_cookie_is_refused: control", false),
+        ("stand_in_cookie_is_refused: stand-in", true),
+    ] {
+        let store = container
+            .make_port::<dyn SecretsStore>(SECRETS_STORE)
+            .expect("the Secrets area binds its store");
+        if down {
+            let failing: Rc<dyn SecretsStore> = Rc::new(Unavailable);
+            container.bind_port::<dyn SecretsStore>(SECRETS_STORE, move |_, _| Ok(failing.clone()));
+        }
+        support::fresh_secrets(container);
+        php.restart_request().unwrap();
+        // Only booleans and counts come back: never the cookie or a key.
+        let answer = php.eval("speedyspec://users/setup", bare).and_then(|_| {
+            php.eval(
+                "speedyspec://users/auth_case",
+                &format!(
+                    "update_option('home', 'http://example.org'); update_option('siteurl', 'http://example.org'); \
+                     populate_roles(); $id = speedyspec_compat_auth_new_user('admin', 'administrator'); \
+                     wp_cookie_constants(); $_SERVER['REQUEST_METHOD'] = 'GET'; $_COOKIE = array(); \
+                     $bad = 0; add_action('auth_cookie_bad_hash', function () use (&$bad) {{ $bad++; }}); \
+                     $valid = 0; add_action('auth_cookie_valid', function () use (&$valid) {{ $valid++; }}); \
+                     $cookie = wp_generate_auth_cookie($id, time() + 3600, 'logged_in'); \
+                     $got = wp_validate_auth_cookie($cookie, 'logged_in'); \
+                     return {};",
+                    if down {
+                        "false === $got && 1 === $bad && 0 === $valid"
+                    } else {
+                        "$id === $got && 0 === $bad && 1 === $valid"
+                    }
+                ),
+            )
+        });
+        container.bind_port::<dyn SecretsStore>(SECRETS_STORE, move |_, _| Ok(store.clone()));
+        support::check(
+            failures,
+            name,
+            matches!(answer, Ok(Value::Bool(true))),
+            answer.map(|v| matches!(v, Value::Bool(true))),
+        );
+    }
 }
 
 /// Owner decision 3: an application-password session fails closed while `WP_Application_Passwords` isn't declared;

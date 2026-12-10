@@ -48,6 +48,56 @@ namespace SpeedySpec\WpUsers\Php
         return array($login, $password);
     }
 
+    /**
+     * Whether this request is a REST request, as the worker routes it, before `rest_api_loaded()` defines
+     * `REST_REQUEST`: that constant, a `rest_route` query var (`WP::parse_request()` reads `$_POST`, then `$_GET`), or
+     * a path under `rest_get_url_prefix()` below the home path, with or without `/index.php` (PATH_INFO permalinks).
+     */
+    function rest_request(): bool
+    {
+        if (defined('REST_REQUEST') && REST_REQUEST) {
+            return true;
+        }
+        if (isset($_POST['rest_route']) || isset($_GET['rest_route'])) {
+            return true;
+        }
+        $uri = $_SERVER['REQUEST_URI'] ?? '';
+        if (!is_string($uri) || '' === $uri) {
+            return false;
+        }
+        $path = (string) parse_url($uri, PHP_URL_PATH);
+        $prefix = function_exists('rest_get_url_prefix')
+            ? rest_get_url_prefix()
+            : apply_filters('rest_url_prefix', 'wp-json');
+        $prefix = trim((string) $prefix, '/');
+        if ('' === $prefix) {
+            return false;
+        }
+        $home = function_exists('home_url') ? (string) parse_url(home_url('/'), PHP_URL_PATH) : '/';
+        $home = '/' . trim($home, '/');
+        $home = '/' === $home ? '' : $home;
+        foreach (array($home . '/' . $prefix, $home . '/index.php/' . $prefix) as $base) {
+            if ($path === $base || str_starts_with($path, $base . '/')) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * The cookie constants, defined once the network is known (`muplugins_loaded`, at `PHP_INT_MAX`, which the area
+     * adds as the request starts): `ms_cookie_constants()` on multisite, then `wp_cookie_constants()`, as wp-settings.php
+     * L582-L586 calls them right after that action. Each skips a constant already defined, so a must-use plugin's own
+     * `COOKIE_DOMAIN` or `COOKIEPATH` stands, and wp-settings.php's own calls then define nothing more.
+     */
+    function cookie_constants(): void
+    {
+        if (is_multisite()) {
+            \ms_cookie_constants();
+        }
+        \wp_cookie_constants();
+    }
+
     /** `new WP_User( $id )`. */
     function new_user($id): \WP_User
     {
