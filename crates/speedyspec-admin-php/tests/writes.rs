@@ -1257,6 +1257,7 @@ function acme_exporter($email, $page) {
         case 'wp_error': return new WP_Error('acme', 'Acme refused.');
         case 'object': return (object) array('data' => array(), 'done' => true);
         case 'object_data': return array('data' => (object) array('a' => 1), 'done' => true);
+        case 'object_messages': return array('data' => array(), 'done' => true, 'messages' => (object) array('a' => 'x'));
         case 'redirect': echo 'half'; wp_redirect('https://x.test/elsewhere'); exit;
         default: return array('data' => array(array('group_id' => 'acme', 'item_id' => $email)), 'done' => $page > 1);
     }
@@ -1265,6 +1266,7 @@ function acme_eraser($email, $page) {
     switch ($GLOBALS['acme_mode'] ?? 'ok') {
         case 'object': return (object) array('items_removed' => 1, 'items_retained' => 0, 'messages' => array(), 'done' => true);
         case 'object_messages': return array('items_removed' => 1, 'items_retained' => 0, 'messages' => (object) array('a' => 'x'), 'done' => true);
+        case 'object_data': return array('items_removed' => 1, 'items_retained' => 0, 'messages' => array(), 'done' => true, 'data' => (object) array('a' => 'x'));
     }
     return array('items_removed' => 1, 'items_retained' => 0, 'messages' => array('Kept <em>one</em>'), 'done' => true);
 }
@@ -1709,6 +1711,89 @@ fn case_privacy_erase_object_refused(php: &Php, env: &Env) -> Result<(), String>
     Ok(())
 }
 
+/// A key the step does not check with `is_array()` reaches the page filter with its values, an object included: an
+/// exporter's `messages` (only `data` is checked) and an eraser's `data` (only `messages` is checked).
+fn case_privacy_unchecked_object_passes(php: &Php, env: &Env) -> Result<(), String> {
+    for (mode, route, id, index, hook, key) in [
+        (
+            "object_messages",
+            "ss-admin-api/privacy-export",
+            7,
+            ("exporter", ACME),
+            "wp_privacy_personal_data_export_page",
+            "messages",
+        ),
+        (
+            "object_data",
+            "ss-admin-api/privacy-erase",
+            8,
+            ("eraser", 2),
+            "wp_privacy_personal_data_erasure_page",
+            "data",
+        ),
+    ] {
+        let before = reset(php)?;
+        run(php, PRIVACY_PLUGIN)?;
+        run(
+            php,
+            &format!(
+                "$GLOBALS['acme_mode'] = '{mode}'; add_filter('{hook}', function ($response) {{ $GLOBALS['acme_seen'] = json_encode($response['{key}'] ?? null); return $response; }}, 5);"
+            ),
+        )?;
+        let got = call_step(
+            env,
+            route,
+            id,
+            &[(index.0, Neutral::Int(index.1)), ("page", Neutral::Int(1))],
+        );
+        let seen = run(
+            php,
+            "$seen = $GLOBALS['acme_seen'] ?? null; unset($GLOBALS['acme_seen']); return $seen;",
+        )?;
+        run(php, &format!("remove_all_filters('{hook}');"))?;
+        run(php, CLEAN_PRIVACY)?;
+        check(matches!(got, Ok((200, _))), || format!("{mode}: {got:?}"))?;
+        check(seen == Value::Str(r#"{"a":"x"}"#.into()), || {
+            format!("{mode}: the page filter saw {seen:?}")
+        })?;
+        restored(php, &before)?;
+    }
+    Ok(())
+}
+
+/// `wp_admin_privacy_rest_erase_page()`: `is_array( $response ) ? $response : array()`. A page filter that answers an
+/// object gives every flag false and no messages.
+fn case_privacy_erase_page_object(php: &Php, env: &Env) -> Result<(), String> {
+    let before = reset(php)?;
+    run(php, PRIVACY_PLUGIN)?;
+    run(
+        php,
+        "add_filter('wp_privacy_personal_data_erasure_page', function ($response) { return (object) array('items_removed' => true, 'items_retained' => true, 'messages' => array('x'), 'done' => true); }, 20);",
+    )?;
+    let got = call_step(
+        env,
+        "ss-admin-api/privacy-erase",
+        8,
+        &[("eraser", Neutral::Int(2)), ("page", Neutral::Int(1))],
+    );
+    run(php, CLEAN_PRIVACY)?;
+    run(
+        php,
+        "remove_all_filters('wp_privacy_personal_data_erasure_page');",
+    )?;
+    let want = Ok((
+        200,
+        Neutral::map([
+            ("items_removed", Neutral::Bool(false)),
+            ("items_retained", Neutral::Bool(false)),
+            ("messages", Neutral::List(Vec::new())),
+            ("done", Neutral::Bool(false)),
+        ]),
+    ));
+    check(got == want, || format!("{got:?}"))?;
+    restored(php, &before)
+}
+
 /// Core's step ending the request (`wp_send_json_error()` from the native filter): 400 with its text.
 fn case_privacy_export_core_step_ends(php: &Php, env: &Env) -> Result<(), String> {
     *env.pages.end_with.borrow_mut() = Some(serde_json::json!(
@@ -2114,6 +2199,11 @@ const CASES: &[(&str, Case)] = &[
         "privacy_erase_object_refused",
         case_privacy_erase_object_refused,
     ),
+    (
+        "privacy_unchecked_object_passes",
+        case_privacy_unchecked_object_passes,
+    ),
+    ("privacy_erase_page_object", case_privacy_erase_page_object),
     (
         "privacy_core_registrations_in_reference_order",
         case_privacy_core_registrations_in_reference_order,
