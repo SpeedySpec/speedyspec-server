@@ -50,7 +50,9 @@ pub fn register_dashboard_pages(pages: &dyn PageRegistry, ports: &ContentPortsFa
         if network {
             parts.push(NETWORK_RIGHT_NOW);
         }
-        // The registry accepts every page.
+        // The registry accepts every page. The title is English on purpose: registrars run as the request starts,
+        // before `init` loads translations, and `_wp_admin_register_core_pages()` (on `init`) registers the page
+        // again with `__( 'Dashboard' )`, which replaces the title and keeps this data (R12).
         let _ = pages.register(AdminPage {
             path,
             title: "Dashboard".into(),
