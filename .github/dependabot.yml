@@ -8,6 +8,9 @@ updates:
     groups:
       speedyspec:
         patterns: ["speedyspec-*"]
+    ignore:
+      # ext-php-rs is pinned to the version speedyspec-php links; it moves when speedyspec-php does.
+      - dependency-name: ext-php-rs
   # The fuzz workspaces have their own lock files.
   - package-ecosystem: cargo
     directories: ["/fuzz", "/fuzz-media"]
