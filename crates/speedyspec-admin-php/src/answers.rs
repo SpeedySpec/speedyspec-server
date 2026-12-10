@@ -101,12 +101,7 @@ fn builders(family: AnswerFamily, core: &[CoreBuilder]) -> Result<Vec<(Key, Valu
 /// `(array) call_user_func( $builder, $args )`, as a neutral value: an empty array is an empty list (`[]` in JSON).
 fn call_builder(builder: &Value, args: &Neutral) -> Result<Neutral, AdminError> {
     let answer = guarded("call_user_func", &[builder.clone(), to_php(args)]).map_err(failed)?;
-    let items = as_array(&answer);
-    Ok(if items.is_empty() {
-        Neutral::List(Vec::new())
-    } else {
-        from_php(&Value::Array(items))
-    })
+    Ok(from_php(&Value::Array(as_array(&answer))))
 }
 
 impl AnswerBuilders for PhpContentAnswerBuilders {

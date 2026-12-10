@@ -422,6 +422,32 @@ fn case_answer_builders_plugin_screen(php: &Php, _env: &Env) -> Result<(), Strin
             )]))),
         || format!("{built:?}"),
     )?;
+    // Nested values as `json_encode()` writes them: an empty array `[]`, an object its properties.
+    run(
+        php,
+        "add_filter('wp_admin_post_answer_builders', function ($builders) {
+            $builders['nested'] = function () {
+                return array('rows' => array(), 'meta' => new stdClass(), 'post' => (object) array('ID' => 4));
+            };
+            return $builders;
+        });",
+    )?;
+    let built = PhpContentAnswerBuilders.build(
+        AnswerFamily::Post,
+        POST_CORE,
+        "nested",
+        "wp_admin_posts_list_answer",
+        &args(4),
+    );
+    check(
+        built
+            == Ok(BuiltAnswer::Plugin(Neutral::map([
+                ("rows", Neutral::List(Vec::new())),
+                ("meta", Neutral::map(Vec::<(&str, Neutral)>::new())),
+                ("post", Neutral::map([("ID", Neutral::Int(4))])),
+            ]))),
+        || format!("{built:?}"),
+    )?;
     run(php, "remove_all_filters('wp_admin_post_answer_builders');")?;
     restored(php, &before)
 }
@@ -1353,6 +1379,23 @@ fn case_apply_filters_with_post_object(php: &Php, _env: &Env) -> Result<(), Stri
         || format!("{got:?}"),
     )?;
     run(php, "remove_all_filters('enter_title_here');")?;
+    // As `json_encode()` writes them: an empty array is `[]`, an empty `stdClass` `{}`.
+    run(
+        php,
+        "add_filter('acme_empty_array', function () { return array(); });
+        add_filter('acme_empty_object', function () { return new stdClass(); });",
+    )?;
+    let got = helpers.apply_filters_with("acme_empty_array", &[HookArg::Value(Neutral::Null)]);
+    check(got == Ok(Neutral::List(Vec::new())), || format!("{got:?}"))?;
+    let got = helpers.apply_filters_with("acme_empty_object", &[HookArg::Value(Neutral::Null)]);
+    check(
+        got == Ok(Neutral::map(Vec::<(&str, Neutral)>::new())),
+        || format!("{got:?}"),
+    )?;
+    run(
+        php,
+        "remove_all_filters('acme_empty_array'); remove_all_filters('acme_empty_object');",
+    )?;
     restored(php, &before)
 }
 
@@ -1711,6 +1754,20 @@ fn case_content_helpers_comment_texts(php: &Php, _env: &Env) -> Result<(), Strin
         ("seen", Neutral::from("replycontent")),
     ]);
     check(settings == want, || format!("{settings:?}"))?;
+    // `wp_editor_settings` turning Quicktags off: `array()`, `[]` in JSON.
+    run(
+        php,
+        "add_filter('wp_editor_settings', 'acme_no_quicktags');
+        function acme_no_quicktags($settings) { $settings['quicktags'] = false; return $settings; }",
+    )?;
+    let settings = helpers.quicktags_settings("replycontent", "");
+    run(
+        php,
+        "remove_filter('wp_editor_settings', 'acme_no_quicktags');",
+    )?;
+    check(settings == Neutral::List(Vec::new()), || {
+        format!("{settings:?}")
+    })?;
     // Without a classic environment the build runs as it is; what it prints is discarded.
     let built = helpers.enter_screen("dashboard", &mut || {
         run(php, "echo 'printed';").map_err(|_| AdminError::Unavailable { area: "x".into() })?;

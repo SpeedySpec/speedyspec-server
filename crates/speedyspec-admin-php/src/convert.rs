@@ -5,10 +5,19 @@ use speedyspec_operation_contracts::Value;
 
 use crate::php_array::key_text;
 
-/// A PHP value as a neutral value: a list for keys 0…n-1 in order, else a map; objects are `null`.
+/// A PHP value as a neutral value, as `json_encode()` writes it: an array with keys 0…n-1 in order is a list, the
+/// empty array included (`[]`); any other array is a map; an object is a map of its public properties (`{}` when it
+/// has none, as an empty `stdClass`). Bytes that are not UTF-8 stay binary. Where an answer must be `{}` because the
+/// reference casts with `(object)`, the Rust side builds the map itself.
 pub(crate) fn from_php(value: &Php) -> Value {
     match &*value.read() {
-        Php::Null | Php::Opaque(_) => Value::Null,
+        Php::Null => Value::Null,
+        Php::Opaque(_) => Value::map(
+            crate::wp::object_vars(value)
+                .unwrap_or_default()
+                .iter()
+                .map(|(k, v)| (key_text(k), from_php(v))),
+        ),
         Php::Bool(b) => Value::Bool(*b),
         Php::Int(i) => Value::Int(*i),
         Php::Float(f) => Value::Float(*f),
@@ -22,39 +31,12 @@ pub(crate) fn from_php(value: &Php) -> Value {
                 .iter()
                 .enumerate()
                 .all(|(i, (k, _))| *k == Key::Int(i as i64));
-            if is_list && !items.is_empty() {
+            if is_list {
                 Value::List(items.iter().map(|(_, v)| from_php(v)).collect())
             } else {
                 Value::map(items.iter().map(|(k, v)| (key_text(k), from_php(v))))
             }
         }
-    }
-}
-
-/// A PHP value as `json_encode()` writes it, for values WordPress keeps and answers as stored (a transient): an array
-/// with keys 0…n-1 in order is a list, the empty array included (`[]`, where [`from_php`] gives `{}`); any other
-/// array is a map; an object is a map of its public properties (`{}` when it has none). Bytes that are not UTF-8 stay
-/// binary.
-pub(crate) fn from_php_json(value: &Php) -> Value {
-    match &*value.read() {
-        Php::Opaque(_) => Value::map(
-            crate::wp::object_vars(value)
-                .unwrap_or_default()
-                .iter()
-                .map(|(k, v)| (key_text(k), from_php_json(v))),
-        ),
-        Php::Array(items) => {
-            let is_list = items
-                .iter()
-                .enumerate()
-                .all(|(i, (k, _))| *k == Key::Int(i as i64));
-            if is_list {
-                Value::List(items.iter().map(|(_, v)| from_php_json(v)).collect())
-            } else {
-                Value::map(items.iter().map(|(k, v)| (key_text(k), from_php_json(v))))
-            }
-        }
-        _ => from_php(value),
     }
 }
 

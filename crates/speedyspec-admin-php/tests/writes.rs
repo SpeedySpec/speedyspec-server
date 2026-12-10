@@ -1020,6 +1020,21 @@ fn case_privacy_step_sent_json_success(php: &Php, _env: &Env) -> Result<(), Stri
         }),
         || format!("{got:?}"),
     )?;
+    restored(php, &before)?;
+    // An eraser page with nothing to say: `messages` is `[]`, as `json_encode()` writes `array()`.
+    let got = step_with(
+        php,
+        "wp_send_json_success(['items_removed' => false, 'messages' => array(), 'done' => true]);",
+    )?;
+    let want = StepEnd::Sent {
+        success: true,
+        data: Neutral::map([
+            ("items_removed", Neutral::Bool(false)),
+            ("messages", Neutral::List(Vec::new())),
+            ("done", Neutral::Bool(true)),
+        ]),
+    };
+    check(got == Ok(want), || format!("{got:?}"))?;
     restored(php, &before)
 }
 
