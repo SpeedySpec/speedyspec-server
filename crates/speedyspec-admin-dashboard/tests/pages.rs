@@ -65,23 +65,6 @@ fn the_three_dashboards_are_registered() {
     assert_eq!(page_of(&world, "user/index.php").capability, "exist");
 }
 
-/// A Dashboard PHP unregistered (`unregister_admin_page()`) stays unregistered, as core skips it.
-#[test]
-fn an_unregistered_dashboard_is_skipped() {
-    let world = Rc::new(World::with_types());
-    world
-        .pages
-        .unregister(&AdminPath::new("user/index.php").unwrap());
-    registered(&world);
-    assert!(
-        world
-            .pages
-            .get(&AdminPath::new("user/index.php").unwrap())
-            .is_none()
-    );
-    assert_eq!(page_of(&world, "index.php").capability, "read");
-}
-
 /// The page's data is the Dashboard of the request's `context`, `site` when it is not one.
 #[test]
 fn page_data_is_the_dashboard_of_the_context() {

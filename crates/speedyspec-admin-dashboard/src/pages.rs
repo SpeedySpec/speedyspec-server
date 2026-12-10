@@ -3,8 +3,7 @@
 //! `_wp_admin_dashboard_page_data()` as its data. `check_dashboard()` finds the context's page here.
 //!
 //! Only what the registry needs is registered, for PHP's registration of a page to replace (a later registration of a
-//! path replaces the page): the classic screen's `screen_setup`, `screen_scripts` and `screen_render` stay PHP's. A
-//! path PHP unregistered (`unregister_admin_page()`) is skipped, as core skips it.
+//! path replaces the page): the classic screen's `screen_setup`, `screen_scripts` and `screen_render` stay PHP's.
 //!
 //! Patterns: Strategy ([`DashboardPage`], the pages' data source).
 
@@ -36,7 +35,7 @@ const PARTS: &[&str] = &[
 /// The part only the network Dashboard is served.
 const NETWORK_RIGHT_NOW: &str = "core/dashboard-network-right-now";
 
-/// Registers the three Dashboard pages, each but one that was unregistered.
+/// Registers the three Dashboard pages, in every context, as core does on `init`.
 pub fn register_dashboard_pages(pages: &dyn PageRegistry, ports: &ContentPortsFactory) {
     let source: Rc<dyn PageDataSource> = Rc::new(DashboardPage {
         ports: ports.clone(),
@@ -47,9 +46,6 @@ pub fn register_dashboard_pages(pages: &dyn PageRegistry, ports: &ContentPortsFa
         ("user/index.php", "exist", false),
     ] {
         let path = AdminPath::new(path).expect("the Dashboard paths are valid");
-        if pages.was_unregistered(&path) {
-            continue;
-        }
         let mut parts: Vec<&str> = PARTS.to_vec();
         if network {
             parts.push(NETWORK_RIGHT_NOW);

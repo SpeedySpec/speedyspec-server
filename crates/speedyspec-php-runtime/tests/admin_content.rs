@@ -304,3 +304,68 @@ echo json_encode( [
         );
     }
 }
+
+/// The unbound Dashboard answers the reference's defaults (`wp_admin_get_dashboard()`, dashboard-page.php:87-102):
+/// `layout.contexts`, `boxes`, `widgets`, `pluginWidgets` and `help` are `(object) array()`, so `{}` once encoded
+/// (lists stay `[]`). `assets.ajaxurl` is `_wp_admin_root_relative( admin_url( 'admin-ajax.php' ) )['url']` under
+/// Ruling R5: root-relative when the admin base (`X-SS-Admin-Base`) is on the site's origin, as the reference makes it,
+/// and absolute without one.
+#[tokio::test(flavor = "current_thread")]
+async fn dashboard_unbound_defaults_are_objects() {
+    let body = r#"
+if ( ! function_exists( 'site_url' ) ) { function site_url( $path = '' ) { return 'http://x.test/' . ltrim( $path, '/' ); } }
+if ( ! function_exists( 'home_url' ) ) { function home_url( $path = '' ) { return 'http://x.test/' . ltrim( $path, '/' ); } }
+if ( ! function_exists( 'admin_url' ) ) { function admin_url( $path = '' ) { return apply_filters( 'admin_url', 'http://x.test/wp-admin/' . $path, $path, null, null ); } }
+if ( ! function_exists( 'wp_parse_url' ) ) { function wp_parse_url( $url, $component = -1 ) { return parse_url( $url, $component ); } }
+$GLOBALS['probe_caps'] = [ 'read' ];
+register_admin_page( 'index.php', [ 'title' => 'Dashboard', 'capability' => 'read', 'component' => 'core/dashboard' ] );
+$response = $server->dispatch( new WP_REST_Request( 'GET', '/ss-admin-api/v1/dashboard' ) );
+echo json_encode( [ 'status' => $response->get_status(), 'data' => $response->get_data() ] );
+"#;
+    let dir = tempfile::tempdir().unwrap();
+    let app = support::release(dir.path(), "app", &script(body));
+    let env = [
+        ("SPEEDYSPEC_APP_ROLE".to_owned(), "admin-api".to_owned()),
+        (
+            "SPEEDYSPEC_ADMIN_ORIGINS".to_owned(),
+            "http://x.test".to_owned(),
+        ),
+    ];
+    let mut worker = support::spawn(dir.path(), &app, None, &env);
+    worker.ready().await;
+    for (base, ajaxurl) in [
+        (Some("http://x.test/wp-admin/"), "/wp-admin/admin-ajax.php"),
+        (None, "http://x.test/wp-admin/admin-ajax.php"),
+    ] {
+        let extra: Vec<(&str, &str)> = base
+            .map(|b| ("HTTP_X_SS_ADMIN_BASE", b))
+            .into_iter()
+            .collect();
+        let answer = worker.get_with(&app.join("index.php"), "/", &extra).await;
+        let got: serde_json::Value = serde_json::from_str(answer.body())
+            .unwrap_or_else(|_| panic!("{}\n{}", answer.stdout, worker.stderr_text()));
+        assert_eq!(got["status"], 200, "{got}");
+        let data = &got["data"];
+        assert_eq!(
+            data["unavailable"],
+            serde_json::json!(["dashboard"]),
+            "{got}"
+        );
+        for pointer in [
+            "/layout/contexts",
+            "/boxes",
+            "/widgets",
+            "/pluginWidgets",
+            "/help",
+        ] {
+            assert_eq!(
+                data.pointer(pointer),
+                Some(&serde_json::json!({})),
+                "{pointer}: {got}"
+            );
+        }
+        assert_eq!(data["columnChoices"], serde_json::json!([]), "{got}");
+        assert_eq!(data["assets"]["scripts"], serde_json::json!([]), "{got}");
+        assert_eq!(data["assets"]["ajaxurl"], ajaxurl, "{base:?}: {got}");
+    }
+}

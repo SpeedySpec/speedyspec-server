@@ -60,12 +60,19 @@ pub(crate) fn describe(value: &PhpValue) -> Described {
         return Described::Nothing;
     };
     let data = || {
-        field(&items, "data")
+        let data = field(&items, "data")
             .map(plain)
             .transpose()
             .ok()
             .flatten()
-            .unwrap_or(Value::Null)
+            .unwrap_or(Value::Null);
+        let objects: Vec<String> = match field(&items, "objects") {
+            Some(PhpValue::Array(pointers)) => {
+                pointers.iter().map(|(_, p)| text(Some(p))).collect()
+            }
+            _ => Vec::new(),
+        };
+        restore_objects(data, &objects)
     };
     match text(field(&items, "kind")).as_str() {
         "error" => Described::Error(wp_error(
@@ -122,6 +129,37 @@ pub(crate) fn describe(value: &PhpValue) -> Described {
     }
 }
 
+/// `data` with the empty list at each JSON pointer in `objects` made an empty map again: the adapter lists where the
+/// PHP data had an empty object (a Rust response's empty map, `{}` once encoded), which the mapper reads as an empty
+/// array. A pointer that does not reach an empty list changes nothing.
+fn restore_objects(mut data: Value, objects: &[String]) -> Value {
+    for pointer in objects {
+        if let Some(target) = at_pointer(&mut data, pointer)
+            && matches!(target, Value::List(items) if items.is_empty())
+        {
+            *target = Value::Map(Default::default());
+        }
+    }
+    data
+}
+
+/// The value at the JSON `pointer` (RFC 6901) in `value`.
+fn at_pointer<'a>(value: &'a mut Value, pointer: &str) -> Option<&'a mut Value> {
+    if pointer.is_empty() {
+        return Some(value);
+    }
+    let mut current = value;
+    for token in pointer.strip_prefix('/')?.split('/') {
+        let token = token.replace("~1", "/").replace("~0", "~");
+        current = match current {
+            Value::Map(map) => map.get_mut(&token)?,
+            Value::List(items) => items.get_mut(token.parse::<usize>().ok()?)?,
+            _ => return None,
+        };
+    }
+    Some(current)
+}
+
 /// A value a hook returned, as an outcome: a `WP_Error` an error (by its `status`), a `WP_REST_Response` (or its proxy)
 /// a response, anything else data with status 200; `null` nothing.
 pub fn from_php(value: &PhpValue) -> Option<RestOutcome> {
@@ -158,4 +196,47 @@ pub fn to_wp_error(error: &OperationError) -> PhpValue {
         ],
     )
     .unwrap_or(PhpValue::Null)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn empty_map() -> Value {
+        Value::map(Vec::<(&str, Value)>::new())
+    }
+
+    /// Data read back from PHP has each empty object (a JSON pointer the adapter found) as an empty map again, not the
+    /// empty list the mapper made of it; an empty array PHP built stays a list.
+    #[test]
+    fn empty_objects_come_back_maps() {
+        let read = Value::map([
+            ("boxes", Value::List(Vec::new())),
+            ("scripts", Value::List(Vec::new())),
+            (
+                "layout",
+                Value::map([("contexts", Value::List(Vec::new()))]),
+            ),
+            ("a/b", Value::List(vec![Value::List(Vec::new())])),
+        ]);
+        let objects = [
+            "/boxes".to_owned(),
+            "/layout/contexts".to_owned(),
+            "/a~1b/0".to_owned(),
+            "/missing".to_owned(),
+        ];
+        assert_eq!(
+            restore_objects(read, &objects),
+            Value::map([
+                ("boxes", empty_map()),
+                ("scripts", Value::List(Vec::new())),
+                ("layout", Value::map([("contexts", empty_map())])),
+                ("a/b", Value::List(vec![empty_map()])),
+            ])
+        );
+        assert_eq!(
+            restore_objects(Value::List(Vec::new()), &[String::new()]),
+            empty_map()
+        );
+    }
 }
