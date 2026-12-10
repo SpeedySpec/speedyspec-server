@@ -1,0 +1,45 @@
+{
+  "breaks": [
+    {
+      "scenario": "signon_phpass",
+      "step": 1,
+      "why": "Documented break: SpeedySpec never verifies phpass or raw MD5 hashes (no-phpass): sign-in fails and isn't rehashed. RC2 accepts the phpass ($P$) hash here, rehashes it with wp_set_password() and signs the user in; the port refuses the password (incorrect_password, with wp_login_failed) and leaves the stored hash, the session and the cookies alone."
+    },
+    {
+      "scenario": "signon_phpass_multisite",
+      "step": 1,
+      "why": "Documented break: SpeedySpec never verifies phpass or raw MD5 hashes (no-phpass): sign-in fails and isn't rehashed. RC2 accepts the phpass ($P$) hash here, rehashes it with wp_set_password() and signs the user in; the port refuses the password (incorrect_password, with wp_login_failed) and leaves the stored hash, the session and the cookies alone."
+    },
+    {
+      "scenario": "signon_phpass_email",
+      "step": 1,
+      "why": "Documented break: SpeedySpec never verifies phpass or raw MD5 hashes (no-phpass): sign-in fails and isn't rehashed. RC2 accepts the phpass ($P$) hash here, rehashes it with wp_set_password() and signs the user in; the port refuses the password (incorrect_password, with wp_login_failed) and leaves the stored hash, the session and the cookies alone."
+    },
+    {
+      "scenario": "signon_phpass_email_multisite",
+      "step": 1,
+      "why": "Documented break: SpeedySpec never verifies phpass or raw MD5 hashes (no-phpass): sign-in fails and isn't rehashed. RC2 accepts the phpass ($P$) hash here, rehashes it with wp_set_password() and signs the user in; the port refuses the password (incorrect_password, with wp_login_failed) and leaves the stored hash, the session and the cookies alone."
+    },
+    {
+      "scenario": "signon_md5",
+      "step": 1,
+      "why": "Documented break: SpeedySpec never verifies phpass or raw MD5 hashes (no-phpass): sign-in fails and isn't rehashed. RC2 accepts the raw MD5 hash here, rehashes it with wp_set_password() and signs the user in; the port refuses the password (incorrect_password, with wp_login_failed) and leaves the stored hash, the session and the cookies alone."
+    },
+    {
+      "scenario": "signon_md5_multisite",
+      "step": 1,
+      "why": "Documented break: SpeedySpec never verifies phpass or raw MD5 hashes (no-phpass): sign-in fails and isn't rehashed. RC2 accepts the raw MD5 hash here, rehashes it with wp_set_password() and signs the user in; the port refuses the password (incorrect_password, with wp_login_failed) and leaves the stored hash, the session and the cookies alone."
+    },
+    {
+      "scenario": "signon_md5_email",
+      "step": 1,
+      "why": "Documented break: SpeedySpec never verifies phpass or raw MD5 hashes (no-phpass): sign-in fails and isn't rehashed. RC2 accepts the raw MD5 hash here, rehashes it with wp_set_password() and signs the user in; the port refuses the password (incorrect_password, with wp_login_failed) and leaves the stored hash, the session and the cookies alone."
+    },
+    {
+      "scenario": "signon_md5_email_multisite",
+      "step": 1,
+      "why": "Documented break: SpeedySpec never verifies phpass or raw MD5 hashes (no-phpass): sign-in fails and isn't rehashed. RC2 accepts the raw MD5 hash here, rehashes it with wp_set_password() and signs the user in; the port refuses the password (incorrect_password, with wp_login_failed) and leaves the stored hash, the session and the cookies alone."
+    }
+  ],
+  "wordpress_tests": []
+}
