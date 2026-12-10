@@ -1,6 +1,7 @@
 //! Boots PHP as a worker has it for the users area: the Hook API, `wpdb`, the object cache, and the meta, options,
-//! posts, taxonomy, Secrets (memory storage, a fixed master key) and users areas, over a MySQL database of the test's own and the release their preparations make
-//! in one copy, as the runtime runs them.
+//! posts, taxonomy, Secrets (memory storage, a fixed master key), users and password areas (the password area's
+//! defaults bound, so `wp_check_password()` and the other password functions are native), over a MySQL database of
+//! the test's own and the release their preparations make in one copy, as the runtime runs them.
 //!
 //! Each test binary gets its own database (`<database>_<suffix>`, made when missing): compat/users-capabilities'
 //! setup.php drops and makes its tables on every request.
@@ -31,6 +32,7 @@ use speedyspec_wp_hooks_php::WpHooksArea;
 use speedyspec_wp_meta_php::MetaArea;
 use speedyspec_wp_object_cache_php::ObjectCacheArea;
 use speedyspec_wp_options_php::OptionsArea;
+use speedyspec_wp_password_php::PasswordArea;
 use speedyspec_wp_posts_php::PostsArea;
 use speedyspec_wp_taxonomy_php::TaxonomyArea;
 use speedyspec_wp_users_php::UsersArea;
@@ -235,7 +237,13 @@ fn boot_areas(url: &str, testing: bool, with_query: bool) -> Booted {
     } else {
         base
     };
-    let ports = SecretsArea::ports(UsersArea::ports(TaxonomyArea::ports(base)));
+    // The password area, as the worker binds it: its defaults, its ports, and its request start after the users area's.
+    let sodium = speedyspec_wp_crypto_sodium::Sodium::init().expect("libsodium initializes");
+    let passwords = PasswordArea::new(hooks.api(), container.clone(), Rc::new(sodium));
+    passwords.bind_defaults();
+    let ports = PasswordArea::ports(SecretsArea::ports(UsersArea::ports(TaxonomyArea::ports(
+        base,
+    ))));
     let mut areas: Vec<Rc<dyn NativeArea>> = vec![
         twins_area(),
         Rc::new(ports),
@@ -254,6 +262,8 @@ fn boot_areas(url: &str, testing: bool, with_query: bool) -> Booted {
         Rc::new(secrets),
         Rc::new(Preamble),
         Rc::new(users),
+        Rc::new(Postamble),
+        Rc::new(passwords),
     ]);
     let php = Php::boot(BootOptions {
         hooks: Rc::new(MemoryHooks::new()),
@@ -289,6 +299,31 @@ impl NativeArea for Preamble {
             && let Err(e) = speedyspec_php::eval("speedyspec://tests/preamble", &code)
         {
             eprintln!("the test's preamble failed: {e}");
+        }
+    }
+}
+
+thread_local! {
+    /// The code [`Postamble`] evaluates at the start of every request: empty for none.
+    static POSTAMBLE: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
+}
+
+/// Sets the code evaluated at the start of every later request, just after the users area's request start (empty for
+/// none), as an area the worker starts after the users area does (the admin area's `determine_current_user` bearer).
+pub fn postamble(code: &str) {
+    POSTAMBLE.with(|p| *p.borrow_mut() = code.to_owned());
+}
+
+/// The area that evaluates [`postamble`]'s code, booted just after the users area.
+struct Postamble;
+
+impl NativeArea for Postamble {
+    fn request_start(&self) {
+        let code = POSTAMBLE.with(|p| p.borrow().clone());
+        if !code.is_empty()
+            && let Err(e) = speedyspec_php::eval("speedyspec://tests/postamble", &code)
+        {
+            eprintln!("the test's postamble failed: {e}");
         }
     }
 }

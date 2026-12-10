@@ -3,43 +3,144 @@
     {
       "scenario": "signon_phpass",
       "step": 1,
-      "why": "Documented break: SpeedySpec never verifies phpass or raw MD5 hashes (no-phpass): sign-in fails and isn't rehashed. RC2 accepts the phpass ($P$) hash here, rehashes it with wp_set_password() and signs the user in; the port refuses the password (incorrect_password, with wp_login_failed) and leaves the stored hash, the session and the cookies alone."
+      "why": "Documented break: SpeedySpec never verifies phpass or raw MD5 hashes (no-phpass): sign-in fails and isn't rehashed. RC2 accepts the phpass ($P$) hash here, rehashes it with wp_set_password() and signs the user in; the port refuses the password (incorrect_password, with wp_login_failed) and leaves the stored hash, the session and the cookies alone. The guard sits over the Passwords port's answer, so it also overrides a plugin that rebinds wp_check_password() (the port at SpeedySpec\\WpUsers\\Passwords, or the pluggable) to accept these hashes."
     },
     {
       "scenario": "signon_phpass_multisite",
       "step": 1,
-      "why": "Documented break: SpeedySpec never verifies phpass or raw MD5 hashes (no-phpass): sign-in fails and isn't rehashed. RC2 accepts the phpass ($P$) hash here, rehashes it with wp_set_password() and signs the user in; the port refuses the password (incorrect_password, with wp_login_failed) and leaves the stored hash, the session and the cookies alone."
+      "why": "Documented break: SpeedySpec never verifies phpass or raw MD5 hashes (no-phpass): sign-in fails and isn't rehashed. RC2 accepts the phpass ($P$) hash here, rehashes it with wp_set_password() and signs the user in; the port refuses the password (incorrect_password, with wp_login_failed) and leaves the stored hash, the session and the cookies alone. The guard sits over the Passwords port's answer, so it also overrides a plugin that rebinds wp_check_password() (the port at SpeedySpec\\WpUsers\\Passwords, or the pluggable) to accept these hashes."
     },
     {
       "scenario": "signon_phpass_email",
       "step": 1,
-      "why": "Documented break: SpeedySpec never verifies phpass or raw MD5 hashes (no-phpass): sign-in fails and isn't rehashed. RC2 accepts the phpass ($P$) hash here, rehashes it with wp_set_password() and signs the user in; the port refuses the password (incorrect_password, with wp_login_failed) and leaves the stored hash, the session and the cookies alone."
+      "why": "Documented break: SpeedySpec never verifies phpass or raw MD5 hashes (no-phpass): sign-in fails and isn't rehashed. RC2 accepts the phpass ($P$) hash here, rehashes it with wp_set_password() and signs the user in; the port refuses the password (incorrect_password, with wp_login_failed) and leaves the stored hash, the session and the cookies alone. The guard sits over the Passwords port's answer, so it also overrides a plugin that rebinds wp_check_password() (the port at SpeedySpec\\WpUsers\\Passwords, or the pluggable) to accept these hashes."
     },
     {
       "scenario": "signon_phpass_email_multisite",
       "step": 1,
-      "why": "Documented break: SpeedySpec never verifies phpass or raw MD5 hashes (no-phpass): sign-in fails and isn't rehashed. RC2 accepts the phpass ($P$) hash here, rehashes it with wp_set_password() and signs the user in; the port refuses the password (incorrect_password, with wp_login_failed) and leaves the stored hash, the session and the cookies alone."
+      "why": "Documented break: SpeedySpec never verifies phpass or raw MD5 hashes (no-phpass): sign-in fails and isn't rehashed. RC2 accepts the phpass ($P$) hash here, rehashes it with wp_set_password() and signs the user in; the port refuses the password (incorrect_password, with wp_login_failed) and leaves the stored hash, the session and the cookies alone. The guard sits over the Passwords port's answer, so it also overrides a plugin that rebinds wp_check_password() (the port at SpeedySpec\\WpUsers\\Passwords, or the pluggable) to accept these hashes."
     },
     {
       "scenario": "signon_md5",
       "step": 1,
-      "why": "Documented break: SpeedySpec never verifies phpass or raw MD5 hashes (no-phpass): sign-in fails and isn't rehashed. RC2 accepts the raw MD5 hash here, rehashes it with wp_set_password() and signs the user in; the port refuses the password (incorrect_password, with wp_login_failed) and leaves the stored hash, the session and the cookies alone."
+      "why": "Documented break: SpeedySpec never verifies phpass or raw MD5 hashes (no-phpass): sign-in fails and isn't rehashed. RC2 accepts the raw MD5 hash here, rehashes it with wp_set_password() and signs the user in; the port refuses the password (incorrect_password, with wp_login_failed) and leaves the stored hash, the session and the cookies alone. The guard sits over the Passwords port's answer, so it also overrides a plugin that rebinds wp_check_password() (the port at SpeedySpec\\WpUsers\\Passwords, or the pluggable) to accept these hashes."
     },
     {
       "scenario": "signon_md5_multisite",
       "step": 1,
-      "why": "Documented break: SpeedySpec never verifies phpass or raw MD5 hashes (no-phpass): sign-in fails and isn't rehashed. RC2 accepts the raw MD5 hash here, rehashes it with wp_set_password() and signs the user in; the port refuses the password (incorrect_password, with wp_login_failed) and leaves the stored hash, the session and the cookies alone."
+      "why": "Documented break: SpeedySpec never verifies phpass or raw MD5 hashes (no-phpass): sign-in fails and isn't rehashed. RC2 accepts the raw MD5 hash here, rehashes it with wp_set_password() and signs the user in; the port refuses the password (incorrect_password, with wp_login_failed) and leaves the stored hash, the session and the cookies alone. The guard sits over the Passwords port's answer, so it also overrides a plugin that rebinds wp_check_password() (the port at SpeedySpec\\WpUsers\\Passwords, or the pluggable) to accept these hashes."
     },
     {
       "scenario": "signon_md5_email",
       "step": 1,
-      "why": "Documented break: SpeedySpec never verifies phpass or raw MD5 hashes (no-phpass): sign-in fails and isn't rehashed. RC2 accepts the raw MD5 hash here, rehashes it with wp_set_password() and signs the user in; the port refuses the password (incorrect_password, with wp_login_failed) and leaves the stored hash, the session and the cookies alone."
+      "why": "Documented break: SpeedySpec never verifies phpass or raw MD5 hashes (no-phpass): sign-in fails and isn't rehashed. RC2 accepts the raw MD5 hash here, rehashes it with wp_set_password() and signs the user in; the port refuses the password (incorrect_password, with wp_login_failed) and leaves the stored hash, the session and the cookies alone. The guard sits over the Passwords port's answer, so it also overrides a plugin that rebinds wp_check_password() (the port at SpeedySpec\\WpUsers\\Passwords, or the pluggable) to accept these hashes."
     },
     {
       "scenario": "signon_md5_email_multisite",
       "step": 1,
-      "why": "Documented break: SpeedySpec never verifies phpass or raw MD5 hashes (no-phpass): sign-in fails and isn't rehashed. RC2 accepts the raw MD5 hash here, rehashes it with wp_set_password() and signs the user in; the port refuses the password (incorrect_password, with wp_login_failed) and leaves the stored hash, the session and the cookies alone."
+      "why": "Documented break: SpeedySpec never verifies phpass or raw MD5 hashes (no-phpass): sign-in fails and isn't rehashed. RC2 accepts the raw MD5 hash here, rehashes it with wp_set_password() and signs the user in; the port refuses the password (incorrect_password, with wp_login_failed) and leaves the stored hash, the session and the cookies alone. The guard sits over the Passwords port's answer, so it also overrides a plugin that rebinds wp_check_password() (the port at SpeedySpec\\WpUsers\\Passwords, or the pluggable) to accept these hashes."
+    },
+    {
+      "scenario": "signon_activation_key",
+      "step": 1,
+      "field": "users",
+      "why": "Documented break: SpeedySpec's password area hashes with argon2id by default, on purpose (speedyspec-wp-password-php). RC2 stores (or rehashes the password the scenario sets into) a `$wp$2y$12$` hash, reported as `wp-bcrypt-12`; the port stores an argon2id hash, which the recording's hash_kind() reports as `other`. Only the `users` field differs: the result, the session, the cookies and the hook log (with the algorithm filters' default read as RC2's) are compared."
+    },
+    {
+      "scenario": "signon_activation_key_multisite",
+      "step": 1,
+      "field": "users",
+      "why": "Documented break: SpeedySpec's password area hashes with argon2id by default, on purpose (speedyspec-wp-password-php). RC2 stores (or rehashes the password the scenario sets into) a `$wp$2y$12$` hash, reported as `wp-bcrypt-12`; the port stores an argon2id hash, which the recording's hash_kind() reports as `other`. Only the `users` field differs: the result, the session, the cookies and the hook log (with the algorithm filters' default read as RC2's) are compared."
+    },
+    {
+      "scenario": "signon_plain_bcrypt",
+      "step": 1,
+      "field": "users",
+      "why": "Documented break: SpeedySpec's password area hashes with argon2id by default, on purpose (speedyspec-wp-password-php). RC2 stores (or rehashes the plain `$2y$10$` hash into) a `$wp$2y$12$` hash, reported as `wp-bcrypt-12`; the port stores an argon2id hash, which the recording's hash_kind() reports as `other`. Only the `users` field differs: the result, the session, the cookies and the hook log (with the algorithm filters' default read as RC2's) are compared."
+    },
+    {
+      "scenario": "signon_plain_bcrypt_multisite",
+      "step": 1,
+      "field": "users",
+      "why": "Documented break: SpeedySpec's password area hashes with argon2id by default, on purpose (speedyspec-wp-password-php). RC2 stores (or rehashes the plain `$2y$10$` hash into) a `$wp$2y$12$` hash, reported as `wp-bcrypt-12`; the port stores an argon2id hash, which the recording's hash_kind() reports as `other`. Only the `users` field differs: the result, the session, the cookies and the hook log (with the algorithm filters' default read as RC2's) are compared."
+    },
+    {
+      "scenario": "signon_wrong_cost",
+      "step": 1,
+      "field": "users",
+      "why": "Documented break: SpeedySpec's password area hashes with argon2id by default, on purpose (speedyspec-wp-password-php). RC2 stores (or rehashes the `$wp$2y$04$` hash into) a `$wp$2y$12$` hash, reported as `wp-bcrypt-12`; the port stores an argon2id hash, which the recording's hash_kind() reports as `other`. Only the `users` field differs: the result, the session, the cookies and the hook log (with the algorithm filters' default read as RC2's) are compared."
+    },
+    {
+      "scenario": "signon_wrong_cost_multisite",
+      "step": 1,
+      "field": "users",
+      "why": "Documented break: SpeedySpec's password area hashes with argon2id by default, on purpose (speedyspec-wp-password-php). RC2 stores (or rehashes the `$wp$2y$04$` hash into) a `$wp$2y$12$` hash, reported as `wp-bcrypt-12`; the port stores an argon2id hash, which the recording's hash_kind() reports as `other`. Only the `users` field differs: the result, the session, the cookies and the hook log (with the algorithm filters' default read as RC2's) are compared."
+    },
+    {
+      "scenario": "signon_wrong_cost_email",
+      "step": 1,
+      "field": "users",
+      "why": "Documented break: SpeedySpec's password area hashes with argon2id by default, on purpose (speedyspec-wp-password-php). RC2 stores (or rehashes the `$wp$2y$04$` hash into) a `$wp$2y$12$` hash, reported as `wp-bcrypt-12`; the port stores an argon2id hash, which the recording's hash_kind() reports as `other`. Only the `users` field differs: the result, the session, the cookies and the hook log (with the algorithm filters' default read as RC2's) are compared."
+    },
+    {
+      "scenario": "signon_wrong_cost_email_multisite",
+      "step": 1,
+      "field": "users",
+      "why": "Documented break: SpeedySpec's password area hashes with argon2id by default, on purpose (speedyspec-wp-password-php). RC2 stores (or rehashes the `$wp$2y$04$` hash into) a `$wp$2y$12$` hash, reported as `wp-bcrypt-12`; the port stores an argon2id hash, which the recording's hash_kind() reports as `other`. Only the `users` field differs: the result, the session, the cookies and the hook log (with the algorithm filters' default read as RC2's) are compared."
     }
   ],
-  "wordpress_tests": []
+  "wordpress_tests": [
+    {
+      "test": "Tests_Auth::test_wp_check_password_supports_phpass_hash",
+      "why": "Documented break: SpeedySpec never verifies phpass or raw MD5 hashes (no-phpass; speedyspec-wp-password-php). The test expects RC2 to accept a $P$ hash (and rehash it); the password area refuses it, and the sign-in answers incorrect_password. compat/users-auth's signon_phpass scenarios record the refusal."
+    },
+    {
+      "test": "Tests_Auth::test_wp_check_password_supports_md5_hash",
+      "why": "Documented break: SpeedySpec never verifies phpass or raw MD5 hashes (no-md5-passwords; speedyspec-wp-password-php). The test expects RC2 to accept a raw MD5 hash (and rehash it); the password area refuses it, and users reset their password instead. compat/users-auth's signon_md5 scenarios record the refusal."
+    },
+    {
+      "test": "Tests_Auth::test_valid_password_at_phpass_length_limit_is_accepted",
+      "why": "Documented break: SpeedySpec never verifies phpass or raw MD5 hashes (no-phpass; speedyspec-wp-password-php). The test expects RC2 to accept a $P$ hash (and rehash it); the password area refuses it, and the sign-in answers incorrect_password. compat/users-auth's signon_phpass scenarios record the refusal."
+    },
+    {
+      "test": "Tests_Auth::test_phpass_application_password_is_accepted",
+      "why": "Documented break: SpeedySpec never verifies phpass or raw MD5 hashes (no-phpass; speedyspec-wp-password-php). The test expects RC2 to accept a $P$ hash (and rehash it); the password area refuses it, and the sign-in answers incorrect_password. compat/users-auth's signon_phpass scenarios record the refusal."
+    },
+    {
+      "test": "Tests_Auth::test_phpass_password_is_rehashed_after_successful_user_password_authentication",
+      "why": "Documented break: SpeedySpec never verifies phpass or raw MD5 hashes (no-phpass; speedyspec-wp-password-php). The test expects RC2 to accept a $P$ hash (and rehash it); the password area refuses it, and the sign-in answers incorrect_password. compat/users-auth's signon_phpass scenarios record the refusal."
+    },
+    {
+      "test": "Tests_Auth::test_md5_password_is_rehashed_after_successful_user_password_authentication",
+      "why": "Documented break: SpeedySpec never verifies phpass or raw MD5 hashes (no-md5-passwords; speedyspec-wp-password-php). The test expects RC2 to accept a raw MD5 hash (and rehash it); the password area refuses it, and users reset their password instead. compat/users-auth's signon_md5 scenarios record the refusal."
+    },
+    {
+      "test": "Tests_Auth::test_wp_check_password_supports_hash_with_increased_bcrypt_cost",
+      "why": "Documented break: SpeedySpec's password area hashes with argon2id by default, on purpose (speedyspec-wp-password-php). The test expects RC2's bcrypt ($wp$2y$, 60 bytes, cost from wp_hash_password_options): an argon2id hash is about 97 bytes, doesn't start with $wp$2y$, and isn't shaped by the bcrypt cost options. compat/users-auth replays the sign-in's rehashing with the algorithm read as RC2's."
+    },
+    {
+      "test": "Tests_Auth::test_wp_check_password_supports_hash_with_reduced_bcrypt_cost",
+      "why": "Documented break: SpeedySpec's password area hashes with argon2id by default, on purpose (speedyspec-wp-password-php). The test expects RC2's bcrypt ($wp$2y$, 60 bytes, cost from wp_hash_password_options): an argon2id hash is about 97 bytes, doesn't start with $wp$2y$, and isn't shaped by the bcrypt cost options. compat/users-auth replays the sign-in's rehashing with the algorithm read as RC2's."
+    },
+    {
+      "test": "Tests_Auth::test_password_is_hashed_with_bcrypt",
+      "why": "Documented break: SpeedySpec's password area hashes with argon2id by default, on purpose (speedyspec-wp-password-php). The test expects RC2's bcrypt ($wp$2y$, 60 bytes, cost from wp_hash_password_options): an argon2id hash is about 97 bytes, doesn't start with $wp$2y$, and isn't shaped by the bcrypt cost options. compat/users-auth replays the sign-in's rehashing with the algorithm read as RC2's."
+    },
+    {
+      "test": "Tests_Auth::test_user_password_against_old_users_table_schema",
+      "why": "Documented break: SpeedySpec's password area hashes with argon2id by default, on purpose (speedyspec-wp-password-php). The test expects RC2's bcrypt ($wp$2y$, 60 bytes, cost from wp_hash_password_options): an argon2id hash is about 97 bytes, doesn't start with $wp$2y$, and isn't shaped by the bcrypt cost options. compat/users-auth replays the sign-in's rehashing with the algorithm read as RC2's."
+    },
+    {
+      "test": "Tests_Auth::test_user_activation_key_against_old_users_table_schema",
+      "why": "Documented break: SpeedySpec's password area hashes with argon2id by default, on purpose (speedyspec-wp-password-php). The test expects RC2's bcrypt ($wp$2y$, 60 bytes, cost from wp_hash_password_options): an argon2id hash is about 97 bytes, doesn't start with $wp$2y$, and isn't shaped by the bcrypt cost options. compat/users-auth replays the sign-in's rehashing with the algorithm read as RC2's."
+    },
+    {
+      "test": "Tests_Auth::test_bcrypt_password_is_rehashed_with_new_cost_after_successful_user_password_authentication",
+      "why": "Documented break: SpeedySpec's password area hashes with argon2id by default, on purpose (speedyspec-wp-password-php). The test expects RC2's bcrypt ($wp$2y$, 60 bytes, cost from wp_hash_password_options): an argon2id hash is about 97 bytes, doesn't start with $wp$2y$, and isn't shaped by the bcrypt cost options. compat/users-auth replays the sign-in's rehashing with the algorithm read as RC2's."
+    },
+    {
+      "test": "Tests_Auth::test_password_hashing_options_can_be_filtered",
+      "why": "Documented break: SpeedySpec's password area hashes with argon2id by default, on purpose (speedyspec-wp-password-php). The test expects RC2's bcrypt ($wp$2y$, 60 bytes, cost from wp_hash_password_options): an argon2id hash is about 97 bytes, doesn't start with $wp$2y$, and isn't shaped by the bcrypt cost options. compat/users-auth replays the sign-in's rehashing with the algorithm read as RC2's."
+    }
+  ]
 }

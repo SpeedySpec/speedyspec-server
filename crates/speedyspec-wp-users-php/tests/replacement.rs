@@ -166,6 +166,9 @@ final class Guide_Sites implements SpeedySpec\WpUsers\Sites {
     public static $large = 0;
     public function is_main_site() { return is_main_site(); }
     public function current_network_id() { return get_current_network_id(); }
+    public function is_user_spammy($user) { return function_exists('is_user_spammy') && is_user_spammy($user); }
+    public function network() { return null; }
+    public function is_subdomain_install() { return function_exists('is_subdomain_install') && is_subdomain_install(); }
     public function is_large_network_users() { self::$large++; return true; }
     public function site($id) {
         return array('id' => $id, 'domain' => 'bound.example', 'path' => '/', 'network_id' => 1, 'archived' => '0',
@@ -204,6 +207,7 @@ final class Guide_Constants implements SpeedySpec\WpUsers\Constants {
     public function is_true($name) { return 'AUTH_KEY' === $name || (defined($name) && constant($name)); }
     public function is_defined($name) { return 'AUTH_KEY' === $name || defined($name); }
     public function value($name) { return 'AUTH_KEY' === $name ? 'guide-bound-auth-key-value' : (defined($name) ? constant($name) : null); }
+    public function define($name, $value) { return !defined($name) && define($name, $value); }
 }
 "#;
 

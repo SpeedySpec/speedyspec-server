@@ -723,6 +723,8 @@ pub(crate) fn functions() -> Vec<FunctionBuilder<'static>> {
         .chain(crate::counts_native::ENTRIES)
         .chain(crate::write_native::ENTRIES)
         .chain(crate::keys_native::ENTRIES)
+        .chain(crate::sessions_native::ENTRIES)
+        .chain(crate::auth_native::ENTRIES)
         .map(|&(name, f)| {
             native::function(&format!("{NATIVE}{name}"), move |args: &[Value]| {
                 guarded(f, args)

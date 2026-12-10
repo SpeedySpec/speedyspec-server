@@ -7,7 +7,8 @@
 //! phrase here` ones are never loaded); compat/users-keys' `keys_default_phrase` scenario covers the default phrase.
 //! A test marked `@group documented-break` must be listed in compat/users-capabilities/breaks.json,
 //! compat/users-read/breaks.json, compat/users-current/breaks.json, compat/users-query/breaks.json,
-//! compat/users-keys/breaks.json or compat/users-write/breaks.json.
+//! compat/users-keys/breaks.json, compat/users-write/breaks.json or compat/users-auth/breaks.json. The password area is
+//! bound as the worker binds it, so Tests_Auth's bcrypt, phpass and MD5 expectations are documented breaks there.
 //!
 //! Needs MySQL (`SPEEDYSPEC_TEST_MYSQL_URL`) and fetches the pinned PHPUnit phar once; without MySQL the test reports
 //! that it was skipped.
@@ -125,6 +126,7 @@ const AREAS: &[&str] = &[
     "users-query",
     "users-write",
     "users-keys",
+    "users-auth",
 ];
 
 /// Tests the stub test case cannot run (none so far): a PHPUnit `--exclude-filter` pattern, or empty for none.
@@ -135,14 +137,14 @@ const RUNS: &[Run] = &[
         name: "single_site",
         multisite: false,
         exclude_groups: &["documented-break", "ms-required"],
-        min_tests: 1345,
+        min_tests: 1327,
         skipped: 1,
     },
     Run {
         name: "multisite",
         multisite: true,
         exclude_groups: &["documented-break", "ms-excluded"],
-        min_tests: 1401,
+        min_tests: 1383,
         skipped: 0,
     },
 ];
