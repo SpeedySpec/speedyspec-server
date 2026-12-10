@@ -12,7 +12,7 @@ seam = "server"
 role = "root"
 
 [dependencies]
-minisign-verify = "0.2"
+minisign-verify = "0.3"
 speedyspec-server-domain = { path = "../speedyspec-server-domain" }
 
 [dev-dependencies]
