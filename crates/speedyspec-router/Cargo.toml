@@ -15,7 +15,7 @@ role = "implementation"
 speedyspec-http.workspace = true
 speedyspec-routing.workspace = true
 regex = "1"
-fancy-regex = "0.20.2"
+fancy-regex = "0.21.0"
 sha2 = "0.11"
 
 [dev-dependencies]

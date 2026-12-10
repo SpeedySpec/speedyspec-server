@@ -18,7 +18,7 @@ speedyspec-hooks.workspace = true
 speedyspec-wp-hooks.workspace = true
 speedyspec-wp-theme-json-contracts.workspace = true
 indexmap = "2"
-fancy-regex = "0.20"
+fancy-regex = "0.21"
 speedyspec-wp-i18n = { path = "../speedyspec-wp-i18n" }
 speedyspec-wp-hooks-contracts.workspace = true
 
