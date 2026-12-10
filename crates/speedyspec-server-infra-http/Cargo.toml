@@ -13,7 +13,7 @@ role = "root"
 
 [dependencies]
 speedyspec-server-domain = { path = "../speedyspec-server-domain" }
-ureq = "3"
+ureq.workspace = true
 url = "2"
 
 [dev-dependencies]

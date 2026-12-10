@@ -32,7 +32,7 @@ speedyspec-hooks-memory.workspace = true
 speedyspec-wp-hooks-memory.workspace = true
 speedyspec-wp-hooks-php.workspace = true
 tempfile = "3"
-ureq = "3"
+ureq.workspace = true
 
 [[test]]
 name = "php"
