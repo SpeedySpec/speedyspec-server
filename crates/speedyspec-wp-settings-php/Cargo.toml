@@ -1,6 +1,6 @@
 [package]
 name = "speedyspec-wp-settings-php"
-version = "0.1.0"
+version = "0.2.0"
 publish = false
 description = "WordPress's settings API functions (add_settings_section and the rest) as native PHP functions over the Rust settings API."
 edition.workspace = true

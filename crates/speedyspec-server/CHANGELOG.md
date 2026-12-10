@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.5.1](https://github.com/SpeedySpec/speedyspec-server/compare/speedyspec-server-v0.5.0...speedyspec-server-v0.5.1) (2026-12-10)
+
+
+### Bug Fixes
+
+* main's CI failures (certificate reload race, live e2e without PHP, stale features test) ([#238](https://github.com/SpeedySpec/speedyspec-server/issues/238)) ([87c826b](https://github.com/SpeedySpec/speedyspec-server/commit/87c826b60b23debda903576778cc424c71a353b9))
+
+
+### Build System
+
+* **deps:** bump toml from 0.9.12+spec-1.1.0 to 1.2.1+spec-1.1.0 ([#242](https://github.com/SpeedySpec/speedyspec-server/issues/242)) ([2321a46](https://github.com/SpeedySpec/speedyspec-server/commit/2321a46d86335987eb4b9e45f8d12a95c88f9dfe))
+
 ## [0.5.0](https://github.com/SpeedySpec/speedyspec-server/compare/speedyspec-server-v0.4.7...speedyspec-server-v0.5.0) (2026-12-07)
 
 

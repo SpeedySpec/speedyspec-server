@@ -1,5 +1,28 @@
 # Changelog
 
+## [1.11.0](https://github.com/SpeedySpec/speedyspec-server/compare/speedyspec-php-runtime-v1.10.0...speedyspec-php-runtime-v1.11.0) (2026-12-10)
+
+
+### Features
+
+* **admin:** API token connections: token auth, scopes and the hub's gateway ([#258](https://github.com/SpeedySpec/speedyspec-server/issues/258)) ([39e2865](https://github.com/SpeedySpec/speedyspec-server/commit/39e2865ac5a4de813289ec9f84ae1470534f73d8))
+* **admin:** the offline journal (ss-admin-api phase 5) ([#219](https://github.com/SpeedySpec/speedyspec-server/issues/219)) ([d9e2154](https://github.com/SpeedySpec/speedyspec-server/commit/d9e21541bbe71cd34377bb5b7801ab4b41bbc802))
+* **admin:** the People routes (users and privacy requests) ([#213](https://github.com/SpeedySpec/speedyspec-server/issues/213)) ([9b6c916](https://github.com/SpeedySpec/speedyspec-server/commit/9b6c9162309482513abee2181003fd5722a20fc7))
+* **admin:** the settings screens in wp-admin/v1 ([#227](https://github.com/SpeedySpec/speedyspec-server/issues/227)) ([5031f96](https://github.com/SpeedySpec/speedyspec-server/commit/5031f96be0ab757a5b841f7b350518a8fde71675))
+* **runtime:** the FastCGI front and a worker pool per connected installation ([#235](https://github.com/SpeedySpec/speedyspec-server/issues/235)) ([0ff54f7](https://github.com/SpeedySpec/speedyspec-server/commit/0ff54f73286af53d50b0b5ba43a49085618d7e7f))
+
+
+### Bug Fixes
+
+* **admin:** live transports match the phase 4 rulings ([#228](https://github.com/SpeedySpec/speedyspec-server/issues/228)) ([4fbb97b](https://github.com/SpeedySpec/speedyspec-server/commit/4fbb97be2571de9b971d932d757d639cb07f892a))
+* main's CI failures (certificate reload race, live e2e without PHP, stale features test) ([#238](https://github.com/SpeedySpec/speedyspec-server/issues/238)) ([87c826b](https://github.com/SpeedySpec/speedyspec-server/commit/87c826b60b23debda903576778cc424c71a353b9))
+* one rustls provider (pin ureq below 3.6), and read_only_db member probes that reach the worker ([#252](https://github.com/SpeedySpec/speedyspec-server/issues/252)) ([261da04](https://github.com/SpeedySpec/speedyspec-server/commit/261da04578f95d4fc84f8b1ebadcce88b82e73d3))
+
+
+### Code Refactoring
+
+* **admin-rest:** take NativeRoutes, REST and the requests being dispatched from the REST contracts ([#220](https://github.com/SpeedySpec/speedyspec-server/issues/220)) ([9dc805f](https://github.com/SpeedySpec/speedyspec-server/commit/9dc805f6d983847d326d0067f6e9d7ae5dafb066))
+
 ## [1.10.0](https://github.com/SpeedySpec/speedyspec-server/compare/speedyspec-php-runtime-v1.9.1...speedyspec-php-runtime-v1.10.0) (2026-12-07)
 
 

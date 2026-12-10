@@ -1,6 +1,6 @@
 [package]
 name = "speedyspec-server-infra-fs"
-version = "0.4.2"
+version = "0.5.0"
 publish = false
 description = "The SpeedySpec server's state file and release store on disk."
 edition.workspace = true

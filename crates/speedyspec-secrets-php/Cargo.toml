@@ -1,6 +1,6 @@
 [package]
 name = "speedyspec-secrets-php"
-version = "0.3.0"
+version = "0.4.0"
 publish = false
 description = "The Secrets API in PHP: the SpeedySpec\\Secrets functions, the Secret and SecretVersion classes, the capabilities that gate writes, and the #[php_port] twins of the storage and keyring ports."
 edition.workspace = true

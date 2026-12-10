@@ -1,6 +1,6 @@
 [package]
 name = "speedyspec-server-app"
-version = "0.4.2"
+version = "0.5.0"
 publish = false
 description = "Use cases of the SpeedySpec server: the compatibility check and, later, the release lifecycle."
 edition.workspace = true

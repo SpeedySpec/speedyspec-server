@@ -1,6 +1,6 @@
 [package]
 name = "speedyspec-admin-journal-sql"
-version = "0.1.0"
+version = "0.2.0"
 publish = false
 description = "The admin journal's SQL adapter: its table, Data Mapper, Repository and Unit of Work over the wpdb port."
 edition.workspace = true
