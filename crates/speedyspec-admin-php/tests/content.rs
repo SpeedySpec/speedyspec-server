@@ -113,6 +113,13 @@ function wp_date($format, $timestamp = null, $timezone = null) {
 }
 function get_the_permalink($post = 0) { return 5 === $post ? 'http://x.test/?p=5' : false; }
 function wp_create_nonce($action = -1) { return 'n-' . $action; }
+/* As WordPress's transients, without expiry: kept in a global (a PHP array, as the options keep it). */
+function get_transient($transient) { return $GLOBALS['test_transients'][$transient] ?? false; }
+function set_transient($transient, $value, $expiration = 0) {
+    $GLOBALS['test_transients'][$transient] = $value;
+    $GLOBALS['test_transient_expirations'][$transient] = $expiration;
+    return true;
+}
 function wp_is_internal_link($link) { return str_starts_with($link, 'http://x.test/'); }
 function acme_quicktags($settings, $id) { $settings['seen'] = $id; return $settings; }
 function acme_builder($args) { echo 'printed by the builder'; return ['id' => $args['id'], 'builder' => 'acme']; }
@@ -864,6 +871,79 @@ fn case_content_helpers_text_and_urls(php: &Php, _env: &Env) -> Result<(), Strin
     restored(php, &before)
 }
 
+/// A transient reads back as WordPress encodes it (`json_encode()`): an empty array is `[]` (a news feed's `items`), a
+/// list a list, an associative array an object; what `set_transient` keeps round-trips, and a miss is `None`.
+fn case_content_helpers_transients(php: &Php, _env: &Env) -> Result<(), String> {
+    let before = reset(php)?;
+    let helpers = PhpContentHelpers::new(PhpShellHelpers::new(AdminHosting::default()));
+    let missing = helpers.get_transient("acme_missing");
+    check(missing.is_none(), || format!("{missing:?}"))?;
+
+    // Kept by PHP, as `wp_admin_get_dashboard_news()` keeps a feed that failed and one that is empty.
+    run(
+        php,
+        "set_transient('acme_news', array('feeds' => array(
+            array('type' => 'news', 'items' => array(), 'error' => 'A feed could not be found.', 'empty' => false),
+            array('type' => 'planet', 'items' => array(array('title' => 't', 'url' => 'u')), 'error' => null, 'empty' => true),
+        ), 'none' => array(), 'object' => (object) array('a' => 1)), 43200);",
+    )?;
+    let got = helpers.get_transient("acme_news");
+    let feed = |kind: &str, items: Vec<Neutral>, error: Neutral, empty: bool| {
+        Neutral::map([
+            ("type", Neutral::from(kind)),
+            ("items", Neutral::List(items)),
+            ("error", error),
+            ("empty", Neutral::Bool(empty)),
+        ])
+    };
+    let news = Neutral::map([(
+        "feeds",
+        Neutral::List(vec![
+            feed(
+                "news",
+                Vec::new(),
+                Neutral::from("A feed could not be found."),
+                false,
+            ),
+            feed(
+                "planet",
+                vec![Neutral::map([
+                    ("title", Neutral::from("t")),
+                    ("url", Neutral::from("u")),
+                ])],
+                Neutral::Null,
+                true,
+            ),
+        ]),
+    )]);
+    let mut want = news.clone();
+    if let Neutral::Map(map) = &mut want {
+        map.insert("none".to_owned(), Neutral::List(Vec::new()));
+        map.insert("object".to_owned(), Neutral::map([("a", Neutral::Int(1))]));
+    }
+    check(got.as_ref() == Some(&want), || format!("{got:?}"))?;
+
+    // Kept from Rust: the same value comes back.
+    check(helpers.set_transient("acme_rust", &news, 43200), || {
+        "not set".into()
+    })?;
+    let expiration = run(
+        php,
+        "return $GLOBALS['test_transient_expirations']['acme_rust'];",
+    )?;
+    check(expiration == Value::Int(43200), || {
+        format!("{expiration:?}")
+    })?;
+    let got = helpers.get_transient("acme_rust");
+    check(got.as_ref() == Some(&news), || format!("{got:?}"))?;
+    check(helpers.take_failure().is_none(), || "a failure".into())?;
+    run(
+        php,
+        "unset($GLOBALS['test_transients'], $GLOBALS['test_transient_expirations']);",
+    )?;
+    restored(php, &before)
+}
+
 fn case_content_helpers_post_types(php: &Php, _env: &Env) -> Result<(), String> {
     let before = reset(php)?;
     let helpers = PhpContentHelpers::new(PhpShellHelpers::new(AdminHosting::default()));
@@ -1214,6 +1294,10 @@ const CASES: &[(&str, Case)] = &[
     (
         "content_helpers_post_types",
         case_content_helpers_post_types,
+    ),
+    (
+        "content_helpers_transients",
+        case_content_helpers_transients,
     ),
     (
         "content_helpers_quick_edit_reads",

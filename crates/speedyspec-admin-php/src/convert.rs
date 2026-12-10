@@ -31,6 +31,33 @@ pub(crate) fn from_php(value: &Php) -> Value {
     }
 }
 
+/// A PHP value as `json_encode()` writes it, for values WordPress keeps and answers as stored (a transient): an array
+/// with keys 0…n-1 in order is a list, the empty array included (`[]`, where [`from_php`] gives `{}`); any other
+/// array is a map; an object is a map of its public properties (`{}` when it has none). Bytes that are not UTF-8 stay
+/// binary.
+pub(crate) fn from_php_json(value: &Php) -> Value {
+    match &*value.read() {
+        Php::Opaque(_) => Value::map(
+            crate::wp::object_vars(value)
+                .unwrap_or_default()
+                .iter()
+                .map(|(k, v)| (key_text(k), from_php_json(v))),
+        ),
+        Php::Array(items) => {
+            let is_list = items
+                .iter()
+                .enumerate()
+                .all(|(i, (k, _))| *k == Key::Int(i as i64));
+            if is_list {
+                Value::List(items.iter().map(|(_, v)| from_php_json(v)).collect())
+            } else {
+                Value::map(items.iter().map(|(k, v)| (key_text(k), from_php_json(v))))
+            }
+        }
+        _ => from_php(value),
+    }
+}
+
 /// A neutral value as a PHP value: a list as keys 0…n-1, a map's numeric-string keys as PHP stores them.
 pub(crate) fn to_php(value: &Value) -> Php {
     match value {

@@ -210,12 +210,8 @@ fn news_cache_key() {
     let world = world();
     *world.helpers.locale.borrow_mut() = Some("de_DE".to_owned());
     news(&world);
-    let expected = key("de_DE");
-    assert_eq!(
-        expected,
-        format!("dash_v2_feeds_{}", md5_hex("dashboard_primary_de_DE"))
-    );
-    assert_eq!(expected.len(), "dash_v2_feeds_".len() + 32);
+    // `'dash_v2_feeds_' . md5( 'dashboard_primary_de_DE' )`, as PHP computes it.
+    let expected = "dash_v2_feeds_898c881de4a92ca37616885905bba3b7";
     let journal = world.fired();
     assert!(
         journal.contains(&format!("get_transient:{expected}")),

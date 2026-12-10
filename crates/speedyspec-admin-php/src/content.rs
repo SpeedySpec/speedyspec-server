@@ -28,7 +28,7 @@ use crate::answers::PhpContentAnswerBuilders;
 use crate::bulk_actions::PhpBulkActions;
 use crate::classic::PhpClassicEnvironment;
 use crate::classic::capture::{ob_level, unwind_to};
-use crate::convert::{from_php, to_php};
+use crate::convert::{from_php, from_php_json, to_php};
 use crate::die_capture::PhpDieCapture;
 use crate::hosting::request_admin_origin;
 use crate::people_form::run_intercepting;
@@ -624,7 +624,8 @@ impl ContentHelpers for PhpContentHelpers {
         if matches!(&*value.read(), Php::Bool(false)) {
             return None;
         }
-        Some(from_php(&value))
+        // As WordPress answers it (`json_encode()`): a feed's empty `items` stays `[]`.
+        Some(from_php_json(&value))
     }
 
     fn set_transient(&self, key: &str, value: &Value, expiration: i64) -> bool {
