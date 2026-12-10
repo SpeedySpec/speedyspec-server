@@ -293,8 +293,16 @@ pub(crate) fn reset_wiring() {
 /// helper `rest_request()` (auth.php) answers `true` for `REST_REQUEST`, a `rest_route` query var (`$_GET` or `$_POST`,
 /// as `WP::parse_request()` reads it), or a path under the REST prefix below the home path (with or without
 /// `/index.php`).
+///
+/// The nonce check can run only where [`wire_late`] wired it this request: rest-api.php's functions declared but never
+/// wired (a request role that never reaches `wp_cookie_constants()` after rest-api.php loads, review I1) count as
+/// undeclared, so a REST request is refused rather than signed in without the check.
 fn rest_refused() -> Result<bool, UserError> {
-    if exists(REST_STATUS) && exists(REST_ERRORS) {
+    let line = format!("rest_authentication_errors|{REST_ERRORS}");
+    if exists(REST_STATUS)
+        && exists(REST_ERRORS)
+        && WIRED.with(|wired| wired.borrow().contains(&line))
+    {
         return Ok(false);
     }
     Ok(truthy(&call_helper("rest_request", &[])?))
@@ -423,6 +431,31 @@ pub(crate) fn define_cookie_constants(only: Option<&[&str]>) -> Result<(), UserE
             if only.is_none_or(|names| names.contains(&name)) {
                 shared.constants.define(name, &value)?;
             }
+        }
+        Ok(())
+    })
+}
+
+/// The process environment variable naming the worker's request role (speedyspec-admin-rest's `APP_ROLE_ENV`).
+const APP_ROLE_ENV: &str = "SPEEDYSPEC_APP_ROLE";
+
+/// The request roles that never run wp-settings.php, so nothing fires `muplugins_loaded`: the admin API's
+/// (speedyspec-admin-rest's `ADMIN_API_ROLE` and `MEMBER_ROLE`). Their workers boot from configuration alone: the
+/// database and the network come from the environment and the preload, never from `wp-config.php`.
+const ROLES_WITHOUT_SETTINGS: [&str; 2] = ["admin-api", "admin-api-member"];
+
+/// Whether this worker's requests never run wp-settings.php (review I1).
+pub(crate) fn runs_without_settings() -> bool {
+    std::env::var(APP_ROLE_ENV).is_ok_and(|role| ROLES_WITHOUT_SETTINGS.contains(&role.as_str()))
+}
+
+/// The cookie constants, as the request starts in a role that never runs wp-settings.php: RC2's values, with the
+/// network wp-config.php's constants give (the worker's preload defines them), since no file has declared
+/// `is_multisite()` or `get_network()` yet. The options are the request's site's, read natively.
+pub(crate) fn define_configured_cookie_constants() -> Result<(), UserError> {
+    authed(|shared, ports| {
+        for (name, value) in constants::configured_cookie_constants(ports)? {
+            shared.constants.define(name, &value)?;
         }
         Ok(())
     })

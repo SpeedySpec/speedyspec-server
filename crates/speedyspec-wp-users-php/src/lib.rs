@@ -1110,6 +1110,13 @@ impl NativeArea for UsersArea {
         if let Err(err) = adapters::rust_entry(auth_native::wire_late) {
             eprintln!("speedyspec_wordpress: wiring the sign-in's late lines failed: {err}");
         }
+        // Review I1: where wp-settings.php never runs (the admin API's roles), nothing fires muplugins_loaded, so the
+        // constants are defined now, once the worker's preload has given the network and before the script runs.
+        if auth_native::runs_without_settings()
+            && let Err(err) = auth_native::define_configured_cookie_constants()
+        {
+            eprintln!("speedyspec_wordpress: defining the cookie constants failed: {err}");
+        }
     }
 
     fn request_end(&self) {
