@@ -1,6 +1,6 @@
 [package]
 name = "speedyspec-secrets"
-version = "0.3.0"
+version = "0.4.0"
 publish = false
 description = "The Secrets API's Service Layer: set, get, delete and rotate sealed secrets, and the memory storage."
 edition.workspace = true

@@ -1,6 +1,6 @@
 [package]
 name = "speedyspec-admin-settings"
-version = "0.1.0"
+version = "0.2.0"
 publish = false
 description = "The admin's settings screens over ss-admin-api/v1: one SettingsPage Strategy per screen, and the controller that reads and saves them as WordPress's wp-admin/v1 settings controllers do."
 edition.workspace = true

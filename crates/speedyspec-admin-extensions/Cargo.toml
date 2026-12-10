@@ -1,6 +1,6 @@
 [package]
 name = "speedyspec-admin-extensions"
-version = "0.2.0"
+version = "0.3.0"
 publish = false
 description = "The admin's extension routes over ss-admin-api/v1 (plugins, themes, their installers, the file editor and the filesystem credentials), as plain Rust over the plugins, themes, filesystem, upgrader, updates and extension directory contracts."
 edition.workspace = true

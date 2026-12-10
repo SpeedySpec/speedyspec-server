@@ -1,6 +1,6 @@
 [package]
 name = "speedyspec-transport-live"
-version = "0.1.1"
+version = "0.2.0"
 publish = false
 description = "The admin API's live transports in the runtime: JSON-RPC 2.0 frames turned into calls of admin routes."
 edition.workspace = true

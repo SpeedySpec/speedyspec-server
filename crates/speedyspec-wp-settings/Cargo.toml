@@ -1,6 +1,6 @@
 [package]
 name = "speedyspec-wp-settings"
-version = "0.1.0"
+version = "0.2.0"
 publish = false
 description = "WordPress's settings API in Rust: the allowed options, settings errors, sections and fields, over a repository of the settings globals, and the options table's rows through the wpdb port."
 edition.workspace = true
