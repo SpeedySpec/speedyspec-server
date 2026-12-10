@@ -684,11 +684,13 @@ impl ContentHelpers for FakeHelpers {
         built
     }
     /// The posts of [`FakeHelpers::loop_posts`] under the query's `post_status`, less its `post__not_in`; the loop's
-    /// hooks written to the journal (`loop_no_results`, `loop_start`, `the_post`, `loop_end`, `wp_reset_postdata`),
+    /// hooks written to the journal (`loop_no_results`, `loop_start`, `the_post`, `loop_end`, `wp_reset_postdata`;
+    /// `started` runs before `loop_start`),
     /// each row's post kept in [`FakeHelpers::loop_post`] while its row is built.
     fn post_loop(
         &self,
         args: &Value,
+        started: &mut dyn FnMut() -> Result<(), AdminError>,
         row: &mut dyn FnMut(u64) -> Result<Value, AdminError>,
     ) -> Result<Vec<Value>, AdminError> {
         let args = speedyspec_admin_content::php_value(args);
@@ -733,6 +735,10 @@ impl ContentHelpers for FakeHelpers {
         if ids.is_empty() {
             journal("loop_no_results");
             return Ok(Vec::new());
+        }
+        if let Err(error) = started() {
+            journal("wp_reset_postdata");
+            return Err(error);
         }
         let previous = self.loop_post.get();
         let mut rows = Vec::with_capacity(ids.len());

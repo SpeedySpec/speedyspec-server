@@ -157,15 +157,20 @@ pub trait ContentHelpers: TextHelpers {
         build: &mut dyn FnMut() -> Result<Value, AdminError>,
     ) -> Result<Value, AdminError>;
     /// `_wp_admin_dashboard_recent_posts()`'s loop: `$query = new WP_Query( $args )`; when `! $query->have_posts()`
-    /// (`loop_no_results` fires) nothing more, `[]`. Otherwise, while `$query->have_posts()`, `$query->the_post()`
-    /// (`loop_start` before the first, `the_post` each time; the row's post becomes `$GLOBALS['post']` and the other
-    /// postdata globals) and `row( get_the_ID() )`, its value kept; the last `have_posts()` fires `loop_end`; then
-    /// `wp_reset_postdata()`. The globals are put back even when `row` fails, whose error is answered. A loop step that
-    /// dies or throws ends the loop (the globals put back) and is kept for `take_failure`; the rows built so far are
-    /// answered.
+    /// (`loop_no_results` fires) nothing more, `[]`. Otherwise `started()`, before the first `the_post()` (where the
+    /// reference reads the site's day); then, while `$query->have_posts()`, `$query->the_post()` (`loop_start` before
+    /// the first, `the_post` each time; the row's post becomes `$GLOBALS['post']` and the other postdata globals) and
+    /// `row( get_the_ID() )`, its value kept; the last `have_posts()` fires `loop_end`; then `wp_reset_postdata()`.
+    /// Inside `row`, the post template tags (`post_title`, `draft_or_post_title`, `permalink`, `edit_post_link`,
+    /// `post_date`, `post_time`, `post_timestamp`, `post_excerpt`) called with the row's id read the loop's own post,
+    /// `$GLOBALS['post']`, as the reference calls them with no argument: what `the_posts` or a `the_post` callback
+    /// changed shows. The globals are put back even when `started` or `row` fails, whose error is answered. A loop step
+    /// that dies or throws ends the loop (the globals put back) and is kept for `take_failure`; the rows built so far
+    /// are answered.
     fn post_loop(
         &self,
         args: &Value,
+        started: &mut dyn FnMut() -> Result<(), AdminError>,
         row: &mut dyn FnMut(u64) -> Result<Value, AdminError>,
     ) -> Result<Vec<Value>, AdminError>;
     /// `wp_admin_dashboard_comment_row()`'s bracket: `build` runs with the comment `comment_id` (a clone) as

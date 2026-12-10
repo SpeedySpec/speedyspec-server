@@ -841,10 +841,11 @@ fn activity_runs_in_a_wordpress_loop() {
         fired,
         [
             "dashboard_recent_posts_query_args",
-            "loop_start",
-            "the_post",
+            // The site's day, read after the first `have_posts()` and before the first `the_post()` (N2).
             "current_time:Y-m-d",
             "current_time:Y",
+            "loop_start",
+            "the_post",
             "the_post",
             "loop_end",
             "wp_reset_postdata",

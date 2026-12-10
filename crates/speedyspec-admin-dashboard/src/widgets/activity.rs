@@ -10,6 +10,8 @@
 //!
 //! Pattern: Transaction Script (one function per reference function).
 
+use std::cell::OnceCell;
+
 use chrono::{DateTime, NaiveDate};
 use speedyspec_admin_content::ContentPorts;
 use speedyspec_admin_content::errors::{checked, failed, port_failed, require};
@@ -109,20 +111,24 @@ pub fn recent_posts(
         .apply_filters("dashboard_recent_posts_query_args", &[Value::map(args)])
         .map_err(|failure| failed(p, failure))?;
 
-    // The site's day, read once the query has posts, as the reference reads it after `have_posts()`.
-    let mut days: Option<(String, String, String)> = None;
-    let rows = h.post_loop(&args, &mut |id| {
-        let (today, tomorrow, year) = days.get_or_insert_with(|| {
-            let today = h.current_time("Y-m-d");
-            // `current_datetime()->modify( '+1 day' )`: the site's day after today.
-            let tomorrow = NaiveDate::parse_from_str(&today, "%Y-%m-%d")
-                .ok()
-                .and_then(|day| day.succ_opt())
-                .map_or_else(String::new, |day| day.format("%Y-%m-%d").to_string());
-            let year = h.current_time("Y");
-            (today, tomorrow, year)
-        });
-        // Each tag reads the loop's post, which `the_post()` made the global one.
+    // The site's day, read once the query has posts and before the first `the_post()`, where the reference reads it.
+    let days: OnceCell<(String, String, String)> = OnceCell::new();
+    let no_days = Default::default();
+    let mut started = || {
+        let today = h.current_time("Y-m-d");
+        // `current_datetime()->modify( '+1 day' )`: the site's day after today.
+        let tomorrow = NaiveDate::parse_from_str(&today, "%Y-%m-%d")
+            .ok()
+            .and_then(|day| day.succ_opt())
+            .map_or_else(String::new, |day| day.format("%Y-%m-%d").to_string());
+        let year = h.current_time("Y");
+        let _ = days.set((today, tomorrow, year));
+        Ok(())
+    };
+    let rows = h.post_loop(&args, &mut started, &mut |id| {
+        let (today, tomorrow, year) = days.get().unwrap_or(&no_days);
+        // Each tag, called with the row's id, reads the loop's own post (`$GLOBALS['post']`), as the reference's
+        // argument-less calls do.
         let date = match h.post_timestamp(id) {
             None => h.post_date(id, &h.translate("M jS Y")),
             Some(time) if gmdate(time, "%Y-%m-%d") == *today => h.translate("Today"),

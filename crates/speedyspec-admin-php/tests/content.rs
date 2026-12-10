@@ -94,6 +94,8 @@ function mysql2date($format, $date, $translate = true) {
 function wp_html_excerpt($str, $count, $more = null) { return substr($str, 0, $count) . (strlen($str) > $count ? $more : ''); }
 function get_post_status_object($status) { return 'publish' === $status ? (object) ['name' => 'publish'] : null; }
 function get_edit_post_link($post = 0, $context = 'display') {
+    /* No post: the global one, as WordPress's `get_post()` reads it. */
+    if (! $post) { return isset($GLOBALS['post']->ID) ? 'http://x.test/wp-admin/post.php?post=' . $GLOBALS['post']->ID . '&amp;action=edit' : null; }
     return 5 === $post ? 'http://x.test/wp-admin/post.php?post=5' . ('display' === $context ? '&amp;' : '&') . 'action=edit' : null;
 }
 function _n($single, $plural, $number, $domain = 'default') { return 1 == $number ? $single : $plural; }
@@ -128,7 +130,9 @@ function wp_date($format, $timestamp = null, $timezone = null) {
     $datetime->setTimezone($timezone ? $timezone : wp_timezone());
     return apply_filters('wp_date', $datetime->format($format), $format, $timestamp, $timezone);
 }
-function get_the_permalink($post = 0) { return 5 === $post ? 'http://x.test/?p=5' : false; }
+function get_the_permalink($post = 0) {
+    if (! $post) { return isset($GLOBALS['post']->ID) ? 'http://x.test/?p=' . $GLOBALS['post']->ID : false; }
+    return 5 === $post ? 'http://x.test/?p=5' : false; }
 function wp_create_nonce($action = -1) { return 'n-' . $action; }
 /* As WordPress's transients, without expiry: kept in a global (a PHP array, as the options keep it). */
 function get_transient($transient) { return $GLOBALS['test_transients'][$transient] ?? false; }
@@ -150,10 +154,16 @@ function use_block_editor_for_post_type($post_type) { return 'post' === $post_ty
 function get_the_time($format = '', $post = null) {
     /* 7's time is a numeric string, as a plugin's `get_the_time` filter may leave it. */
     if (7 === $post) { return '1700000000'; }
+    if (! $post) { return isset($GLOBALS['post']->ID) ? ('U' === $format ? 1700000000 + $GLOBALS['post']->ID : "$format:{$GLOBALS['post']->ID}") : false; }
     return 5 === $post ? ('U' === $format ? 1700000000 : "$format:5") : false;
 }
 /* The Activity widget's helpers. */
-function get_the_title($post = 0) { return apply_filters('the_title', 5 === $post ? 'Post &amp; 5' : '', $post); }
+function get_the_title($post = 0) {
+    if (! $post) { $post = $GLOBALS['post'] ?? null; return apply_filters('the_title', $post->post_title ?? '', $post->ID ?? 0); }
+    return apply_filters('the_title', 5 === $post ? 'Post &amp; 5' : '', $post);
+}
+/* As WordPress's: the title, else "(no title)", escaped. */
+function _draft_or_post_title($post = 0) { $title = get_the_title($post); return esc_html('' === $title ? '(no title)' : $title); }
 /* As WP_Query's loop: `have_posts()` fires `loop_end` after the last post (or `loop_no_results` without one),
    `the_post()` fires `loop_start` first, sets the global post and fires `the_post`. The posts by `post_status`. */
 class WP_Query {
@@ -162,7 +172,7 @@ class WP_Query {
     public $current_post = -1;
     public function __construct($query = []) {
         $ids = $GLOBALS['test_loop_posts'][$query['post_status'] ?? ''] ?? [];
-        $this->posts = array_map('get_post', $ids);
+        $this->posts = apply_filters('the_posts', array_map('get_post', $ids), $this);
         $this->post_count = count($this->posts);
     }
     public function have_posts() {
@@ -188,7 +198,11 @@ function test_loop_start() { $GLOBALS['test_loop_hooks'][] = 'loop_start'; }
 function test_the_post() { $GLOBALS['test_loop_hooks'][] = 'the_post'; }
 function test_loop_end() { $GLOBALS['test_loop_hooks'][] = 'loop_end'; }
 function test_loop_no_results() { $GLOBALS['test_loop_hooks'][] = 'loop_no_results'; }
-function get_the_date($format = '', $post = null) { return 5 === $post ? "$format:5" : false; }
+function test_edit_loop_title($post) { $post->post_title = 'Edited ' . $post->post_title; }
+function test_swap_loop_post($posts) { $posts[1] = (object) ['ID' => 42, 'post_title' => 'Swapped']; return $posts; }
+function get_the_date($format = '', $post = null) {
+    if (! $post) { return isset($GLOBALS['post']->ID) ? "$format:{$GLOBALS['post']->ID}" : false; }
+    return 5 === $post ? "$format:5" : false; }
 function get_the_excerpt($post = null) { return 5 === $post ? 'An excerpt' : null; }
 function get_the_author_meta($field = '', $user_id = false) { return 'display_name' === $field && 2 === $user_id ? 'Ann' : ''; }
 function current_time($type, $gmt = 0) { return 'Y' === $type ? '2026' : ('U' === $type ? 1700000000 : "now:$type"); }
@@ -1141,13 +1155,19 @@ fn case_content_helpers_post_loop(php: &Php, _env: &Env) -> Result<(), String> {
     )?;
     let helpers = PhpContentHelpers::new(PhpShellHelpers::new(AdminHosting::default()));
     let args = |status: &str| Neutral::map([("post_status", Neutral::from(status))]);
+    // `started` runs once the query has posts, before the first `the_post()` (N2).
+    let mut started = || {
+        run(php, "$GLOBALS['test_loop_hooks'][] = 'started';")
+            .map(|_| ())
+            .map_err(|_| handler("acme", "started", 500))
+    };
     let rows = helpers
-        .post_loop(&args("future"), &mut |id| {
+        .post_loop(&args("future"), &mut started, &mut |id| {
             Ok(Neutral::from(format!("{id}:{}", helpers.post_title(id))))
         })
         .map_err(|e| format!("{e:?}"))?;
     check(
-        rows == [Neutral::from("5:Post &amp; 5"), Neutral::from("6:")],
+        rows == [Neutral::from("5:Post 5"), Neutral::from("6:Post 6")],
         || format!("{rows:?}"),
     )?;
     let seen = run(
@@ -1156,12 +1176,14 @@ fn case_content_helpers_post_loop(php: &Php, _env: &Env) -> Result<(), String> {
     )?;
     let expected = run(
         php,
-        "return [[5, 6], ['loop_start', 'the_post', 'the_post', 'loop_end'], 99, false];",
+        "return [[5, 6], ['started', 'loop_start', 'the_post', 'the_post', 'loop_end'], 99, false];",
     )?;
     check(seen == expected, || format!("{seen:?}"))?;
 
     // A row that fails: its error is answered, the main query's post is put back all the same.
-    let failed = helpers.post_loop(&args("future"), &mut |_| Err(handler("acme", "row", 500)));
+    let failed = helpers.post_loop(&args("future"), &mut || Ok(()), &mut |_| {
+        Err(handler("acme", "row", 500))
+    });
     check(failed == Err(handler("acme", "row", 500)), || {
         format!("{failed:?}")
     })?;
@@ -1172,13 +1194,34 @@ fn case_content_helpers_post_loop(php: &Php, _env: &Env) -> Result<(), String> {
     let expected = run(php, "return [99, false];")?;
     check(after == expected, || format!("{after:?}"))?;
 
-    // No post: `loop_no_results`, no row, nothing reset.
+    // A `started` that fails: its error is answered, no post is set up, the main query's post is put back.
+    run(php, "$GLOBALS['test_loop_hooks'] = [];")?;
+    let failed = helpers.post_loop(
+        &args("future"),
+        &mut || Err(handler("acme", "started", 500)),
+        &mut |_| Ok(Neutral::Null),
+    );
+    check(failed == Err(handler("acme", "started", 500)), || {
+        format!("{failed:?}")
+    })?;
+    let after = run(
+        php,
+        "return [$GLOBALS['test_loop_hooks'], $GLOBALS['post']->ID, isset($GLOBALS['_ss_admin_post_loops'])];",
+    )?;
+    let expected = run(php, "return [[], 99, false];")?;
+    check(after == expected, || format!("{after:?}"))?;
+
+    // No post: `loop_no_results`, no row, `started` not run, nothing reset.
     run(
         php,
         "$GLOBALS['test_loop_hooks'] = []; $GLOBALS['post'] = get_post(7);",
     )?;
     let none = helpers
-        .post_loop(&args("draft"), &mut |_| Ok(Neutral::Null))
+        .post_loop(
+            &args("draft"),
+            &mut || Err(handler("acme", "started", 500)),
+            &mut |_| Ok(Neutral::Null),
+        )
         .map_err(|e| format!("{e:?}"))?;
     check(none.is_empty(), || format!("{none:?}"))?;
     let after = run(
@@ -1197,6 +1240,64 @@ fn case_content_helpers_post_loop(php: &Php, _env: &Env) -> Result<(), String> {
         remove_action('loop_end', 'test_loop_end');
         remove_action('loop_no_results', 'test_loop_no_results');
         unset($GLOBALS['test_main_post'], $GLOBALS['post'], $GLOBALS['test_loop_posts'], $GLOBALS['test_title_ids'], $GLOBALS['test_loop_hooks']);",
+    )?;
+    restored(php, &before)
+}
+
+/// N1: inside the loop the row's tags read the loop's own post (`$GLOBALS['post']`, the tags called with no argument,
+/// as the reference calls them), not a fresh copy by id: a `the_post` callback's edit to the post's title shows, and a
+/// post a `the_posts` filter put in the loop (not in the cache) is read as the filter left it. Outside the loop the
+/// tags read by id.
+fn case_content_helpers_post_loop_reads_loop_post(php: &Php, _env: &Env) -> Result<(), String> {
+    let before = reset(php)?;
+    run(
+        php,
+        "$GLOBALS['test_main_post'] = get_post(99);
+        $GLOBALS['post'] = $GLOBALS['test_main_post'];
+        $GLOBALS['test_loop_posts'] = ['publish' => [5, 6]];
+        add_action('the_post', 'test_edit_loop_title');
+        add_filter('the_posts', 'test_swap_loop_post');",
+    )?;
+    let helpers = PhpContentHelpers::new(PhpShellHelpers::new(AdminHosting::default()));
+    let args = Neutral::map([("post_status", Neutral::from("publish"))]);
+    let row = |id: u64| {
+        format!(
+            "{id}|{}|{}|{}|{}|{}|{}|{:?}",
+            helpers.post_title(id),
+            helpers.draft_or_post_title(id),
+            helpers.permalink(id),
+            helpers.edit_post_link(id, "display").unwrap_or_default(),
+            helpers.post_date(id, "F"),
+            helpers.post_time(id, "g:i a"),
+            helpers.post_timestamp(id),
+        )
+    };
+    let rows = helpers
+        .post_loop(&args, &mut || Ok(()), &mut |id| Ok(Neutral::from(row(id))))
+        .map_err(|e| format!("{e:?}"))?;
+    let expected = [
+        Neutral::from(
+            "5|Edited Post 5|Edited Post 5|http://x.test/?p=5|http://x.test/wp-admin/post.php?post=5&amp;action=edit|F:5|g:i a:5|Some(1700000005)",
+        ),
+        Neutral::from(
+            "42|Edited Swapped|Edited Swapped|http://x.test/?p=42|http://x.test/wp-admin/post.php?post=42&amp;action=edit|F:42|g:i a:42|Some(1700000042)",
+        ),
+    ];
+    check(rows == expected, || format!("{rows:?}"))?;
+    // Outside the loop the same tags read by id again.
+    let outside = row(5);
+    check(
+        outside
+            == "5|Post &amp; 5|Post &amp;amp; 5|http://x.test/?p=5|http://x.test/wp-admin/post.php?post=5&amp;action=edit|F:5|g:i a:5|Some(1700000000)",
+        || outside.clone(),
+    )?;
+    check(helpers.take_failure().is_none(), || "a failure".into())?;
+
+    run(
+        php,
+        "remove_action('the_post', 'test_edit_loop_title');
+        remove_filter('the_posts', 'test_swap_loop_post');
+        unset($GLOBALS['test_main_post'], $GLOBALS['post'], $GLOBALS['test_loop_posts']);",
     )?;
     restored(php, &before)
 }
@@ -1737,6 +1838,10 @@ const CASES: &[(&str, Case)] = &[
     ),
     ("content_helpers_activity", case_content_helpers_activity),
     ("content_helpers_post_loop", case_content_helpers_post_loop),
+    (
+        "content_helpers_post_loop_reads_loop_post",
+        case_content_helpers_post_loop_reads_loop_post,
+    ),
     (
         "content_helpers_quick_edit_reads",
         case_content_helpers_quick_edit_reads,

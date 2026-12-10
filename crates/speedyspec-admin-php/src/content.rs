@@ -11,7 +11,7 @@
 //! Patterns: Adapter ([`PhpContentHelpers`] behind `ContentHelpers`); Service Locator, optional (every area port
 //! resolved with `optional_port`; unbound is `None`); Factory Method ([`ports`]).
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
@@ -263,6 +263,9 @@ pub struct PhpContentHelpers {
     menu: Option<ClassicMenu>,
     /// The `WP_Theme` `load_theme` kept, which `theme_name` reads.
     theme: RefCell<Option<Php>>,
+    /// The post of the `post_loop` row being built (`get_the_ID()`), which the post tags read as the loop's global
+    /// post; none outside a row.
+    loop_post: Cell<Option<u64>>,
 }
 
 impl PhpContentHelpers {
@@ -273,6 +276,7 @@ impl PhpContentHelpers {
             classic: None,
             menu: None,
             theme: RefCell::new(None),
+            loop_post: Cell::new(None),
         }
     }
 
@@ -359,6 +363,18 @@ fn load(arg: &HookArg) -> Result<Php, ShellFailure> {
 /// An id as PHP's integer (ids beyond `PHP_INT_MAX` do not exist).
 fn id_arg(id: u64) -> i64 {
     i64::try_from(id).unwrap_or(i64::MAX)
+}
+
+impl PhpContentHelpers {
+    /// A post tag's post argument: in a `post_loop` row, for the row's post, the tag's own default (`none`), so it
+    /// reads the loop's global post as the reference's argument-less call does; otherwise the post id.
+    fn post_arg(&self, post_id: u64, none: Php) -> Php {
+        if self.loop_post.get() == Some(post_id) {
+            none
+        } else {
+            Php::Int(id_arg(post_id))
+        }
+    }
 }
 
 impl TextHelpers for PhpContentHelpers {
@@ -458,7 +474,7 @@ impl ContentHelpers for PhpContentHelpers {
     fn edit_post_link(&self, post_id: u64, context: &str) -> Option<String> {
         let link = self.shell.run(
             "get_edit_post_link",
-            &[Php::Int(id_arg(post_id)), s(context)],
+            &[self.post_arg(post_id, Php::Int(0)), s(context)],
         )?;
         match &*link.read() {
             Php::Str(link) if !link.is_empty() => Some(link.clone()),
@@ -543,7 +559,7 @@ impl ContentHelpers for PhpContentHelpers {
     fn draft_or_post_title(&self, post_id: u64) -> String {
         self.code(
             "draft-or-post-title",
-            Php::Int(id_arg(post_id)),
+            self.post_arg(post_id, Php::Int(0)),
             DRAFT_OR_POST_TITLE,
         )
         .map(|v| text_of(&v))
@@ -553,7 +569,7 @@ impl ContentHelpers for PhpContentHelpers {
     fn permalink(&self, post_id: u64) -> String {
         match self
             .shell
-            .run("get_the_permalink", &[Php::Int(id_arg(post_id))])
+            .run("get_the_permalink", &[self.post_arg(post_id, Php::Int(0))])
             .map(|v| v.read().into_owned())
         {
             Some(Php::Str(link)) => link,
@@ -662,16 +678,18 @@ impl ContentHelpers for PhpContentHelpers {
     fn post_loop(
         &self,
         args: &Value,
+        started: &mut dyn FnMut() -> Result<(), AdminError>,
         row: &mut dyn FnMut(u64) -> Result<Value, AdminError>,
     ) -> Result<Vec<Value>, AdminError> {
         // A query that failed (kept for the answer) or found nothing kept no loop: nothing to put back.
-        let started = self.code("post-loop-start", to_php(args), POST_LOOP_START);
-        if !started.is_some_and(|started| truthy(&started)) {
+        let has_posts = self.code("post-loop-start", to_php(args), POST_LOOP_START);
+        if !has_posts.is_some_and(|has_posts| truthy(&has_posts)) {
             return Ok(Vec::new());
         }
         let mut rows = Vec::new();
-        let mut failed = None;
-        loop {
+        let mut failed = started().err();
+        let previous = self.loop_post.get();
+        while failed.is_none() {
             // A step that died or threw (kept for the answer) ends the loop, as its exception would.
             let Some(id) = self.code("post-loop-next", Php::Null, POST_LOOP_NEXT) else {
                 break;
@@ -682,14 +700,13 @@ impl ContentHelpers for PhpContentHelpers {
                 // `get_the_ID()`'s `false`: no global post.
                 _ => 0,
             };
+            self.loop_post.set(Some(id));
             match row(id) {
                 Ok(value) => rows.push(value),
-                Err(error) => {
-                    failed = Some(error);
-                    break;
-                }
+                Err(error) => failed = Some(error),
             }
         }
+        self.loop_post.set(previous);
         self.code("post-loop-end", Php::Null, POST_LOOP_END);
         match failed {
             Some(error) => Err(error),
@@ -817,8 +834,10 @@ impl ContentHelpers for PhpContentHelpers {
 
     fn post_time(&self, post_id: u64, format: &str) -> String {
         // `(string) false` is `''`.
-        self.shell
-            .text("get_the_time", &[s(format), Php::Int(id_arg(post_id))])
+        self.shell.text(
+            "get_the_time",
+            &[s(format), self.post_arg(post_id, Php::Null)],
+        )
     }
 
     fn trim_words(&self, text: &str, words: i64) -> String {
@@ -828,19 +847,21 @@ impl ContentHelpers for PhpContentHelpers {
 
     fn post_title(&self, post_id: u64) -> String {
         self.shell
-            .text("get_the_title", &[Php::Int(id_arg(post_id))])
+            .text("get_the_title", &[self.post_arg(post_id, Php::Int(0))])
     }
 
     fn post_date(&self, post_id: u64, format: &str) -> String {
         // `(string) false` is `''`.
-        self.shell
-            .text("get_the_date", &[s(format), Php::Int(id_arg(post_id))])
+        self.shell.text(
+            "get_the_date",
+            &[s(format), self.post_arg(post_id, Php::Null)],
+        )
     }
 
     fn post_excerpt(&self, post_id: u64) -> String {
         match self
             .shell
-            .run("get_the_excerpt", &[Php::Int(id_arg(post_id))])
+            .run("get_the_excerpt", &[self.post_arg(post_id, Php::Null)])
             .map(|v| v.read().into_owned())
         {
             Some(Php::Str(excerpt)) => excerpt,
@@ -852,7 +873,7 @@ impl ContentHelpers for PhpContentHelpers {
     fn post_timestamp(&self, post_id: u64) -> Option<i64> {
         match self
             .shell
-            .run("get_the_time", &[s("U"), Php::Int(id_arg(post_id))])
+            .run("get_the_time", &[s("U"), self.post_arg(post_id, Php::Null)])
             .map(|v| v.read().into_owned())
         {
             Some(Php::Int(time)) => Some(time),
