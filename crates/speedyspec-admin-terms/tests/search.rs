@@ -218,6 +218,19 @@ fn search_translated_delimiter() {
     assert_eq!(*world.terms.calls.borrow(), ["search:post_tag:ca:0"]);
 }
 
+#[test]
+fn search_empty_translated_delimiter_leaves_the_search() {
+    // `str_replace( '', ',', $search )` answers the subject unchanged.
+    let world = world();
+    world
+        .helpers
+        .with_context
+        .borrow_mut()
+        .insert((",".to_owned(), "tag delimiter".to_owned()), String::new());
+    search(&world, &[("taxonomy", s("post_tag")), ("q", s("a, bo"))]).unwrap();
+    assert_eq!(*world.terms.calls.borrow(), ["search:post_tag:bo:0"]);
+}
+
 // --- the minimum length ---
 
 #[test]

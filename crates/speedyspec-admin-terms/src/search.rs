@@ -56,7 +56,8 @@ pub fn search_terms(
 
     let comma = p.helpers.translate_with_context(",", "tag delimiter");
     let mut search = search.to_owned();
-    if comma != "," {
+    // `str_replace()` with an empty search answers the subject unchanged.
+    if comma != "," && !comma.is_empty() {
         search = search.replace(&comma, ",");
     }
     if let Some((_, last)) = search.rsplit_once(',') {

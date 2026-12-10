@@ -55,8 +55,8 @@ pub fn update_term(
     taxonomy: &str,
     fields: &IndexMap<String, String>,
 ) -> Result<Saved, AdminError> {
-    // `edit_term` of 0 is always refused (`map_meta_cap()` finds no term).
-    if id == 0 || !p.identity.can(user, "edit_term", &[id_arg(id)]) {
+    // No `! $term_id` test here (unlike `wp_admin_inline_save_term()`): `map_meta_cap()` decides id 0.
+    if !p.identity.can(user, "edit_term", &[id_arg(id)]) {
         return Err(term_forbidden(
             p,
             "Sorry, you are not allowed to edit this item.",

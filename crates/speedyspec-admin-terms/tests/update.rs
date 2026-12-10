@@ -126,6 +126,26 @@ fn update_term_rechecks_edit_term_inside_the_write() {
     assert!(terms.calls.borrow().is_empty());
 }
 
+#[test]
+fn update_term_zero_asks_edit_term() {
+    // `wp_admin_update_term()` has no `! $term_id` test: a plugin's `map_meta_cap` grant lets id 0 on to
+    // `get_term()`, whose `WP_Error` ("Empty Term.") is truthy, and so to the update.
+    use speedyspec_admin_content_testing::{FakeTermWrites, FakeTerms};
+    use speedyspec_admin_terms::update::update_term;
+    let world = world();
+    let p = world.ports();
+    let terms = FakeTerms::default();
+    *terms.refusal.borrow_mut() = Some(TermRefusal {
+        code: "invalid_term".to_owned(),
+        message: "Empty Term.".to_owned(),
+        data: PhpValue::Null,
+    });
+    let writes = FakeTermWrites::default();
+    let fields = indexmap::IndexMap::new();
+    let _ = update_term(&p, Some(1), &terms, &writes, 0, "category", &fields);
+    assert_eq!(writes.count("update"), 1);
+}
+
 // --- errors ---
 
 #[test]
