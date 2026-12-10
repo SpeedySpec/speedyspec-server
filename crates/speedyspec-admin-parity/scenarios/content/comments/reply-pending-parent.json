@@ -39,7 +39,12 @@
     "rows": [
       {
         "table": "comments",
-        "key": "comment_ID"
+        "key": "comment_ID",
+        "mask": [
+          "comment_date",
+          "comment_date_gmt",
+          "comment_author_IP"
+        ]
       },
       {
         "table": "commentmeta",
@@ -47,7 +52,10 @@
       },
       {
         "table": "links",
-        "key": "link_id"
+        "key": "link_id",
+        "mask": [
+          "link_updated"
+        ]
       },
       {
         "table": "term_relationships",
@@ -68,6 +76,10 @@
     {
       "pattern": "(_wpnonce|_ajax_nonce)(=|%3D)[0-9a-f]{10}",
       "replace": "$1$2{nonce}"
+    },
+    {
+      "pattern": "\\b1[0-9]{9}\\b",
+      "replace": "{time}"
     },
     {
       "pattern": "pagegen_timestamp(=|%3D)[0-9%A-Za-z+:-]*",
@@ -417,11 +429,11 @@
       "row comments comment_ID=9 comment_agent = \"\"",
       "row comments comment_ID=9 comment_approved = \"1\"",
       "row comments comment_ID=9 comment_author = \"admin\"",
-      "row comments comment_ID=9 comment_author_IP = \"172.28.0.1\"",
+      "row comments comment_ID=9 comment_author_IP = \"(masked)\"",
       "row comments comment_ID=9 comment_author_email = \"admin@example.com\"",
       "row comments comment_ID=9 comment_author_url = \"{site}\"",
       "row comments comment_ID=9 comment_content = \"Approved and replied.\"",
-      "row comments comment_ID=9 comment_date = \"2026-12-10 07:21:38\"",
+      "row comments comment_ID=9 comment_date = \"(masked)\"",
       "row comments comment_ID=9 comment_date_gmt = \"(masked)\"",
       "row comments comment_ID=9 comment_karma = \"0\"",
       "row comments comment_ID=9 comment_parent = \"3\"",

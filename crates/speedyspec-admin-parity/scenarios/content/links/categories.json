@@ -24,7 +24,12 @@
     "rows": [
       {
         "table": "comments",
-        "key": "comment_ID"
+        "key": "comment_ID",
+        "mask": [
+          "comment_date",
+          "comment_date_gmt",
+          "comment_author_IP"
+        ]
       },
       {
         "table": "commentmeta",
@@ -32,7 +37,10 @@
       },
       {
         "table": "links",
-        "key": "link_id"
+        "key": "link_id",
+        "mask": [
+          "link_updated"
+        ]
       },
       {
         "table": "term_relationships",
@@ -53,6 +61,10 @@
     {
       "pattern": "(_wpnonce|_ajax_nonce)(=|%3D)[0-9a-f]{10}",
       "replace": "$1$2{nonce}"
+    },
+    {
+      "pattern": "\\b1[0-9]{9}\\b",
+      "replace": "{time}"
     },
     {
       "pattern": "pagegen_timestamp(=|%3D)[0-9%A-Za-z+:-]*",
