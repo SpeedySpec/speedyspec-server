@@ -940,7 +940,8 @@ fn case_bulk_in_screen_hook_name_and_wp_error(php: &Php, env: &Env) -> Result<()
         redirect: None,
     };
     check(got == want, || format!("{got:?}"))?;
-    // Without a status in its data, a WP_Error is a 500.
+    // Without a status in its data, a WP_Error is a 400, as `_wp_admin_rest_text_error()` answers it (the terms
+    // controller; the other areas cast the filter's value, which throws).
     run(
         php,
         "remove_all_filters('handle_network_bulk_actions-edit-post');
@@ -959,7 +960,7 @@ fn case_bulk_in_screen_hook_name_and_wp_error(php: &Php, env: &Env) -> Result<()
         result: Err(AdminError::Handler {
             code: "acme_plain".into(),
             message: "Plain.".into(),
-            status: 500,
+            status: 400,
         }),
         redirect: None,
     };

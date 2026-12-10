@@ -118,7 +118,9 @@ impl BulkHandlers for ScreenHandlers {
     }
 }
 
-/// A `WP_Error` as the handler error it answers: its code, its message and its data's `status`, else 500.
+/// A `WP_Error` as the handler error it answers: its code, its message and its data's `status`, else 400, as
+/// `_wp_admin_rest_text_error()` gives it (the terms controller answers it so; posts, media, comments and links cast the
+/// filter's value with `(string)`, which throws, so they never read the status).
 fn wp_error(value: &Value) -> Option<AdminError> {
     if !is_wp_error(value) {
         return None;
@@ -138,7 +140,7 @@ fn wp_error(value: &Value) -> Option<AdminError> {
     Some(AdminError::Handler {
         code: text("get_error_code"),
         message: text("get_error_message"),
-        status: status.unwrap_or(500),
+        status: status.unwrap_or(400),
     })
 }
 
