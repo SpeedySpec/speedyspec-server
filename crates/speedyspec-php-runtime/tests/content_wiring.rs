@@ -97,8 +97,8 @@ fn fill(route: &str) -> String {
 async fn content_registrars_mounted() {
     let shell = shell_requests();
     assert!(!shell.is_empty());
-    // The posts and media routes of 7A, the term routes of 7B and the comment routes of 7C, each as its pattern
-    // registers it.
+    // The posts and media routes of 7A, the term routes of 7B and the comment and plain link routes of 7C, each as its
+    // pattern registers it.
     let mounted: Vec<(String, String)> = [
         ("POST", "/ss-admin-api/v1/posts/5/inline"),
         ("POST", "/ss-admin-api/v1/posts/bulk"),
@@ -124,6 +124,10 @@ async fn content_registrars_mounted() {
         ("PATCH", "/ss-admin-api/v1/comments/5"),
         ("POST", "/ss-admin-api/v1/comments/5/status"),
         ("POST", "/ss-admin-api/v1/comments/5/reply"),
+        ("POST", "/ss-admin-api/v1/links"),
+        ("POST", "/ss-admin-api/v1/links/5"),
+        ("DELETE", "/ss-admin-api/v1/links/5"),
+        ("POST", "/ss-admin-api/v1/links/categories"),
     ]
     .iter()
     .map(|(m, p)| ((*m).to_owned(), (*p).to_owned()))

@@ -1,0 +1,28 @@
+[package]
+name = "speedyspec-admin-links"
+version = "0.1.0"
+publish = false
+description = "The admin's link routes over ss-admin-api/v1 (add, save, delete, Add New Category), as plain Rust over the admin, links and taxonomy contracts."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+readme = "README.md"
+
+[package.metadata.speedyspec]
+seam = "admin"
+role = "implementation"
+
+[dependencies]
+indexmap = "2"
+speedyspec-admin = { path = "../speedyspec-admin" }
+speedyspec-admin-content = { path = "../speedyspec-admin-content" }
+speedyspec-admin-contracts.workspace = true
+speedyspec-admin-shell = { path = "../speedyspec-admin-shell" }
+speedyspec-operation-contracts.workspace = true
+speedyspec-php-serialize.workspace = true
+speedyspec-rest-contracts.workspace = true
+speedyspec-wp-links-contracts.workspace = true
+speedyspec-wp-taxonomy-contracts.workspace = true
+
+[dev-dependencies]
+speedyspec-admin-content-testing = { path = "../speedyspec-admin-content-testing" }

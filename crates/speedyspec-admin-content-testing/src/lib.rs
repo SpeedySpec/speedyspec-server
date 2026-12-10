@@ -1,18 +1,21 @@
 //! The fakes the content areas' tests share (`speedyspec-admin-content`, `-posts`, `-media`, `-terms`): the ports a
 //! test builds [`ContentPorts`] from: WordPress's helpers (English, a fixed admin URL, the registered post types), an
 //! identity that grants a fixed set of capabilities and records every check, posts, the post editing facade, locks,
-//! taxonomies, term reads and writes, comments and their writes and templates, users, list tables, options and the write brackets, each counting its calls,
+//! taxonomies, term reads and writes, comments and their writes and templates, links and their writes, users, list tables, options and the write brackets, each counting its calls,
 //! and the rest unreachable.
 //!
 //! Every hook the fakes see fired (a filter through the helpers or the shell's hooks, the answer builders' filter) is
 //! written to the world's [`Journal`], in order.
 
 mod comments;
+mod links;
 mod terms;
 
 pub use comments::{
     CommentWriteCall, FakeCommentTemplates, FakeCommentWrites, FakeComments, comment,
 };
+
+pub use links::{BookmarkWriteCall, FakeBookmarkWrites, FakeBookmarks, bookmark};
 
 pub use terms::{
     FakeTermWrites, FakeTerms, TermCapNames, TermWriteAnswer, TermWriteCall, default_term_caps,
@@ -39,6 +42,7 @@ use speedyspec_php_serialize::{PhpKey, PhpValue};
 use speedyspec_rest_contracts::RestMethod;
 use speedyspec_wp_comments_contracts::{CommentTemplates, CommentWrites, Comments};
 use speedyspec_wp_hooks_contracts::HookValue;
+use speedyspec_wp_links_contracts::{BookmarkWrites, Bookmarks};
 use speedyspec_wp_list_tables_contracts::{
     ListPart, ListParts, ListRequest, ListTableError, ListTables,
 };
@@ -1745,12 +1749,16 @@ pub struct World {
     pub comments: Rc<FakeComments>,
     /// Bound with `comments`.
     pub comment_writes: Rc<FakeCommentWrites>,
+    /// Bound with `links`, as are the bookmark writes.
+    pub bookmarks: Rc<FakeBookmarks>,
+    /// Bound with `links`.
+    pub bookmark_writes: Rc<FakeBookmarkWrites>,
     /// The hooks fired, in order, by the helpers, the hooks and the answer builders.
     pub journal: Journal,
     /// Whether `posts` is bound.
     pub posts_unbound: bool,
     /// The optional areas bound besides `posts` (`post-editing`, `terms`, `taxonomies`, `users`, `avatars`,
-    /// `post-query`, `list-tables`, `media`, `uploads`, `comments`); none by default. `terms` binds the taxonomy registry and the
+    /// `post-query`, `list-tables`, `media`, `uploads`, `comments`, `links`); none by default. `terms` binds the taxonomy registry and the
     /// term reads and writes; `taxonomies` the registry alone.
     pub bound: RefCell<Vec<&'static str>>,
 }
@@ -1827,6 +1835,11 @@ impl Default for World {
                 ..FakeCommentWrites::default()
             }),
             comments,
+            bookmarks: Rc::default(),
+            bookmark_writes: Rc::new(FakeBookmarkWrites {
+                journal: journal.clone(),
+                ..FakeBookmarkWrites::default()
+            }),
             journal,
             posts_unbound: false,
             bound: RefCell::default(),
@@ -1870,6 +1883,7 @@ impl World {
         let editing = self.is_bound("post-editing");
         let terms = self.is_bound("terms");
         let comments = self.is_bound("comments");
+        let links = self.is_bound("links");
         ContentPorts {
             identity: self.identity.clone(),
             options: self.options.clone(),
@@ -1922,8 +1936,8 @@ impl World {
                     comments: self.comments.clone(),
                 }) as Rc<dyn CommentTemplates>
             }),
-            bookmarks: None,
-            bookmark_writes: None,
+            bookmarks: links.then(|| self.bookmarks.clone() as Rc<dyn Bookmarks>),
+            bookmark_writes: links.then(|| self.bookmark_writes.clone() as Rc<dyn BookmarkWrites>),
         }
     }
 

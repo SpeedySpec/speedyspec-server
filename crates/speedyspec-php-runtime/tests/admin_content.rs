@@ -107,3 +107,94 @@ echo json_encode( $out );
     assert_eq!(got["unbound"]["data"]["data"]["area"], "uploads", "{got}");
     assert_eq!(got["unbound_kept"], true, "{got}");
 }
+
+/// An administrator's `manage_links` follows the Link Manager switch, as `map_meta_cap()` maps it in the users area's
+/// identity, the one the content routes check through: with `link_manager_enabled` off, `DELETE links/{id}` answers
+/// 403 `link_forbidden` before any links port is asked; with it on, the check passes and the route answers 501
+/// `links` (no links area is bound in the runtime yet). Needs the test MySQL (`SPEEDYSPEC_TEST_MYSQL_URL`).
+#[tokio::test(flavor = "current_thread")]
+async fn manage_links_follows_link_manager_enabled() {
+    let Some(mut env) = support::mysql_env("adminlinks_") else {
+        println!("skip: SPEEDYSPEC_TEST_MYSQL_URL is not set");
+        return;
+    };
+    env.push(("SPEEDYSPEC_APP_ROLE".to_owned(), "admin-api".to_owned()));
+    let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let wordpress = manifest.join("../speedyspec-rest-php/tests/wordpress");
+    let requires: String = [
+        "class-wp-error.php",
+        "class-wp-http-response.php",
+        "class-wp-rest-response.php",
+        "class-wp-rest-request.php",
+    ]
+    .iter()
+    .map(|file| {
+        format!(
+            "require_once {:?};\n",
+            wordpress.join(file).display().to_string()
+        )
+    })
+    .collect();
+    let stubs = manifest.join("tests/fixtures/wordpress-stubs.php");
+    let code = format!(
+        r#"<?php
+require_once {stubs:?};
+{requires}
+if ( ! function_exists( 'absint' ) ) {{ function absint( $maybeint ) {{ return abs( (int) $maybeint ); }} }}
+if ( ! function_exists( 'wp_is_json_media_type' ) ) {{ function wp_is_json_media_type( $media_type ) {{ return 'application/json' === $media_type; }} }}
+if ( ! function_exists( 'is_wp_error' ) ) {{ function is_wp_error( $thing ) {{ return $thing instanceof WP_Error; }} }}
+if ( ! function_exists( 'wp_strip_all_tags' ) ) {{ function wp_strip_all_tags( $text ) {{ return trim( strip_tags( $text ) ); }} }}
+if ( ! function_exists( 'get_locale' ) ) {{ function get_locale() {{ return 'en_US'; }} }}
+global $wpdb;
+$wpdb->set_prefix( getenv( 'TABLE_PREFIX' ) );
+wp_cache_init();
+$wpdb->query( "CREATE TABLE IF NOT EXISTS {{$wpdb->options}} (option_id bigint(20) unsigned NOT NULL auto_increment, option_name varchar(191) NOT NULL default '', option_value longtext NOT NULL, autoload varchar(20) NOT NULL default 'yes', PRIMARY KEY (option_id), UNIQUE KEY option_name (option_name), KEY autoload (autoload)) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_520_ci" );
+$wpdb->query( "CREATE TABLE IF NOT EXISTS {{$wpdb->users}} (ID bigint(20) unsigned NOT NULL auto_increment, user_login varchar(60) NOT NULL default '', user_pass varchar(255) NOT NULL default '', user_nicename varchar(50) NOT NULL default '', user_email varchar(100) NOT NULL default '', user_url varchar(100) NOT NULL default '', user_registered datetime NOT NULL default '0000-00-00 00:00:00', user_activation_key varchar(255) NOT NULL default '', user_status int(11) NOT NULL default '0', display_name varchar(250) NOT NULL default '', PRIMARY KEY (ID), KEY user_login_key (user_login), KEY user_nicename (user_nicename), KEY user_email (user_email)) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_520_ci" );
+$wpdb->query( "CREATE TABLE IF NOT EXISTS {{$wpdb->usermeta}} (umeta_id bigint(20) unsigned NOT NULL auto_increment, user_id bigint(20) unsigned NOT NULL default '0', meta_key varchar(255) default NULL, meta_value longtext, PRIMARY KEY (umeta_id), KEY user_id (user_id), KEY meta_key (meta_key(191))) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_520_ci" );
+$wpdb->query( "DELETE FROM {{$wpdb->users}}" );
+$wpdb->query( "DELETE FROM {{$wpdb->usermeta}}" );
+$wpdb->insert( $wpdb->users, array( 'ID' => 1, 'user_login' => 'admin', 'user_nicename' => 'admin', 'user_email' => 'admin@example.org', 'user_registered' => '2026-01-01 00:00:00', 'display_name' => 'Admin' ) );
+$wpdb->insert( $wpdb->usermeta, array( 'user_id' => 1, 'meta_key' => $wpdb->prefix . 'capabilities', 'meta_value' => serialize( array( 'administrator' => true ) ) ) );
+delete_option( $wpdb->prefix . 'user_roles' );
+add_role( 'administrator', 'Administrator', array( 'manage_links' => true, 'manage_options' => true ) );
+function links_probe_current_user( $user_id ) {{ return 1; }}
+add_filter( 'determine_current_user', 'links_probe_current_user' );
+$GLOBALS['current_user'] = null;
+do_action( 'init' );
+$server = new WP_REST_Server();
+function links_probe_delete( $server ) {{
+    $response = $server->dispatch( new WP_REST_Request( 'DELETE', '/ss-admin-api/v1/links/5' ) );
+    return [ 'status' => $response->get_status(), 'data' => $response->get_data() ];
+}}
+$out = [];
+update_option( 'link_manager_enabled', 0 );
+$out['off'] = links_probe_delete( $server );
+update_option( 'link_manager_enabled', 1 );
+$out['on'] = links_probe_delete( $server );
+echo json_encode( $out );
+"#
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let app = support::release(dir.path(), "app", &code);
+    let mut worker = support::spawn(dir.path(), &app, None, &env);
+    worker.ready().await;
+    let answer = worker.get(&app.join("index.php"), "/").await;
+    let got: serde_json::Value = serde_json::from_str(answer.body())
+        .unwrap_or_else(|_| panic!("{}\n{}", answer.stdout, worker.stderr_text()));
+
+    assert_eq!(
+        got["off"],
+        serde_json::json!({
+            "status": 403,
+            "data": {
+                "code": "link_forbidden",
+                "message": "Sorry, you are not allowed to edit the links for this site.",
+                "data": { "status": 403 },
+            },
+        }),
+        "{got}"
+    );
+    assert_eq!(got["on"]["status"], 501, "{got}");
+    assert_eq!(got["on"]["data"]["code"], "ss_admin_unavailable", "{got}");
+    assert_eq!(got["on"]["data"]["data"]["area"], "links", "{got}");
+}

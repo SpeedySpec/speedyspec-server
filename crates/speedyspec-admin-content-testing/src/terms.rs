@@ -229,6 +229,8 @@ pub enum TermWriteAnswer {
 pub struct FakeTermWrites {
     pub calls: RefCell<Vec<TermWriteCall>>,
     pub answer: RefCell<TermWriteAnswer>,
+    /// The names an insert refuses with `term_exists`, as `wp_insert_term()` refuses a duplicate.
+    pub existing: RefCell<Vec<String>>,
     /// The next inserted term's id, after 100.
     pub inserted: Cell<u64>,
     pub journal: Journal,
@@ -273,6 +275,14 @@ impl TermWrites for FakeTermWrites {
             taxonomy: taxonomy.to_owned(),
             args,
         })?;
+        if self.existing.borrow().iter().any(|n| n == name) {
+            return Err(TermWriteError::Refused(TermRefusal {
+                code: "term_exists".to_owned(),
+                message: "A term with the name provided already exists in this taxonomy."
+                    .to_owned(),
+                data: PhpValue::Null,
+            }));
+        }
         self.inserted.set(self.inserted.get() + 1);
         let id = 100 + self.inserted.get();
         Ok(TermIds {
