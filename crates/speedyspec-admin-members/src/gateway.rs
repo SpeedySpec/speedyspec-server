@@ -288,6 +288,21 @@ fn safe_query(query: &str) -> bool {
         })
 }
 
+/// `query` without its `rest_route` pairs (as PHP names a key), the rest as it was: what a token member gets of an
+/// admit request's query. On a path route the front routed there is none; on a query route the one there named the
+/// member route the hub matched, and the forwarded path already says where it goes.
+pub(crate) fn forwarded_query(query: &str) -> String {
+    query
+        .split('&')
+        .filter(|pair| !pair.is_empty())
+        .filter(|pair| {
+            let key = percent_decode(pair.split_once('=').map_or(pair, |(key, _)| key));
+            !php_key_names(&key).iter().any(|name| name == "rest_route")
+        })
+        .collect::<Vec<_>>()
+        .join("&")
+}
+
 /// Query keys WordPress's REST server reads for itself: `rest_route` names the route (and wins over the path when the
 /// REST root is not under `/wp-json`), `_method` turns a read into a write after the hub's read-only check, `_envelope`
 /// turns a 401 into a 200, and `_jsonp` wraps the answer.
@@ -388,7 +403,18 @@ fn no_route() -> AdminReply {
 
 #[cfg(test)]
 mod tests {
-    use super::php_key_names;
+    use super::{forwarded_query, php_key_names};
+
+    #[test]
+    fn a_forwarded_query_loses_its_rest_route_pairs_only() {
+        assert_eq!(
+            forwarded_query("rest_route=%2Fss-admin-api%2Fv1%2Fsites%2F12%2Fx&context=edit&page=2"),
+            "context=edit&page=2"
+        );
+        assert_eq!(forwarded_query("rest.route=/a&a=1"), "a=1");
+        assert_eq!(forwarded_query(""), "");
+        assert_eq!(forwarded_query("a=1&&b=2"), "a=1&b=2");
+    }
 
     /// The cut holds on its own, should the NUL refusal in `safe_query` ever be relaxed.
     #[test]

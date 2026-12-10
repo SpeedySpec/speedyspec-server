@@ -539,6 +539,11 @@
       "skip-github-release": true,
       "skip-changelog": true
     },
+    "crates/speedyspec-admin-members-http": {
+      "component": "speedyspec-admin-members-http",
+      "skip-github-release": true,
+      "skip-changelog": true
+    },
     "crates/speedyspec-jws": {
       "component": "speedyspec-jws",
       "skip-github-release": true,

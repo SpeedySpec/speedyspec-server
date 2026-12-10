@@ -2,6 +2,9 @@
 //! read from the request's params and checked, and the front's routes (`member-admit`, `member-launch`,
 //! `member-link`) over the members ports.
 //!
+//! A token member's call the admit route forwards itself, over https ([`UreqRemoteAdminApi`]), under the member root
+//! and with the query the front sent.
+//!
 //! The front signs a proof (`Hs256` under [`FRONT_PROOF_CONTEXT`], claims [`ProofClaims`]: `iat`, `jti`, a purpose
 //! and its target) with the key it gave this worker, and sends it in [`FRONT_PROOF_PARAM`], a param the front strips
 //! from every client request. A proof is good for `PROOF_TTL_SECS` after its `iat` (and up to `PROOF_LEEWAY_SECS`
@@ -21,14 +24,15 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use speedyspec_admin::optional_port;
 use speedyspec_admin_contracts::Registrar;
 use speedyspec_admin_members::{
-    AdmitService, FrontPorts, FrontRequest, HmacAssertionSigner, MembersStore, Viewer,
-    front_registrar,
+    AdmitService, FrontPorts, FrontRequest, HmacAssertionSigner, MembersStore, RemoteAdminApi,
+    Viewer, front_registrar,
 };
 use speedyspec_admin_members_contracts::{AssertionSigner, InstallationId};
+use speedyspec_admin_members_http::UreqRemoteAdminApi;
 use speedyspec_container::Container;
 use speedyspec_front_wire::{
-    ADMIT_PARAM, FRONT_KEY_ENV, FRONT_PROOF_PARAM, MAX_PROOF_LEN, MEMBER_BLOG_PARAM, ProofClaims,
-    rest_origin,
+    ADMIT_PARAM, FRONT_KEY_ENV, FRONT_PROOF_PARAM, MAX_PROOF_LEN, MEMBER_BLOG_PARAM,
+    MEMBER_ROOT_PARAM, ProofClaims, rest_origin,
 };
 use speedyspec_hooks::Value;
 use speedyspec_jws::{FRONT_PROOF_CONTEXT, Hs256, LAUNCH_SEAL_CONTEXT, Sealer};
@@ -148,6 +152,14 @@ impl FrontRequest for PhpFrontRequest {
         crate::hosting::request_admin_base()
     }
 
+    fn member_root(&self) -> Option<String> {
+        server_var(MEMBER_ROOT_PARAM)
+    }
+
+    fn query(&self) -> String {
+        server_var("QUERY_STRING").unwrap_or_default()
+    }
+
     fn seal(&self, secret: &[u8], associated: &[u8]) -> Option<String> {
         seal_launch_secret(&self.key, secret, associated)
     }
@@ -180,6 +192,7 @@ pub(crate) fn registrar(
     key: Option<Rc<FrontKey>>,
     hub: Option<InstallationId>,
 ) -> Registrar {
+    let remote: Rc<dyn RemoteAdminApi> = Rc::new(UreqRemoteAdminApi::new());
     Rc::new(move |pages, routes| {
         let store = crate::members::store(&container);
         let admit = match (&store, &key, hub) {
@@ -194,6 +207,7 @@ pub(crate) fn registrar(
             admit,
             viewer: Rc::new(viewer),
             rest_origin: Rc::new(hub_rest_origin),
+            remote: remote.clone(),
         };
         front_registrar(ports)(pages, routes);
     })

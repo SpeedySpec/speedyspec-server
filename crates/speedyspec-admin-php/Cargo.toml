@@ -28,6 +28,7 @@ speedyspec-admin-privacy = { path = "../speedyspec-admin-privacy" }
 speedyspec-admin-users = { path = "../speedyspec-admin-users" }
 speedyspec-admin-contracts.workspace = true
 speedyspec-admin-members = { path = "../speedyspec-admin-members" }
+speedyspec-admin-members-http = { path = "../speedyspec-admin-members-http" }
 speedyspec-admin-members-contracts.workspace = true
 speedyspec-admin-members-sql = { path = "../speedyspec-admin-members-sql" }
 speedyspec-admin-rest = { path = "../speedyspec-admin-rest" }

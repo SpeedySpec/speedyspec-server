@@ -12,7 +12,8 @@
 //! ([`effective`]), Application Service ([`AdmitService`], [`sign_in`]), Adapter ([`WordPressMemberRoles`]
 //! implements the contracts' `MemberRoles` over [`LocalUsers`]), Adapter ([`HmacAssertionSigner`] implements the
 //! contracts' `AssertionSigner`), Registrar ([`registrar`]: the super admin's management routes, plain Rust over ports;
-//! [`front_registrar`]: the routes only the runtime front calls, admit, launch and link), Port
+//! [`front_registrar`]: the routes only the runtime front calls, admit, launch and link, a token member's call
+//! forwarded within admit; [`tokens_registrar`]: the caller's API tokens over the tokens contracts' port), Port
 //! ([`ReadOnlySession`]: the member's database session, locked read-only for one request), Gateway ([`TokenGateway`]:
 //! a token member's admin API, through the [`RemoteAdminApi`] port this crate owns).
 
@@ -40,7 +41,7 @@ pub use roles::{
 };
 pub use routes::{
     ADMIT_ROUTE, FrontPorts, FrontRequest, LAUNCH_ROUTE, LINK_ROUTE, MembersPorts, MembersStore,
-    front_registrar, registrar,
+    TokensPorts, front_registrar, registrar, tokens_registrar,
 };
 pub use session::{READ_ONLY_SESSION, ReadOnlySession};
 pub use strategy::{

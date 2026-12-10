@@ -4962,6 +4962,7 @@ dependencies = [
  "speedyspec-rest-contracts",
  "speedyspec-secrets-contracts",
  "speedyspec-wp-sites-contracts",
+ "speedyspec-wp-tokens-contracts",
  "speedyspec-wp-users-contracts",
  "zeroize",
 ]
@@ -5035,6 +5036,7 @@ dependencies = [
  "speedyspec-admin-extensions",
  "speedyspec-admin-members",
  "speedyspec-admin-members-contracts",
+ "speedyspec-admin-members-http",
  "speedyspec-admin-members-sql",
  "speedyspec-admin-privacy",
  "speedyspec-admin-rest",

@@ -3,10 +3,11 @@
 //!
 //! A member route is admitted by the hub first ([`MemberDirectory`], whose adapter asks a hub worker): the front
 //! holds the request's body for that, within one request's cap and the front-wide budget ([`BodyBudget`]), then
-//! sends the request, rewritten, to the pool the hub's decision names. Every answer a client gets loses the front's
-//! own headers (`X-SS-Admit`, `X-SS-Member-Link`); a member's answer also loses its own CORS headers, replaced by the
-//! hub's (the admit answer's), and its `Set-Cookie` headers, and a new local user it names is recorded at the hub
-//! before the answer goes on. A member's request carries none of the client's credentials for the hub
+//! sends the request, rewritten, to the pool the hub's decision names. A token member's request the hub answers
+//! itself in its admit answer, which the client gets as any answer of the hub's. Every answer a client gets loses the
+//! front's own headers (`X-SS-Admit`, `X-SS-Member-Link`); a member's answer also loses its own CORS headers,
+//! replaced by the hub's (the admit answer's), and its `Set-Cookie` headers, and a new local user it names is recorded
+//! at the hub before the answer goes on. A member's request carries none of the client's credentials for the hub
 //! ([`strip_client_credentials`]); the admit hop keeps them.
 
 use std::collections::{HashMap, VecDeque};
@@ -264,6 +265,7 @@ impl Proxy {
             site,
             blog,
             params,
+            member_root: rewritten.member_root.clone(),
             body,
         });
         let admission = match timeout_at(deadline, self.directory.admit(&request)).await {
