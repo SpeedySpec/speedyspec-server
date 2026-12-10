@@ -5,18 +5,23 @@
 //!   `ip`, `ua` (unslashed) and `login`, and a 43-character token from `wp_generate_password( 43, false, false )`.
 //!   The caller stores the session under [`verifier`]`( token )`, as `create()` calls `$this->update()`, so a
 //!   manager subclass's storage runs.
-//! - [`read`] is `WP_User_Meta_Session_Tokens::get_sessions()`: a bare `int` becomes `array( 'expiration' => $int )`
+//! - [`verify`] and [`create`] are `WP_Session_Tokens`' own `verify()` and `create()`, after `get_instance()`'s
+//!   `session_token_manager` filter; they reach the store only through the contracts'
+//!   [`SessionManager`] port (`AuthPorts::manager`).
+//! - [`UserMetaSessions`] is `WP_User_Meta_Session_Tokens`, the port's default store. Its
+//!   [`read`](UserMetaSessions::read) is `get_sessions()`: a bare `int` becomes `array( 'expiration' => $int )`
 //!   ([`prepare`]) and expired sessions are dropped ([`is_still_valid`]), in the stored order. The purge is never
 //!   written back on its own, as in RC2.
 //! - [`Sessions`] holds one user's set for `get_session()`, `update_session()`, `destroy_other_sessions()` and
-//!   `destroy_all_sessions()`, and [`write()`] is `update_sessions()`: `update_user_meta()` for a non-empty set,
-//!   `delete_user_meta()` for an empty one.
+//!   `destroy_all_sessions()`, and [`write`](UserMetaSessions::write) is `update_sessions()`: `update_user_meta()`
+//!   for a non-empty set, `delete_user_meta()` for an empty one.
 //!
 //! A [`Session`] is RC2's PHP array with its key order, so the stored row serializes byte for byte as WordPress's.
 //! The raw token only ever leaves [`new_session`] as a [`Redacted`]; the rules hash it and never log it.
 //!
-//! Patterns: Data Mapper ([`read`] and [`write()`] between the `session_tokens` row and a [`Sessions`]), Composed
-//! Method ([`new_session`]'s steps) and Observer (`attach_session_information` through the Hook API).
+//! Patterns: Strategy (the [`SessionManager`] port, with [`UserMetaSessions`] the default store), Data Mapper
+//! ([`UserMetaSessions::read`] and [`UserMetaSessions::write`] between the `session_tokens` row and a [`Sessions`]),
+//! Composed Method ([`new_session`]'s steps) and Observer (`attach_session_information` through the Hook API).
 
 use std::fmt;
 
@@ -24,8 +29,8 @@ use sha2::{Digest, Sha256};
 use speedyspec_php_serialize::semantics::{is_empty, to_php_int, to_php_string};
 use speedyspec_php_serialize::{PhpKey, PhpValue};
 use speedyspec_wp_hooks_contracts::{HookName, HookValue};
-use speedyspec_wp_meta_contracts::{MetaKey, MetaType, ObjectId};
-use speedyspec_wp_users_contracts::{Redacted, UserError};
+use speedyspec_wp_meta_contracts::{MetaKey, MetaType, Metadata, ObjectId};
+use speedyspec_wp_users_contracts::{Microtime, Redacted, SessionManager, UserError, UserId};
 
 use super::AuthPorts;
 use crate::php::{hook_error, hv, numeric_string, pv, skey};
@@ -34,7 +39,7 @@ use crate::wp_unslash;
 
 /// The user meta key `WP_User_Meta_Session_Tokens` stores the sessions under.
 ///
-/// This is the only manager bound: [`read`]'s `storage` is the key of the `session_token_manager` filter's
+/// [`UserMetaSessions`] stores the sessions under it, the key of the `session_token_manager` filter's
 /// default answer. Another manager class (a `WP_Session_Tokens` subclass a plugin names) keeps its own storage in
 /// PHP and is reached there, not through these rules.
 pub const SESSION_TOKENS: &str = "session_tokens";
@@ -104,7 +109,7 @@ impl Sessions {
     }
 
     /// `update_session( $verifier, $session )`'s change to the set: a truthy session is set under the verifier (in
-    /// place when it is there, else appended), anything else unsets it. [`write()`] then stores the set.
+    /// place when it is there, else appended), anything else unsets it. [`UserMetaSessions::write`] then stores the set.
     pub fn update(&mut self, verifier: &str, session: Option<Session>) {
         let key = verifier_key(verifier);
         match session {
@@ -141,7 +146,7 @@ impl Sessions {
         self.entries.len()
     }
 
-    /// Whether the set is empty, which [`write()`] stores by deleting the row.
+    /// Whether the set is empty, which [`UserMetaSessions::write`] stores by deleting the row.
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
     }
@@ -187,7 +192,7 @@ pub fn prepare(value: PhpValue) -> Session {
 /// `time()`.
 ///
 /// A session that isn't an array reads its expiration as `null`, so it isn't valid. (A string session is PHP's
-/// `TypeError` in RC2; [`read`] raises it before asking.)
+/// `TypeError` in RC2; [`UserMetaSessions::read`] raises it before asking.)
 pub fn is_still_valid(session: &Session, now: i64) -> bool {
     at_least(session.expiration(), now)
 }
@@ -316,7 +321,12 @@ fn object_offset(class: &str) -> UserError {
 /// An answer without readable seconds is an error, never `0`: a clock at 0 would make every expired session
 /// valid, so the rules fail closed.
 pub(crate) fn now(ports: &AuthPorts) -> Result<i64, UserError> {
-    let micro = ports.clock.microtime()?;
+    time(ports.clock)
+}
+
+/// [`now`] over a clock alone, for the session store.
+fn time(clock: &dyn Microtime) -> Result<i64, UserError> {
+    let micro = clock.microtime()?;
     String::from_utf8_lossy(&micro)
         .split(' ')
         .nth(1)
@@ -330,155 +340,191 @@ fn user_meta() -> Result<MetaType, UserError> {
 }
 
 /// `absint( $user_id )`, as `get_metadata()` and the other meta functions take the object id.
-fn object(user: &PhpValue) -> ObjectId {
-    ObjectId(to_php_int(user).unsigned_abs())
+fn object(user: UserId) -> ObjectId {
+    ObjectId(user.0.unsigned_abs())
 }
 
-/// `get_sessions()`: `get_user_meta( $this->user_id, $storage, true )`; a value that isn't an array is no sessions;
-/// each session through [`prepare`], then only those [`is_still_valid`], keys and order kept.
-///
-/// `storage` is the meta key, [`SESSION_TOKENS`] for `WP_User_Meta_Session_Tokens`. A stored string session is
-/// PHP's `TypeError` and a stored object PHP's `Error`, as `is_still_valid()`'s offset read raises them.
-pub fn read(ports: &AuthPorts, storage: &str, user: &PhpValue) -> Result<Sessions, UserError> {
-    let stored = ports
-        .meta
-        .get(
-            &user_meta()?,
-            object(user),
-            Some(&MetaKey::new(storage.as_bytes().to_vec())),
-            true,
-        )
-        .map_err(|e| UserError::Hook(e.to_string()))?;
-    let mut sessions = Sessions::empty(storage);
-    let PhpValue::Array(items) = stored else {
-        return Ok(sessions);
-    };
-    let now = now(ports)?;
-    let prepared: Vec<(PhpKey, Session)> =
-        items.into_iter().map(|(k, v)| (k, prepare(v))).collect();
-    for (key, session) in prepared {
-        match &session.0 {
-            PhpValue::Str(_) => return Err(string_offset()),
-            PhpValue::Null
-            | PhpValue::Bool(_)
-            | PhpValue::Int(_)
-            | PhpValue::Float(_)
-            | PhpValue::Array(_) => {}
-            other => return Err(object_offset(object_class(other))),
-        }
-        if is_still_valid(&session, now) {
-            sessions.entries.push((key, session));
-        }
-    }
-    Ok(sessions)
-}
-
-/// `update_sessions( $sessions )`: `update_user_meta( $this->user_id, $storage, $sessions )` when the set isn't
-/// empty, else `delete_user_meta( $this->user_id, $storage )`. Either fires the user meta hooks.
-pub fn write(ports: &AuthPorts, user: &PhpValue, sessions: &Sessions) -> Result<(), UserError> {
-    let meta_type = user_meta()?;
-    let key = MetaKey::new(sessions.storage.as_bytes().to_vec());
-    if sessions.is_empty() {
-        ports
-            .meta
-            .delete(&meta_type, object(user), &key, None, false)
-            .map_err(|e| UserError::Hook(e.to_string()))?;
-    } else {
-        ports
-            .meta
-            .update(&meta_type, object(user), &key, sessions.to_value(), None)
-            .map_err(|e| UserError::Hook(e.to_string()))?;
-    }
-    Ok(())
+/// `$this->user_id` as the store's [`UserId`]: `(int) $user_id`, as the meta functions read it.
+pub fn user_id(user: &PhpValue) -> UserId {
+    UserId(to_php_int(user))
 }
 
 /// `WP_User_Meta_Session_Tokens`, the `session_token_manager` filter's default answer.
 pub const USER_META_SESSION_TOKENS: &str = "WP_User_Meta_Session_Tokens";
 
-/// `WP_Session_Tokens::get_instance( $user_id )`, then its `verify()` or `create()`: how the cookie rules reach the
-/// session store (Strategy). [`UserMetaSessions`] is WordPress's own class in Rust; the PHP crate binds one that
-/// constructs whatever class `session_token_manager` names, so a plugin's storage runs.
-pub trait SessionManager {
-    /// `WP_Session_Tokens::get_instance( $user )->verify( $token )`: whether the token's session exists and is
-    /// still valid.
-    fn verify(
-        &self,
-        ports: &AuthPorts,
-        user: &PhpValue,
-        token: &PhpValue,
-    ) -> Result<bool, UserError>;
-
-    /// `WP_Session_Tokens::get_instance( $user )->create( $expiration )`: stores a new session and answers its
-    /// token.
-    fn create(
-        &self,
-        ports: &AuthPorts,
-        user: &PhpValue,
-        expiration: &PhpValue,
-    ) -> Result<Redacted, UserError>;
-}
-
-/// `WP_User_Meta_Session_Tokens`: the sessions in the `session_tokens` user meta row, through [`read`] and
-/// [`write()`].
+/// `WP_Session_Tokens::get_instance( $user_id )`: `apply_filters( 'session_token_manager',
+/// 'WP_User_Meta_Session_Tokens' )`, which must still name WordPress's class (PHP's class names are
+/// case-insensitive).
 ///
-/// `get_instance()` applies `session_token_manager` first, as RC2 does. When the filter names another class, only
-/// PHP can construct it, so this answers an error rather than guess: the caller signs nobody in.
-pub struct UserMetaSessions;
-
-impl UserMetaSessions {
-    /// `get_instance()`'s `apply_filters( 'session_token_manager', 'WP_User_Meta_Session_Tokens' )`, which must still
-    /// name WordPress's class (PHP's class names are case-insensitive).
-    fn instance(ports: &AuthPorts) -> Result<(), UserError> {
-        let manager = ports
-            .hooks
-            .apply_filters(
-                &HookName::from("session_token_manager"),
-                HookValue::Str(USER_META_SESSION_TOKENS.into()),
-                Vec::new(),
-            )
-            .map_err(hook_error)?;
-        match pv(&manager) {
-            Some(PhpValue::Str(name))
-                if name.eq_ignore_ascii_case(USER_META_SESSION_TOKENS.as_bytes()) =>
-            {
-                Ok(())
-            }
-            _ => Err(UserError::Hook(
-                "session_token_manager names a class only PHP can construct".into(),
-            )),
+/// The store is the bound [`SessionManager`] port. When the filter names another class, only PHP can construct it,
+/// so this answers an error rather than guess: the caller signs nobody in.
+fn instance(ports: &AuthPorts) -> Result<(), UserError> {
+    let manager = ports
+        .hooks
+        .apply_filters(
+            &HookName::from("session_token_manager"),
+            HookValue::Str(USER_META_SESSION_TOKENS.into()),
+            Vec::new(),
+        )
+        .map_err(hook_error)?;
+    match pv(&manager) {
+        Some(PhpValue::Str(name))
+            if name.eq_ignore_ascii_case(USER_META_SESSION_TOKENS.as_bytes()) =>
+        {
+            Ok(())
         }
+        _ => Err(UserError::Hook(
+            "session_token_manager names a class only PHP can construct".into(),
+        )),
     }
 }
 
-impl SessionManager for UserMetaSessions {
-    /// `verify( $token )`: `(bool) $this->get_session( $this->hash_token( $token ) )`.
-    fn verify(
-        &self,
-        ports: &AuthPorts,
-        user: &PhpValue,
-        token: &PhpValue,
-    ) -> Result<bool, UserError> {
-        Self::instance(ports)?;
-        let token = Redacted::new(to_php_string(token));
-        let sessions = read(ports, SESSION_TOKENS, user)?;
-        Ok(sessions
-            .get(&verifier(&token))
-            .is_some_and(|session| !is_empty(session.value())))
+/// `WP_Session_Tokens::get_instance( $user )->verify( $token )`: `(bool) $this->get_session( $this->hash_token(
+/// $token ) )`, through the [`SessionManager`] port.
+pub fn verify(ports: &AuthPorts, user: &PhpValue, token: &PhpValue) -> Result<bool, UserError> {
+    instance(ports)?;
+    let token = Redacted::new(to_php_string(token));
+    Ok(ports
+        .manager
+        .get_session(user_id(user), &verifier(&token))?
+        .is_some_and(|session| !is_empty(&session)))
+}
+
+/// `WP_Session_Tokens::get_instance( $user )->create( $expiration )`: [`new_session`], then `update( $token,
+/// $session )`, which is `update_session( $this->hash_token( $token ), $session )` on the [`SessionManager`] port.
+/// Answers the token.
+pub fn create(
+    ports: &AuthPorts,
+    user: &PhpValue,
+    expiration: &PhpValue,
+) -> Result<Redacted, UserError> {
+    instance(ports)?;
+    let (token, session) = new_session(ports, user, expiration)?;
+    ports
+        .manager
+        .update_session(user_id(user), &verifier(&token), Some(session.into_value()))?;
+    Ok(token)
+}
+
+/// `WP_User_Meta_Session_Tokens` (class-wp-user-meta-session-tokens.php L17-L130): the sessions in the
+/// `session_tokens` user meta row, as the [`SessionManager`] port. Its storage methods go through [`read`](Self::read)
+/// and [`write`](Self::write), so the user meta hooks fire as in WordPress.
+pub struct UserMetaSessions<'a> {
+    meta: &'a dyn Metadata,
+    clock: &'a dyn Microtime,
+}
+
+impl<'a> UserMetaSessions<'a> {
+    /// The store over the metadata API (meta type `user`) and `time()`.
+    pub fn new(meta: &'a dyn Metadata, clock: &'a dyn Microtime) -> Self {
+        Self { meta, clock }
     }
 
-    /// `create( $expiration )`: [`new_session`], then `update( $token, $session )`, which reads the set, sets the
-    /// session under its verifier and writes the set back.
-    fn create(
+    /// `get_sessions()`: `get_user_meta( $this->user_id, 'session_tokens', true )`; a value that isn't an array is no
+    /// sessions; each session through [`prepare`], then only those [`is_still_valid`], keys and order kept.
+    ///
+    /// A stored string session is PHP's `TypeError` and a stored object PHP's `Error`, as `is_still_valid()`'s offset
+    /// read raises them.
+    pub fn read(&self, user: UserId) -> Result<Sessions, UserError> {
+        let stored = self
+            .meta
+            .get(
+                &user_meta()?,
+                object(user),
+                Some(&MetaKey::new(SESSION_TOKENS.as_bytes().to_vec())),
+                true,
+            )
+            .map_err(|e| UserError::Hook(e.to_string()))?;
+        let mut sessions = Sessions::empty(SESSION_TOKENS);
+        let PhpValue::Array(items) = stored else {
+            return Ok(sessions);
+        };
+        let now = time(self.clock)?;
+        let prepared: Vec<(PhpKey, Session)> =
+            items.into_iter().map(|(k, v)| (k, prepare(v))).collect();
+        for (key, session) in prepared {
+            match &session.0 {
+                PhpValue::Str(_) => return Err(string_offset()),
+                PhpValue::Null
+                | PhpValue::Bool(_)
+                | PhpValue::Int(_)
+                | PhpValue::Float(_)
+                | PhpValue::Array(_) => {}
+                other => return Err(object_offset(object_class(other))),
+            }
+            if is_still_valid(&session, now) {
+                sessions.entries.push((key, session));
+            }
+        }
+        Ok(sessions)
+    }
+
+    /// `update_sessions( $sessions )`: `update_user_meta( $this->user_id, 'session_tokens', $sessions )` when the set
+    /// isn't empty, else `delete_user_meta( $this->user_id, 'session_tokens' )`. Either fires the user meta hooks.
+    pub fn write(&self, user: UserId, sessions: &Sessions) -> Result<(), UserError> {
+        let meta_type = user_meta()?;
+        let key = MetaKey::new(sessions.storage.as_bytes().to_vec());
+        if sessions.is_empty() {
+            self.meta
+                .delete(&meta_type, object(user), &key, None, false)
+                .map_err(|e| UserError::Hook(e.to_string()))?;
+        } else {
+            self.meta
+                .update(&meta_type, object(user), &key, sessions.to_value(), None)
+                .map_err(|e| UserError::Hook(e.to_string()))?;
+        }
+        Ok(())
+    }
+}
+
+impl SessionManager for UserMetaSessions<'_> {
+    fn get_sessions(&self, user: UserId) -> Result<PhpValue, UserError> {
+        Ok(self.read(user)?.to_value())
+    }
+
+    /// `$sessions[ $verifier ] ?? null` over [`read`](Self::read).
+    fn get_session(&self, user: UserId, verifier: &str) -> Result<Option<PhpValue>, UserError> {
+        Ok(self
+            .read(user)?
+            .get(verifier)
+            .map(|session| session.value().clone()))
+    }
+
+    /// Sets a truthy session under the verifier, or unsets it, then [`write`](Self::write)s the set.
+    fn update_session(
         &self,
-        ports: &AuthPorts,
-        user: &PhpValue,
-        expiration: &PhpValue,
-    ) -> Result<Redacted, UserError> {
-        Self::instance(ports)?;
-        let (token, session) = new_session(ports, user, expiration)?;
-        let mut sessions = read(ports, SESSION_TOKENS, user)?;
-        sessions.update(&verifier(&token), Some(session));
-        write(ports, user, &sessions)?;
-        Ok(token)
+        user: UserId,
+        verifier: &str,
+        session: Option<PhpValue>,
+    ) -> Result<(), UserError> {
+        let mut sessions = self.read(user)?;
+        sessions.update(verifier, session.map(Session));
+        self.write(user, &sessions)
+    }
+
+    /// `array( $verifier => $this->get_session( $verifier ) )`, written back.
+    fn destroy_other_sessions(&self, user: UserId, verifier: &str) -> Result<(), UserError> {
+        let mut sessions = self.read(user)?;
+        sessions.keep_only(verifier);
+        self.write(user, &sessions)
+    }
+
+    /// `update_sessions( array() )`: the row is deleted.
+    fn destroy_all_sessions(&self, user: UserId) -> Result<(), UserError> {
+        self.write(user, &Sessions::empty(SESSION_TOKENS))
+    }
+
+    /// `delete_metadata( 'user', 0, 'session_tokens', false, true )`: every user's row.
+    fn drop_sessions(&self) -> Result<(), UserError> {
+        self.meta
+            .delete(
+                &user_meta()?,
+                ObjectId(0),
+                &MetaKey::new(SESSION_TOKENS.as_bytes().to_vec()),
+                None,
+                true,
+            )
+            .map_err(|e| UserError::Hook(e.to_string()))?;
+        Ok(())
     }
 }

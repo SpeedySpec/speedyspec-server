@@ -40,7 +40,7 @@
 //! - The sessions ([`sessions`], class-wp-session-tokens.php and class-wp-user-meta-session-tokens.php): a new
 //!   [`Session`] in RC2's key order with its token, and one user's [`Sessions`] read from and written to the
 //!   `session_tokens` user meta row, over [`AuthPorts`], with [`UserMetaSessions`] as the default
-//!   [`SessionManager`]; the auth cookies ([`cookies`]: generate, parse, validate, set and clear), the cookie
+//!   [`SessionManager`](speedyspec_wp_users_contracts::SessionManager) port; the auth cookies ([`cookies`]: generate, parse, validate, set and clear), the cookie
 //!   constants ([`constants`]) and the `Set-Cookie` line PHP writes ([`set_cookie_line`]).
 //!
 //! Patterns: Repository ([`OptionRoleStore`]), Data Mapper ([`RolesMapper`]), Strategy (the `map_meta_cap` table),
@@ -74,7 +74,7 @@ mod values;
 mod writes;
 
 pub use auth::sessions::{
-    SESSION_TOKENS, Session, SessionManager, Sessions, USER_META_SESSION_TOKENS, UserMetaSessions,
+    SESSION_TOKENS, Session, Sessions, USER_META_SESSION_TOKENS, UserMetaSessions,
 };
 pub use auth::{AuthPorts, StandIns, constants, cookies, sessions, set_cookie_line};
 pub use caches::{

@@ -17,7 +17,10 @@ use speedyspec_wp_users_contracts::{Redacted, SetCookie};
 ///
 /// The line holds the cookie's value, so it is [`Redacted`].
 pub fn format(cookie: &SetCookie, now: i64) -> Redacted {
-    let mut line = Vec::with_capacity(64 + cookie.value.len() * 3);
+    // Reserved once, for the longest line the cookie can make, so the buffer holding the value never grows: a
+    // reallocation would free a copy of the value that nothing zeroes.
+    let mut line = Vec::with_capacity(capacity(cookie));
+    let reserved = line.capacity();
     line.extend_from_slice(b"Set-Cookie: ");
     line.extend_from_slice(&cookie.name);
     line.push(b'=');
@@ -49,7 +52,26 @@ pub fn format(cookie: &SetCookie, now: i64) -> Redacted {
     if cookie.httponly {
         line.extend_from_slice(b"; HttpOnly");
     }
+    debug_assert_eq!(line.capacity(), reserved, "the line outgrew its buffer");
     Redacted::new(line)
+}
+
+/// The most bytes [`format`] writes for `cookie`: every value byte `rawurlencode()`d to three, or PHP's deletion,
+/// with the widest `expires` and `Max-Age`, and every attribute.
+fn capacity(cookie: &SetCookie) -> usize {
+    const PREFIX: usize = "Set-Cookie: =".len();
+    const DELETED: usize = "deleted; expires=Thu, 01 Jan 1970 00:00:01 GMT; Max-Age=0".len();
+    // `; expires=` and `; Max-Age=`, a date with a year of up to 12 digits, and an `i64` of up to 20.
+    const EXPIRES: usize =
+        "; expires=".len() + "Thu, 01 Jan  00:00:00 GMT".len() + 12 + "; Max-Age=".len() + 20;
+    const FLAGS: usize =
+        "; path=".len() + "; domain=".len() + "; secure".len() + "; HttpOnly".len();
+    PREFIX
+        + cookie.name.len()
+        + (cookie.value.len() * 3 + EXPIRES).max(DELETED)
+        + cookie.path.len()
+        + cookie.domain.len()
+        + FLAGS
 }
 
 /// `rawurlencode()`: every byte but `A-Z a-z 0-9 - _ . ~` as `%XX`, uppercase.
@@ -101,7 +123,28 @@ fn civil(days: i64) -> (i64, i64, i64) {
 
 #[cfg(test)]
 mod tests {
-    use super::http_date;
+    use super::{format, http_date};
+    use speedyspec_wp_users_contracts::SetCookie;
+
+    #[test]
+    fn line_fits_its_buffer() {
+        // format() debug-asserts that the buffer never grew; these are the longest lines each shape makes.
+        let cookie = |value: &[u8], expires: i64| SetCookie {
+            name: b"wordpress_logged_in_0123456789abcdef".to_vec(),
+            value: value.to_vec(),
+            expires,
+            path: b"/a/long/path/".to_vec(),
+            domain: b".example.org".to_vec(),
+            secure: true,
+            httponly: true,
+        };
+        for expires in [0, 1, i64::MAX, i64::MAX / 2] {
+            for value in [&b""[..], b" ", &[0xff; 300], b"a"] {
+                let line = format(&cookie(value, expires), i64::MIN);
+                assert!(!line.expose().is_empty());
+            }
+        }
+    }
 
     #[test]
     fn dates_as_gmdate() {

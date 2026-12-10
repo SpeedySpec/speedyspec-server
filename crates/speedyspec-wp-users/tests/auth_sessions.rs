@@ -34,8 +34,8 @@ use speedyspec_wp_users::{
 };
 use speedyspec_wp_users_contracts::{
     AuthCookieGenerator, AuthCookieParser, Constants, CurrentUserGetter, Die, KeyedHasher,
-    Microtime, Network, Notices, Passwords, Redacted, RequestValues, ResponseCookies, SetCookie,
-    Sites, UserByField, UserById, UserError,
+    Microtime, Network, Notices, Passwords, Redacted, RequestValues, ResponseCookies,
+    SessionManager, SetCookie, Sites, UserByField, UserById, UserError, UserId,
 };
 
 const NOW: i64 = 1_767_225_600;
@@ -173,11 +173,20 @@ impl Metadata for FakeMeta {
         value: Option<PhpValue>,
         all: bool,
     ) -> Result<bool, MetadataError> {
-        assert!(value.is_none() && !all, "delete_user_meta( $id, $key )");
-        self.note("delete", meta_type, object, key);
+        assert!(value.is_none(), "delete_user_meta( $id, $key )");
+        assert!(
+            !all || object.0 == 0,
+            "delete_metadata( 'user', 0, $key, false, true )"
+        );
+        self.note(
+            if all { "delete all" } else { "delete" },
+            meta_type,
+            object,
+            key,
+        );
         let mut rows = self.rows.borrow_mut();
         let before = rows.len();
-        rows.retain(|(o, name, _)| !(*o == object.0 && name == key.as_bytes()));
+        rows.retain(|(o, name, _)| !((all || *o == object.0) && name == key.as_bytes()));
         Ok(rows.len() != before)
     }
     fn get(
@@ -610,6 +619,60 @@ impl ResponseCookies for Jar {
 
 /// `wp_parse_auth_cookie()` and `wp_generate_auth_cookie()` as the default ports bind them: the Rust rules, over
 /// the same world. Each generate is logged as `generate_auth_cookie <scheme>`.
+/// The [`SessionManager`] port as the server binds it: [`UserMetaSessions`] over this world's user meta and clock,
+/// built for each call (the clock can be swapped mid-test).
+struct Store {
+    world: Weak<World>,
+}
+
+impl Store {
+    fn with<T>(&self, run: impl FnOnce(&UserMetaSessions) -> T) -> T {
+        let world = self.world.upgrade().expect("the world");
+        run(&UserMetaSessions::new(&world.meta, world.clock.get()))
+    }
+}
+
+impl SessionManager for Store {
+    fn get_sessions(&self, user: UserId) -> Result<PhpValue, UserError> {
+        self.with(|store| store.get_sessions(user))
+    }
+
+    fn get_session(&self, user: UserId, verifier: &str) -> Result<Option<PhpValue>, UserError> {
+        self.with(|store| store.get_session(user, verifier))
+    }
+
+    fn update_session(
+        &self,
+        user: UserId,
+        verifier: &str,
+        session: Option<PhpValue>,
+    ) -> Result<(), UserError> {
+        self.with(|store| store.update_session(user, verifier, session))
+    }
+
+    fn destroy_other_sessions(&self, user: UserId, verifier: &str) -> Result<(), UserError> {
+        self.with(|store| store.destroy_other_sessions(user, verifier))
+    }
+
+    fn destroy_all_sessions(&self, user: UserId) -> Result<(), UserError> {
+        self.with(|store| store.destroy_all_sessions(user))
+    }
+
+    fn drop_sessions(&self) -> Result<(), UserError> {
+        self.with(|store| store.drop_sessions())
+    }
+}
+
+/// `get_sessions()` of `user` as a [`Sessions`], through the store.
+fn read(world: &World, user: &PhpValue) -> Result<Sessions, UserError> {
+    UserMetaSessions::new(&world.meta, world.clock.get()).read(sessions::user_id(user))
+}
+
+/// `update_sessions( $sessions )` for `user`, through the store.
+fn write(world: &World, user: &PhpValue, all: &Sessions) -> Result<(), UserError> {
+    UserMetaSessions::new(&world.meta, world.clock.get()).write(sessions::user_id(user), all)
+}
+
 struct Pluggables {
     world: Weak<World>,
     log: Log,
@@ -664,6 +727,7 @@ struct World {
     current: Current,
     jar: Jar,
     pluggables: Pluggables,
+    store: Store,
     log: Log,
 }
 
@@ -700,6 +764,7 @@ impl World {
                     world: me.clone(),
                     log: log.clone(),
                 },
+                store: Store { world: me.clone() },
                 log,
             }
         })
@@ -737,7 +802,7 @@ impl World {
             parser: &self.pluggables,
             generator: &self.pluggables,
             cookies: &self.jar,
-            manager: &UserMetaSessions,
+            manager: &self.store,
         }
     }
 
@@ -877,9 +942,9 @@ fn session_shape_and_order() {
 
     // The caller stores it as WP_Session_Tokens::update() does: the row is RC2's serialized array, byte for byte.
     let key = verifier(&token);
-    let mut all = sessions::read(&world.ports(), SESSION_TOKENS, &user()).expect("read");
+    let mut all = read(&world, &user()).expect("read");
     all.update(&key, Some(session.clone()));
-    sessions::write(&world.ports(), &user(), &all).expect("write");
+    write(&world, &user(), &all).expect("write");
     let row = stored(&world).expect("the session_tokens row");
     let ua = r#"Mozilla/5.0 ("Quoted") O'Reilly"#;
     let expected = format!(
@@ -994,7 +1059,7 @@ fn expired_purged_on_read() {
             ),
         ]),
     );
-    let all = sessions::read(&world.ports(), SESSION_TOKENS, &user()).expect("read");
+    let all = read(&world, &user()).expect("read");
     assert_eq!(
         all.len(),
         2,
@@ -1031,24 +1096,16 @@ fn expired_purged_on_read() {
 
     // No row, or a row that isn't an array, is no sessions.
     let world = World::new();
-    assert!(
-        sessions::read(&world.ports(), SESSION_TOKENS, &user())
-            .expect("read")
-            .is_empty()
-    );
+    assert!(read(&world, &user()).expect("read").is_empty());
     world.meta.put(5, SESSION_TOKENS, s("junk"));
-    assert!(
-        sessions::read(&world.ports(), SESSION_TOKENS, &user())
-            .expect("read")
-            .is_empty()
-    );
+    assert!(read(&world, &user()).expect("read").is_empty());
 
     // A stored string session fails as PHP's offset read does.
     let world = World::new();
     world
         .meta
         .put(5, SESSION_TOKENS, arr(vec![("aa", s("1999999999"))]));
-    match sessions::read(&world.ports(), SESSION_TOKENS, &user()) {
+    match read(&world, &user()) {
         Err(UserError::Type(message)) => {
             assert_eq!(message, "Cannot access offset of type string on string");
         }
@@ -1108,7 +1165,7 @@ fn bare_int_becomes_expiration() {
             ("cc", arr(vec![("expiration", PhpValue::Int(NOW + 9))])),
         ]),
     );
-    let all = sessions::read(&world.ports(), SESSION_TOKENS, &user()).expect("read");
+    let all = read(&world, &user()).expect("read");
     assert_eq!(all.len(), 2);
     assert_eq!(
         all.get("aa").map(|s| s.value().clone()),
@@ -1117,7 +1174,7 @@ fn bare_int_becomes_expiration() {
     assert!(all.get("bb").is_none(), "an expired bare int is dropped");
 
     // Written back, the bare int is stored as the array.
-    sessions::write(&world.ports(), &user(), &all).expect("write");
+    write(&world, &user(), &all).expect("write");
     assert_eq!(
         stored(&world),
         Some(arr(vec![
@@ -1220,17 +1277,17 @@ fn empty_set_deletes_meta() {
     );
 
     // destroy(): unset the verifier, then update_sessions() with what is left.
-    let mut all = sessions::read(&world.ports(), SESSION_TOKENS, &user()).expect("read");
+    let mut all = read(&world, &user()).expect("read");
     all.update("aa", None);
-    sessions::write(&world.ports(), &user(), &all).expect("write");
+    write(&world, &user(), &all).expect("write");
     assert_eq!(keys(&stored(&world).expect("row")), ["bb"]);
 
     // A falsy session unsets too, as update_session()'s `if ( $session )` does.
-    let mut all = sessions::read(&world.ports(), SESSION_TOKENS, &user()).expect("read");
+    let mut all = read(&world, &user()).expect("read");
     all.update("bb", Some(prepare(PhpValue::Array(Vec::new()))));
     assert!(all.is_empty());
     world.log.borrow_mut().clear();
-    sessions::write(&world.ports(), &user(), &all).expect("write");
+    write(&world, &user(), &all).expect("write");
     assert_eq!(
         world.log(),
         ["delete user 5 session_tokens"],
@@ -1243,7 +1300,7 @@ fn empty_set_deletes_meta() {
         .meta
         .put(5, SESSION_TOKENS, arr(vec![("aa", PhpValue::Int(NOW + 5))]));
     world.log.borrow_mut().clear();
-    sessions::write(&world.ports(), &user(), &Sessions::empty(SESSION_TOKENS)).expect("write");
+    write(&world, &user(), &Sessions::empty(SESSION_TOKENS)).expect("write");
     assert_eq!(world.log(), ["delete user 5 session_tokens"]);
     assert_eq!(stored(&world), None);
 
@@ -1257,10 +1314,10 @@ fn empty_set_deletes_meta() {
             ("cc", PhpValue::Int(NOW + 7)),
         ]),
     );
-    let mut all = sessions::read(&world.ports(), SESSION_TOKENS, &user()).expect("read");
+    let mut all = read(&world, &user()).expect("read");
     all.keep_only("bb");
     world.log.borrow_mut().clear();
-    sessions::write(&world.ports(), &user(), &all).expect("write");
+    write(&world, &user(), &all).expect("write");
     assert_eq!(world.log(), ["update user 5 session_tokens"]);
     assert_eq!(
         stored(&world),
@@ -1274,7 +1331,7 @@ fn empty_set_deletes_meta() {
     let mut all = Sessions::empty(SESSION_TOKENS);
     all.update("42", Some(prepare(PhpValue::Int(NOW + 1))));
     assert!(all.get("42").is_some());
-    sessions::write(&world.ports(), &user(), &all).expect("write");
+    write(&world, &user(), &all).expect("write");
     assert_eq!(
         stored(&world),
         Some(PhpValue::Array(vec![(
@@ -1297,7 +1354,7 @@ fn unreadable_clock_fails_closed() {
             arr(vec![("expiration", PhpValue::Int(NOW - 1))]),
         )]),
     );
-    match sessions::read(&world.ports(), SESSION_TOKENS, &user()) {
+    match read(&world, &user()) {
         Err(UserError::Hook(message)) => {
             assert_eq!(message, "microtime() answered no readable seconds");
         }
@@ -1516,7 +1573,7 @@ fn generate_creates_a_session_for_a_falsy_token() {
     assert_eq!(parts[0], b"admin");
     assert_eq!(parts[2].len(), 43, "a 43-character token");
     let key = verifier(&Redacted::new(parts[2].to_vec()));
-    let all = sessions::read(&world.ports(), SESSION_TOKENS, &PhpValue::Int(1)).expect("read");
+    let all = read(&world, &PhpValue::Int(1)).expect("read");
     assert!(all.get(&key).is_some(), "the new token's session is stored");
     let token = String::from_utf8(parts[2].to_vec()).expect("ASCII");
     assert!(
@@ -2200,7 +2257,7 @@ fn set_calls_in_rc2_order() {
         "the logged-in cookie's value"
     );
     // The session is stored under the token's verifier.
-    let all = sessions::read(&world.ports(), SESSION_TOKENS, &PhpValue::Int(1)).expect("read");
+    let all = read(&world, &PhpValue::Int(1)).expect("read");
     assert!(
         all.get(&verifier(&Redacted::new(token_text.as_bytes().to_vec())))
             .is_some()
@@ -3102,4 +3159,206 @@ fn line_matches_php() {
             "shape {i}: the line differs from PHP's"
         );
     }
+}
+
+#[test]
+fn store_methods_as_rc2() {
+    // WP_User_Meta_Session_Tokens' storage methods, as the SessionManager port: verifiers in, PHP values out.
+    let world = World::new();
+    let store = UserMetaSessions::new(&world.meta, world.clock.get());
+    let one = arr(vec![("expiration", PhpValue::Int(NOW + 5))]);
+    let two = arr(vec![("expiration", PhpValue::Int(NOW + 9))]);
+    world.meta.put(
+        5,
+        SESSION_TOKENS,
+        arr(vec![
+            ("aa", one.clone()),
+            ("old", arr(vec![("expiration", PhpValue::Int(NOW - 1))])),
+            ("bb", two.clone()),
+        ]),
+    );
+    world
+        .meta
+        .put(6, SESSION_TOKENS, arr(vec![("cc", one.clone())]));
+    let user = UserId(5);
+
+    // get_sessions(): the valid ones, in the stored order; get_session(): one, or null.
+    assert_eq!(
+        store.get_sessions(user).expect("get_sessions"),
+        arr(vec![("aa", one.clone()), ("bb", two.clone())])
+    );
+    assert_eq!(
+        store.get_session(user, "bb").expect("get_session"),
+        Some(two.clone())
+    );
+    assert_eq!(store.get_session(user, "old").expect("get_session"), None);
+    assert_eq!(
+        store.get_sessions(UserId(9)).expect("get_sessions"),
+        PhpValue::Array(Vec::new())
+    );
+
+    // update_session(): set in place, append, and unset for null or a falsy session.
+    store
+        .update_session(user, "aa", Some(two.clone()))
+        .expect("update");
+    store
+        .update_session(user, "dd", Some(one.clone()))
+        .expect("update");
+    store.update_session(user, "bb", None).expect("update");
+    store
+        .update_session(user, "dd", Some(PhpValue::Array(Vec::new())))
+        .expect("update");
+    assert_eq!(
+        world.meta.row(5, SESSION_TOKENS),
+        Some(arr(vec![("aa", two.clone())]))
+    );
+
+    // destroy_other_sessions() keeps one; destroy_all_sessions() deletes the row.
+    store
+        .update_session(user, "ee", Some(one.clone()))
+        .expect("update");
+    store
+        .destroy_other_sessions(user, "ee")
+        .expect("destroy others");
+    assert_eq!(
+        world.meta.row(5, SESSION_TOKENS),
+        Some(arr(vec![("ee", one.clone())]))
+    );
+    store.destroy_all_sessions(user).expect("destroy all");
+    assert_eq!(world.meta.row(5, SESSION_TOKENS), None);
+    assert_eq!(
+        world.meta.row(6, SESSION_TOKENS),
+        Some(arr(vec![("cc", one.clone())]))
+    );
+
+    // drop_sessions(): every user's row, with delete_metadata( 'user', 0, 'session_tokens', false, true ).
+    store.drop_sessions().expect("drop");
+    assert_eq!(world.meta.row(6, SESSION_TOKENS), None);
+    assert!(
+        world
+            .log()
+            .contains(&"delete all user 0 session_tokens".to_owned())
+    );
+}
+
+/// A session store that records each call and answers from a fixed set, standing in for any replacement.
+#[derive(Default)]
+struct Recorder {
+    calls: RefCell<Vec<String>>,
+    sessions: RefCell<Vec<(String, PhpValue)>>,
+}
+
+impl SessionManager for Recorder {
+    fn get_sessions(&self, user: UserId) -> Result<PhpValue, UserError> {
+        self.calls
+            .borrow_mut()
+            .push(format!("get_sessions {}", user.0));
+        Ok(PhpValue::Array(Vec::new()))
+    }
+
+    fn get_session(&self, user: UserId, verifier: &str) -> Result<Option<PhpValue>, UserError> {
+        self.calls
+            .borrow_mut()
+            .push(format!("get_session {}", user.0));
+        Ok(self
+            .sessions
+            .borrow()
+            .iter()
+            .find(|(v, _)| v == verifier)
+            .map(|(_, s)| s.clone()))
+    }
+
+    fn update_session(
+        &self,
+        user: UserId,
+        verifier: &str,
+        session: Option<PhpValue>,
+    ) -> Result<(), UserError> {
+        self.calls
+            .borrow_mut()
+            .push(format!("update_session {}", user.0));
+        if let Some(session) = session {
+            self.sessions
+                .borrow_mut()
+                .push((verifier.to_owned(), session));
+        }
+        Ok(())
+    }
+
+    fn destroy_other_sessions(&self, user: UserId, _verifier: &str) -> Result<(), UserError> {
+        self.calls
+            .borrow_mut()
+            .push(format!("destroy_other_sessions {}", user.0));
+        Ok(())
+    }
+
+    fn destroy_all_sessions(&self, user: UserId) -> Result<(), UserError> {
+        self.calls
+            .borrow_mut()
+            .push(format!("destroy_all_sessions {}", user.0));
+        Ok(())
+    }
+
+    fn drop_sessions(&self) -> Result<(), UserError> {
+        self.calls.borrow_mut().push("drop_sessions".into());
+        Ok(())
+    }
+}
+
+#[test]
+fn rules_reach_the_store_through_the_port() {
+    // A replacement store gets the verifier, never the token, and the user meta is never touched.
+    let world = World::new().site().with_users();
+    let recorder = Recorder::default();
+    let ports = AuthPorts {
+        manager: &recorder,
+        ..world.ports()
+    };
+
+    let token = sessions::create(&ports, &PhpValue::Int(1), &PhpValue::Int(EXP)).expect("create");
+    let expected = verifier(&token);
+    assert!(
+        recorder.sessions.borrow()[0].0 == expected,
+        "the session is stored under the verifier"
+    );
+    assert!(sessions::verify(&ports, &PhpValue::Int(1), &hstr_value(&token)).expect("verify"));
+    assert!(!sessions::verify(&ports, &PhpValue::Int(1), &s(OTHER_TOKEN)).expect("verify"));
+    assert_eq!(
+        *recorder.calls.borrow(),
+        ["update_session 1", "get_session 1", "get_session 1"]
+    );
+
+    // A cookie made through set() validates through the same store.
+    let cookie = cookie_for("admin", "admin", ADMIN_PASS, EXP, TOKEN, "auth");
+    recorder.sessions.borrow_mut().push((
+        verifier(&Redacted::new(TOKEN.as_bytes().to_vec())),
+        arr(vec![("expiration", PhpValue::Int(EXP))]),
+    ));
+    world
+        .server
+        .server
+        .borrow_mut()
+        .insert("REQUEST_METHOD".into(), s("GET"));
+    let answer = cookies::validate(&ports, &hstr(&cookie), &hstr("auth")).expect("validate");
+    assert_eq!(answer, PhpValue::Int(1));
+    assert!(
+        world.log().iter().all(|l| !l.contains("session_tokens")),
+        "no user meta"
+    );
+
+    // Another session_token_manager class still fails closed, before the store is asked.
+    world.watch("session_token_manager", Some(s("Plugin_Sessions")));
+    let calls = recorder.calls.borrow().len();
+    assert!(sessions::verify(&ports, &PhpValue::Int(1), &s(TOKEN)).is_err());
+    assert!(sessions::create(&ports, &PhpValue::Int(1), &PhpValue::Int(EXP)).is_err());
+    assert_eq!(
+        recorder.calls.borrow().len(),
+        calls,
+        "the store isn't asked"
+    );
+}
+
+/// The token as the PHP string a caller passes.
+fn hstr_value(token: &Redacted) -> PhpValue {
+    PhpValue::Str(token.expose().to_vec())
 }

@@ -6,7 +6,7 @@
 //! id or `false`, the cookie or `''`, the five strings or `false`, and nothing. The pluggables they call are
 //! reached through their ports (`wp_parse_auth_cookie()` from [`validate`], `wp_generate_auth_cookie()` from
 //! [`set`]), so a PHP rebinding is honoured, and the sessions through the
-//! [`SessionManager`](super::sessions::SessionManager).
+//! [`SessionManager`](speedyspec_wp_users_contracts::SessionManager).
 //!
 //! A cookie is `login|expiration|token|hmac`. The HMAC is `hash_hmac( 'sha256', "login|expiration|token", $key )`,
 //! keyed by `wp_hash( "login|pass_frag|expiration|token", $scheme )` through [`KeyedHasher`], and compared in
@@ -30,7 +30,7 @@ use speedyspec_wp_users_contracts::{SetCookie, UserError};
 use subtle::ConstantTimeEq;
 
 use super::AuthPorts;
-use super::sessions::{at_least, now};
+use super::sessions::{self, at_least, now};
 use crate::keys::hmac_hex;
 use crate::php::{hook_error, hs, hv, numeric_string, pv, skey, truthy};
 
@@ -182,7 +182,7 @@ pub fn validate(
     }
 
     let id = ports.props.prop(&user, "ID")?;
-    if !ports.manager.verify(ports, &id, &token)? {
+    if !sessions::verify(ports, &id, &token)? {
         action(ports, "auth_cookie_bad_session_token", vec![hv(&elements)])?;
         return Ok(PhpValue::Bool(false));
     }
@@ -230,19 +230,21 @@ pub fn generate(
     let expiration = readable(expiration, "wp_generate_auth_cookie()'s $expiration")?;
     let scheme = readable(scheme, "wp_generate_auth_cookie()'s $scheme")?;
 
-    let token = if truthy(token) {
+    // This copy of the token is wiped when the call ends, on every path, errors included.
+    let token = WipedValue(if truthy(token) {
         readable(token, "wp_generate_auth_cookie()'s $token")?
     } else {
         let user_id = readable(user_id, "wp_generate_auth_cookie()'s $user_id")?;
-        let created = ports.manager.create(ports, &user_id, &expiration)?;
+        let created = sessions::create(ports, &user_id, &expiration)?;
         PhpValue::Str(created.expose().to_vec())
-    };
+    });
+    let token = &token.0;
 
     let login = to_php_string(&ports.props.prop(&user, "user_login")?);
     let pass = Zeroizing::new(to_php_string(&ports.props.prop(&user, "user_pass")?));
-    let hash = signature(ports, &login, &pass, &expiration, &token, &scheme)?;
+    let hash = signature(ports, &login, &pass, &expiration, token, &scheme)?;
 
-    let token_text = Zeroizing::new(to_php_string(&token));
+    let token_text = Zeroizing::new(to_php_string(token));
     let mut cookie = Zeroizing::new(Vec::new());
     for part in [
         login.as_slice(),
@@ -261,13 +263,9 @@ pub fn generate(
         .apply_filters(
             &HookName::from("auth_cookie"),
             hs(&cookie),
-            vec![user_id.clone(), hv(&expiration), hv(&scheme), hv(&token)],
+            vec![user_id.clone(), hv(&expiration), hv(&scheme), hv(token)],
         )
         .map_err(hook_error)?;
-    // This copy of the token is wiped; the cookie the filter answered is the caller's.
-    if let PhpValue::Str(bytes) = token {
-        drop(Zeroizing::new(bytes));
-    }
     readable(&filtered, "the auth_cookie filter")
 }
 
@@ -320,6 +318,17 @@ impl Drop for Wiped {
             HookValue::Str(text) => drop(Zeroizing::new(text)),
             HookValue::Bytes(bytes) => drop(Zeroizing::new(bytes)),
             _ => {}
+        }
+    }
+}
+
+/// A [`PhpValue`] whose string bytes are zeroed when it is dropped, as [`Wiped`] is for a [`HookValue`].
+struct WipedValue(PhpValue);
+
+impl Drop for WipedValue {
+    fn drop(&mut self) {
+        if let PhpValue::Str(bytes) = std::mem::replace(&mut self.0, PhpValue::Null) {
+            drop(Zeroizing::new(bytes));
         }
     }
 }
@@ -418,7 +427,7 @@ pub fn set(
     // Wiped when the call ends: a token created here exists nowhere else but in the cookies.
     let token = Wiped(if pv(token) == Some(PhpValue::Str(Vec::new())) {
         let user_id = readable(user_id, "wp_set_auth_cookie()'s $user_id")?;
-        let created = ports.manager.create(ports, &user_id, &expiration)?;
+        let created = sessions::create(ports, &user_id, &expiration)?;
         hs(created.expose())
     } else {
         token.clone()

@@ -4,9 +4,8 @@
 //! - [`sessions`]: `WP_Session_Tokens`' and `WP_User_Meta_Session_Tokens`' steps. A [`Session`](sessions::Session)
 //!   is RC2's ordered PHP array, and [`Sessions`](sessions::Sessions) one user's set, read from and written to the
 //!   `session_tokens` user meta row through the metadata API, so `added_user_meta`, `updated_user_meta` and
-//!   `deleted_user_meta` fire as in WordPress. [`SessionManager`](sessions::SessionManager) is
-//!   `WP_Session_Tokens::get_instance()`'s class, and [`UserMetaSessions`](sessions::UserMetaSessions) the default
-//!   one.
+//!   `deleted_user_meta` fire as in WordPress. The store is the contracts' [`SessionManager`] port, and
+//!   [`UserMetaSessions`](sessions::UserMetaSessions) the default one.
 //! - [`cookies`]: `wp_generate_auth_cookie()`, `wp_parse_auth_cookie()`, `wp_validate_auth_cookie()`,
 //!   `wp_set_auth_cookie()` and `wp_clear_auth_cookie()`.
 //! - [`constants`]: `ms_cookie_constants()` and `wp_cookie_constants()`, as the values still to define.
@@ -18,7 +17,7 @@
 //!
 //! Patterns: Data Mapper ([`sessions::read`] and [`sessions::write`] between the meta row and the
 //! [`Sessions`](sessions::Sessions)), Composed Method (`create()` as [`sessions::new_session`]'s named steps, and each
-//! cookie function), Strategy (the `session_token_manager` class as a [`SessionManager`](sessions::SessionManager))
+//! cookie function), Strategy (the session store as a [`SessionManager`])
 //! and Observer (`attach_session_information`, `random_password` and the `auth_cookie_*` hooks through the Hook
 //! API).
 
@@ -32,11 +31,11 @@ use speedyspec_wp_meta_contracts::Metadata;
 use speedyspec_wp_options_contracts::{NetworkOptions, Options};
 use speedyspec_wp_users_contracts::{
     AuthCookieGenerator, AuthCookieParser, Constants, CurrentUserGetter, Die, KeyedHasher,
-    Microtime, Notices, Passwords, RequestValues, ResponseCookies, Sites, UserByField, UserById,
+    Microtime, Notices, Passwords, RequestValues, ResponseCookies, SessionManager, Sites,
+    UserByField, UserById,
 };
 
 use crate::keys::{PropertyReader, SaltCache};
-use sessions::SessionManager;
 
 /// Whether this request's key for a scheme is a phase 6 stand-in (the Secrets API couldn't answer it), so nothing
 /// signed with it may sign anyone in.
@@ -94,6 +93,7 @@ pub struct AuthPorts<'a> {
     pub generator: &'a dyn AuthCookieGenerator,
     /// PHP's `setcookie()`.
     pub cookies: &'a dyn ResponseCookies,
-    /// `WP_Session_Tokens::get_instance( $user_id )`'s `verify()` and `create()`.
+    /// The session store `WP_Session_Tokens`' storage methods reach ([`UserMetaSessions`](sessions::UserMetaSessions)
+    /// by default).
     pub manager: &'a dyn SessionManager,
 }
