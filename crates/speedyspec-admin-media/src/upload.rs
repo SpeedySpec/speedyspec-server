@@ -13,8 +13,8 @@
 //! Patterns: Transaction Script (`upload_post_id`, the handler, after the reference functions); Template Method (the
 //! prefilter bracket); Repository (`Uploads::upload`, `media_handle_upload()`).
 
-use speedyspec_admin::text::{list_table_text, sprintf};
-use speedyspec_admin_content::errors::{not_logged_in, port_failed, require};
+use speedyspec_admin::text::list_table_text;
+use speedyspec_admin_content::errors::{checked, not_logged_in, port_failed, require};
 use speedyspec_admin_content::{ArgSpec, ArgType, ContentPorts, ContentPortsFactory, parse_args};
 use speedyspec_admin_contracts::{AdminCall, AdminError, AdminReply, PlainRouteHandler};
 use speedyspec_operation_contracts::Value;
@@ -31,15 +31,22 @@ pub const UPLOAD_ID_HEADER: &str = "X-WP-Upload-Attachment-ID";
 
 /// `upload_failed( $request, $reason, $status )`: `upload_failed`, "“{name}” has failed to upload." with the file's
 /// name as sent (`""` when none), and `data` `{status, detail}`, the reason made text. A reply, not an error: the
-/// error envelope has no `detail` (F62).
-pub(crate) fn upload_failed(p: &ContentPorts, name: &str, reason: &str, status: u16) -> AdminReply {
+/// error envelope has no `detail` (F62). The translated format goes through PHP's `sprintf()` (a `gettext` filter may
+/// supply it); its throw is a fatal.
+pub(crate) fn upload_failed(
+    p: &ContentPorts,
+    name: &str,
+    reason: &str,
+    status: u16,
+) -> Result<AdminReply, AdminError> {
     let h = p.helpers.as_ref();
     let format = h.entity_decode(&h.translate("&#8220;%s&#8221; has failed to upload."));
-    AdminReply {
+    let message = checked(p, Ok(h.sprintf(&format, &[Value::from(name)])))?;
+    Ok(AdminReply {
         status,
         body: Value::map([
             ("code", Value::from("upload_failed")),
-            ("message", Value::from(sprintf(&format, &[name]))),
+            ("message", Value::from(message)),
             (
                 "data",
                 Value::map([
@@ -49,7 +56,7 @@ pub(crate) fn upload_failed(p: &ContentPorts, name: &str, reason: &str, status: 
             ),
         ]),
         headers: Vec::new(),
-    }
+    })
 }
 
 /// `_wp_admin_upload_post_id( $post_id )`: the posted post (`absint()`) when it exists and the user may edit it,
@@ -112,14 +119,14 @@ impl PlainRouteHandler for Upload {
             let reason = p
                 .helpers
                 .translate("Sorry, you are not allowed to upload files.");
-            return Ok(upload_failed(&p, &name(), &reason, 403));
+            return upload_failed(&p, &name(), &reason, 403);
         }
         let uploads = require(&p.uploads, "uploads")?;
         let posts = require(&p.posts, "posts")?;
 
         let Some(file) = p.helpers.uploaded_file(FIELD) else {
             let reason = p.helpers.translate("No file was uploaded.");
-            return Ok(upload_failed(&p, "", &reason, 400));
+            return upload_failed(&p, "", &reason, 400);
         };
 
         let posted = args.int("post_id").unwrap_or(0);
@@ -142,11 +149,11 @@ impl PlainRouteHandler for Upload {
         let id = match (ran, stored) {
             // A prefilter's die: its reason.
             (Err(AdminError::Handler { code, message, .. }), _) if code == "upload_error" => {
-                return Ok(upload_failed(&p, &file.name, &message, 400));
+                return upload_failed(&p, &file.name, &message, 400);
             }
             (Err(other), _) => return Err(other),
             (Ok(_), Some(Stored::Refused(message))) => {
-                return Ok(upload_failed(&p, &file.name, &message, 400));
+                return upload_failed(&p, &file.name, &message, 400);
             }
             (Ok(_), Some(Stored::Uploaded(id))) => id,
             (Ok(_), None) => return port_failed(&p),

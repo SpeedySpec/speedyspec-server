@@ -301,6 +301,40 @@ fn upload_refused_403_detail() {
 }
 
 #[test]
+fn upload_failed_message_through_php_sprintf() {
+    let world = world();
+    world.identity.allow(&[]);
+    world.helpers.translations.borrow_mut().insert(
+        "&#8220;%s&#8221; has failed to upload.".to_owned(),
+        "[%-7s] failed.".to_owned(),
+    );
+    assert_eq!(
+        failed(upload(&world, map(&[]))),
+        (
+            403,
+            "[a.png  ] failed.".to_owned(),
+            "Sorry, you are not allowed to upload files.".to_owned()
+        )
+    );
+}
+
+#[test]
+fn upload_failed_message_sprintf_throw_500() {
+    let world = world();
+    world.identity.allow(&[]);
+    world.helpers.translations.borrow_mut().insert(
+        "&#8220;%s&#8221; has failed to upload.".to_owned(),
+        "%s and %s".to_owned(),
+    );
+    match upload(&world, map(&[])) {
+        Err(AdminError::Handler { code, status, .. }) => {
+            assert_eq!((code.as_str(), status), ("internal_server_error", 500));
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
 fn upload_no_file_400() {
     let world = world();
     world.helpers.files.borrow_mut().clear();

@@ -10,7 +10,7 @@
 //! Method (the write brackets, `WriteScope::without_posted_body` and `DieCapture::run`); Strategy (the answer builder
 //! per screen, `AnswerBuilders`).
 
-use speedyspec_admin::text::{rest_text_error, sprintf};
+use speedyspec_admin::text::rest_text_error;
 use speedyspec_admin_content::errors::{
     checked, failed, internal, require, run_without_posted_body, text_error,
 };
@@ -236,7 +236,11 @@ pub(crate) fn inline_save_data(
         } else {
             "Saving is disabled: %s is currently editing this post."
         });
-        let message = sprintf(&template, &[&p.helpers.esc_html(&name)]);
+        // A translation is a format a `gettext` filter may supply: PHP's `sprintf()`, whose throw is a fatal.
+        let message = p
+            .helpers
+            .sprintf(&template, &[Value::from(p.helpers.esc_html(&name))]);
+        checked(p, Ok(()))?;
         return Err(rest_text_error(
             p.helpers.as_ref(),
             "admin_inline_save_locked",

@@ -120,6 +120,8 @@ pub struct FakeHelpers {
     pub files: RefCell<BTreeMap<String, UploadedFile>>,
     /// `get_edit_post_link( $id, 'raw' )` by id; `null` for any other.
     pub edit_links: RefCell<BTreeMap<u64, String>>,
+    /// `__( $text )` by text (a translation, or a `gettext` filter); the text itself for any other.
+    pub translations: RefCell<BTreeMap<String, String>>,
     /// `_x( $text, $context )` by text and context; the text itself for any other.
     pub with_context: RefCell<BTreeMap<(String, String), String>>,
     /// `_draft_or_post_title( $id )` by id; "(no title)" for any other.
@@ -536,7 +538,11 @@ impl ContentHelpers for FakeHelpers {
         unimplemented!()
     }
     fn translate(&self, text: &str) -> String {
-        text.to_owned()
+        self.translations
+            .borrow()
+            .get(text)
+            .cloned()
+            .unwrap_or_else(|| text.to_owned())
     }
     fn translate_with_context(&self, text: &str, context: &str) -> String {
         self.with_context

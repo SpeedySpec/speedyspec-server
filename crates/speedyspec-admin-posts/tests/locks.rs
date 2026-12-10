@@ -93,6 +93,39 @@ fn locks_answer_shape() {
     );
 }
 
+/// `__( '%s is currently editing' )` translated with a width: PHP's `sprintf()` pads it.
+#[test]
+fn locks_text_through_php_sprintf() {
+    let world = world();
+    world.helpers.translations.borrow_mut().insert(
+        "%s is currently editing".to_owned(),
+        "[%-5s] edits".to_owned(),
+    );
+    world.locks.held.borrow_mut().insert(5, 2);
+    let map = answer(run(&world, ids(&[5]), "post", Some(1)));
+    let Some(Value::Map(lock)) = map.get("5") else {
+        panic!("a lock")
+    };
+    assert_eq!(lock.get("text"), Some(&s("[Ann  ] edits")));
+}
+
+/// A translation with more placeholders than arguments: PHP's `sprintf()` throws `ArgumentCountError`, a fatal.
+#[test]
+fn locks_text_sprintf_throw_500() {
+    let world = world();
+    world.helpers.translations.borrow_mut().insert(
+        "%s is currently editing".to_owned(),
+        "%s and %s are editing".to_owned(),
+    );
+    world.locks.held.borrow_mut().insert(5, 2);
+    match run(&world, ids(&[5]), "post", Some(1)) {
+        Err(AdminError::Handler { code, status, .. }) => {
+            assert_eq!((code.as_str(), status), ("internal_server_error", 500));
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
 #[test]
 fn locks_empty_is_object() {
     let world = world();

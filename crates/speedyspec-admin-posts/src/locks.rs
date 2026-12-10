@@ -10,7 +10,6 @@
 //!
 //! Patterns: Transaction Script (`check_locked_posts`, after the reference function).
 
-use speedyspec_admin::text::sprintf;
 use speedyspec_admin_content::errors::{checked, internal};
 use speedyspec_admin_content::{
     ArgSpec, ArgType, ContentPorts, ContentPortsFactory, absint_ids, parse_args,
@@ -147,8 +146,13 @@ pub(crate) fn check_locked_posts(
         }
         let name = String::from_utf8_lossy(&holder.display_name).into_owned();
         let template = p.helpers.translate("%s is currently editing");
+        // A translation is a format a `gettext` filter may supply: PHP's `sprintf()` (a throw is a fatal).
+        let text = checked(
+            p,
+            Ok(p.helpers.sprintf(&template, &[Value::from(name.as_str())])),
+        )?;
         let mut lock = LockInfo {
-            text: sprintf(&template, &[&name]),
+            text,
             avatar_src: None,
             avatar_src_2x: None,
         };

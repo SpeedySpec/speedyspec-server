@@ -222,6 +222,43 @@ fn action_trash_locked_409_raw_name() {
 }
 
 #[test]
+fn action_trash_locked_through_php_sprintf() {
+    let world = world();
+    world.helpers.translations.borrow_mut().insert(
+        "You cannot move this item to the Trash. %s is currently editing.".to_owned(),
+        "[%-7s] is editing.".to_owned(),
+    );
+    world.locks.holder.set(Some(7));
+    world.users.names.borrow_mut().insert(7, "A & B".to_owned());
+    let reply = run(&world, "5", "trash", none());
+    assert_eq!(
+        handler_error(reply),
+        err(409, "admin_post_handler_locked", "[A & B  ] is editing.")
+    );
+}
+
+#[test]
+fn action_trash_locked_sprintf_throw_500() {
+    let world = world();
+    world.helpers.translations.borrow_mut().insert(
+        "You cannot move this item to the Trash. %s is currently editing.".to_owned(),
+        "%s and %s".to_owned(),
+    );
+    world.locks.holder.set(Some(7));
+    world.users.names.borrow_mut().insert(7, "A & B".to_owned());
+    let reply = run(&world, "5", "trash", none());
+    assert_eq!(
+        handler_error(reply),
+        err(
+            500,
+            "internal_server_error",
+            "There has been a critical error on this website."
+        )
+    );
+    assert!(world.post_writes.calls.borrow().is_empty());
+}
+
+#[test]
 fn action_trash_locked_by_deleted_user() {
     let world = world();
     world.locks.holder.set(Some(8));

@@ -13,8 +13,9 @@
 //! attachment through `AttachmentWrites`, anything else through `PostWrites`).
 
 use speedyspec_admin::redirect_target;
-use speedyspec_admin::text::sprintf;
-use speedyspec_admin_content::errors::{port_failed, require, run_without_posted_body, text_error};
+use speedyspec_admin_content::errors::{
+    checked, port_failed, require, run_without_posted_body, text_error,
+};
 use speedyspec_admin_content::{
     ArgSpec, ArgType, ContentHelpers, ContentPorts, ContentPortsFactory, TextRedirects, parse_args,
     returned,
@@ -222,11 +223,11 @@ pub(crate) fn run_post_handler(
                     .unwrap_or_default();
                 let template =
                     h.translate("You cannot move this item to the Trash. %s is currently editing.");
-                return Err(refused(
-                    "admin_post_handler_locked",
-                    sprintf(&template, &[&name]),
-                    409,
-                ));
+                // A translation is a format a `gettext` filter may supply: PHP's `sprintf()`, whose throw leaves
+                // the handler as a fatal.
+                let message = p.helpers.sprintf(&template, &[Value::from(name.as_str())]);
+                checked(p, Ok(()))?;
+                return Err(refused("admin_post_handler_locked", message, 409));
             }
             if !returned(&writes.trash(reference()).or_else(|_| port_failed(p))?) {
                 return Err(failed("Error in moving the item to Trash."));

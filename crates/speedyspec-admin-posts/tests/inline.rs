@@ -444,6 +444,43 @@ fn inline_locked_409_no_edit() {
 }
 
 #[test]
+fn inline_locked_through_php_sprintf() {
+    let world = world();
+    world.helpers.translations.borrow_mut().insert(
+        "Saving is disabled: %s is currently editing this post.".to_owned(),
+        // The name is escaped first: `A &amp; B` is nine characters.
+        "[%-11s] is editing.".to_owned(),
+    );
+    world.locks.holder.set(Some(9));
+    let reply = inline(&world, fields(&[("post_title", s("x"))]));
+    assert_eq!(
+        error_of(&reply),
+        err(409, "admin_inline_save_locked", "[A & B  ] is editing.")
+    );
+    assert!(world.editing.edits.borrow().is_empty());
+}
+
+#[test]
+fn inline_locked_sprintf_throw_500() {
+    let world = world();
+    world.helpers.translations.borrow_mut().insert(
+        "Saving is disabled: %s is currently editing this post.".to_owned(),
+        "%s and %s".to_owned(),
+    );
+    world.locks.holder.set(Some(9));
+    let reply = inline(&world, fields(&[("post_title", s("x"))]));
+    assert_eq!(
+        error_of(&reply),
+        err(
+            500,
+            "internal_server_error",
+            "There has been a critical error on this website."
+        )
+    );
+    assert!(world.editing.edits.borrow().is_empty());
+}
+
+#[test]
 fn inline_locked_page_says_page() {
     let world = world();
     world.identity.allow(&["edit_page"]);
