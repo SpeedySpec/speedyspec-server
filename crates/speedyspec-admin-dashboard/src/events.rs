@@ -204,6 +204,8 @@ fn events_for(
         },
     };
 
+    // As `_wp_admin_dashboard_format_events()`: `wp_timezone()` (its option hooks) before `time_format`.
+    let site_timezone = p.helpers.site_timezone();
     let time_format = match p.options.get_option("time_format", None) {
         Ok(format) => option_text(&format.read()),
         Err(_) => return port_failed(p),
@@ -211,6 +213,7 @@ fn events_for(
     let formatted = format_events(
         p.helpers.as_ref(),
         &response_events(&response),
+        &site_timezone,
         timezone,
         &time_format,
     );

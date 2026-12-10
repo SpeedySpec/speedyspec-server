@@ -5,6 +5,7 @@
 mod support;
 
 use chrono::{TimeZone, Utc};
+use speedyspec_admin_content::ContentHelpers;
 use speedyspec_admin_dashboard::event_dates::{
     Zone, format_events, name_or_abbreviation, time_zone_abbreviation, zone,
 };
@@ -46,7 +47,8 @@ fn event(kind: &str, start: &str, end: &str) -> Value {
 }
 
 fn format(world: &World, events: &[Value], timezone: &str) -> Vec<Value> {
-    format_events(world.helpers.as_ref(), events, timezone, "g:i a")
+    let site = world.helpers.site_timezone();
+    format_events(world.helpers.as_ref(), events, &site, timezone, "g:i a")
 }
 
 fn date_of(kind: &str, start: &str, end: &str, timezone: &str) -> String {
@@ -196,6 +198,50 @@ fn zone_names() {
         names("Asia/Tokyo", at),
         (Some("GMT+9".to_owned()), "+9".to_owned())
     );
+}
+
+/// A named zone at UTC+0 with no name of its own is `GMT`, as ICU's localised GMT format writes a zero offset (PHP
+/// intl), not `GMT+0`: London, Dublin and Lisbon in winter, the Azores in summer.
+#[test]
+fn zero_offset_named_zones_are_gmt() {
+    let winter = "2031-03-04 09:00:00";
+    let summer = "2031-08-30 09:00:00";
+    assert_eq!(
+        names("Europe/London", winter),
+        (Some("GMT".to_owned()), "+0".to_owned())
+    );
+    assert_eq!(
+        names("Europe/London", summer),
+        (Some("GMT+1".to_owned()), "+1".to_owned())
+    );
+    assert_eq!(
+        names("Europe/Dublin", winter),
+        (Some("GMT".to_owned()), "+0".to_owned())
+    );
+    assert_eq!(
+        names("Atlantic/Azores", summer),
+        (Some("GMT".to_owned()), "+0".to_owned())
+    );
+    assert_eq!(names("WET", winter).0.as_deref(), Some("GMT"));
+}
+
+/// The POSIX-style zones are ICU's links to the US zones, named as they are: `CST6CDT` is `CST` in winter and `CDT`
+/// in summer, as PHP intl (ICU 77) names it.
+#[test]
+fn posix_us_zones_named_as_their_cities() {
+    let winter = "2031-03-04 09:00:00";
+    let summer = "2031-08-30 09:00:00";
+    assert_eq!(
+        names("CST6CDT", winter),
+        (Some("CST".to_owned()), "-6".to_owned())
+    );
+    assert_eq!(
+        names("CST6CDT", summer),
+        (Some("CDT".to_owned()), "-5".to_owned())
+    );
+    assert_eq!(names("EST5EDT", winter).0.as_deref(), Some("EST"));
+    assert_eq!(names("MST7MDT", summer).0.as_deref(), Some("MDT"));
+    assert_eq!(names("PST8PDT", winter).0.as_deref(), Some("PST"));
 }
 
 /// Offset zones (a site without `timezone_string`) are named as ICU names `GMT±HH:MM`: the localised GMT format,

@@ -86,27 +86,45 @@ fn identifier(name: &str) -> Option<chrono_tz::Tz> {
         .filter(|tz| tz.name() == name)
 }
 
+/// The zone ICU names a POSIX-style US zone as. Since tzdb 2024b these are links to the US cities, and ICU 77 (PHP
+/// intl) names them as those (`CST6CDT` is `CST`/`CDT`); ICU4X 2.4 keeps them as zones of their own, without a
+/// metazone, and would name them `GMT-6`/`GMT-5`.
+fn icu_id_of(name: &str) -> &str {
+    match name {
+        "CST6CDT" => "America/Chicago",
+        "EST5EDT" => "America/New_York",
+        "MST7MDT" => "America/Denver",
+        "PST8PDT" => "America/Los_Angeles",
+        other => other,
+    }
+}
+
 /// `_wp_admin_dashboard_icu_time_zone_name( $timestamp, $zone )`: ICU's short specific name in `en-US` (pattern
 /// `z`): `CST`, `GMT+9`, `GMT+5:45`. An offset zone is ICU's custom `GMT±HH:MM` zone, named by the localised GMT
-/// format (`GMT` alone at zero). `None` where `intl` fails: an identifier ICU does not know.
+/// format. ICU writes a zero offset in that format as `GMT` alone (its GMT-zero format), for a named zone without a
+/// name of its own (London in winter) as for an offset zone; ICU4X writes `GMT+0`, so it is made `GMT`. `None` where
+/// `intl` fails: an identifier ICU does not know.
 fn icu_name(timestamp: i64, zone: &Zone, offset: i32) -> Option<String> {
     let id = match zone {
         Zone::Named(tz) => {
-            let id = icu_time::TimeZone::from_iana_id(tz.name());
+            let id = icu_time::TimeZone::from_iana_id(icu_id_of(tz.name()));
             if id.is_unknown() {
                 return None;
             }
             id
         }
-        // ICU's localised GMT format writes a zero offset as `GMT`, its `Etc/GMT` zone's name.
-        Zone::Offset(0) => icu_time::TimeZone::from_iana_id("Etc/GMT"),
         Zone::Offset(_) => icu_time::TimeZone::UNKNOWN,
     };
     let info = id
         .with_offset(UtcOffset::try_from_seconds(offset).ok())
         .with_zone_name_timestamp(ZoneNameTimestamp::from_epoch_seconds(timestamp));
     let formatter = NoCalendarFormatter::try_new(locale!("en-US").into(), SpecificShort).ok()?;
-    Some(formatter.format(&info).to_string())
+    let name = formatter.format(&info).to_string();
+    Some(if name == "GMT+0" {
+        "GMT".to_owned()
+    } else {
+        name
+    })
 }
 
 /// The abbreviation `_wp_admin_dashboard_time_zone_abbreviation()` keeps from ICU's name (`icu`, `None` when `intl`
@@ -177,16 +195,19 @@ pub fn field<'a>(value: &'a Value, key: &str) -> Option<&'a Value> {
 
 /// `_wp_admin_dashboard_format_events( $events, $timezone )`: each event (an array; anything else skipped) as the
 /// widget lists it, its dates in the browser's zone (`timezone` when it is an identifier, else the site's) and its
-/// days compared in the site's. `time_format` is `get_option( 'time_format' )`. Every map keeps the reference's key
-/// order: `type, typeLabel, title, url, city, date, time, timeZone {abbreviation, offset}`.
+/// days compared in the site's. The reference reads `wp_timezone()` first and `get_option( 'time_format' )` after
+/// it, so the caller resolves `site_timezone` (`wp_timezone()->getName()`, [`ContentHelpers::site_timezone`]) before
+/// it reads `time_format`, and passes both. Every map keeps the reference's key order: `type, typeLabel, title, url,
+/// city, date, time, timeZone {abbreviation, offset}`.
 pub fn format_events(
     h: &dyn ContentHelpers,
     events: &[Value],
+    site_timezone: &str,
     timezone: &str,
     time_format: &str,
 ) -> Vec<Value> {
-    // `wp_timezone()`. WordPress builds it from an identifier or an offset; anything else is UTC to PHP too.
-    let site = zone(&h.site_timezone()).unwrap_or(Zone::Offset(0));
+    // WordPress builds `wp_timezone()` from an identifier or an offset; anything else is UTC to PHP too.
+    let site = zone(site_timezone).unwrap_or(Zone::Offset(0));
     let user = identifier(timezone).map_or(site, Zone::Named);
     let (site_name, user_name) = (site.name(), user.name());
     let user_date = |format: &str, at: i64| h.wp_date(format, at, &user_name);

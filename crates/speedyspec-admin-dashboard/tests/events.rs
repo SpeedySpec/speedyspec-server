@@ -19,7 +19,7 @@ use speedyspec_operation_contracts::Value;
 use speedyspec_rest_contracts::RestMethod;
 use speedyspec_wp_dashboard_contracts::EventsError;
 use speedyspec_wp_hooks_contracts::HookValue;
-use support::fakes::{World, call, dashboard_page, s};
+use support::fakes::{FakeOptions, World, call, dashboard_page, s};
 
 const SAVED: &str = "community-events-location";
 
@@ -202,6 +202,37 @@ fn load_same_ip_writes_nothing() {
     assert!(meta_updates(&world).is_empty());
     assert_eq!(view.get("results"), Some(&s("none")));
     assert_eq!(view.get("moreEvents"), Some(&Value::Bool(false)));
+}
+
+/// `_wp_admin_dashboard_format_events()` reads `wp_timezone()` (its `timezone_string` and `gmt_offset` option
+/// hooks) before `get_option( 'time_format' )`.
+#[test]
+fn site_zone_read_before_time_format() {
+    let world = World::with_types();
+    world.identity.allow(&["read"]);
+    world
+        .pages
+        .register(dashboard_page("index.php", "read", None))
+        .unwrap();
+    world.bind(&["community-events"]);
+    let mut world = world;
+    world.options = Rc::new(FakeOptions {
+        journal: world.journal.clone(),
+        ..FakeOptions::default()
+    });
+    let world = Rc::new(world);
+    load(&world, Some("Asia/Tokyo"));
+    let fired = world.fired();
+    let at = |entry: &str| {
+        fired
+            .iter()
+            .position(|e| e == entry)
+            .unwrap_or_else(|| panic!("{entry}: {fired:?}"))
+    };
+    assert!(
+        at("site_timezone") < at("get_option:time_format"),
+        "{fired:?}"
+    );
 }
 
 #[test]

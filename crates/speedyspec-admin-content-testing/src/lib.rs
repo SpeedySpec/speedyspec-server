@@ -478,7 +478,9 @@ impl ContentHelpers for FakeHelpers {
             .cloned()
             .unwrap_or(Value::Bool(false))
     }
+    /// Written to the journal as `site_timezone` (`wp_timezone()` reads its options).
     fn site_timezone(&self) -> String {
+        self.journal.borrow_mut().push("site_timezone".to_owned());
         self.site_zone
             .borrow()
             .clone()
@@ -952,6 +954,9 @@ impl ClassicAdmin for Unused {
 pub struct FakeOptions {
     pub values: RefCell<BTreeMap<String, HookValue>>,
     pub reads: RefCell<Vec<String>>,
+    /// Each read is also written here as `get_option:{name}`. Unshared by default; a test that wants a read's place
+    /// among the hooks gives it the world's journal.
+    pub journal: Journal,
 }
 
 impl Options for FakeOptions {
@@ -961,6 +966,7 @@ impl Options for FakeOptions {
         default: Option<HookValue>,
     ) -> Result<HookValue, OptionsError> {
         self.reads.borrow_mut().push(name.to_owned());
+        self.journal.borrow_mut().push(format!("get_option:{name}"));
         Ok(self
             .values
             .borrow()
