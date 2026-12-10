@@ -6,7 +6,8 @@
  *              the watched tables' rows before the request and after it, and writes them to
  *              `<trace dir>/<request id>.json` when the request ends. It sends no mail (wp_mail() answers sent), and
  *              application passwords are available, as on a site served over HTTPS.
- *              Without the header it does nothing, except answer `?parity_nonce=<action>` for a signed-in user.
+ *              Without the header it does nothing, except answer `?parity_nonce=<action>` for a signed-in user
+ *              and load the plugins `X-Parity-Plugins` names (as the content benches load the Dashboard's HTTP stub).
  *              Never loaded by the runtime outside tests.
  */
 
@@ -297,12 +298,14 @@ if ( null !== parity_recorder_trace() ) {
 	// It stands in for a site served over HTTPS, where application passwords are available.
 	add_filter( 'wp_is_application_passwords_available', '__return_true' );
 	register_shutdown_function( 'parity_recorder_write' );
-
-	$parity_plugin_dir = defined( 'PARITY_PLUGIN_DIR' ) ? PARITY_PLUGIN_DIR : WP_PLUGIN_DIR;
-	foreach ( parity_recorder_list( 'HTTP_X_PARITY_PLUGINS' ) as $parity_plugin ) {
-		if ( preg_match( '/^[a-z0-9-]+$/', $parity_plugin ) ) {
-			include_once $parity_plugin_dir . '/' . $parity_plugin . '/' . $parity_plugin . '.php';
-		}
-	}
-	unset( $parity_plugin, $parity_plugin_dir );
 }
+
+// The scenario's plugins (`X-Parity-Plugins`), after the recorder's hooks so their hooks are watched. A request with
+// no trace may name them too: the content benches load the Dashboard's HTTP stub this way, without the recorder.
+$parity_plugin_dir = defined( 'PARITY_PLUGIN_DIR' ) ? PARITY_PLUGIN_DIR : WP_PLUGIN_DIR;
+foreach ( parity_recorder_list( 'HTTP_X_PARITY_PLUGINS' ) as $parity_plugin ) {
+	if ( preg_match( '/^[a-z0-9-]+$/', $parity_plugin ) ) {
+		include_once $parity_plugin_dir . '/' . $parity_plugin . '/' . $parity_plugin . '.php';
+	}
+}
+unset( $parity_plugin, $parity_plugin_dir );

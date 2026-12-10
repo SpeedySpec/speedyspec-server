@@ -6,8 +6,9 @@
 //!   site's zone is used); `site_health_progress` over 100 count triples; `events_view` over the four views (near
 //!   you, near a city, an unknown city, an error); and the `GET dashboard` assembly through the route's handler, with
 //!   a fake `DashboardSetup` holding 12 widgets (the eight core widgets of the site Dashboard with core's callbacks,
-//!   four plugin boxes captured), a new set of fakes per sample outside the timing. It runs in the parent process
-//!   before the two sides below.
+//!   four plugin boxes captured), a new set of fakes, the operation's handler and the request built per sample
+//!   outside the timing. It runs in the parent process before the two sides below; set
+//!   `SPEEDYSPEC_BENCH_SKIP_IN_PROCESS` to skip it.
 //! - `stock-vs-runtime`: stock WordPress's `wp-admin/v1` against SpeedySpec's `ss-admin-api/v1`, over the same MySQL
 //!   data, through the content benches' shared harness (see it for what each side runs and the environment,
 //!   `SPEEDYSPEC_BENCH_*`). The cases:
@@ -16,13 +17,23 @@
 //!     check), which both sides answer in full;
 //!   - signed in as the administrator, `GET dashboard`, `GET dashboard/events` and `GET dashboard/news`: the worker
 //!     has no `dashboard`, `community-events` or `feeds` area bound and answers the defaults with `unavailable`
-//!     (Rulings D2 and D4), so these rows are "partial";
+//!     (Rulings D2 and D4), so these rows are "partial". `GET dashboard/news` is the exception once the shared
+//!     database holds the news transient (stock's first request stores it): D4 answers a cache hit as stored, so both
+//!     sides then serve the same cached feeds;
 //!   - signed in, `POST dashboard/events` (a search) and `POST dashboard/quick-draft` with an empty draft (the notice,
 //!     which changes no row on stock): the worker answers 501 (`community-events`, `post-editing`), so its side is
 //!     "unavailable" and only stock is timed.
 //!
 //!   `GET dashboard`'s URLs follow the admin base (Ruling R5): set `SPEEDYSPEC_BENCH_ADMIN_BASE` to the stock site's
 //!   `<url>/wp-admin/`, as the parity scenarios send `X-SS-Admin-Base`, so both sides answer root-relative URLs.
+//!
+//!   The Dashboard's outbound requests (WordPress Events, the news feeds, Browse Happy, Serve Happy) are answered by
+//!   the `dashboard-http-stub` fixture on both sides: `SPEEDYSPEC_BENCH_PLUGINS` defaults to it, sent as
+//!   `X-Parity-Plugins`, which the recorder loads from the site's `parity-plugins`. The stock site must come from
+//!   `fixtures/recording/content/` (record.sh's setup and seed.sh, which copy the plugin and store update checks dated
+//!   2100), so stock never calls wordpress.org. Stock caches the stub's answers (`community-events-*`,
+//!   `dash_v2_feeds_*`, `php_check_*` transients), so its warm `GET dashboard/events` and `GET dashboard/news` rows are
+//!   cache hits after the first sample; compare them with an uncached SpeedySpec row only after matching the cache.
 
 #[path = "../../speedyspec-admin-parity/benches/content/mod.rs"]
 mod content;
@@ -35,7 +46,7 @@ use content::Case;
 use criterion::{BatchSize, Criterion};
 use speedyspec_admin_content::ContentHelpers;
 use speedyspec_admin_content_testing::{World, call, dashboard_page, s};
-use speedyspec_admin_contracts::PageRegistry;
+use speedyspec_admin_contracts::{AdminCall, PageRegistry, PlainRouteHandler};
 use speedyspec_admin_dashboard::event_dates::format_events;
 use speedyspec_admin_dashboard::events::events_view;
 use speedyspec_admin_dashboard::widgets::site_health::site_health_progress;
@@ -292,8 +303,10 @@ fn dashboard_world() -> Rc<World> {
     Rc::new(world)
 }
 
-/// `GET dashboard` through the route's operation handler, as user 1; the answer's body.
-fn get_dashboard(world: &Rc<World>) -> Value {
+/// A fresh `dashboard_world()`, the `GET dashboard` operation's handler over it and the request (as user 1): what one
+/// timed sample is given, built outside the timing.
+fn dashboard_setup() -> (Rc<World>, Rc<dyn PlainRouteHandler>, AdminCall) {
+    let world = dashboard_world();
     let handler = dashboard_operations(world.factory())
         .into_iter()
         .find(|o| o.spec.name.as_str() == DASHBOARD)
@@ -304,7 +317,12 @@ fn get_dashboard(world: &Rc<World>) -> Value {
     request
         .headers
         .insert("user_agent".to_owned(), vec!["ParityAgent/1.0".to_owned()]);
-    let reply = handler.handle(&request).expect("the dashboard");
+    (world, handler, request)
+}
+
+/// `GET dashboard` through the route's operation handler; the answer's body.
+fn get_dashboard(handler: &dyn PlainRouteHandler, request: &AdminCall) -> Value {
+    let reply = handler.handle(request).expect("the dashboard");
     assert_eq!(reply.status, 200, "{:?}", reply.body);
     reply.body
 }
@@ -353,14 +371,20 @@ fn in_process() {
     let responses = responses();
     let formatted = format_events(helpers.as_ref(), &events[..3], &site, "", "g:i a");
     group.bench_function("events_view/4-views", |b| {
-        b.iter(|| {
-            for (response, initiated_by) in &responses {
-                black_box(events_view(response, initiated_by, formatted.clone()).to_value());
-            }
-        })
+        // Each view takes its events by value: the four copies are made outside the timing.
+        b.iter_batched(
+            || vec![formatted.clone(); responses.len()],
+            |copies| {
+                for ((response, initiated_by), events) in responses.iter().zip(copies) {
+                    black_box(events_view(response, initiated_by, events).to_value());
+                }
+            },
+            BatchSize::SmallInput,
+        )
     });
 
-    let sample = get_dashboard(&dashboard_world());
+    let (_world, handler, request) = dashboard_setup();
+    let sample = get_dashboard(handler.as_ref(), &request);
     println!(
         "in-process GET dashboard: {} widgets, {} plugin widgets, unavailable {:?}",
         count(&sample, "widgets"),
@@ -369,8 +393,11 @@ fn in_process() {
     );
     group.bench_function("get_dashboard/12-widgets", |b| {
         b.iter_batched(
-            dashboard_world,
-            |world| black_box(get_dashboard(&world)),
+            dashboard_setup,
+            // The world is dropped with the answer, after the timing.
+            |(world, handler, request)| {
+                (black_box(get_dashboard(handler.as_ref(), &request)), world)
+            },
             BatchSize::SmallInput,
         )
     });
@@ -380,6 +407,12 @@ fn in_process() {
 }
 
 fn main() {
+    // The Dashboard's HTTP stub on both sides, unless the caller names the plugins: set before the sides are spawned,
+    // so each inherits it. Without it stock WordPress would call wordpress.org.
+    if std::env::var_os("SPEEDYSPEC_BENCH_PLUGINS").is_none() {
+        // SAFETY: set at the start of `main`, before any thread is started.
+        unsafe { std::env::set_var("SPEEDYSPEC_BENCH_PLUGINS", "dashboard-http-stub") };
+    }
     // The in-process group runs once, in the process cargo starts (each stock-vs-runtime side runs in a child of its
     // own, `SPEEDYSPEC_BENCH_SIDE` set), and only under `cargo bench`.
     if std::env::args().any(|arg| arg == "--bench")

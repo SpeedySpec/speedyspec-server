@@ -1,8 +1,9 @@
 //! The shared harness of the content routes' benches, included by `#[path]` from
 //! `speedyspec-admin-posts/benches/posts.rs`, `speedyspec-admin-media/benches/media.rs`,
 //! `speedyspec-admin-terms/benches/terms.rs`, `speedyspec-admin-comments/benches/comments.rs`,
-//! `speedyspec-admin-links/benches/links.rs` and `speedyspec-admin-dashboard/benches/dashboard.rs`: stock WordPress's `wp-admin/v1` against SpeedySpec's `ss-admin-api/v1`,
-//! over the same MySQL data, signed in as the administrator unless a case is `signed_out`. Reported, never a gate.
+//! `speedyspec-admin-links/benches/links.rs` and `speedyspec-admin-dashboard/benches/dashboard.rs`: stock WordPress's
+//! `wp-admin/v1` against SpeedySpec's `ss-admin-api/v1`, over the same MySQL data, signed in as the administrator
+//! unless a case is `signed_out`. Reported, never a gate.
 //!
 //! What each side runs (read the numbers with this in mind):
 //! - `stock`: WordPress's own `wp-admin/v1` controllers in a Docker project (nginx, php-fpm, MySQL; the content
@@ -10,8 +11,8 @@
 //!   through `wp-login.php` with a REST nonce. Every request boots WordPress.
 //! - `speedyspec`: a `speedyspec-php-runtime worker` with `SPEEDYSPEC_APP_ROLE=admin-api` serving the content parity
 //!   replay's stand-in app (`fixtures/apps/admin-api-content`) over the stock site's MySQL (`DB_*`) and its `src/`
-//!   classes (`SPEEDYSPEC_BENCH_WORDPRESS`), over FastCGI. The routes, REST server, posts, options and users are the real
-//!   native ones; the front controller is a small stand-in for WordPress (it cannot boot in the runtime yet) that
+//!   classes (`SPEEDYSPEC_BENCH_WORDPRESS`), over FastCGI. The routes, REST server, posts, options and users are the
+//!   real native ones; the front controller is a small stand-in for WordPress (it cannot boot in the runtime yet) that
 //!   signs in the administrator with `wp_set_current_user()`, so no cookie or nonce is checked. On every request the
 //!   stand-in re-reads the site's `taxonomy.php` and `category-template.php`, strips the functions already declared,
 //!   and registers the post types: the warm gap is mostly that overhead, not the native route. Areas the worker does
@@ -34,7 +35,8 @@
 //! - `SPEEDYSPEC_BENCH_STOCK_URL=http://localhost:8985`: the stock site (unset: only the SpeedySpec side runs);
 //! - `SPEEDYSPEC_BENCH_STOCK_USER` / `SPEEDYSPEC_BENCH_STOCK_PASSWORD`: its administrator (default `admin` /
 //!   `password`, the recording seed's local test values);
-//! - `SPEEDYSPEC_BENCH_STOCK_PHP=<php-fpm container>`: restarted before each cold stock sample (only your own project's);
+//! - `SPEEDYSPEC_BENCH_STOCK_PHP=<php-fpm container>`: restarted before each cold stock sample (only your own
+//!   project's);
 //! - `SPEEDYSPEC_BENCH_MYSQL=<mysql container>`: runs each case's `before` (default `ss-p7-bench-mysql-1`);
 //! - `SPEEDYSPEC_BENCH_DB_HOST=127.0.0.1:8986`, `SPEEDYSPEC_BENCH_DB_NAME` (default `wordpress_develop`),
 //!   `SPEEDYSPEC_BENCH_DB_USER` (default `root`), `SPEEDYSPEC_BENCH_DB_PASSWORD` (default `password`): the stock site's
@@ -45,7 +47,10 @@
 //! - `SPEEDYSPEC_BENCH_WORKER_LOG`: set, the worker's stderr is shown;
 //! - `SPEEDYSPEC_BENCH_ADMIN_BASE=http://localhost:8985/wp-admin/`: set, every request on both sides carries it as
 //!   `X-SS-Admin-Base` (stock ignores it) and its origin is the worker's admin allow list (`SPEEDYSPEC_ADMIN_ORIGINS`),
-//!   as the parity scenarios and `replay.sh` do, so an answer's admin URLs are root-relative on both sides (Ruling R5).
+//!   as the parity scenarios and `replay.sh` do, so an answer's admin URLs are root-relative on both sides (Ruling R5);
+//! - `SPEEDYSPEC_BENCH_PLUGINS=dashboard-http-stub`: set, every request on both sides carries it as `X-Parity-Plugins`,
+//!   and the recorder (`fixtures/mu-plugins/parity-recorder.php`) loads those fixture plugins from the site's
+//!   `parity-plugins` (record.sh copies them there) or, in the stand-in, from `fixtures/plugins`, without recording.
 //!
 //! The first launch of a newly built worker binary can take minutes on macOS: start it once by hand
 //! (`"$SPEEDYSPEC_BENCH_RUNTIME" --help`) after each build.
@@ -85,6 +90,13 @@ fn worker_binary() -> PathBuf {
             Path::new(env!("CARGO_MANIFEST_DIR"))
                 .join("../../target/release/speedyspec-php-runtime")
         })
+}
+
+/// `SPEEDYSPEC_BENCH_PLUGINS`: the fixture plugins every request names (`X-Parity-Plugins`), when set.
+fn plugins() -> Option<String> {
+    std::env::var("SPEEDYSPEC_BENCH_PLUGINS")
+        .ok()
+        .filter(|plugins| !plugins.is_empty())
 }
 
 /// `SPEEDYSPEC_BENCH_ADMIN_BASE`: the admin base every request names (`X-SS-Admin-Base`), when set.
@@ -259,6 +271,9 @@ impl Side {
         }
         if let Some(base) = admin_base() {
             headers.push(("X-SS-Admin-Base".to_owned(), base));
+        }
+        if let Some(plugins) = plugins() {
+            headers.push(("X-Parity-Plugins".to_owned(), plugins));
         }
         if !case.body.is_empty() {
             headers.push(("Content-Type".to_owned(), "application/json".to_owned()));
@@ -447,6 +462,7 @@ fn run_speedyspec(cases: &[Case]) {
             let request = Side::SpeedySpec.request(case, None);
             let mut times = Vec::new();
             let mut skip = None;
+            let mut partly = None;
             for _ in 0..samples {
                 run_sql(case.before);
                 let (worker, up, answer) = Worker::start(&request);
@@ -455,6 +471,7 @@ fn run_speedyspec(cases: &[Case]) {
                     break;
                 }
                 assert_eq!(answer.status, case.status, "{}: cold probe", case.name);
+                partly = partly.or_else(|| partial(&answer));
                 times.push(up);
                 drop(worker);
             }
@@ -464,7 +481,10 @@ fn run_speedyspec(cases: &[Case]) {
                     "cold",
                     Side::SpeedySpec,
                     case,
-                    "spawn to first answer",
+                    &match partly {
+                        Some(why) => format!("spawn to first answer, PARTIAL ({why})"),
+                        None => "spawn to first answer".to_owned(),
+                    },
                     &times,
                 ),
             }
