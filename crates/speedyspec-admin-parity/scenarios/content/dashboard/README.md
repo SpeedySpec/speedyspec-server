@@ -45,7 +45,7 @@ WordPress ignores the header.
 Only what the brief lists: the site host, nonces (`_wpnonce`) in comment action URLs and the Activity date formats
 (`Today`/`Tomorrow`, `M jS` and another year's `M jS Y`, then the time). Auto-draft ids are compared for presence only
 (`ignore` on `postId`). No `dashOffset` mask: masks apply to strings and `dashOffset` is a number (`0` at score 100;
-a float at 90, which PHP and Rust print as the same shortest float).
+a float at 95, which PHP and Rust print as the same shortest float).
 
 ## Known deviations
 
@@ -70,5 +70,5 @@ Named here and in the scenario notes, not masked:
 - The Right Now quota (multisite only): the recording site is single-site.
 
 `loop_no_results` is recorded: one of the subscriber's Activity loops finds no posts (`dashboard-subscriber`). The Welcome panel with
-a plugin callback (`dashboard-welcome-panel`), a Site Health score below 100 (`dashboard-site-health-90`) and a
+a plugin callback (`dashboard-welcome-panel`), a Site Health score below 100 (`dashboard-site-health-95`) and a
 WordPress update offer (`dashboard-core-update`, `version.update`) come from the `acme-dashboard` fixture.

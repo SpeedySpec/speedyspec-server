@@ -1,7 +1,7 @@
 {
-  "name": "dashboard-site-health-90",
+  "name": "dashboard-site-health-95",
   "enabled": false,
-  "note": "dashboard (contracts only, phase 7D): DashboardSetup is unbound in the worker today; Site Health at score 90, so dashOffset is a float (no mask: it is not a string, and PHP and Rust print the same shortest float)",
+  "note": "dashboard (contracts only, phase 7D): DashboardSetup is unbound in the worker today; Site Health at score 95 (20 good, 2 recommended), so dashOffset is a float (no mask: it is not a string, and PHP and Rust print the same shortest float)",
   "origin": "wordpress",
   "mount": "rest",
   "route": "/dashboard",

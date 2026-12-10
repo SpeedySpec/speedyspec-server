@@ -98,6 +98,14 @@ function acme_cap( $response, $handler, $request ) {
 }
 add_filter( 'rest_request_before_callbacks', 'acme_cap', 10, 3 );
 function get_current_user_id() { return $GLOBALS['uid'] ?? 0; }
+function acme_shape( $response, $server, $request ) {
+    if ( str_contains( $request->get_route(), '/shape' ) ) {
+        $data = $response->get_data();
+        $GLOBALS['shape'] = [ is_array( $data['counts'] ), is_object( $data['boxes'] ) ];
+    }
+    return $response;
+}
+add_filter( 'rest_post_dispatch', 'acme_shape', 10, 3 );
 "#;
 
 struct Ping(String);
@@ -108,6 +116,24 @@ impl Hydrate for Ping {
             Some(Value::String(s)) => s.clone(),
             _ => String::new(),
         }))
+    }
+}
+
+/// What `rust/shape` answers: an empty list (a PHP `array()`) and an empty map (an object).
+struct Shape;
+
+impl Hydrate for Shape {
+    fn hydrate(_: &Value) -> Result<Self, OperationError> {
+        Ok(Shape)
+    }
+}
+
+impl Extract for Shape {
+    fn extract(&self) -> Value {
+        Value::map([
+            ("counts", Value::List(Vec::new())),
+            ("boxes", Value::map(Vec::<(&str, Value)>::new())),
+        ])
     }
 }
 
@@ -183,6 +209,24 @@ fn main() {
                 .unwrap(),
         )
         .unwrap();
+    b.operations
+        .sites()
+        .registering(&SiteId {
+            blog: 1,
+            fingerprint: String::new(),
+        })
+        .registries
+        .register_operation(
+            Operation::query("rust/shape")
+                .input::<Shape>(S::object([]))
+                .output::<Shape>(S::any())
+                .public()
+                .build()
+                .unwrap(),
+        )
+        .unwrap();
+    let shape = handler_fn(|_: Shape, _: &Caller| Ok(Shape));
+    bind_handler(&b.container, "rust/shape", move |_, _| Ok(shape.clone()));
     let rust = handler_fn(|p: Ping, _: &Caller| Ok(Pong(format!("rust {}", p.0))));
     bind_handler(&b.container, "rust/ping", move |_, _| Ok(rust.clone()));
     load_request(&b, "");
@@ -264,6 +308,22 @@ fn main() {
         "php_handler_replaces_rust_handler_over_rest",
         status == 200 && ping == json!({"greeting": "php ada"}),
         (status, &ping),
+    );
+
+    // empty_list_is_an_array_empty_map_an_object: through a PHP `rest_post_dispatch` hook and back, an empty list is
+    // a PHP array (`[]`) and an empty map an object (`{}`).
+    let (status, shaped) = call(&s, Method::Get, "/wp-json/rust/v1/shape");
+    let seen = global(&b, "shape");
+    check(
+        "empty_list_is_an_array_empty_map_an_object",
+        status == 200
+            && shaped == json!({"counts": [], "boxes": {}})
+            && seen
+                == PhpValue::Array(vec![
+                    (speedyspec_php_ext::Key::Int(0), PhpValue::Bool(true)),
+                    (speedyspec_php_ext::Key::Int(1), PhpValue::Bool(true)),
+                ]),
+        (status, &shaped, &seen),
     );
 
     // rest_bind_overrides_the_default_route
