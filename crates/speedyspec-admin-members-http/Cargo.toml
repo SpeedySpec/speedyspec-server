@@ -15,7 +15,7 @@ role = "adapter"
 speedyspec-admin-members = { path = "../speedyspec-admin-members" }
 speedyspec-admin-members-contracts.workspace = true
 speedyspec-secrets-contracts = "0.2.0"
-ureq = "3"
+ureq.workspace = true
 url = "2"
 zeroize = "1"
 
