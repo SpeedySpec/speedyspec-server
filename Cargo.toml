@@ -76,6 +76,9 @@ speedyspec-wp-updates-contracts = "0.1.0"
 speedyspec-wp-upgrader-contracts = "0.1.0"
 speedyspec-wp-utf8 = "0.6.0"
 speedyspec-xmlrpc-contracts = "0.2.0"
+# ureq 3.6 switched its rustls crypto provider to aws-lc-rs; kube and the server use ring. With both enabled rustls
+# can't pick a provider and the server panics at startup. Stay on 3.5 (ring) until every ureq agent sets ring itself.
+ureq = ">=3.5, <3.6"
 
 # Release binaries: no symbols, and optimized across crates.
 [profile.release]
