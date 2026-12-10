@@ -216,7 +216,7 @@ pub trait ShellHelpers: RedirectHelpers {
     /// `site_url()`.
     fn site_url(&self) -> String;
     /// The origin (`scheme://host[:port]`) of this request's accepted `X-SS-Admin-Base`, when it sent one: where the
-    /// detached admin is served from (Ruling R5).
+    /// detached admin is served from (Ruling R5). `None` is the site's own `/wp-admin/`, on the site's origin.
     fn admin_origin(&self) -> Option<String>;
     /// `wp_generate_uuid4()`.
     fn uuid4(&self) -> String;

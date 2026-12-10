@@ -24,9 +24,9 @@ the seed a scenario runs.
 
 Every GET dashboard scenario sends `X-SS-Admin-Base: http://localhost:8975/wp-admin/`, the detached admin on the
 site's own origin; `replay.sh` puts that origin on the worker's allow list. Under Ruling R5 the worker makes the site's
-URLs root-relative only for an admin on the site's origin (absolute otherwise), so this is the configuration in which
-it answers what the reference's `_wp_admin_root_relative()` gives (`ajaxurl` `/wp-admin/admin-ajax.php`). Stock
-WordPress ignores the header.
+URLs root-relative for an admin on the site's origin or with no admin base (absolute for an admin on another origin),
+so this is a configuration in which it answers what the reference's `_wp_admin_root_relative()` gives (`ajaxurl`
+`/wp-admin/admin-ajax.php`). Stock WordPress ignores the header.
 
 ## Watches
 

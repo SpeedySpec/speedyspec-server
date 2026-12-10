@@ -47,7 +47,8 @@
 //! - `SPEEDYSPEC_BENCH_WORKER_LOG`: set, the worker's stderr is shown;
 //! - `SPEEDYSPEC_BENCH_ADMIN_BASE=http://localhost:8985/wp-admin/`: set, every request on both sides carries it as
 //!   `X-SS-Admin-Base` (stock ignores it) and its origin is the worker's admin allow list (`SPEEDYSPEC_ADMIN_ORIGINS`),
-//!   as the parity scenarios and `replay.sh` do, so an answer's admin URLs are root-relative on both sides (Ruling R5);
+//!   as the parity scenarios and `replay.sh` do; an answer's admin URLs are root-relative on both sides with it or
+//!   without it (Ruling R5);
 //! - `SPEEDYSPEC_BENCH_PLUGINS=dashboard-http-stub`: set, every request on both sides carries it as `X-Parity-Plugins`,
 //!   and the recorder (`fixtures/mu-plugins/parity-recorder.php`) loads those fixture plugins from the site's
 //!   `parity-plugins` (record.sh copies them there) or, in the stand-in, from `fixtures/plugins`, without recording.

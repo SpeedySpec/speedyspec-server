@@ -308,8 +308,9 @@ echo json_encode( [
 /// The unbound Dashboard answers the reference's defaults (`wp_admin_get_dashboard()`, dashboard-page.php:87-102):
 /// `layout.contexts`, `boxes`, `widgets`, `pluginWidgets` and `help` are `(object) array()`, so `{}` once encoded
 /// (lists stay `[]`). `assets.ajaxurl` is `_wp_admin_root_relative( admin_url( 'admin-ajax.php' ) )['url']` under
-/// Ruling R5: root-relative when the admin base (`X-SS-Admin-Base`) is on the site's origin, as the reference makes it,
-/// and absolute without one.
+/// Ruling R5 as Jacob amended it (2026-12-10): root-relative when the admin base (`X-SS-Admin-Base`) is on the site's
+/// origin or when there is none (the admin is then the site's own `/wp-admin/`), as the reference makes it, and
+/// absolute when the base is on another origin.
 #[tokio::test(flavor = "current_thread")]
 async fn dashboard_unbound_defaults_are_objects() {
     let body = r#"
@@ -328,14 +329,18 @@ echo json_encode( [ 'status' => $response->get_status(), 'data' => $response->ge
         ("SPEEDYSPEC_APP_ROLE".to_owned(), "admin-api".to_owned()),
         (
             "SPEEDYSPEC_ADMIN_ORIGINS".to_owned(),
-            "http://x.test".to_owned(),
+            "http://x.test,http://admin.test".to_owned(),
         ),
     ];
     let mut worker = support::spawn(dir.path(), &app, None, &env);
     worker.ready().await;
     for (base, ajaxurl) in [
         (Some("http://x.test/wp-admin/"), "/wp-admin/admin-ajax.php"),
-        (None, "http://x.test/wp-admin/admin-ajax.php"),
+        (None, "/wp-admin/admin-ajax.php"),
+        (
+            Some("http://admin.test/app/"),
+            "http://x.test/wp-admin/admin-ajax.php",
+        ),
     ] {
         let extra: Vec<(&str, &str)> = base
             .map(|b| ("HTTP_X_SS_ADMIN_BASE", b))

@@ -48,7 +48,7 @@ pub struct PhpClassicEnvironment {
     scripts: Option<Rc<dyn Dependencies>>,
     styles: Option<Rc<dyn Dependencies>>,
     /// The detached admin's origin (`scheme://host[:port]`), when known: asset URLs are root-relative only when it is
-    /// the site's (Ruling R5).
+    /// the site's, or unknown (no admin base: the site's own `/wp-admin/`) (Ruling R5).
     admin_origin: Option<String>,
     /// What a screen that exits answers (the shared exit answer, [`crate::exit_answer`]).
     exit_answer: ExitAnswer,
@@ -87,7 +87,8 @@ impl PhpClassicEnvironment {
     }
 
     /// The detached admin's origin: asset URLs on the site's origin are made root-relative only when it is the site's
-    /// own. Unset, it is the origin of the request's accepted `X-SS-Admin-Base` ([`crate::request_admin_origin`]).
+    /// own. Unset, it is the origin of the request's accepted `X-SS-Admin-Base` ([`crate::request_admin_origin`]); with
+    /// neither, the admin is the site's own `/wp-admin/` and those URLs are root-relative.
     pub fn with_admin_origin(mut self, origin: Option<String>) -> Self {
         self.admin_origin = origin;
         self

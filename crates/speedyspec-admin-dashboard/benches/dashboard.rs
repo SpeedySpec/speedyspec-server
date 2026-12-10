@@ -24,8 +24,9 @@
 //!     which changes no row on stock): the worker answers 501 (`community-events`, `post-editing`), so its side is
 //!     "unavailable" and only stock is timed.
 //!
-//!   `GET dashboard`'s URLs follow the admin base (Ruling R5): set `SPEEDYSPEC_BENCH_ADMIN_BASE` to the stock site's
-//!   `<url>/wp-admin/`, as the parity scenarios send `X-SS-Admin-Base`, so both sides answer root-relative URLs.
+//!   `GET dashboard`'s URLs follow the admin base (Ruling R5): root-relative with none or with the stock site's
+//!   `<url>/wp-admin/` in `SPEEDYSPEC_BENCH_ADMIN_BASE` (as the parity scenarios send `X-SS-Admin-Base`), so both
+//!   sides answer root-relative URLs; absolute for a base on another origin.
 //!
 //!   The Dashboard's outbound requests (WordPress Events, the news feeds, Browse Happy, Serve Happy) are answered by
 //!   the `dashboard-http-stub` fixture on both sides: `SPEEDYSPEC_BENCH_PLUGINS` defaults to it, sent as

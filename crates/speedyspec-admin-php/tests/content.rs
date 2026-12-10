@@ -1722,7 +1722,8 @@ fn case_content_helpers_comment_texts(php: &Php, _env: &Env) -> Result<(), Strin
         || "the closure is not seen".into(),
     )?;
     run(php, "remove_all_actions('activity_box_end');")?;
-    // The classic `ajaxurl`, as the shell's helpers give it (absolute here: no admin origin is set).
+    // The classic `ajaxurl`, as the shell's helpers give it (absolute here: this stand-in WordPress has no
+    // `site_url()`, so the site's origin is unknown).
     let ajax = helpers.ajax_url();
     check(ajax == "http://x.test/wp-admin/admin-ajax.php", || {
         ajax.clone()
