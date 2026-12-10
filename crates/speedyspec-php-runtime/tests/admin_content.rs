@@ -198,3 +198,73 @@ echo json_encode( $out );
     assert_eq!(got["on"]["data"]["code"], "ss_admin_unavailable", "{got}");
     assert_eq!(got["on"]["data"]["data"]["area"], "links", "{got}");
 }
+
+/// Every Dashboard route sets the admin context flags first, as `wp_admin_maybe_define_admin_context()` does: on a
+/// multisite, `context=network` makes `is_network_admin()` true (`WP_NETWORK_ADMIN`), `context=user`
+/// `is_user_admin()` (`WP_USER_ADMIN`), no context `is_blog_admin()` (`WP_BLOG_ADMIN`); a `WP_BLOG_ADMIN` a plugin
+/// defined first is kept. Each case is its own request (constants live for one). No screen is entered by the route
+/// yet, so the flags are read after the dispatch rather than in a `current_screen` callback.
+#[tokio::test(flavor = "current_thread")]
+async fn dashboard_admin_context_flags() {
+    let body = r#"
+if ( ! function_exists( 'is_multisite' ) ) { function is_multisite() { return true; } }
+$GLOBALS['probe_caps'] = [ 'read', 'manage_network', 'exist' ];
+$case = isset( $_GET['case'] ) ? $_GET['case'] : '';
+if ( 'preset' === $case ) {
+    define( 'WP_BLOG_ADMIN', false );
+}
+$request = new WP_REST_Request( 'GET', '/ss-admin-api/v1/dashboard/news' );
+if ( 'network' === $case || 'user' === $case ) {
+    $request->set_query_params( [ 'context' => $case ] );
+}
+$response = $server->dispatch( $request );
+echo json_encode( [
+    'status'           => $response->get_status(),
+    'is_admin'         => defined( 'WP_ADMIN' ) && WP_ADMIN,
+    'is_network_admin' => defined( 'WP_NETWORK_ADMIN' ) && WP_NETWORK_ADMIN,
+    'is_user_admin'    => defined( 'WP_USER_ADMIN' ) && WP_USER_ADMIN,
+    'is_blog_admin'    => defined( 'WP_BLOG_ADMIN' ) && WP_BLOG_ADMIN,
+] );
+"#;
+    let dir = tempfile::tempdir().unwrap();
+    let app = support::release(dir.path(), "app", &script(body));
+    let env = [("SPEEDYSPEC_APP_ROLE".to_owned(), "admin-api".to_owned())];
+    let mut worker = support::spawn(dir.path(), &app, None, &env);
+    worker.ready().await;
+    let mut got = serde_json::Map::new();
+    for case in ["network", "user", "none", "preset"] {
+        let query = format!("case={case}");
+        let answer = worker
+            .get_with(
+                &app.join("index.php"),
+                &format!("/?{query}"),
+                &[("QUERY_STRING", &query)],
+            )
+            .await;
+        let value: serde_json::Value = serde_json::from_str(answer.body())
+            .unwrap_or_else(|_| panic!("{case}: {}\n{}", answer.stdout, worker.stderr_text()));
+        got.insert(case.to_owned(), value);
+    }
+    let flags = |network: bool, user: bool, blog: bool| {
+        serde_json::json!({
+            "is_admin": true,
+            "is_network_admin": network,
+            "is_user_admin": user,
+            "is_blog_admin": blog,
+        })
+    };
+    for (case, want) in [
+        ("network", flags(true, false, false)),
+        ("user", flags(false, true, false)),
+        ("none", flags(false, false, true)),
+        ("preset", flags(false, false, false)),
+    ] {
+        let mut seen = got[case].clone();
+        let status = seen
+            .as_object_mut()
+            .and_then(|o| o.remove("status"))
+            .unwrap_or_default();
+        assert_eq!(seen, want, "{case} (status {status}): {got:?}");
+        assert_ne!(status, 500, "{case}: {got:?}");
+    }
+}

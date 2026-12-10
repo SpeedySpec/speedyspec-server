@@ -113,6 +113,7 @@ speedyspec-admin = { path = "../speedyspec-admin" }
 speedyspec-admin-contracts.workspace = true
 speedyspec-admin-comments = { path = "../speedyspec-admin-comments" }
 speedyspec-admin-links = { path = "../speedyspec-admin-links" }
+speedyspec-admin-dashboard = { path = "../speedyspec-admin-dashboard" }
 speedyspec-admin-content = { path = "../speedyspec-admin-content" }
 speedyspec-admin-media = { path = "../speedyspec-admin-media" }
 speedyspec-admin-posts = { path = "../speedyspec-admin-posts" }

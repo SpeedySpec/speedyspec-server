@@ -1,0 +1,25 @@
+[package]
+name = "speedyspec-admin-dashboard"
+version = "0.1.0"
+publish = false
+description = "The admin's Dashboard routes over ss-admin-api/v1 (the Dashboard, Quick Draft, WordPress Events and News), as plain Rust over the admin, dashboard, posts and comments contracts."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+readme = "README.md"
+
+[package.metadata.speedyspec]
+seam = "admin"
+role = "implementation"
+
+[dependencies]
+speedyspec-admin = { path = "../speedyspec-admin" }
+speedyspec-admin-content = { path = "../speedyspec-admin-content" }
+speedyspec-admin-contracts.workspace = true
+speedyspec-admin-shell = { path = "../speedyspec-admin-shell" }
+speedyspec-operation-contracts.workspace = true
+speedyspec-rest-contracts.workspace = true
+speedyspec-wp-dashboard-contracts.workspace = true
+
+[dev-dependencies]
+speedyspec-admin-content-testing = { path = "../speedyspec-admin-content-testing" }

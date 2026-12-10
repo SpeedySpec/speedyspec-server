@@ -11,12 +11,13 @@ use speedyspec_admin::RedirectHelpers;
 use speedyspec_admin::text::TextHelpers;
 use speedyspec_admin_contracts::AdminError;
 use speedyspec_admin_contracts::{
-    AnswerBuilders, BulkActions, ClassicAdmin, ClassicEnvironment, DieCapture, PageRegistry,
-    WriteScope,
+    AdminPage, AnswerBuilders, BulkActions, ClassicAdmin, ClassicEnvironment, DieCapture,
+    PageRegistry, WriteScope,
 };
 use speedyspec_admin_shell::{ShellFailure, ShellHooks};
 use speedyspec_operation_contracts::{Identity, Value};
 use speedyspec_wp_comments_contracts::{CommentTemplates, CommentWrites, Comments};
+use speedyspec_wp_dashboard_contracts::{CommunityEvents, DashboardSetup, Feeds, HappyChecks};
 use speedyspec_wp_links_contracts::{BookmarkWrites, Bookmarks};
 use speedyspec_wp_list_tables_contracts::ListTables;
 use speedyspec_wp_media_contracts::{AttachmentWrites, Uploads};
@@ -166,6 +167,20 @@ pub trait ContentHelpers: TextHelpers {
     /// `_wp_admin_dashboard_comment_actions_html( $comment )`: the row actions of the Recent Comments row, HTML, as
     /// `_wp_dashboard_recent_comments_row()` prints them after `comment_row_actions`; `None` when it failed.
     fn dashboard_comment_actions_html(&self, comment_id: u64) -> Option<String>;
+    /// `wp_admin_maybe_define_admin_context()` for this request: `WP_ADMIN`, then `WP_NETWORK_ADMIN` when
+    /// `raw_context` (the request's raw `context`: the form body's, else the query's) is `network` on a multisite,
+    /// `WP_USER_ADMIN` for `user`, else `WP_BLOG_ADMIN`. Nothing when `WP_ADMIN` is already defined, and a constant
+    /// already defined is left alone.
+    fn define_admin_context(&self, raw_context: Option<&str>);
+    /// `_wp_admin_page_capability( $page )`: what the page's `capability_callback` answers for its capability, else
+    /// its capability.
+    fn page_capability(&self, page: &AdminPage) -> String;
+    /// `get_post_type_object( $post_type )->cap->$cap`, `None` when the type or the capability is not there.
+    fn post_type_cap(&self, post_type: &str, cap: &str) -> Option<String>;
+    /// `network_admin_url()`.
+    fn network_admin_url(&self) -> String;
+    /// `user_admin_url()`.
+    fn user_admin_url(&self) -> String;
     /// The first failure a helper met since the last call (its own answer was then empty or false): the route
     /// answers it instead of what it computed.
     fn take_failure(&self) -> Option<ShellFailure>;
@@ -237,6 +252,14 @@ pub struct ContentPorts {
     pub bookmarks: Option<Rc<dyn Bookmarks>>,
     /// `wp_insert_link()` and `wp_delete_link()` (links).
     pub bookmark_writes: Option<Rc<dyn BookmarkWrites>>,
+    /// `wp_dashboard_setup()` and the meta boxes (dashboard).
+    pub dashboard: Option<Rc<dyn DashboardSetup>>,
+    /// `WP_Community_Events` (community-events).
+    pub community_events: Option<Rc<dyn CommunityEvents>>,
+    /// `fetch_feed()` (feeds).
+    pub feeds: Option<Rc<dyn Feeds>>,
+    /// The browser and PHP checks (reported as `dashboard`).
+    pub happy_checks: Option<Rc<dyn HappyChecks>>,
     // Each area adds its own ports here in its crate task (terms, comments, links, dashboard).
 }
 

@@ -1,18 +1,24 @@
 //! The fakes the content areas' tests share (`speedyspec-admin-content`, `-posts`, `-media`, `-terms`): the ports a
 //! test builds [`ContentPorts`] from: WordPress's helpers (English, a fixed admin URL, the registered post types), an
 //! identity that grants a fixed set of capabilities and records every check, posts, the post editing facade, locks,
-//! taxonomies, term reads and writes, comments and their writes and templates, links and their writes, users, list tables, options and the write brackets, each counting its calls,
+//! taxonomies, term reads and writes, comments and their writes and templates, links and their writes, the dashboard ports and pages, users, list tables, options and the write brackets, each counting its calls,
 //! and the rest unreachable.
 //!
 //! Every hook the fakes see fired (a filter through the helpers or the shell's hooks, the answer builders' filter) is
 //! written to the world's [`Journal`], in order.
 
 mod comments;
+mod dashboard;
 mod links;
 mod terms;
 
 pub use comments::{
     CommentWriteCall, FakeCommentTemplates, FakeCommentWrites, FakeComments, comment,
+};
+
+pub use dashboard::{
+    DashboardCalls, FakeCommunityEvents, FakeDashboardSetup, FakeFeeds, FakeHappyChecks,
+    dashboard_page,
 };
 
 pub use links::{BookmarkWriteCall, FakeBookmarkWrites, FakeBookmarks, bookmark};
@@ -32,15 +38,16 @@ use speedyspec_admin_content::{
     ContentHelpers, ContentPorts, ContentPortsFactory, HookArg, PostTypeInfo, UploadedFile,
 };
 use speedyspec_admin_contracts::{
-    AdminCall, AdminError, AdminPath, AnswerBuilders, AnswerFamily, BuiltAnswer, BulkActions,
-    BulkHandlers, BulkOutcome, BulkRun, ClassicAdmin, ClassicEnvironment, CoreBuilder, DieCapture,
-    FormPost, RouteName, ScreenEntry, ScreenScope, WriteScope,
+    AdminCall, AdminError, AdminPage, AdminPath, AnswerBuilders, AnswerFamily, BuiltAnswer,
+    BulkActions, BulkHandlers, BulkOutcome, BulkRun, ClassicAdmin, ClassicEnvironment, CoreBuilder,
+    DieCapture, FormPost, RouteName, ScreenEntry, ScreenScope, WriteScope,
 };
 use speedyspec_admin_shell::{ShellFailure, ShellHooks};
 use speedyspec_operation_contracts::{Identity, Value};
 use speedyspec_php_serialize::{PhpKey, PhpValue};
 use speedyspec_rest_contracts::RestMethod;
 use speedyspec_wp_comments_contracts::{CommentTemplates, CommentWrites, Comments};
+use speedyspec_wp_dashboard_contracts::{CommunityEvents, DashboardSetup, Feeds, HappyChecks};
 use speedyspec_wp_hooks_contracts::HookValue;
 use speedyspec_wp_links_contracts::{BookmarkWrites, Bookmarks};
 use speedyspec_wp_list_tables_contracts::{
@@ -122,6 +129,11 @@ pub struct FakeHelpers {
     pub global_comment: Cell<Option<u64>>,
     /// The `$GLOBALS['comment']` each `apply_filters_with` call saw, by hook.
     pub seen_comment: RefCell<Vec<(String, Option<u64>)>>,
+    /// Every `define_admin_context` call's raw context, in order.
+    pub admin_contexts: RefCell<Vec<Option<String>>>,
+    /// What a page's `capability_callback` answers (`_wp_admin_page_capability()`), for every page; unset, the
+    /// page's own capability filter or capability.
+    pub page_capability: RefCell<Option<String>>,
 }
 
 impl FakeHelpers {
@@ -411,6 +423,41 @@ impl ContentHelpers for FakeHelpers {
     fn dashboard_comment_actions_html(&self, comment_id: u64) -> Option<String> {
         self.global_comment.set(Some(comment_id));
         Some(format!("<span class=\"approve\">{comment_id}</span>"))
+    }
+    /// Recorded (`admin_contexts`, the journal as `define_admin_context`).
+    fn define_admin_context(&self, raw_context: Option<&str>) {
+        self.journal
+            .borrow_mut()
+            .push("define_admin_context".to_owned());
+        self.admin_contexts
+            .borrow_mut()
+            .push(raw_context.map(str::to_owned));
+    }
+    fn page_capability(&self, page: &AdminPage) -> String {
+        if let Some(capability) = self.page_capability.borrow().as_ref() {
+            return capability.clone();
+        }
+        match &page.capability_filter {
+            Some(filter) => filter.capability(&page.capability),
+            None => page.capability.clone(),
+        }
+    }
+    /// The registered type's `cap`; `create_posts` is its `edit_posts` when the type names none, as
+    /// `get_post_type_capabilities()` maps it.
+    fn post_type_cap(&self, post_type: &str, cap: &str) -> Option<String> {
+        let types = self.types.borrow();
+        let info = types.iter().find(|t| t.name == post_type)?;
+        info.caps.get(cap).cloned().or_else(|| {
+            (cap == "create_posts")
+                .then(|| info.caps.get("edit_posts").cloned())
+                .flatten()
+        })
+    }
+    fn network_admin_url(&self) -> String {
+        format!("{ADMIN}network/")
+    }
+    fn user_admin_url(&self) -> String {
+        format!("{ADMIN}user/")
     }
     fn take_failure(&self) -> Option<ShellFailure> {
         self.failure.borrow_mut().take()
@@ -1759,12 +1806,27 @@ pub struct World {
     pub bookmarks: Rc<FakeBookmarks>,
     /// Bound with `links`.
     pub bookmark_writes: Rc<FakeBookmarkWrites>,
+    /// The registered admin pages.
+    pub pages: Rc<MemoryPageRegistry>,
+    /// `is_multisite()`.
+    pub multisite: Cell<bool>,
+    /// Every call of the dashboard ports, in order (shared by the four fakes).
+    pub dashboard_calls: DashboardCalls,
+    /// Bound with `dashboard`.
+    pub dashboard: Rc<FakeDashboardSetup>,
+    /// Bound with `community-events`.
+    pub community_events: Rc<FakeCommunityEvents>,
+    /// Bound with `feeds`.
+    pub feeds: Rc<FakeFeeds>,
+    /// Bound with `happy-checks`.
+    pub happy_checks: Rc<FakeHappyChecks>,
     /// The hooks fired, in order, by the helpers, the hooks and the answer builders.
     pub journal: Journal,
     /// Whether `posts` is bound.
     pub posts_unbound: bool,
     /// The optional areas bound besides `posts` (`post-editing`, `terms`, `taxonomies`, `users`, `avatars`,
-    /// `post-query`, `list-tables`, `media`, `uploads`, `comments`, `links`); none by default. `terms` binds the taxonomy registry and the
+    /// `post-query`, `list-tables`, `media`, `uploads`, `comments`, `links`, `dashboard`, `community-events`, `feeds`,
+    /// `happy-checks`); none by default. `terms` binds the taxonomy registry and the
     /// term reads and writes; `taxonomies` the registry alone.
     pub bound: RefCell<Vec<&'static str>>,
 }
@@ -1773,6 +1835,7 @@ impl Default for World {
     fn default() -> Self {
         let journal = Journal::default();
         let comments: Rc<FakeComments> = Rc::default();
+        let dashboard_calls = DashboardCalls::default();
         World {
             helpers: Rc::new(FakeHelpers {
                 journal: journal.clone(),
@@ -1846,6 +1909,21 @@ impl Default for World {
                 journal: journal.clone(),
                 ..FakeBookmarkWrites::default()
             }),
+            pages: Rc::new(MemoryPageRegistry::new()),
+            multisite: Cell::new(false),
+            dashboard: Rc::new(FakeDashboardSetup {
+                calls: dashboard_calls.clone(),
+            }),
+            community_events: Rc::new(FakeCommunityEvents {
+                calls: dashboard_calls.clone(),
+            }),
+            feeds: Rc::new(FakeFeeds {
+                calls: dashboard_calls.clone(),
+            }),
+            happy_checks: Rc::new(FakeHappyChecks {
+                calls: dashboard_calls.clone(),
+            }),
+            dashboard_calls,
             journal,
             posts_unbound: false,
             bound: RefCell::default(),
@@ -1900,10 +1978,10 @@ impl World {
             die_capture: self.die_capture.clone(),
             bulk: self.bulk.clone(),
             answers: self.answers.clone(),
-            pages: Rc::new(MemoryPageRegistry::new()),
+            pages: self.pages.clone(),
             classic: unused.clone(),
             classic_admin: unused,
-            multisite: false,
+            multisite: self.multisite.get(),
             nonces: None,
             profiles: self
                 .is_bound("users")
@@ -1944,6 +2022,18 @@ impl World {
             }),
             bookmarks: links.then(|| self.bookmarks.clone() as Rc<dyn Bookmarks>),
             bookmark_writes: links.then(|| self.bookmark_writes.clone() as Rc<dyn BookmarkWrites>),
+            dashboard: self
+                .is_bound("dashboard")
+                .then(|| self.dashboard.clone() as Rc<dyn DashboardSetup>),
+            community_events: self
+                .is_bound("community-events")
+                .then(|| self.community_events.clone() as Rc<dyn CommunityEvents>),
+            feeds: self
+                .is_bound("feeds")
+                .then(|| self.feeds.clone() as Rc<dyn Feeds>),
+            happy_checks: self
+                .is_bound("happy-checks")
+                .then(|| self.happy_checks.clone() as Rc<dyn HappyChecks>),
         }
     }
 

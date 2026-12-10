@@ -16,7 +16,7 @@ use std::rc::Rc;
 
 use speedyspec_admin::text::TextHelpers;
 use speedyspec_admin_content::{ContentHelpers, ContentPorts, HookArg, PostTypeInfo, UploadedFile};
-use speedyspec_admin_contracts::{AdminError, ClassicEnvironment, ScreenEntry};
+use speedyspec_admin_contracts::{AdminError, AdminPage, ClassicEnvironment, ScreenEntry};
 use speedyspec_admin_shell::{ShellFailure, ShellHelpers};
 use speedyspec_hooks::Value as Php;
 use speedyspec_operation_contracts::{Identity, Value};
@@ -129,6 +129,31 @@ if ( $set['_content_editor_dfw'] ) {
 }
 $qt_init = apply_filters( 'quicktags_settings', $qt_init, $editor_id );
 return is_array( $qt_init ) ? $qt_init : array();";
+
+/// `wp_admin_maybe_define_admin_context()`'s definitions, the request's raw `context` as the input: nothing when
+/// `WP_ADMIN` is defined; the network and user contexts only on a multisite (`_wp_admin_api_request_context()`); a
+/// constant already defined left alone. The admin API request mark and the importer and Network Setup constants are
+/// the worker's own business, not the dashboard's.
+const DEFINE_ADMIN_CONTEXT: &str =
+    "$in = $GLOBALS['_ss_admin_form_hook']; unset( $GLOBALS['_ss_admin_form_hook'] );
+if ( defined( 'WP_ADMIN' ) ) {
+	return null;
+}
+$context = is_string( $in ) && ( 'network' === $in || 'user' === $in ) ? $in : 'site';
+if ( 'site' !== $context && ! is_multisite() ) {
+	$context = 'site';
+}
+define( 'WP_ADMIN', true );
+if ( ! defined( 'WP_NETWORK_ADMIN' ) ) {
+	define( 'WP_NETWORK_ADMIN', 'network' === $context );
+}
+if ( ! defined( 'WP_USER_ADMIN' ) ) {
+	define( 'WP_USER_ADMIN', 'user' === $context );
+}
+if ( ! WP_NETWORK_ADMIN && ! WP_USER_ADMIN && ! defined( 'WP_BLOG_ADMIN' ) ) {
+	define( 'WP_BLOG_ADMIN', true );
+}
+return null;";
 
 /// The WordPress helpers the content routes call, in PHP, over the shell's helpers (whose failure they share).
 pub struct PhpContentHelpers {
@@ -535,6 +560,30 @@ impl ContentHelpers for PhpContentHelpers {
         }
     }
 
+    fn define_admin_context(&self, raw_context: Option<&str>) {
+        let input = raw_context.map_or(Php::Null, s);
+        self.code("define-admin-context", input, DEFINE_ADMIN_CONTEXT);
+    }
+
+    fn page_capability(&self, page: &AdminPage) -> String {
+        match &page.capability_filter {
+            Some(filter) => filter.capability(&page.capability),
+            None => page.capability.clone(),
+        }
+    }
+
+    fn post_type_cap(&self, post_type: &str, cap: &str) -> Option<String> {
+        self.post_type(post_type)?.caps.get(cap).cloned()
+    }
+
+    fn network_admin_url(&self) -> String {
+        self.shell.text("network_admin_url", &[])
+    }
+
+    fn user_admin_url(&self) -> String {
+        self.shell.text("user_admin_url", &[])
+    }
+
     fn take_failure(&self) -> Option<ShellFailure> {
         ShellHelpers::take_failure(&self.shell)
     }
@@ -549,6 +598,7 @@ pub(crate) fn ports(
     meta: Rc<dyn Metadata>,
 ) -> ContentPorts {
     use speedyspec_wp_comments_contracts as comments;
+    use speedyspec_wp_dashboard_contracts as dashboard;
     use speedyspec_wp_links_contracts as links;
     use speedyspec_wp_list_tables_contracts::{ListTables, keys::LIST_TABLES};
     use speedyspec_wp_media_contracts as media;
@@ -616,6 +666,16 @@ pub(crate) fn ports(
         ),
         bookmarks: port!(dyn links::Bookmarks, links::keys::BOOKMARKS),
         bookmark_writes: port!(dyn links::BookmarkWrites, links::keys::BOOKMARK_WRITES),
+        dashboard: port!(
+            dyn dashboard::DashboardSetup,
+            dashboard::keys::DASHBOARD_SETUP
+        ),
+        community_events: port!(
+            dyn dashboard::CommunityEvents,
+            dashboard::keys::COMMUNITY_EVENTS
+        ),
+        feeds: port!(dyn dashboard::Feeds, dashboard::keys::FEEDS),
+        happy_checks: port!(dyn dashboard::HappyChecks, dashboard::keys::HAPPY_CHECKS),
     }
 }
 

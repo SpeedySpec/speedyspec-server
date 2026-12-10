@@ -1,0 +1,248 @@
+#![doc = include_str!("../README.md")]
+//!
+//! ## In detail
+//!
+//! - [`dashboard_registrar`] registers the five route-method pairs: `dashboard` (GET), `dashboard/quick-draft`
+//!   (POST) and `dashboard/news` (GET) as operations, `dashboard/events` (GET and POST) as one plain route that fires
+//!   no hook. [`dashboard_operations`] gives the operations' contracts and handlers for the runtime to bind.
+//! - [`args`] holds each route's arguments ([`args::dashboard_specs`], ...) and the raw `context` the admin context
+//!   flags are set from ([`args::raw_context`]).
+//! - [`permissions`] is the controller's `check_dashboard()` ([`permissions::check_dashboard`]) and Quick Draft's
+//!   check ([`permissions::check_quick_draft`]).
+//! - [`text`] holds the reference's text helpers (`_wp_admin_dashboard_path()`, `_wp_admin_dashboard_text()`).
+//!
+//! Every route starts as [`begin`] does: the admin context flags (`ContentHelpers::define_admin_context`), then its
+//! arguments; then its permission check. The routes' data is ported route by route; until a route's is, it answers
+//! 501 `ss_admin_unavailable` (area `dashboard`) after its permission check.
+//!
+//! Patterns: Ports and Adapters (every dependency is a port in `ContentPorts`); Service Locator, optional (the ports
+//! are resolved per request by the factory the registrar is given); Interpreter (each route's argument list, read by
+//! `speedyspec_admin_content::parse_args`); Transaction Script (one per reference admin function).
+
+pub mod args;
+pub mod permissions;
+pub mod text;
+
+use std::rc::Rc;
+
+use speedyspec_admin_content::errors::unavailable;
+use speedyspec_admin_content::{
+    ArgSpec, Args, ContentOperation, ContentPorts, ContentPortsFactory, operation, parse_args,
+    route_name,
+};
+use speedyspec_admin_contracts::{
+    AdminCall, AdminError, AdminReply, AdminRoute, PlainRouteHandler, Registrar, RouteHandler,
+};
+use speedyspec_operation_contracts::Kind;
+use speedyspec_rest_contracts::RestMethod;
+
+use permissions::{check_dashboard, check_quick_draft};
+
+/// `dashboard/events`: `GET` gives the WordPress Events on load, `POST` searches a city's (a plain route).
+pub const EVENTS: &str = "ss-admin-api/dashboard-events";
+/// `GET dashboard`: the Dashboard's data (an operation).
+pub const DASHBOARD: &str = "ss-admin-api/dashboard";
+/// `POST dashboard/quick-draft`: saves a Quick Draft (an operation).
+pub const QUICK_DRAFT: &str = "ss-admin-api/dashboard-quick-draft";
+/// `GET dashboard/news`: the WordPress News feeds (an operation).
+pub const NEWS: &str = "ss-admin-api/dashboard-news";
+
+/// The area named in a 501 until a route's data is ported.
+const AREA: &str = "dashboard";
+
+/// What `GET dashboard` fires, in order: the menu (`admin_menu`, or `network_admin_menu`/`user_admin_menu` in their
+/// contexts) and `admin_init`, the screen, the meta boxes, then the core widgets' hooks and the screen options'.
+const DASHBOARD_HOOKS: &[&str] = &[
+    "_admin_menu",
+    "admin_menu",
+    "network_admin_menu",
+    "user_admin_menu",
+    "admin_init",
+    "current_screen",
+    "do_meta_boxes",
+    "dashboard_glance_items",
+    "privacy_on_link_title",
+    "privacy_on_link_text",
+    "rightnow_end",
+    "activity_box_end",
+    "update_right_now_text",
+    "wpmuadminresult",
+    "mu_rightnow_end",
+    "mu_activity_box_end",
+    "dashboard_recent_posts_query_args",
+    "comment_author_link_rel",
+    "comment_excerpt",
+    "views_dashboard",
+    "enter_title_here",
+    "dashboard_recent_drafts_query_args",
+    "screen_layout_columns",
+    "welcome_panel",
+    "screen_options_show_screen",
+    "admin_email_remind_interval",
+];
+
+/// What `POST dashboard/quick-draft` fires itself (the default post and save hooks fire inside `PostEditing`).
+const QUICK_DRAFT_HOOKS: &[&str] = &["dashboard_recent_drafts_query_args"];
+
+/// What `GET dashboard/news` fires, in order, on a cache miss only.
+const NEWS_HOOKS: &[&str] = &[
+    "dashboard_primary_link",
+    "dashboard_primary_feed",
+    "dashboard_primary_title",
+    "dashboard_secondary_link",
+    "dashboard_secondary_feed",
+    "dashboard_secondary_title",
+    "dashboard_secondary_items",
+];
+
+/// The Dashboard routes, registered at the start of every request. `dashboard/events` is one plain route whose
+/// handler answers `GET` and `POST` ([`Events`]), so it keeps one name; the others are operations.
+pub fn dashboard_registrar(ports: ContentPortsFactory) -> Registrar {
+    Rc::new(move |_pages, routes| {
+        let operation_route =
+            |name: &str, route: &str, method: RestMethod, hooks: &[&str]| AdminRoute {
+                name: route_name(name),
+                route: route.to_owned(),
+                methods: vec![method],
+                handler: RouteHandler::Operation(name.into()),
+                capability: None,
+                hooks: hooks.iter().map(|h| (*h).to_owned()).collect(),
+            };
+        for route in [
+            operation_route(DASHBOARD, "/dashboard", RestMethod::Get, DASHBOARD_HOOKS),
+            operation_route(
+                QUICK_DRAFT,
+                "/dashboard/quick-draft",
+                RestMethod::Post,
+                QUICK_DRAFT_HOOKS,
+            ),
+            AdminRoute {
+                name: route_name(EVENTS),
+                route: "/dashboard/events".to_owned(),
+                methods: vec![RestMethod::Get, RestMethod::Post],
+                handler: RouteHandler::Plain(Rc::new(Events {
+                    ports: ports.clone(),
+                })),
+                capability: None,
+                hooks: Vec::new(),
+            },
+            operation_route(NEWS, "/dashboard/news", RestMethod::Get, NEWS_HOOKS),
+        ] {
+            // The area's own patterns always compile.
+            let _ = routes.register(route);
+        }
+    })
+}
+
+/// The Dashboard routes that are operations, their contracts and handlers: `dashboard`, `dashboard/quick-draft` and
+/// `dashboard/news`, none with a path parameter.
+pub fn dashboard_operations(ports: ContentPortsFactory) -> Vec<ContentOperation> {
+    vec![
+        operation(
+            DASHBOARD,
+            Kind::Query,
+            "Dashboard",
+            "Answers the Dashboard's data: its boxes and layout, the core widgets' data and what the other widgets print.",
+            &[],
+            Rc::new(GetDashboard {
+                ports: ports.clone(),
+            }),
+        ),
+        operation(
+            QUICK_DRAFT,
+            Kind::Command,
+            "Save a Quick Draft",
+            "Saves the Dashboard's Quick Draft and answers the drafts list.",
+            &[],
+            Rc::new(QuickDraft {
+                ports: ports.clone(),
+            }),
+        ),
+        operation(
+            NEWS,
+            Kind::Query,
+            "WordPress News",
+            "Answers the WordPress News feeds of the Events and News widget.",
+            &[],
+            Rc::new(News { ports }),
+        ),
+    ]
+}
+
+/// How every Dashboard route starts: the admin context flags from the request's raw `context`
+/// (`wp_admin_maybe_define_admin_context()`, before anything else), then the route's arguments, checked as the REST
+/// server checks them. `Err` is the 400 reply.
+pub fn begin(p: &ContentPorts, call: &AdminCall, specs: &[ArgSpec]) -> Result<Args, AdminReply> {
+    p.helpers
+        .define_admin_context(args::raw_context(call).as_deref());
+    parse_args(p, call, specs)
+}
+
+/// `GET dashboard`.
+struct GetDashboard {
+    ports: ContentPortsFactory,
+}
+
+impl PlainRouteHandler for GetDashboard {
+    fn handle(&self, call: &AdminCall) -> Result<AdminReply, AdminError> {
+        let p = (self.ports)();
+        let args = match begin(&p, call, &args::dashboard_specs()) {
+            Ok(args) => args,
+            Err(reply) => return Ok(reply),
+        };
+        check_dashboard(&p, call.user, args::context_of(&args))?;
+        Err(unavailable(AREA))
+    }
+}
+
+/// `POST dashboard/quick-draft`.
+struct QuickDraft {
+    ports: ContentPortsFactory,
+}
+
+impl PlainRouteHandler for QuickDraft {
+    fn handle(&self, call: &AdminCall) -> Result<AdminReply, AdminError> {
+        let p = (self.ports)();
+        if let Err(reply) = begin(&p, call, &args::quick_draft_specs()) {
+            return Ok(reply);
+        }
+        check_quick_draft(&p, call.user)?;
+        Err(unavailable(AREA))
+    }
+}
+
+/// `dashboard/events`: `GET` (on load) and `POST` (a search, `location` required).
+struct Events {
+    ports: ContentPortsFactory,
+}
+
+impl PlainRouteHandler for Events {
+    fn handle(&self, call: &AdminCall) -> Result<AdminReply, AdminError> {
+        let p = (self.ports)();
+        // The route is registered for `GET` and `POST` only.
+        let search = call.method == RestMethod::Post;
+        let args = match begin(&p, call, &args::events_specs(search)) {
+            Ok(args) => args,
+            Err(reply) => return Ok(reply),
+        };
+        check_dashboard(&p, call.user, args::context_of(&args))?;
+        Err(unavailable(AREA))
+    }
+}
+
+/// `GET dashboard/news`.
+struct News {
+    ports: ContentPortsFactory,
+}
+
+impl PlainRouteHandler for News {
+    fn handle(&self, call: &AdminCall) -> Result<AdminReply, AdminError> {
+        let p = (self.ports)();
+        let args = match begin(&p, call, &args::news_specs()) {
+            Ok(args) => args,
+            Err(reply) => return Ok(reply),
+        };
+        check_dashboard(&p, call.user, args::context_of(&args))?;
+        Err(unavailable(AREA))
+    }
+}
