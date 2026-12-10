@@ -177,6 +177,341 @@ struct Env {
     pages: Rc<Pages>,
 }
 
+// ---- The Dashboard (7D Task 6) --------------------------------------------------------------------------------------
+
+/// `wp_dashboard_setup()` and the meta-box functions the test `DashboardSetup` adapter runs, shortened: four widgets
+/// (core's Events and News, and three plugin widgets: one that dies, one that throws, one that prints and leaves two
+/// buffers open, which has a control callback), and each box's callback captured on its own.
+const DASHBOARD: &str = r#"
+function acme_dies() { echo 'before'; wp_die('acme died'); }
+function acme_throws() { echo 'before'; throw new RuntimeException('acme threw'); }
+function acme_prints() { echo '<p>acme</p>'; ob_start(); echo '<i>1</i>'; ob_start(); echo '<i>2</i>'; }
+function acme_control() {}
+function test_dash_preserve() {
+    $GLOBALS['test_dash_snapshot'][] = [
+        array_key_exists('wp_meta_boxes', $GLOBALS) ? $GLOBALS['wp_meta_boxes'] : '#unset',
+        array_key_exists('wp_dashboard_control_callbacks', $GLOBALS) ? $GLOBALS['wp_dashboard_control_callbacks'] : '#unset',
+    ];
+}
+function test_dash_restore() {
+    [$boxes, $controls] = array_pop($GLOBALS['test_dash_snapshot']);
+    foreach (['wp_meta_boxes' => $boxes, 'wp_dashboard_control_callbacks' => $controls] as $name => $value) {
+        if ('#unset' === $value) { unset($GLOBALS[$name]); } else { $GLOBALS[$name] = $value; }
+    }
+    // What the screen was when the boxes were restored: the screen is left first.
+    $GLOBALS['test_dash_restored_in'] = $GLOBALS['current_screen'] ?? '#unset';
+}
+function test_dash_setup($screen) {
+    $box = function ($id, $callback) { return ['id' => $id, 'title' => $id, 'callback' => $callback, 'args' => null]; };
+    $GLOBALS['wp_meta_boxes'][$screen]['normal']['core'] = [
+        'dashboard_primary' => $box('dashboard_primary', 'wp_dashboard_events_news'),
+        'acme_dies' => $box('acme_dies', 'acme_dies'),
+    ];
+    $GLOBALS['wp_meta_boxes'][$screen]['side']['core'] = [
+        'acme_throws' => $box('acme_throws', 'acme_throws'),
+        'acme_prints' => $box('acme_prints', 'acme_prints'),
+    ];
+    $GLOBALS['wp_dashboard_control_callbacks']['acme_prints'] = 'acme_control';
+}
+function test_dash_contexts($screen) {
+    $out = [];
+    foreach ($GLOBALS['wp_meta_boxes'][$screen] ?? [] as $context => $priorities) {
+        foreach ($priorities as $boxes) {
+            foreach ($boxes as $box) {
+                $out[$context][] = [$box['id'], is_string($box['callback']) ? $box['callback'] : null];
+            }
+        }
+    }
+    return json_encode($out);
+}
+function test_dash_throw_on_die() { return function ($message) { throw new RuntimeException((string) $message); }; }
+function test_dash_capture($screen, $core) {
+    $core = json_decode($core, true);
+    $out  = [];
+    foreach ($GLOBALS['wp_meta_boxes'][$screen] ?? [] as $priorities) {
+        foreach ($priorities as $boxes) {
+            foreach ($boxes as $box) {
+                if (in_array($box['id'], $core, true)) { continue; }
+                $level = ob_get_level();
+                add_filter('wp_die_handler', 'test_dash_throw_on_die', PHP_INT_MAX);
+                ob_start();
+                $error = false;
+                try {
+                    call_user_func($box['callback'], '', $box);
+                } catch (Throwable $e) {
+                    $error = true;
+                }
+                $html = '';
+                while (ob_get_level() > $level) { $html = ob_get_clean() . $html; }
+                remove_filter('wp_die_handler', 'test_dash_throw_on_die', PHP_INT_MAX);
+                $out[] = [$box['id'], $error ? '' : $html, $error, isset($GLOBALS['wp_dashboard_control_callbacks'][$box['id']])];
+            }
+        }
+    }
+    return json_encode($out);
+}
+"#;
+
+/// A `DashboardSetup` over [`DASHBOARD`]'s functions, standing in for the lane that will bind the real one.
+struct TestDashboardSetup;
+
+/// The boxes saved by `test_dash_preserve()`; dropping it runs `test_dash_restore()`.
+struct TestMemento;
+
+impl speedyspec_wp_dashboard_contracts::DashboardMemento for TestMemento {}
+
+impl Drop for TestMemento {
+    fn drop(&mut self) {
+        let _ = php_call("test_dash_restore", &[]);
+    }
+}
+
+fn php_call(name: &str, args: &[Value]) -> Result<Value, String> {
+    speedyspec_php::call_catching(&Value::Str(name.into()), args).map_err(|f| f.error.to_string())
+}
+
+fn php_json(name: &str, args: &[Value]) -> serde_json::Value {
+    match php_call(name, args) {
+        Ok(Value::Str(json)) => serde_json::from_str(&json).unwrap_or_default(),
+        _ => serde_json::Value::Null,
+    }
+}
+
+impl speedyspec_wp_dashboard_contracts::DashboardSetup for TestDashboardSetup {
+    fn preserve(&self) -> Box<dyn speedyspec_wp_dashboard_contracts::DashboardMemento> {
+        let _ = php_call("test_dash_preserve", &[]);
+        Box::new(TestMemento)
+    }
+    fn set_up(
+        &self,
+        _: speedyspec_admin_contracts::AdminContext,
+    ) -> Result<(), speedyspec_wp_dashboard_contracts::DashboardError> {
+        php_call("test_dash_setup", &[Value::Str("dashboard".into())])
+            .map(|_| ())
+            .map_err(
+                |detail| speedyspec_wp_dashboard_contracts::DashboardError::Failed {
+                    label: "Dashboard setup".into(),
+                    detail,
+                },
+            )
+    }
+    fn contexts(
+        &self,
+        screen_id: &str,
+    ) -> Result<
+        Vec<speedyspec_wp_dashboard_contracts::MetaBoxContext>,
+        speedyspec_wp_dashboard_contracts::DashboardError,
+    > {
+        let got = php_json("test_dash_contexts", &[Value::Str(screen_id.into())]);
+        let contexts = got.as_object().cloned().unwrap_or_default();
+        Ok(contexts
+            .into_iter()
+            .map(
+                |(context, entries)| speedyspec_wp_dashboard_contracts::MetaBoxContext {
+                    context,
+                    entries: entries
+                        .as_array()
+                        .cloned()
+                        .unwrap_or_default()
+                        .iter()
+                        .map(|e| speedyspec_wp_dashboard_contracts::MetaBoxEntry {
+                            id: e[0].as_str().unwrap_or_default().to_owned(),
+                            callback: e[1].as_str().map(str::to_owned),
+                        })
+                        .collect(),
+                },
+            )
+            .collect())
+    }
+    fn capture_boxes(
+        &self,
+        screen_id: &str,
+        core_ids: &[String],
+    ) -> Vec<speedyspec_wp_dashboard_contracts::CapturedBox> {
+        let core = serde_json::to_string(core_ids).unwrap_or_default();
+        let got = php_json(
+            "test_dash_capture",
+            &[Value::Str(screen_id.into()), Value::Str(core)],
+        );
+        got.as_array()
+            .cloned()
+            .unwrap_or_default()
+            .iter()
+            .map(|b| speedyspec_wp_dashboard_contracts::CapturedBox {
+                id: b[0].as_str().unwrap_or_default().to_owned(),
+                html: b[1].as_str().unwrap_or_default().to_owned(),
+                error: b[2].as_bool().unwrap_or(false),
+                configurable: b[3].as_bool().unwrap_or(false),
+            })
+            .collect()
+    }
+    fn dequeue_site_health(&self) {}
+    fn layout(
+        &self,
+        _: &str,
+    ) -> Result<
+        speedyspec_wp_dashboard_contracts::MetaBoxLayout,
+        speedyspec_wp_dashboard_contracts::DashboardError,
+    > {
+        Ok(speedyspec_wp_dashboard_contracts::MetaBoxLayout {
+            contexts: Vec::new(),
+            boxes: Vec::new(),
+        })
+    }
+    fn layout_columns(
+        &self,
+    ) -> Result<
+        Option<speedyspec_wp_dashboard_contracts::LayoutColumns>,
+        speedyspec_wp_dashboard_contracts::DashboardError,
+    > {
+        Ok(None)
+    }
+    fn reordering_enabled(
+        &self,
+    ) -> Result<bool, speedyspec_wp_dashboard_contracts::DashboardError> {
+        Ok(true)
+    }
+    fn show_screen_options(
+        &self,
+    ) -> Result<bool, speedyspec_wp_dashboard_contracts::DashboardError> {
+        Ok(true)
+    }
+    fn screen_boxes(
+        &self,
+        _: &str,
+    ) -> Result<
+        speedyspec_wp_dashboard_contracts::ScreenBoxes,
+        speedyspec_wp_dashboard_contracts::DashboardError,
+    > {
+        Ok(speedyspec_wp_dashboard_contracts::ScreenBoxes {
+            registered: true,
+            any: true,
+            options: Vec::new(),
+        })
+    }
+    fn has_received_comments(
+        &self,
+    ) -> Result<bool, speedyspec_wp_dashboard_contracts::DashboardError> {
+        Ok(false)
+    }
+    fn on_this_day_posts(
+        &self,
+    ) -> Result<Vec<u64>, speedyspec_wp_dashboard_contracts::DashboardError> {
+        Ok(Vec::new())
+    }
+    fn classic_html(
+        &self,
+        _: speedyspec_wp_dashboard_contracts::ClassicCall,
+    ) -> Result<String, speedyspec_wp_dashboard_contracts::DashboardError> {
+        Ok(String::new())
+    }
+}
+
+/// Nobody may do anything: the Dashboard's data asks no capability itself.
+struct Nobody;
+
+impl speedyspec_operation_contracts::Identity for Nobody {
+    fn can(&self, _: Option<u64>, _: &str, _: &[Neutral]) -> bool {
+        false
+    }
+}
+
+/// `$wp_meta_boxes`, `$wp_dashboard_control_callbacks` and what is left of the boxes' restore, as one string.
+fn dashboard_globals(php: &Php) -> Result<Value, String> {
+    run(
+        php,
+        "return serialize([$GLOBALS['wp_meta_boxes'] ?? '#unset', $GLOBALS['wp_dashboard_control_callbacks'] ?? '#unset', $GLOBALS['test_dash_snapshot'] ?? []]);",
+    )
+}
+
+/// `GET dashboard`'s data with plugin widgets that die, throw, and print leaving two buffers open: each fails or is
+/// captured alone, the core widget is answered, and afterwards `$wp_meta_boxes`, `$wp_dashboard_control_callbacks`,
+/// `$_GET`, `$_POST`, `$_REQUEST`, `REQUEST_URI`, the current screen and the buffer level are what they were. The
+/// screen is left before the boxes are restored (Review Focus 1).
+fn case_dashboard_globals_restored(php: &Php, env: &Env) -> Result<(), String> {
+    let before = reset(php)?;
+    run(php, DASHBOARD)?;
+    run(
+        php,
+        "$GLOBALS['wp_meta_boxes'] = ['post' => ['side' => []]]; $GLOBALS['wp_dashboard_control_callbacks'] = ['kept' => 'kept_cb'];",
+    )?;
+    let globals_before = dashboard_globals(php)?;
+    let mut ports = env.admin.content_ports(
+        Rc::new(Nobody),
+        Rc::new(speedyspec_admin_php::PhpOptions),
+        Rc::new(speedyspec_admin_php::PhpMetadata),
+    );
+    // The classic menu needs WordPress's own files: none here.
+    ports.helpers = Rc::new(speedyspec_admin_php::PhpContentHelpers::new(
+        speedyspec_admin_php::PhpShellHelpers::new(speedyspec_admin_php::AdminHosting::default()),
+    ));
+    ports.dashboard = Some(Rc::new(TestDashboardSetup));
+    let call = AdminCall {
+        route: RouteName::new("ss-admin-api/dashboard").unwrap(),
+        method: RestMethod::Get,
+        path_params: BTreeMap::new(),
+        query: BTreeMap::new(),
+        body: Neutral::Null,
+        user: Some(1),
+        headers: BTreeMap::new(),
+        raw_body: Vec::new(),
+    };
+    let query = BTreeMap::from([("welcome".to_owned(), "1".to_owned())]);
+    let got = speedyspec_admin_dashboard::dashboard::get_dashboard(
+        &ports,
+        &call,
+        speedyspec_admin_contracts::AdminContext::Site,
+        query,
+    )
+    .map_err(|e| format!("{e:?}"))?;
+
+    let plugin = |id: &str| got.get("pluginWidgets").and_then(|p| p.get(id)).cloned();
+    let entry = |html: &str, error: bool, configurable: bool| {
+        Neutral::map([
+            ("html", Neutral::from(html)),
+            ("error", Neutral::Bool(error)),
+            ("configurable", Neutral::Bool(configurable)),
+        ])
+    };
+    check(plugin("acme_dies") == Some(entry("", true, false)), || {
+        format!("acme_dies: {got:?}")
+    })?;
+    check(
+        plugin("acme_throws") == Some(entry("", true, false)),
+        || format!("acme_throws: {got:?}"),
+    )?;
+    check(
+        plugin("acme_prints") == Some(entry("<p>acme</p><i>1</i><i>2</i>", false, true)),
+        || format!("acme_prints: {got:?}"),
+    )?;
+    check(
+        got.get("widgets")
+            .and_then(|w| w.get("dashboard_primary"))
+            .is_some(),
+        || format!("dashboard_primary: {got:?}"),
+    )?;
+    check(env.screens.current().is_none(), || {
+        "the previous (no) screen is current again".into()
+    })?;
+    let restored_in = run(php, "return $GLOBALS['test_dash_restored_in'] ?? '#unset';")?;
+    check(restored_in == Value::Str("old-screen".into()), || {
+        format!("the boxes were restored in the screen: {restored_in:?}")
+    })?;
+    let globals_after = dashboard_globals(php)?;
+    check(globals_after == globals_before, || {
+        format!(
+            "boxes not restored:
+ before {globals_before:?}
+ after  {globals_after:?}"
+        )
+    })?;
+    run(
+        php,
+        "unset($GLOBALS['wp_meta_boxes'], $GLOBALS['wp_dashboard_control_callbacks'], $GLOBALS['test_dash_snapshot'], $GLOBALS['test_dash_restored_in']);",
+    )?;
+    restored(php, &before)
+}
+
 type Case = fn(&Php, &Env) -> Result<(), String>;
 
 fn run(php: &Php, code: &str) -> Result<Value, String> {
@@ -1650,6 +1985,10 @@ const CASES: &[(&str, Case)] = &[
     (
         "ob_level_and_doing_ajax_restored",
         case_ob_level_and_doing_ajax_restored,
+    ),
+    (
+        "dashboard_globals_restored",
+        case_dashboard_globals_restored,
     ),
     (
         "color_schemes_include_core_and_plugin",

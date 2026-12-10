@@ -1,4 +1,4 @@
-//! The dashboard area's fakes: the dashboard setup, the community events, the feeds and the happy checks, each call
+//! The dashboard area's fakes: the classic screens ([`FakeClassic`]), the dashboard setup, the community events, the feeds and the happy checks, each call
 //! written to one shared list ([`DashboardCalls`]) as `{port}.{method}`, each answering an empty dashboard. And the
 //! Dashboard's registered page ([`dashboard_page`]).
 
@@ -7,7 +7,9 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use speedyspec_admin_contracts::{
-    AdminContext, AdminPage, AdminPath, ComponentId, PageCapabilityFilter, PageData,
+    AdminContext, AdminError, AdminPage, AdminPath, CapturedAssets, CapturedOutput,
+    ClassicEnvironment, ComponentId, FormPost, Interrupted, PageCapabilityFilter, PageData,
+    ScreenEntry, ScreenScope,
 };
 use speedyspec_operation_contracts::Value;
 use speedyspec_wp_dashboard_contracts::{
@@ -62,10 +64,35 @@ impl Drop for Memento {
     }
 }
 
-/// The classic dashboard's setup: no boxes, no columns, nothing printed.
+/// The classic dashboard's setup: by default no boxes, no columns, nothing printed; a test sets what each method
+/// answers. Every call is recorded (`setup.preserve`, `setup.set_up:{context}`, `setup.contexts:{screen}`, ...).
 #[derive(Default)]
 pub struct FakeDashboardSetup {
     pub calls: DashboardCalls,
+    /// What `set_up` answers; unset, `Ok`.
+    pub set_up_failure: RefCell<Option<DashboardError>>,
+    /// What `contexts` answers; unset, no boxes.
+    pub contexts: RefCell<Option<Result<Vec<MetaBoxContext>, DashboardError>>>,
+    /// What `capture_boxes` answers.
+    pub captured: RefCell<Vec<CapturedBox>>,
+    /// The core ids each `capture_boxes` call was given.
+    pub capture_core_ids: RefCell<Vec<Vec<String>>>,
+    /// What `layout` answers; unset, no contexts and no boxes.
+    pub layout: RefCell<Option<Result<MetaBoxLayout, DashboardError>>>,
+    /// What `layout_columns` answers; unset, `Ok(None)`.
+    pub columns: RefCell<Option<Result<Option<LayoutColumns>, DashboardError>>>,
+    /// What `reordering_enabled` answers; unset, `Ok(true)`.
+    pub reordering: RefCell<Option<Result<bool, DashboardError>>>,
+}
+
+impl FakeDashboardSetup {
+    /// A failure as an implementation reports one.
+    pub fn failure(label: &str) -> DashboardError {
+        DashboardError::Failed {
+            label: label.to_owned(),
+            detail: "failed".to_owned(),
+        }
+    }
 }
 
 impl DashboardSetup for FakeDashboardSetup {
@@ -75,33 +102,37 @@ impl DashboardSetup for FakeDashboardSetup {
     }
     fn set_up(&self, context: AdminContext) -> Result<(), DashboardError> {
         record(&self.calls, &format!("setup.set_up:{}", context.as_str()));
-        Ok(())
+        match self.set_up_failure.borrow().clone() {
+            Some(failure) => Err(failure),
+            None => Ok(()),
+        }
     }
-    fn contexts(&self, _: &str) -> Result<Vec<MetaBoxContext>, DashboardError> {
-        record(&self.calls, "setup.contexts");
-        Ok(Vec::new())
+    fn contexts(&self, screen_id: &str) -> Result<Vec<MetaBoxContext>, DashboardError> {
+        record(&self.calls, &format!("setup.contexts:{screen_id}"));
+        self.contexts.borrow().clone().unwrap_or(Ok(Vec::new()))
     }
-    fn capture_boxes(&self, _: &str, _: &[String]) -> Vec<CapturedBox> {
-        record(&self.calls, "setup.capture_boxes");
-        Vec::new()
+    fn capture_boxes(&self, screen_id: &str, core_ids: &[String]) -> Vec<CapturedBox> {
+        record(&self.calls, &format!("setup.capture_boxes:{screen_id}"));
+        self.capture_core_ids.borrow_mut().push(core_ids.to_vec());
+        self.captured.borrow().clone()
     }
     fn dequeue_site_health(&self) {
         record(&self.calls, "setup.dequeue_site_health");
     }
-    fn layout(&self, _: &str) -> Result<MetaBoxLayout, DashboardError> {
-        record(&self.calls, "setup.layout");
-        Ok(MetaBoxLayout {
+    fn layout(&self, screen_id: &str) -> Result<MetaBoxLayout, DashboardError> {
+        record(&self.calls, &format!("setup.layout:{screen_id}"));
+        self.layout.borrow().clone().unwrap_or(Ok(MetaBoxLayout {
             contexts: Vec::new(),
             boxes: Vec::new(),
-        })
+        }))
     }
     fn layout_columns(&self) -> Result<Option<LayoutColumns>, DashboardError> {
         record(&self.calls, "setup.layout_columns");
-        Ok(None)
+        self.columns.borrow().clone().unwrap_or(Ok(None))
     }
     fn reordering_enabled(&self) -> Result<bool, DashboardError> {
         record(&self.calls, "setup.reordering_enabled");
-        Ok(true)
+        self.reordering.borrow().clone().unwrap_or(Ok(true))
     }
     fn show_screen_options(&self) -> Result<bool, DashboardError> {
         record(&self.calls, "setup.show_screen_options");
@@ -126,6 +157,90 @@ impl DashboardSetup for FakeDashboardSetup {
     fn classic_html(&self, _: ClassicCall) -> Result<String, DashboardError> {
         record(&self.calls, "setup.classic_html");
         Ok(String::new())
+    }
+}
+
+/// The classic screens: entering one always works unless a test sets `failure` (what `set_screen` answers, the scope
+/// then dropped). Every call is recorded (`classic.enter_screen:{screen}`, `classic.capture_assets`,
+/// `classic.capture_assets.end`, `classic.restore`); `capture_assets` runs its callback and answers `assets`.
+#[derive(Default)]
+pub struct FakeClassic {
+    pub calls: DashboardCalls,
+    /// Every screen entered.
+    pub entered: RefCell<Vec<ScreenEntry>>,
+    /// What `set_screen` answers; unset, `Ok`.
+    pub failure: RefCell<Option<AdminError>>,
+    /// What `capture_assets` answers (its `ajaxurl` `/wp-admin/admin-ajax.php` unless set).
+    pub assets: RefCell<Option<CapturedAssets>>,
+}
+
+impl ClassicEnvironment for FakeClassic {
+    fn enter(
+        &self,
+        entry: &ScreenEntry,
+        _: Option<&FormPost>,
+    ) -> Result<Box<dyn ScreenScope>, AdminError> {
+        record(
+            &self.calls,
+            &format!("classic.enter_screen:{}", entry.screen_id),
+        );
+        self.entered.borrow_mut().push(entry.clone());
+        Ok(Box::new(FakeScope {
+            calls: self.calls.clone(),
+            failure: self.failure.borrow().clone(),
+            assets: self.assets.borrow().clone().unwrap_or(CapturedAssets {
+                scripts: Vec::new(),
+                styles: Vec::new(),
+                ajaxurl: "/wp-admin/admin-ajax.php".to_owned(),
+            }),
+        }))
+    }
+}
+
+/// An entered fake screen; dropping it is recorded as `classic.restore`.
+struct FakeScope {
+    calls: DashboardCalls,
+    failure: Option<AdminError>,
+    assets: CapturedAssets,
+}
+
+impl Drop for FakeScope {
+    fn drop(&mut self) {
+        record(&self.calls, "classic.restore");
+    }
+}
+
+impl ScreenScope for FakeScope {
+    fn set_screen(&self) -> Result<(), AdminError> {
+        match self.failure.clone() {
+            Some(failure) => Err(failure),
+            None => Ok(()),
+        }
+    }
+    fn do_action(&self, _: &str, _: &[Value]) -> Result<String, Interrupted> {
+        Ok(String::new())
+    }
+    fn capture_action(&self, _: &str, _: &[Value], _: &[&str]) -> Vec<CapturedOutput> {
+        Vec::new()
+    }
+    fn capture_action_stopping(
+        &self,
+        _: &str,
+        _: &[Value],
+    ) -> (Vec<CapturedOutput>, Option<Interrupted>) {
+        (Vec::new(), None)
+    }
+    fn capture_assets(&self, run: &mut dyn FnMut()) -> CapturedAssets {
+        record(&self.calls, "classic.capture_assets");
+        run();
+        record(&self.calls, "classic.capture_assets.end");
+        self.assets.clone()
+    }
+    fn call_page(&self, _: &str) -> Result<String, Interrupted> {
+        Ok(String::new())
+    }
+    fn exited(&self) -> bool {
+        false
     }
 }
 

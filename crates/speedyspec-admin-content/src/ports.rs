@@ -9,7 +9,7 @@ use std::rc::Rc;
 
 use speedyspec_admin::RedirectHelpers;
 use speedyspec_admin::text::TextHelpers;
-use speedyspec_admin_contracts::AdminError;
+use speedyspec_admin_contracts::{AdminContext, AdminError};
 use speedyspec_admin_contracts::{
     AdminPage, AnswerBuilders, BulkActions, ClassicAdmin, ClassicEnvironment, DieCapture,
     PageRegistry, WriteScope,
@@ -214,6 +214,17 @@ pub trait ContentHelpers: TextHelpers {
     fn post_time(&self, post_id: u64, format: &str) -> String;
     /// `wp_trim_words( $text, $words )` (its filter inside, `&hellip;` as the more text).
     fn trim_words(&self, text: &str, words: i64) -> String;
+    /// `wp_admin_load_classic_menu()` for `context`: the classic menu built once per request (`_admin_menu`, then
+    /// `admin_menu`, or `network_admin_menu`/`user_admin_menu` in their contexts), then `admin_init` once, inside its
+    /// guard (a plugin's redirect and exit there ends the request with the `admin_init_redirect` answer). `Err` when
+    /// a callback died or threw: the reference's exception ends the request.
+    fn load_classic_menu(&self, context: AdminContext) -> Result<(), ShellFailure>;
+    /// `_wp_admin_hook_has_other_callbacks( $hook, $core )`: whether `hook` has a callback besides those `core` names
+    /// (`function` or `Class::method`, as `_wp_admin_callback_name()` names them).
+    fn has_other_callbacks(&self, hook: &str, core: &[&str]) -> bool;
+    /// `_wp_admin_root_relative( admin_url( 'admin-ajax.php' ) )['url']`: the classic `ajaxurl`, as
+    /// `wp_admin_capture_assets()` answers it.
+    fn ajax_url(&self) -> String;
     /// The first failure a helper met since the last call (its own answer was then empty or false): the route
     /// answers it instead of what it computed.
     fn take_failure(&self) -> Option<ShellFailure>;

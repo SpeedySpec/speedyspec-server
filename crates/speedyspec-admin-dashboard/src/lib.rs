@@ -15,26 +15,31 @@
 //! - [`news`] is `wp_admin_get_dashboard_news()` and its feeds' items, kept in a transient per user locale.
 //! - [`quick_draft`] is `wp_admin_save_dashboard_quick_draft()`: the Quick Draft's save, the drafts list and the next
 //!   auto-draft.
+//! - [`dashboard`] is `wp_admin_get_dashboard()`: the classic menu, the classic Dashboard screen, the setup, the
+//!   layout and the captured plugin widgets; [`core_ids`] the core widgets the detached admin renders itself, and
+//!   [`widgets`] each one's data (`_wp_admin_dashboard_widget_data()`).
 //!
 //! Every route starts as [`begin`] does: the admin context flags (`ContentHelpers::define_admin_context`), then its
-//! arguments; then its permission check. The routes' data is ported route by route; until a route's is, it answers
-//! 501 `ss_admin_unavailable` (area `dashboard`) after its permission check.
+//! arguments; then its permission check.
 //!
 //! Patterns: Ports and Adapters (every dependency is a port in `ContentPorts`); Service Locator, optional (the ports
 //! are resolved per request by the factory the registrar is given); Interpreter (each route's argument list, read by
 //! `speedyspec_admin_content::parse_args`); Transaction Script (one per reference admin function).
 
 pub mod args;
+pub mod core_ids;
+pub mod dashboard;
 pub mod event_dates;
 pub mod events;
 pub mod news;
 pub mod permissions;
 pub mod quick_draft;
 pub mod text;
+pub mod widgets;
 
 use std::rc::Rc;
 
-use speedyspec_admin_content::errors::{require, unavailable};
+use speedyspec_admin_content::errors::require;
 use speedyspec_admin_content::{
     ArgSpec, Args, ContentOperation, ContentPorts, ContentPortsFactory, operation, parse_args,
     route_name,
@@ -59,9 +64,6 @@ pub const QUICK_DRAFT: &str = "ss-admin-api/dashboard-quick-draft";
 /// `GET dashboard/news`: the WordPress News feeds (an operation).
 pub const NEWS: &str = "ss-admin-api/dashboard-news";
 
-/// The area named in a 501 until a route's data is ported.
-const AREA: &str = "dashboard";
-
 /// What `GET dashboard` fires, in order: the menu (`admin_menu`, or `network_admin_menu`/`user_admin_menu` in their
 /// contexts) and `admin_init`, the screen, the meta boxes, then the core widgets' hooks and the screen options'.
 const DASHBOARD_HOOKS: &[&str] = &[
@@ -71,6 +73,12 @@ const DASHBOARD_HOOKS: &[&str] = &[
     "user_admin_menu",
     "admin_init",
     "current_screen",
+    "wp_dashboard_setup",
+    "wp_dashboard_widgets",
+    "wp_network_dashboard_setup",
+    "wp_network_dashboard_widgets",
+    "wp_user_dashboard_setup",
+    "wp_user_dashboard_widgets",
     "do_meta_boxes",
     "dashboard_glance_items",
     "privacy_on_link_title",
@@ -202,8 +210,12 @@ impl PlainRouteHandler for GetDashboard {
             Ok(args) => args,
             Err(reply) => return Ok(reply),
         };
-        check_dashboard(&p, call.user, args::context_of(&args))?;
-        Err(unavailable(AREA))
+        let context = args::context_of(&args);
+        check_dashboard(&p, call.user, context)?;
+        let query = dashboard::dashboard_query(args.str("path").unwrap_or_default());
+        Ok(AdminReply::ok(dashboard::get_dashboard(
+            &p, call, context, query,
+        )?))
     }
 }
 

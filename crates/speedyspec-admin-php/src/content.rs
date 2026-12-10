@@ -16,9 +16,11 @@ use std::rc::Rc;
 
 use speedyspec_admin::text::TextHelpers;
 use speedyspec_admin_content::{ContentHelpers, ContentPorts, HookArg, PostTypeInfo, UploadedFile};
-use speedyspec_admin_contracts::{AdminError, AdminPage, ClassicEnvironment, ScreenEntry};
+use speedyspec_admin_contracts::{
+    AdminContext, AdminError, AdminPage, ClassicEnvironment, ScreenEntry,
+};
 use speedyspec_admin_shell::{ShellFailure, ShellHelpers};
-use speedyspec_hooks::Value as Php;
+use speedyspec_hooks::{Key, Value as Php};
 use speedyspec_operation_contracts::{Identity, Value};
 use speedyspec_wp_meta_contracts::Metadata;
 use speedyspec_wp_options_contracts::Options;
@@ -27,7 +29,8 @@ use crate::AdminArea;
 use crate::answers::PhpContentAnswerBuilders;
 use crate::bulk_actions::PhpBulkActions;
 use crate::classic::PhpClassicEnvironment;
-use crate::classic::capture::{ob_level, unwind_to};
+use crate::classic::capture::{callback_name, hook_callbacks, ob_level, unwind_to};
+use crate::classic_menu::ClassicMenu;
 use crate::convert::{from_php, from_php_json, to_php};
 use crate::die_capture::PhpDieCapture;
 use crate::hosting::request_admin_origin;
@@ -181,6 +184,8 @@ pub struct PhpContentHelpers {
     shell: PhpShellHelpers,
     /// The classic screens `enter_screen` enters; none, and the build runs without a screen.
     classic: Option<Rc<dyn ClassicEnvironment>>,
+    /// The request's classic menu `load_classic_menu` builds; none, and there is no menu to build.
+    menu: Option<ClassicMenu>,
 }
 
 impl PhpContentHelpers {
@@ -189,7 +194,14 @@ impl PhpContentHelpers {
         PhpContentHelpers {
             shell,
             classic: None,
+            menu: None,
         }
+    }
+
+    /// The helpers, building the request's classic menu through `menu` (the one the router's menu shares).
+    pub(crate) fn with_menu(mut self, menu: ClassicMenu) -> Self {
+        self.menu = Some(menu);
+        self
     }
 
     /// The helpers, entering classic screens through `classic`.
@@ -698,6 +710,43 @@ impl ContentHelpers for PhpContentHelpers {
             .text("wp_trim_words", &[s(text), Php::Int(words)])
     }
 
+    fn load_classic_menu(&self, _context: AdminContext) -> Result<(), ShellFailure> {
+        // The admin context was defined first (`define_admin_context`); the menu is the request's, built once and
+        // shared with the router's, `admin_init` fired after it inside its guard. An exit there ends the request with
+        // the guard's answer, whatever is answered here.
+        let Some(menu) = &self.menu else {
+            return Ok(());
+        };
+        menu.load().map_err(|error| ShellFailure::Thrown {
+            detail: match error {
+                AdminError::Handler { message, .. } => message,
+                other => other.to_string(),
+            },
+        })
+    }
+
+    fn has_other_callbacks(&self, hook: &str, core: &[&str]) -> bool {
+        hook_callbacks(hook).iter().any(|(_, callbacks)| {
+            let Php::Array(callbacks) = callbacks.read().into_owned() else {
+                return false;
+            };
+            callbacks.iter().any(|(_, entry)| {
+                let Php::Array(entry) = entry.read().into_owned() else {
+                    return false;
+                };
+                let function = get(&entry, &Key::Str("function".into()))
+                    .cloned()
+                    .unwrap_or(Php::Null);
+                let name = callback_name(&function);
+                !core.iter().any(|known| known.as_bytes() == name.as_slice())
+            })
+        })
+    }
+
+    fn ajax_url(&self) -> String {
+        ShellHelpers::ajax_url(&self.shell)
+    }
+
     fn take_failure(&self) -> Option<ShellFailure> {
         ShellHelpers::take_failure(&self.shell)
     }
@@ -748,7 +797,11 @@ pub(crate) fn ports(
         options,
         meta,
         hooks: Rc::new(PhpShellHooks),
-        helpers: Rc::new(PhpContentHelpers::new(shell).with_classic(classic.clone())),
+        helpers: Rc::new(
+            PhpContentHelpers::new(shell)
+                .with_classic(classic.clone())
+                .with_menu(area.loader()),
+        ),
         write_scope: Rc::new(PhpWriteScope),
         die_capture: Rc::new(PhpDieCapture),
         bulk: Rc::new(PhpBulkActions::new(classic.clone())),

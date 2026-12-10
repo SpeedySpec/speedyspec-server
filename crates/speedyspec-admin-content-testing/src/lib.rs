@@ -19,7 +19,7 @@ pub use comments::{
 };
 
 pub use dashboard::{
-    DashboardCalls, EventsCall, FakeCommunityEvents, FakeDashboardSetup, FakeFeeds,
+    DashboardCalls, EventsCall, FakeClassic, FakeCommunityEvents, FakeDashboardSetup, FakeFeeds,
     FakeHappyChecks, dashboard_page,
 };
 
@@ -44,9 +44,9 @@ use speedyspec_admin_content::{
     ContentHelpers, ContentPorts, ContentPortsFactory, HookArg, PostTypeInfo, UploadedFile,
 };
 use speedyspec_admin_contracts::{
-    AdminCall, AdminError, AdminPage, AdminPath, AnswerBuilders, AnswerFamily, BuiltAnswer,
-    BulkActions, BulkHandlers, BulkOutcome, BulkRun, ClassicAdmin, ClassicEnvironment, CoreBuilder,
-    DieCapture, FormPost, RouteName, ScreenEntry, ScreenScope, WriteScope,
+    AdminCall, AdminContext, AdminError, AdminPage, AdminPath, AnswerBuilders, AnswerFamily,
+    BuiltAnswer, BulkActions, BulkHandlers, BulkOutcome, BulkRun, ClassicAdmin, ClassicEnvironment,
+    CoreBuilder, DieCapture, FormPost, RouteName, ScreenEntry, ScreenScope, WriteScope,
 };
 use speedyspec_admin_shell::{ShellFailure, ShellHooks};
 use speedyspec_operation_contracts::{Identity, Value};
@@ -163,6 +163,14 @@ pub struct FakeHelpers {
     pub comment_statuses: RefCell<BTreeMap<String, String>>,
     /// The post types the block editor is not used for; it is for any other.
     pub classic_editor_types: RefCell<Vec<String>>,
+    /// Every `load_classic_menu` call, written to the dashboard calls as `helpers.load_classic_menu:{context}`
+    /// ([`World`] shares the list with the dashboard fakes).
+    pub calls: DashboardCalls,
+    /// What `load_classic_menu` answers; unset, `Ok`.
+    pub menu_failure: RefCell<Option<ShellFailure>>,
+    /// The callbacks hooked by hook, named as `_wp_admin_callback_name()` names them, for `has_other_callbacks`; a hook
+    /// of [`FakeHelpers::hook`] has one unnamed callback.
+    pub callbacks: RefCell<BTreeMap<String, Vec<String>>>,
 }
 
 impl FakeHelpers {
@@ -601,6 +609,27 @@ impl ContentHelpers for FakeHelpers {
         } else {
             all.join(" ")
         }
+    }
+    fn load_classic_menu(&self, context: AdminContext) -> Result<(), ShellFailure> {
+        self.calls
+            .borrow_mut()
+            .push(format!("helpers.load_classic_menu:{}", context.as_str()));
+        match self.menu_failure.borrow().clone() {
+            Some(failure) => Err(failure),
+            None => Ok(()),
+        }
+    }
+    fn has_other_callbacks(&self, hook: &str, core: &[&str]) -> bool {
+        if self.hooked.borrow().iter().any(|h| h == hook) {
+            return true;
+        }
+        self.callbacks
+            .borrow()
+            .get(hook)
+            .is_some_and(|names| names.iter().any(|name| !core.contains(&name.as_str())))
+    }
+    fn ajax_url(&self) -> String {
+        "/wp-admin/admin-ajax.php".to_owned()
     }
     fn take_failure(&self) -> Option<ShellFailure> {
         self.failure.borrow_mut().take()
@@ -1994,6 +2023,8 @@ pub struct World {
     pub dashboard_calls: DashboardCalls,
     /// Bound with `dashboard`.
     pub dashboard: Rc<FakeDashboardSetup>,
+    /// The classic screens (always bound, as phase 2's `ClassicEnvironment`).
+    pub classic: Rc<FakeClassic>,
     /// Bound with `community-events`.
     pub community_events: Rc<FakeCommunityEvents>,
     /// Bound with `feeds`.
@@ -2019,6 +2050,7 @@ impl Default for World {
         World {
             helpers: Rc::new(FakeHelpers {
                 journal: journal.clone(),
+                calls: dashboard_calls.clone(),
                 ..FakeHelpers::default()
             }),
             identity: Rc::default(),
@@ -2094,6 +2126,11 @@ impl Default for World {
             multisite: Cell::new(false),
             dashboard: Rc::new(FakeDashboardSetup {
                 calls: dashboard_calls.clone(),
+                ..FakeDashboardSetup::default()
+            }),
+            classic: Rc::new(FakeClassic {
+                calls: dashboard_calls.clone(),
+                ..FakeClassic::default()
             }),
             community_events: Rc::new(FakeCommunityEvents {
                 calls: dashboard_calls.clone(),
@@ -2162,7 +2199,7 @@ impl World {
             bulk: self.bulk.clone(),
             answers: self.answers.clone(),
             pages: self.pages.clone(),
-            classic: unused.clone(),
+            classic: self.classic.clone(),
             classic_admin: unused,
             multisite: self.multisite.get(),
             nonces: None,

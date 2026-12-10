@@ -1166,6 +1166,31 @@ fn case_content_helpers_comment_texts(php: &Php, _env: &Env) -> Result<(), Strin
         php,
         "remove_filter('comment_row_actions', 'acme_quicktags', 10);",
     )?;
+    // `_wp_admin_hook_has_other_callbacks( $hook, $core )`: core's callbacks, named as `_wp_admin_callback_name()`
+    // names them, do not count.
+    check(
+        !helpers.has_other_callbacks("activity_box_end", &[]),
+        || "nothing hooked".into(),
+    )?;
+    run(php, "add_action('activity_box_end', 'wp_dashboard_quota');")?;
+    check(
+        !helpers.has_other_callbacks("activity_box_end", &["wp_dashboard_quota"]),
+        || "core's callback counted".into(),
+    )?;
+    check(helpers.has_other_callbacks("activity_box_end", &[]), || {
+        "a callback not named core's is another".into()
+    })?;
+    run(php, "add_action('activity_box_end', function () {}, 5);")?;
+    check(
+        helpers.has_other_callbacks("activity_box_end", &["wp_dashboard_quota"]),
+        || "the closure is not seen".into(),
+    )?;
+    run(php, "remove_all_actions('activity_box_end');")?;
+    // The classic `ajaxurl`, as the shell's helpers give it (absolute here: no admin origin is set).
+    let ajax = helpers.ajax_url();
+    check(ajax == "http://x.test/wp-admin/admin-ajax.php", || {
+        ajax.clone()
+    })?;
     // Quicktags: core's defaults, then the filters.
     let settings = helpers.quicktags_settings("replycontent", "strong,em");
     let want = Neutral::map([

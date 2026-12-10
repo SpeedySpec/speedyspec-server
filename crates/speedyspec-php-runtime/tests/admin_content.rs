@@ -202,24 +202,32 @@ echo json_encode( $out );
 /// Every Dashboard route sets the admin context flags first, as `wp_admin_maybe_define_admin_context()` does: on a
 /// multisite, `context=network` makes `is_network_admin()` true (`WP_NETWORK_ADMIN`), `context=user`
 /// `is_user_admin()` (`WP_USER_ADMIN`), no context `is_blog_admin()` (`WP_BLOG_ADMIN`); a `WP_BLOG_ADMIN` a plugin
-/// defined first is kept. Each case is its own request (constants live for one). No screen is entered by the route
-/// yet, so the flags are read after the dispatch rather than in a `current_screen` callback.
+/// defined first is kept. Each case is its own request (constants live for one). The three Dashboards are registered,
+/// so `GET dashboard` passes its check and answers 200; no lane binds the dashboard setup or the screens in the
+/// worker yet, so it answers the default data with `dashboard` unavailable, enters no screen, and the flags are read
+/// after the dispatch rather than in a `current_screen` callback.
 #[tokio::test(flavor = "current_thread")]
 async fn dashboard_admin_context_flags() {
     let body = r#"
 if ( ! function_exists( 'is_multisite' ) ) { function is_multisite() { return true; } }
+if ( ! function_exists( 'admin_url' ) ) { function admin_url( $path = '' ) { return 'http://x.test/wp-admin/' . $path; } }
 $GLOBALS['probe_caps'] = [ 'read', 'manage_network', 'exist' ];
+foreach ( [ 'index.php' => 'read', 'network/index.php' => 'manage_network', 'user/index.php' => 'exist' ] as $path => $cap ) {
+    register_admin_page( $path, [ 'title' => 'Dashboard', 'capability' => $cap, 'component' => 'core/dashboard' ] );
+}
 $case = isset( $_GET['case'] ) ? $_GET['case'] : '';
 if ( 'preset' === $case ) {
     define( 'WP_BLOG_ADMIN', false );
 }
-$request = new WP_REST_Request( 'GET', '/ss-admin-api/v1/dashboard/news' );
+$request = new WP_REST_Request( 'GET', '/ss-admin-api/v1/dashboard' );
 if ( 'network' === $case || 'user' === $case ) {
     $request->set_query_params( [ 'context' => $case ] );
 }
 $response = $server->dispatch( $request );
+$data = $response->get_data();
 echo json_encode( [
     'status'           => $response->get_status(),
+    'unavailable'      => is_array( $data ) && isset( $data['unavailable'] ) ? $data['unavailable'] : null,
     'is_admin'         => defined( 'WP_ADMIN' ) && WP_ADMIN,
     'is_network_admin' => defined( 'WP_NETWORK_ADMIN' ) && WP_NETWORK_ADMIN,
     'is_user_admin'    => defined( 'WP_USER_ADMIN' ) && WP_USER_ADMIN,
@@ -264,7 +272,16 @@ echo json_encode( [
             .as_object_mut()
             .and_then(|o| o.remove("status"))
             .unwrap_or_default();
+        let unavailable = seen
+            .as_object_mut()
+            .and_then(|o| o.remove("unavailable"))
+            .unwrap_or_default();
         assert_eq!(seen, want, "{case} (status {status}): {got:?}");
-        assert_ne!(status, 500, "{case}: {got:?}");
+        assert_eq!(status, 200, "{case}: {got:?}");
+        assert_eq!(
+            unavailable,
+            serde_json::json!(["dashboard"]),
+            "{case}: {got:?}"
+        );
     }
 }

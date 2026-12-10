@@ -114,8 +114,8 @@ fn assert_error(result: Result<AdminReply, AdminError>, code: &str, message: &st
     }
 }
 
-/// The permission check passed: `dashboard/events` answers its view; the routes whose data is not ported yet 501
-/// `dashboard`, and Quick Draft 501 `posts` (the post query is not bound here).
+/// The permission check passed: the Dashboard and `dashboard/events` answer their data, Quick Draft 501 `posts` (the
+/// post query is not bound here).
 fn assert_passed(result: Result<AdminReply, AdminError>) {
     match result {
         Ok(reply) => assert_eq!(reply.status, 200),
@@ -184,9 +184,14 @@ fn subscriber_site_passes() {
         let world = world(false, &["read"]);
         assert_passed(run_in(&world, name, method, Some("site")));
         assert_eq!(world.identity.checked(), ["read"], "{name} {method:?}");
-        // The events and the news read their ports once the check passed.
+        // The Dashboard sets its screen up once the check passed.
         if name == DASHBOARD {
-            assert!(world.dashboard_calls.borrow().is_empty());
+            assert!(
+                world
+                    .dashboard_calls
+                    .borrow()
+                    .contains(&"setup.set_up:site".to_owned())
+            );
         }
     }
 }
@@ -396,7 +401,7 @@ fn quick_draft_asks_the_type_create_posts() {
 fn admin_context_flags_read_the_raw_context() {
     let world = world(true, &["read", "manage_network"]);
     run_in(&world, NEWS, RestMethod::Get, Some("network")).unwrap();
-    run_in(&world, DASHBOARD, RestMethod::Get, None).unwrap_err();
+    run_in(&world, DASHBOARD, RestMethod::Get, None).unwrap();
     let json = Value::map([("context", s("user")), ("location", s("Paris"))]);
     run(
         &world,

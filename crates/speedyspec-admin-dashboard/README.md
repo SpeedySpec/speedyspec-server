@@ -18,6 +18,11 @@ arguments as the REST server does (400 `rest_missing_callback_param` and `rest_i
 without the page's capability (`read`, `manage_network`, `exist`, or what its `capability_callback` answers). Quick
 Draft checks the site Dashboard, then the `post` type's `create_posts` (403 `rest_cannot_create`).
 
+`GET dashboard` loads the classic menu, enters the classic Dashboard screen (`dashboard`, `dashboard-network` or
+`dashboard-user`) and runs the Dashboard's setup there; the plugin widgets are captured in it, and each part of the
+answer is built in it on its own. A plugin widget or a part that fails is answered as a failed widget or with the
+part's default, never as an error; the screen is left, then the meta boxes are restored.
+
 The WordPress areas under the routes are reached through contracts: `speedyspec-wp-dashboard-contracts`
 (`DashboardSetup`, `CommunityEvents`, `Feeds`, `HappyChecks`), the posts, comments and users contracts. An unbound
 area answers its shape with `unavailable`, or 501 `ss_admin_unavailable` for a write.

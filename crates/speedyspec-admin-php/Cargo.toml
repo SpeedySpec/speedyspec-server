@@ -69,6 +69,8 @@ speedyspec-wp-updates-contracts.workspace = true
 speedyspec-wp-upgrader-contracts.workspace = true
 
 [dev-dependencies]
+# `wp_admin_get_dashboard()` over the PHP adapters, for the Dashboard's globals case.
+speedyspec-admin-dashboard = { path = "../speedyspec-admin-dashboard" }
 speedyspec-secrets = { path = "../speedyspec-secrets" }
 serde_json = "1"
 speedyspec-data.workspace = true
