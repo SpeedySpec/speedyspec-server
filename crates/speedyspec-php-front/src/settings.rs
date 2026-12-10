@@ -26,6 +26,9 @@ pub struct PoolSettings {
     pub max: usize,
     /// The requests a worker serves before it is replaced.
     pub max_requests: u64,
+    /// A worker whose after-request report names more peak memory than this, in bytes, is replaced
+    /// (`u64::MAX`: never).
+    pub memory_limit: u64,
 }
 
 /// The front's settings.
@@ -33,7 +36,12 @@ pub struct PoolSettings {
 pub struct FrontSettings {
     /// `SPEEDYSPEC_FRONT_LISTEN`: `unix:/path` or `tcp:host:port`; the spec's socket by default.
     pub listen: Listen,
-    /// `SPEEDYSPEC_FRONT_HUB_MIN` (1) and `SPEEDYSPEC_FRONT_HUB_MAX` (4).
+    /// `SPEEDYSPEC_FRONT_INTERNAL_LISTEN`: `unix:/path` of the second socket, for speedyspec-server's own calls
+    /// alone, served by reserved hub workers per lane (probe, calls, cron). Unset (the default, and always under Nginx
+    /// or Apache): no internal socket and no reserved workers.
+    pub internal_listen: Option<PathBuf>,
+    /// `SPEEDYSPEC_FRONT_HUB_MIN` (1) and `SPEEDYSPEC_FRONT_HUB_MAX` (4). Every pool's `max_requests` is
+    /// `SPEEDYSPEC_FRONT_MAX_REQUESTS` (1000), and its `memory_limit` `SPEEDYSPEC_FRONT_MEMORY_LIMIT` (none).
     pub hub: PoolSettings,
     /// `SPEEDYSPEC_FRONT_MEMBER_MIN` (0) and `SPEEDYSPEC_FRONT_MEMBER_MAX` (2), for each member's pool.
     pub member: PoolSettings,
@@ -102,6 +110,8 @@ impl FrontSettings {
                 n => Ok(n),
             }
         };
+        let max_requests = positive("SPEEDYSPEC_FRONT_MAX_REQUESTS", MAX_REQUESTS)?;
+        let memory_limit = positive("SPEEDYSPEC_FRONT_MEMORY_LIMIT", u64::MAX)?;
         let pool = |min_name: &'static str,
                     min: usize,
                     max_name: &'static str,
@@ -124,13 +134,18 @@ impl FrontSettings {
             Ok(PoolSettings {
                 min,
                 max,
-                max_requests: MAX_REQUESTS,
+                max_requests,
+                memory_limit,
             })
         };
 
         let listen = match get("SPEEDYSPEC_FRONT_LISTEN") {
             None => Listen::SpecSocket,
             Some(value) => parse_listen(value)?,
+        };
+        let internal_listen = match get("SPEEDYSPEC_FRONT_INTERNAL_LISTEN") {
+            None => None,
+            Some(value) => Some(parse_internal_listen(value)?),
         };
         let installations_root =
             PathBuf::from(get("SPEEDYSPEC_INSTALLATIONS_ROOT").unwrap_or("/usr/speedyspec"));
@@ -156,6 +171,7 @@ impl FrontSettings {
         }
         Ok(FrontSettings {
             listen,
+            internal_listen,
             hub: pool("SPEEDYSPEC_FRONT_HUB_MIN", 1, "SPEEDYSPEC_FRONT_HUB_MAX", 4)?,
             member: pool(
                 "SPEEDYSPEC_FRONT_MEMBER_MIN",
@@ -170,6 +186,18 @@ impl FrontSettings {
             buffered_budget,
             installations_root,
         })
+    }
+}
+
+/// The internal socket: a Unix socket only, so the file's mode and its directory's keep it to the server's user.
+fn parse_internal_listen(value: &str) -> Result<PathBuf, FrontError> {
+    const NAME: &str = "SPEEDYSPEC_FRONT_INTERNAL_LISTEN";
+    match value.strip_prefix("unix:").map(PathBuf::from) {
+        Some(path) if path.is_absolute() => Ok(path),
+        _ => Err(FrontError::Setting {
+            name: NAME,
+            why: "needs unix: and an absolute socket path",
+        }),
     }
 }
 
@@ -220,12 +248,14 @@ mod tests {
     fn defaults() {
         let settings = FrontSettings::from_env(&[]).unwrap();
         assert_eq!(settings.listen, Listen::SpecSocket);
+        assert_eq!(settings.internal_listen, None);
         assert_eq!(
             settings.hub,
             PoolSettings {
                 min: 1,
                 max: 4,
-                max_requests: 1000
+                max_requests: 1000,
+                memory_limit: u64::MAX,
             }
         );
         assert_eq!(
@@ -233,7 +263,8 @@ mod tests {
             PoolSettings {
                 min: 0,
                 max: 2,
-                max_requests: 1000
+                max_requests: 1000,
+                memory_limit: u64::MAX,
             }
         );
         assert_eq!(settings.max_member_pools, 32);
@@ -261,8 +292,18 @@ mod tests {
             ("SPEEDYSPEC_FRONT_MAX_BUFFERED_BODY", "1024"),
             ("SPEEDYSPEC_FRONT_BUFFERED_BUDGET", "4096"),
             ("SPEEDYSPEC_INSTALLATIONS_ROOT", "/srv/installations"),
+            ("SPEEDYSPEC_FRONT_INTERNAL_LISTEN", "unix:/run/ss/i.sock"),
+            ("SPEEDYSPEC_FRONT_MAX_REQUESTS", "50"),
+            ("SPEEDYSPEC_FRONT_MEMORY_LIMIT", "16777216"),
         ]))
         .unwrap();
+        assert_eq!(
+            settings.internal_listen,
+            Some(PathBuf::from("/run/ss/i.sock"))
+        );
+        for pool in [settings.hub, settings.member] {
+            assert_eq!((pool.max_requests, pool.memory_limit), (50, 16_777_216));
+        }
         assert_eq!(
             settings.listen,
             Listen::Tcp("127.0.0.1:9000".parse().unwrap())
@@ -309,6 +350,10 @@ mod tests {
             ("SPEEDYSPEC_FRONT_BUFFERED_BUDGET", "1000"),
             ("SPEEDYSPEC_FRONT_BUFFERED_BUDGET", "lots"),
             ("SPEEDYSPEC_INSTALLATIONS_ROOT", "relative"),
+            ("SPEEDYSPEC_FRONT_INTERNAL_LISTEN", "tcp:127.0.0.1:9001"),
+            ("SPEEDYSPEC_FRONT_INTERNAL_LISTEN", "unix:relative.sock"),
+            ("SPEEDYSPEC_FRONT_MAX_REQUESTS", "0"),
+            ("SPEEDYSPEC_FRONT_MEMORY_LIMIT", "lots"),
         ] {
             let err = FrontSettings::from_env(&env(&[(name, value)])).unwrap_err();
             let shown = err.to_string();

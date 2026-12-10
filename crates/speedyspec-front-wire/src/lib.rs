@@ -9,7 +9,11 @@
 //! The wire never leaves the server: it runs over the front's private worker sockets, as FastCGI params the front
 //! strips from every client request.
 //!
+//! The [`server`] module is the other wire the front speaks: speedyspec-server's, when the server runs the front.
+//!
 //! Patterns: Published Language (one shared model of the front↔hub exchange), Value Objects (every type here).
+
+pub mod server;
 
 use serde::{Deserialize, Serialize};
 use speedyspec_admin_members_contracts::{DatabaseConnection, InstallationId, NetworkFacts};

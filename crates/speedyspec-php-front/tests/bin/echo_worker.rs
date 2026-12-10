@@ -3,7 +3,10 @@
 //! request with a JSON line (its pid, argv, environment and params) followed by the request body as received.
 //!
 //! A request with the param `ECHO_SLEEP_MS` waits that long before answering; one with `ECHO_NO_READ` answers without
-//! reading its body; one with `ECHO_HEADERS` adds its lines (`Name: value`, one per line) to the answer's head.
+//! reading its body; one with `ECHO_HEADERS` adds its lines (`Name: value`, one per line) to the answer's head; one
+//! with `ECHO_REPORT` (`memory=… requests=… poisoned=… [next_cron=…]`) sends that after-request report, as a worker
+//! does, on stderr before it ends the request. The JSON line also names the worker's socket file (`socket`), whose
+//! name is its pool's (`hub-0.sock`, `probe-1.sock`).
 //!
 //! A hub worker (its spec names no site directory) whose environment names `ECHO_HUB_SCRIPT` (a directory) is a
 //! scripted hub for requests carrying a front proof: it checks the proof under `SPEEDYSPEC_FRONT_KEY` (a bad one is
@@ -100,6 +103,7 @@ fn main() {
                 "argv": argv,
                 "env": env,
                 "params": params,
+                "socket": spec.socket.file_name().map(|name| name.to_string_lossy().into_owned()),
             });
             let mut out = Vec::new();
             if let Some((_, headers)) = params.iter().find(|(k, _)| k == "ECHO_HEADERS") {
@@ -112,7 +116,18 @@ fn main() {
             out.extend_from_slice(line.to_string().as_bytes());
             out.push(b'\n');
             out.extend_from_slice(&body);
-            if responder.write_stdout(&out).is_err() || responder.end_request(0).is_err() {
+            let report = params
+                .iter()
+                .find(|(k, _)| k == "ECHO_REPORT")
+                .map(|(_, report)| {
+                    let mut record = speedyspec_runtime_contract::REPORT_PREFIX.to_vec();
+                    record.extend_from_slice(report.as_bytes());
+                    record
+                });
+            if responder.write_stdout(&out).is_err()
+                || report.is_some_and(|report| responder.write_stderr(&report).is_err())
+                || responder.end_request(0).is_err()
+            {
                 break;
             }
             if !head.keep_conn {

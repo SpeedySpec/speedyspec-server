@@ -385,6 +385,36 @@ async fn the_front_serves_the_hub_fixture_without_a_database() {
     assert_eq!(member.json()["data"]["area"], "members", "{}", member.raw);
 }
 
+/// speedyspec-server retires a release's front with SIGTERM: the front stops accepting, finishes, stops its workers
+/// and exits cleanly, its socket gone.
+#[tokio::test(flavor = "current_thread")]
+async fn the_front_drains_and_exits_on_sigterm() {
+    let mut front = Front::start(Vec::new());
+    front.ready().await;
+    let router = front
+        .send("GET", "/wp-json/ss-admin-api/v1/router", Some(ADMIN), None)
+        .await;
+    assert_eq!(router.status, 200, "{}", router.raw);
+    let pid = libc::pid_t::try_from(front.child.id()).unwrap();
+    // SAFETY: signalling our own child process, not yet reaped, by its pid.
+    assert_eq!(unsafe { libc::kill(pid, libc::SIGTERM) }, 0);
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let status = loop {
+        if let Some(status) = front.child.try_wait().unwrap() {
+            break status;
+        }
+        assert!(Instant::now() < deadline, "the front did not exit");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    };
+    assert!(status.success(), "{status}\n{}", front.log_text());
+    assert!(!front.socket.exists(), "the socket is removed");
+    assert!(
+        front.log_text().contains("php_front_drained"),
+        "{}",
+        front.log_text()
+    );
+}
+
 // ---- With MySQL --------------------------------------------------------------------------------------------------
 
 /// The test MySQL server, as root, and what the test made on it.

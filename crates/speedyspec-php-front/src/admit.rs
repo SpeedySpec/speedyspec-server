@@ -42,13 +42,13 @@ use speedyspec_front_wire::{
 use speedyspec_jws::{
     ASSERTION_CONTEXT, Hs256, LAUNCH_SEAL_CONTEXT, Sealer, member_assertion_secret,
 };
+use speedyspec_runtime_contract::WorkerReport;
 use speedyspec_secrets_contracts::Secret;
 use std::sync::Arc;
 use zeroize::Zeroizing;
 
 use crate::cgi;
 use crate::member_spec::MemberLaunch;
-use crate::pool::Fate;
 use crate::proof::mint_proof;
 use crate::route::normalized_prefix;
 use crate::supervisor::{PoolKey, PoolSupervisor};
@@ -356,6 +356,7 @@ impl HubAdmit {
         let mut answer = Zeroizing::new(Vec::new());
         let mut limit = MAX_HUB_ANSWER;
         let mut head_read = false;
+        let mut report = None;
         loop {
             match response.next().await {
                 Some(Ok(Event::Stdout(bytes))) => {
@@ -376,9 +377,11 @@ impl HubAdmit {
                         return Err(FrontError::Hub("the hub's answer is too long"));
                     }
                 }
-                Some(Ok(Event::Stderr(_))) => {}
+                Some(Ok(Event::Stderr(bytes))) => {
+                    report = WorkerReport::decode(&bytes).or(report);
+                }
                 Some(Ok(Event::End(_))) => {
-                    lease.finish(Fate::Answered);
+                    lease.finish_reported(report.as_ref());
                     return Ok(HubAnswer(answer));
                 }
                 Some(Err(_)) | None => {

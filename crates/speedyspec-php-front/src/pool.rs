@@ -24,6 +24,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use speedyspec_fastcgi::Client;
+use speedyspec_runtime_contract::WorkerReport;
 use tokio::sync::Notify;
 use tokio::time::{Instant, timeout};
 
@@ -251,6 +252,9 @@ pub(crate) struct WorkerPool {
 pub enum Fate {
     /// It ended the request: it may serve another.
     Answered,
+    /// It ended the request, but its after-request report says it should serve no more (the reason: past the pool's
+    /// `memory_limit`, or a poisoned engine): it is replaced.
+    Spent(&'static str),
     /// The exchange broke off: it is stopped.
     Broken,
 }
@@ -269,6 +273,18 @@ impl Lease {
             .as_ref()
             .expect("a lease holds its worker")
             .socket
+    }
+
+    /// Gives the worker back after it answered, with its after-request report (as the server's own pools read it):
+    /// kept, or replaced when the report names more peak memory than the pool's `memory_limit`, or a poisoned engine.
+    pub fn finish_reported(self, report: Option<&WorkerReport>) {
+        let limit = self.pool.config.settings.memory_limit;
+        let fate = match report {
+            Some(report) if report.poisoned => Fate::Spent("poisoned"),
+            Some(report) if report.memory > limit => Fate::Spent("memory_limit"),
+            _ => Fate::Answered,
+        };
+        self.finish(fate);
     }
 
     /// Gives the worker back.
@@ -481,6 +497,12 @@ fn give_back(pool: &Arc<PoolInner>, mut worker: Worker, fate: Fate) {
         && worker.requests < pool.config.settings.max_requests
         && !pool.retired.load(Ordering::SeqCst)
         && worker.alive();
+    if let Fate::Spent(reason) = fate {
+        log(
+            "php_front_worker_recycled",
+            serde_json::json!({ "pool": pool.config.name, "reason": reason }),
+        );
+    }
     let retired = {
         let mut state = pool.state.lock().unwrap();
         let now = Instant::now();
