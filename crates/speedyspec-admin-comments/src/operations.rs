@@ -67,8 +67,10 @@ const EDIT_ANSWER: &[&str] = &["comment_edit_redirect"];
 /// `GET comments` (`wp_admin_get_comments_list()`), each where it first fires: the screen, `prepare_items()`'s query,
 /// the columns read once after it (`_wp_admin_list_table_prime_columns()`); each row (`wp_admin_comments_list_row()`:
 /// the row actions, then the author's avatar, name and email, the text, Quick Edit's content, the In response to's
-/// title, the plugin columns' cells); `_wp_admin_comments_list_parts()` (the views and their counts); then the
-/// filters (`_wp_admin_comments_list_filters()`: the type dropdown, `restrict_manage_comments`, the navigation).
+/// title, the plugin columns' cells); `_wp_admin_comments_list_parts()` (the views and their counts, the title, the
+/// menu counts); the messages and the heading (no hook of their own first fires there); the filters
+/// (`_wp_admin_comments_list_filters()`: the type dropdown, `restrict_manage_comments`, the navigation); then the
+/// reply form's editor settings (`wp_admin_quicktags_settings()`). All of them fire in the entered screen.
 const LIST_HOOKS: &[&str] = &[
     "current_screen",
     "comments_list_table_query_args",
@@ -89,6 +91,8 @@ const LIST_HOOKS: &[&str] = &[
     "admin_comment_types_dropdown",
     "restrict_manage_comments",
     "manage_comments_nav",
+    "wp_editor_settings",
+    "quicktags_settings",
 ];
 
 /// `POST comments/bulk`: the screen entered, then the plugin handlers of an action that is not core.

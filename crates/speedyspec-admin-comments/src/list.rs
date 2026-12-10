@@ -7,11 +7,12 @@
 //! mode stored (`_wp_admin_comments_store_list_mode()`, index R7), then one `ListTables` build in the `edit-comments`
 //! screen and the parts Rust builds around it.
 //!
-//! The table builds, inside its screen, what the reference's table callback builds there: the rows (`items`), the
-//! views, the extra rows, the title, the pagination, the columns and caption, the view and mode the prepared table
-//! set (`commentStatus`, `mode`), the classes, the bulk actions, the filters, the search box and the screen options,
-//! asked in that order. Rust builds the rest: the query, the heading, the messages, the no-items text, the reply form,
-//! the hotkeys and the menu counts, and the title when the table did not.
+//! The table builds, inside its screen, what the reference's table callback builds there, asked in its order: the
+//! rows (`items`), the views, the extra rows, the title, the pagination, the menu counts, the columns and caption,
+//! the view and mode the prepared table set (`commentStatus`, `mode`), the messages, the heading, the classes, the
+//! bulk actions, the filters, the search box, the reply form, the hotkeys and the screen options. Rust builds the
+//! query and the no-items text, and, as the fallback when the table is unbound or did not answer one, the title, the
+//! menu counts, the messages, the heading, the reply form and the hotkeys.
 //!
 //! With `list-tables` unbound the route answers the frame (the table's twelve parts `null`) with `"unavailable":
 //! ["list-tables"]` (Ruling C7); `comments`, `users` and (for the heading's post) `posts` join it when unbound.
@@ -384,26 +385,74 @@ pub fn heading_post(p: &ContentPorts, post_id: u64) -> Result<Value, AdminError>
     ]))
 }
 
+/// The reply form, as `wp_comment_reply()` starts its editor: `{quicktags, unfilteredHtml}`.
+fn reply_form(p: &ContentPorts, user: u64) -> Value {
+    Value::map([
+        (
+            "quicktags",
+            p.helpers.quicktags_settings("replycontent", REPLY_BUTTONS),
+        ),
+        (
+            "unfilteredHtml",
+            Value::Bool(p.identity.can(Some(user), "unfiltered_html", &[])),
+        ),
+    ])
+}
+
+/// The hotkeys, as `enqueue_comment_hotkeys_js()` and the `adminCommentsSettings` of `admin-comments` read them:
+/// `{enabled, highlightFirst, highlightLast}`.
+fn hotkeys(p: &ContentPorts, q: &ScalarQuery) -> Value {
+    Value::map([
+        (
+            "enabled",
+            Value::Bool(p.helpers.user_option("comment_shortcuts").as_deref() == Some("true")),
+        ),
+        (
+            "highlightFirst",
+            Value::Bool(q.get("hotkeys_highlight_first").is_some()),
+        ),
+        (
+            "highlightLast",
+            Value::Bool(q.get("hotkeys_highlight_last").is_some()),
+        ),
+    ])
+}
+
 /// The parts `wp_admin_get_comments_list()`'s table callback builds, in its order: the rows, then
-/// `_wp_admin_comments_list_parts()` (views, extra rows, title, pagination), the columns and caption, the view and
-/// mode globals, the classes, the bulk actions, the filters, the search box and the screen options. The title is
-/// asked only with `comments` bound (unbound, the answer has none).
-fn table_parts(path: String, with_title: bool) -> Vec<ListPart> {
+/// `_wp_admin_comments_list_parts()` (views, extra rows, title, pagination, menu counts), the columns and caption, the
+/// view and mode globals, the messages, then the answer's array (the heading, the classes, the bulk actions, the
+/// filters, the search box, the reply form, the hotkeys and the screen options). Every part is built in the entered
+/// `edit-comments` screen, as the reference builds it.
+///
+/// A part that needs a Rust area is asked only with it bound, as the answer answers it unbound: the title, the menu
+/// counts and the messages need `comments`; the heading needs `posts` (its post's type).
+fn table_parts(path: String, comments_bound: bool, posts_bound: bool) -> Vec<ListPart> {
     let extra = |name: &str| ListPart::Extra(name.to_owned());
     let mut parts = vec![ListPart::Items, ListPart::Views, extra("extra")];
-    if with_title {
+    if comments_bound {
         parts.push(extra("title"));
     }
     parts.push(ListPart::Pagination { path });
+    if comments_bound {
+        parts.push(extra("menuCounts"));
+    }
     parts.push(ListPart::Columns);
+    for name in ["caption", "commentStatus", "mode"] {
+        parts.push(extra(name));
+    }
+    if comments_bound {
+        parts.push(extra("messages"));
+    }
+    if posts_bound {
+        parts.push(extra("heading"));
+    }
     for name in [
-        "caption",
-        "commentStatus",
-        "mode",
         "classes",
         "bulkActions",
         "filters",
         "search",
+        "replyForm",
+        "hotkeys",
         "screenOptions",
     ] {
         parts.push(extra(name));
@@ -429,7 +478,7 @@ pub fn comments_list(p: &ContentPorts, user: u64, q: ScalarQuery) -> Result<Valu
                 table: ListTable::Comments,
                 screen_id: "edit-comments".to_owned(),
                 query: q.0.clone(),
-                parts: table_parts(list_path(&q), p.comments.is_some()),
+                parts: table_parts(list_path(&q), p.comments.is_some(), p.posts.is_some()),
             };
             match tables.build(&request) {
                 Ok(built) => Some(built.0),
@@ -448,17 +497,19 @@ pub fn comments_list(p: &ContentPorts, user: u64, q: ScalarQuery) -> Result<Valu
     let part = |key: &str| built.as_ref().and_then(|b| b.get(key)).cloned();
     let table_part = |key: &str| part(key).unwrap_or(Value::Null);
 
-    // _wp_admin_comments_list_parts(): the title (the table's, else Rust's), then the menu counts.
+    // Each part the table built in the screen wins; Rust builds the rest, the same way, after the table (or without
+    // one): _wp_admin_comments_list_parts()'s title, then its menu counts.
     let title = match part("title") {
         Some(title) => Value::from(php_string(&title)),
         None => list_title(p, post_id)?.map_or(Value::Null, Value::from),
     };
-    let menu_counts = match &p.comments {
-        Some(comments) => {
+    let menu_counts = match (part("menuCounts"), &p.comments) {
+        (Some(counts), _) => counts,
+        (None, Some(comments)) => {
             let moderated = comments.counts(None).or_else(|_| port_failed(p))?.moderated;
             Value::map([("edit-comments.php", int(moderated))])
         }
-        None => Value::Null,
+        (None, None) => Value::Null,
     };
 
     // The list's query: the arguments given, without the transient ones, with the view and mode the table uses.
@@ -490,42 +541,30 @@ pub fn comments_list(p: &ContentPorts, user: u64, q: ScalarQuery) -> Result<Valu
         _ => "No comments found.",
     });
 
-    let messages = list_messages(p, &q)?;
-    let heading = Value::map([
-        ("post", heading_post(p, post_id)?),
-        (
-            "search",
-            q.get("s")
-                .filter(|s| !s.is_empty())
-                .map_or(Value::Null, Value::from),
-        ),
-    ]);
-    // As wp_comment_reply() starts the reply form's editor.
-    let reply_form = Value::map([
-        (
-            "quicktags",
-            h.quicktags_settings("replycontent", REPLY_BUTTONS),
-        ),
-        (
-            "unfilteredHtml",
-            Value::Bool(p.identity.can(Some(user), "unfiltered_html", &[])),
-        ),
-    ]);
-    // As enqueue_comment_hotkeys_js() and the `adminCommentsSettings` of `admin-comments`.
-    let hotkeys = Value::map([
-        (
-            "enabled",
-            Value::Bool(h.user_option("comment_shortcuts").as_deref() == Some("true")),
-        ),
-        (
-            "highlightFirst",
-            Value::Bool(q.get("hotkeys_highlight_first").is_some()),
-        ),
-        (
-            "highlightLast",
-            Value::Bool(q.get("hotkeys_highlight_last").is_some()),
-        ),
-    ]);
+    let messages = match part("messages") {
+        Some(messages) => messages,
+        None => list_messages(p, &q)?,
+    };
+    let heading = match part("heading") {
+        Some(heading) => heading,
+        None => Value::map([
+            ("post", heading_post(p, post_id)?),
+            (
+                "search",
+                q.get("s")
+                    .filter(|s| !s.is_empty())
+                    .map_or(Value::Null, Value::from),
+            ),
+        ]),
+    };
+    let reply_form = match part("replyForm") {
+        Some(form) => form,
+        None => reply_form(p, user),
+    };
+    let hotkeys = match part("hotkeys") {
+        Some(hotkeys) => hotkeys,
+        None => hotkeys(p, &q),
+    };
 
     let answer = Value::map([
         ("query", list),

@@ -627,14 +627,19 @@ fn list_parts_from_list_tables_in_order() {
             ListPart::Pagination {
                 path: "edit-comments.php?comment_status=moderated&paged=2".to_owned(),
             },
+            extra("menuCounts"),
             ListPart::Columns,
             extra("caption"),
             extra("commentStatus"),
             extra("mode"),
+            extra("messages"),
+            extra("heading"),
             extra("classes"),
             extra("bulkActions"),
             extra("filters"),
             extra("search"),
+            extra("replyForm"),
+            extra("hotkeys"),
             extra("screenOptions"),
         ]
     );
@@ -731,6 +736,109 @@ fn list_declares_its_hooks_in_firing_order() {
             "admin_comment_types_dropdown",
             "restrict_manage_comments",
             "manage_comments_nav",
+            "wp_editor_settings",
+            "quicktags_settings",
         ]
     );
+}
+
+#[test]
+fn list_frame_parts_from_the_table_win() {
+    let world = world();
+    world.bind(&["list-tables"]);
+    world.comments.insert(comment(5, 9, "1"));
+    let frame: [(&str, Value); 5] = [
+        (
+            "menuCounts",
+            Value::map([("edit-comments.php", Value::Int(42))]),
+        ),
+        (
+            "messages",
+            Value::map([
+                ("messages", Value::List(vec![s("from the screen")])),
+                ("error", s("screen error")),
+            ]),
+        ),
+        (
+            "heading",
+            Value::map([("post", Value::Null), ("search", s("screen"))]),
+        ),
+        (
+            "replyForm",
+            Value::map([("quicktags", Value::List(Vec::new()))]),
+        ),
+        ("hotkeys", Value::map([("enabled", Value::Bool(true))])),
+    ];
+    for (key, value) in &frame {
+        world
+            .list_tables
+            .parts
+            .borrow_mut()
+            .insert((*key).to_owned(), value.clone());
+    }
+    let reads = world.comments.gets.get();
+    let answer = list(&world, &[("same", s("5")), ("s", s("hi"))]);
+    assert_eq!(
+        at(&answer, "menuCounts"),
+        &Value::map([("edit-comments.php", Value::Int(42))])
+    );
+    assert_eq!(
+        at(&answer, "messages"),
+        &Value::List(vec![s("from the screen")])
+    );
+    assert_eq!(at(&answer, "error"), &s("screen error"));
+    assert_eq!(
+        at(&answer, "heading"),
+        &Value::map([("post", Value::Null), ("search", s("screen"))])
+    );
+    assert_eq!(
+        at(&answer, "replyForm"),
+        &Value::map([("quicktags", Value::List(Vec::new()))])
+    );
+    assert_eq!(
+        at(&answer, "hotkeys"),
+        &Value::map([("enabled", Value::Bool(true))])
+    );
+    // Rust read no comment for `same`: the table built the messages.
+    assert_eq!(world.comments.gets.get(), reads);
+
+    // Absent parts fall back to Rust's.
+    world.list_tables.parts.borrow_mut().clear();
+    let answer = list(&world, &[("same", s("5"))]);
+    assert_eq!(
+        at(&answer, "menuCounts"),
+        &Value::map([("edit-comments.php", Value::Int(3))])
+    );
+    let first = match at(&answer, "messages") {
+        Value::List(items) => items[0].get("markup").cloned(),
+        other => panic!("{other:?}"),
+    };
+    assert!(
+        matches!(&first, Some(Value::String(t)) if t.starts_with("This comment is already approved.")),
+        "{first:?}"
+    );
+}
+
+#[test]
+fn list_frame_parts_asked_only_for_bound_areas() {
+    let mut world = World::with_types();
+    world.posts_unbound = true;
+    world.bind(&["users", "list-tables"]);
+    world.identity.allow(&["edit_posts"]);
+    let world = Rc::new(world);
+    list(&world, &[]);
+    let names: Vec<String> = world.list_tables.requests.borrow()[0]
+        .parts
+        .iter()
+        .filter_map(|part| match part {
+            ListPart::Extra(name) => Some(name.clone()),
+            _ => None,
+        })
+        .collect();
+    for absent in ["title", "menuCounts", "messages", "heading"] {
+        assert!(!names.contains(&absent.to_owned()), "{absent}");
+    }
+    for present in ["replyForm", "hotkeys"] {
+        assert!(names.contains(&present.to_owned()), "{present}");
+    }
 }
