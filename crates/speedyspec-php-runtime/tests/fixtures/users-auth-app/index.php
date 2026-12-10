@@ -7,7 +7,8 @@
 // token, password or hash, except `session`'s `token`, which the test sends back as the admin would and never prints.
 // - `seed`: fresh users tables, `home` and `siteurl`, and the users `guide_signer` and `guide_spammer` (marked spam;
 //   multisite only), each with the fixture's password;
-// - `signon` (POST, `&login=`): wp_signon() with the fixture's password; WordPress's cookies are sent as PHP sends them;
+// - `signon` (POST, `&login=`, `&wrong=1` for another password): wp_signon(); WordPress's cookies are sent as PHP sends
+//   them; the answer also counts `wp_login` and `wp_login_failed`;
 // - `whoami`: get_current_user_id() for the request's cookies or bearer (`&admin=1`: in the blog admin, as
 //   wp-admin/admin.php defines WP_BLOG_ADMIN; `&rest=1`: a REST request, and what rest_authentication_errors answers);
 // - `logout`: wp_logout() for the request's cookies;
@@ -16,6 +17,10 @@
 //
 // `&ms=1` boots a network: is_multisite() is true, the users table has ms-functions.php's `spam` column, and
 // is_user_spammy() is RC2's.
+//
+// Two switches in the worker's environment: `GUIDE_BARE_BOOT` boots as the admin API's roles do, never firing
+// `muplugins_loaded` (wp-settings.php never runs there); `GUIDE_NO_IS_WP_ERROR` leaves load.php's is_wp_error()
+// undeclared.
 if (!empty($_GET['ms'])) {
     function is_multisite() { return true; }
 }
@@ -42,7 +47,7 @@ if (!function_exists('admin_url')) {
     function admin_url($path = '', $scheme = 'admin') { return GUIDE_SITE . '/wp-admin/' . ltrim($path, '/'); }
 }
 // load.php's is_wp_error(), RC2's.
-if (!function_exists('is_wp_error')) {
+if (!getenv('GUIDE_NO_IS_WP_ERROR') && !function_exists('is_wp_error')) {
     function is_wp_error($thing) {
         $is_wp_error = ($thing instanceof WP_Error);
         if ($is_wp_error) {
@@ -126,8 +131,10 @@ if ('seed' === $step) {
 }
 
 // wp-settings.php fires muplugins_loaded once the must-use plugins are in: the users area defines the cookie
-// constants there.
-do_action('muplugins_loaded');
+// constants there. A bare boot never fires it: the area defined them as the request started.
+if (!getenv('GUIDE_BARE_BOOT')) {
+    do_action('muplugins_loaded');
+}
 // Sign-ins run after plugins_loaded, as a request has them.
 $GLOBALS['wp_actions']['plugins_loaded'] = 1;
 // Nothing is sent: a named pre_wp_mail filter keeps every mail.
@@ -166,10 +173,12 @@ switch ($step) {
     case 'signon':
         $user = wp_signon(array(
             'user_login' => (string) ($_GET['login'] ?? ''),
-            'user_password' => GUIDE_PASSWORD,
+            'user_password' => empty($_GET['wrong']) ? GUIDE_PASSWORD : 'not-' . GUIDE_PASSWORD,
             'remember' => false,
         ), false);
         $state = guide_outcome($user);
+        $state['wp_login'] = did_action('wp_login');
+        $state['wp_login_failed'] = did_action('wp_login_failed');
         break;
     case 'whoami':
         if (!empty($_GET['admin'])) {

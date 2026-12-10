@@ -255,11 +255,17 @@ impl ErrorObjects for PhpErrorObjects {
         Ok(truthy(&call_method(&live(error)?, "has_errors", &[])?))
     }
 
+    /// `is_wp_error( $value )`; while load.php's function isn't declared, its test alone, `$value instanceof
+    /// WP_Error` (PHP's `is_a()`), so a failed sign-in is never taken for a user (review concern 2: fail closed).
     fn is_error(&self, value: &HookValue) -> Result<bool, UserError> {
-        Ok(truthy(&call_or(
-            "is_wp_error",
-            &[live(value)?],
-            Value::Bool(false),
+        not_parked()?;
+        let value = live(value)?;
+        if exists("is_wp_error") {
+            return Ok(truthy(&call_php("is_wp_error", &[value])?));
+        }
+        Ok(truthy(&call_php(
+            "is_a",
+            &[value, Value::Str("WP_Error".into())],
         )?))
     }
 

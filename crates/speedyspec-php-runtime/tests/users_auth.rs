@@ -10,6 +10,11 @@
 //!   area's `is_user_spammy()` call is bound, never the contracts' fail-open default.
 //! - [`logged_in_cookie_alone_is_refused_in_admin`]: in the blog admin a valid `logged_in` cookie alone signs nobody
 //!   in, as `wp_validate_logged_in_cookie()` refuses it there, so the area's `is_blog_admin()` call is bound.
+//! - [`bare_boot_signs_in`]: in the admin API's role, where wp-settings.php never runs and nothing fires
+//!   `muplugins_loaded`, `get_current_user_id()` answers without an error, and a cookie and a bearer still sign in:
+//!   the users area defined the cookie constants as the request started.
+//! - [`failed_sign_in_fails_closed`]: with load.php's `is_wp_error()` undeclared, a wrong password and an unknown user
+//!   are still refused: no cookies, `wp_login_failed` fired and `wp_login` not.
 //!
 //! The fixture is `tests/fixtures/users-auth-app/`, over MySQL (`SPEEDYSPEC_TEST_MYSQL_URL`, each test under its own
 //! table prefix), with the Secrets API sealing the keys in the options storage under a fixed master key, so one
@@ -164,7 +169,12 @@ async fn seeded(prefix: &str, extra: &[(&str, &str)], ms: bool) -> Option<Site> 
 
 /// `wp_signon()` for `login` in a POST: the cookies it sent, and what it answered.
 async fn sign_on(worker: &Worker, login: &str, ms: bool) -> (Jar, serde_json::Value) {
-    let query = format!("step=signon&login={login}{}", if ms { "&ms=1" } else { "" });
+    sign_on_with(worker, login, if ms { "&ms=1" } else { "" }).await
+}
+
+/// `wp_signon()` for `login` in a POST, with `more` query: the cookies it sent, and what it answered.
+async fn sign_on_with(worker: &Worker, login: &str, more: &str) -> (Jar, serde_json::Value) {
+    let query = format!("step=signon&login={login}{more}");
     let (answer, state) = step(worker, "POST", &query, &[]).await;
     let mut jar = Jar::default();
     jar.take(&answer);
@@ -342,7 +352,7 @@ async fn spam_user_is_refused() {
     let (jar, refused) = sign_on(worker, "guide_spammer", true).await;
     assert_eq!(
         refused,
-        serde_json::json!({ "id": 0, "code": "spammer_account" }),
+        serde_json::json!({ "id": 0, "code": "spammer_account", "wp_login": 0, "wp_login_failed": 1 }),
         "wp_signon() for a spammer"
     );
     assert!(
@@ -388,4 +398,87 @@ async fn logged_in_cookie_alone_is_refused_in_admin() {
         signer,
         "blog admin with the auth cookie"
     );
+}
+
+/// The admin API's role, booted as it is: wp-settings.php never runs, so nothing fires `muplugins_loaded`.
+fn bare_admin_env() -> [(&'static str, &'static str); 2] {
+    [admin_env()[0], ("GUIDE_BARE_BOOT", "1")]
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn bare_boot_signs_in() {
+    let Some(site) = seeded("usersauthbare_", &bare_admin_env(), false).await else {
+        println!("skip: SPEEDYSPEC_TEST_MYSQL_URL is not set");
+        return;
+    };
+    let (worker, signer) = (&site.worker, site.signer);
+    // No cookie: nobody, answered (step() fails on any PHP error, such as an undefined AUTH_COOKIE).
+    assert_eq!(whoami(worker, "", "").await, 0, "a request without cookies");
+    assert_eq!(
+        whoami(worker, "", "&rest=1").await,
+        0,
+        "a REST request without cookies"
+    );
+    // A cookie sign-in: the cookies are WordPress's, and sign the user in on the next request.
+    let (jar, signed) = sign_on(worker, "guide_signer", false).await;
+    assert!(
+        signed["id"].as_i64() == Some(signer) && signed["wp_login"] == 1,
+        "wp_signon() answered {signed}"
+    );
+    let names = jar.names();
+    assert!(
+        names.iter().any(|n| n.starts_with("wordpress_logged_in_"))
+            && names
+                .iter()
+                .any(|n| n.starts_with("wordpress_") && !n.starts_with("wordpress_logged_in_")),
+        "wp_signon() sent no auth and logged_in cookies: {names:?}"
+    );
+    assert_eq!(
+        whoami(worker, &jar.header(), "").await,
+        signer,
+        "signed in by cookie"
+    );
+    // A bearer sign-in.
+    let (token, _) = admin_session(worker, signer).await;
+    let (id, errors) = rest_with(worker, &token).await;
+    assert_eq!(id, signer, "the bearer's user: errors {errors}");
+    assert_eq!(
+        errors,
+        serde_json::json!(true),
+        "rest_authentication_errors"
+    );
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn failed_sign_in_fails_closed() {
+    let Some(site) = seeded("usersauthfailed_", &[("GUIDE_NO_IS_WP_ERROR", "1")], false).await
+    else {
+        println!("skip: SPEEDYSPEC_TEST_MYSQL_URL is not set");
+        return;
+    };
+    let (worker, signer) = (&site.worker, site.signer);
+    for (login, more, code) in [
+        ("guide_signer", "&wrong=1", "incorrect_password"),
+        ("guide_nobody", "", "invalid_username"),
+    ] {
+        let (jar, refused) = sign_on_with(worker, login, more).await;
+        assert_eq!(
+            refused,
+            serde_json::json!({ "id": 0, "code": code, "wp_login": 0, "wp_login_failed": 1 }),
+            "wp_signon() for {login}{more}"
+        );
+        assert!(
+            jar.names().is_empty(),
+            "{login}{more} was sent cookies: {:?}",
+            jar.names()
+        );
+    }
+    // The control: the right password signs in.
+    let (jar, signed) = sign_on(worker, "guide_signer", false).await;
+    assert_eq!(
+        signed,
+        serde_json::json!({ "id": signer, "code": null, "wp_login": 1, "wp_login_failed": 0 }),
+        "wp_signon() for the control"
+    );
+    assert!(!jar.names().is_empty(), "the control was sent no cookies");
 }
