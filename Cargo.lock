@@ -726,9 +726,9 @@ dependencies = [
 
 [[package]]
 name = "clap"
-version = "4.6.8"
+version = "4.6.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ac230478587d0269d8d6998b82ae69ea51509d55df66d9e92edd1f986904cd4a"
+checksum = "50066ca966813ca8957ee15361752f19424a8ff620dbe9c8993d9f99d99b04b3"
 dependencies = [
  "clap_builder",
  "clap_derive",
@@ -736,9 +736,9 @@ dependencies = [
 
 [[package]]
 name = "clap_builder"
-version = "4.6.7"
+version = "4.6.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ec0797fb7aeb1406c84efac526901f7ec3ead2124f946b494e72879d4b54704d"
+checksum = "a0ed97c96ef4efb3cc84e09fa388df4463e7cc3224ec38d7b1d9e45749333590"
 dependencies = [
  "anstream",
  "anstyle",
@@ -748,9 +748,9 @@ dependencies = [
 
 [[package]]
 name = "clap_derive"
-version = "4.6.8"
+version = "4.6.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "895c9d8d2ac2dd8b8a29f3724a14e72aaaa6debcf8c38c82f97305c6a172767a"
+checksum = "b4c174f11f949b9ca8c60580925e282b9cbd5454750e506f08648b2038080cd7"
 dependencies = [
  "heck",
  "proc-macro2",
@@ -1340,30 +1340,6 @@ dependencies = [
 
 [[package]]
 name = "ext-php-rs"
-version = "0.16.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c1d72e0a34c9c88383f784dc538404d5ed1b3a3451245fe7a3c05b78a859c8f1"
-dependencies = [
- "anyhow",
- "bindgen",
- "bitflags",
- "cc",
- "cfg-if",
- "ext-php-rs-build",
- "ext-php-rs-derive 0.12.5",
- "ext-php-rs-introspection",
- "inventory",
- "native-tls",
- "once_cell",
- "parking_lot 0.13.0",
- "skeptic",
- "thiserror 2.0.21",
- "ureq",
- "zip",
-]
-
-[[package]]
-name = "ext-php-rs"
 version = "0.17.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "05c899bc948194e65460f6cd14d6e33d13d1b0a27fe364b66f21aa606f0957b7"
@@ -1374,7 +1350,7 @@ dependencies = [
  "cc",
  "cfg-if",
  "ext-php-rs-build",
- "ext-php-rs-derive 0.13.0",
+ "ext-php-rs-derive",
  "ext-php-rs-introspection",
  "inventory",
  "native-tls",
@@ -1393,20 +1369,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d5f815ea2c4c677aecd7d74a6078ad56dd2a63d6d58aa87b75fd44852f48777f"
 dependencies = [
  "anyhow",
-]
-
-[[package]]
-name = "ext-php-rs-derive"
-version = "0.12.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a28870f7a35eada8b2571d2db76dda8d8ab786c9d645282cb8a8a6c9d9fd4855"
-dependencies = [
- "convert_case",
- "darling",
- "itertools 0.15.0",
- "proc-macro2",
- "quote",
- "syn 3.0.10",
 ]
 
 [[package]]
@@ -2623,7 +2585,7 @@ dependencies = [
  "cc",
  "libc",
  "libflate",
- "minisign-verify 0.3.0",
+ "minisign-verify",
  "pkg-config",
  "tar",
  "ureq",
@@ -2790,12 +2752,6 @@ dependencies = [
  "rpassword",
  "scrypt",
 ]
-
-[[package]]
-name = "minisign-verify"
-version = "0.2.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "22f9645cb765ea72b8111f36c522475d2daa0d22c957a9826437e97534bc4e9e"
 
 [[package]]
 name = "minisign-verify"
@@ -3550,9 +3506,9 @@ dependencies = [
 
 [[package]]
 name = "postgres"
-version = "0.19.14"
+version = "0.19.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "33ad20e0aa0b24f5a394eab4f78c781d248982b22b25cecc7e3aa46a681605bd"
+checksum = "e1a55372887678206509240ec3c7dccea84d15752ed5a08a5c39ab7c73726def"
 dependencies = [
  "bytes",
  "fallible-iterator 0.2.0",
@@ -3564,11 +3520,11 @@ dependencies = [
 
 [[package]]
 name = "postgres-protocol"
-version = "0.6.12"
+version = "0.6.13"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "08808e3c483c46e999108051c78334f473d5adb59d78bb80a1268c7e6aa6c514"
+checksum = "66fa7b6325c7a79f4910bff926c57c858fd5fcd64ce0d8e8da19ab0719466ce0"
 dependencies = [
- "base64 0.22.1",
+ "base64 0.23.1",
  "byteorder",
  "bytes",
  "fallible-iterator 0.2.0",
@@ -3582,9 +3538,9 @@ dependencies = [
 
 [[package]]
 name = "postgres-types"
-version = "0.2.14"
+version = "0.2.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "851ca9db4932932d69f3ea811b1abe63087a0f740a47692619dd40d4899b68be"
+checksum = "3902ad2ac8331c9df9985aeeb2f8b194fbbdae9d9ad5f00c33e9cf6aa1536a08"
 dependencies = [
  "bytes",
  "fallible-iterator 0.2.0",
@@ -3948,9 +3904,9 @@ dependencies = [
 
 [[package]]
 name = "redis"
-version = "1.8.3"
+version = "1.8.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c85db9332bbc47e826283f0a6058d747c478ed2278976279cefd22154d541b98"
+checksum = "ece4ecb6aedca8e106b6c9adde031be35d31e0e8573cc90c4370e4709a2e715f"
 dependencies = [
  "arcstr",
  "combine",
@@ -5055,7 +5011,7 @@ dependencies = [
 name = "speedyspec-admin-php"
 version = "0.5.0"
 dependencies = [
- "ext-php-rs 0.16.5",
+ "ext-php-rs",
  "getrandom 0.4.3",
  "indexmap",
  "regex",
@@ -5321,9 +5277,9 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-compat"
-version = "0.12.0"
+version = "0.12.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b19ee5f4df8d25a62d9aa2f593734022e5b07c8b9746f1df685ff1bf63c5ef26"
+checksum = "4dce1e9d30eb6044c09b8c6a21620246180c70c1f4d9b828b8d22c9ba07e9190"
 dependencies = [
  "flate2",
  "serde",
@@ -5348,9 +5304,9 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-container-php"
-version = "0.2.4"
+version = "0.2.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e70a648d4ff43f3a5bcf2c048d19aeee89f8dab58145841f00b9c9371292869b"
+checksum = "7a0dd5b1d5c7115195e09af3cd91d0cbc92ffc856b209f3c4ba7c9fa4e92b1b3"
 dependencies = [
  "speedyspec-container",
  "speedyspec-php",
@@ -5762,19 +5718,19 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-php"
-version = "0.8.4"
+version = "0.9.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f86ed7d1140bbee2dc76af96f4f75815145456c569e95acc7927c98c0bc40314"
+checksum = "9b948b0566d28435144de6508ec53e91d662fd017471ddf605b527f1ac22cb7e"
 dependencies = [
- "ext-php-rs 0.16.5",
+ "ext-php-rs",
  "speedyspec-hooks",
 ]
 
 [[package]]
 name = "speedyspec-php-ext"
-version = "0.2.4"
+version = "0.2.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4d53bc075f6cb1de075e613d7d45ad8c1a04c5fec59bbe42074346319ea028ab"
+checksum = "9476b9eaf071962d4c8f970df1dc10ef457321ee600b97916e0277965c2494da"
 dependencies = [
  "inventory",
  "speedyspec-hooks",
@@ -6130,7 +6086,7 @@ dependencies = [
 name = "speedyspec-secrets-php"
 version = "0.3.0"
 dependencies = [
- "ext-php-rs 0.17.0",
+ "ext-php-rs",
  "speedyspec-container",
  "speedyspec-container-php",
  "speedyspec-hooks",
@@ -6338,7 +6294,7 @@ name = "speedyspec-server-infra-minisign"
 version = "0.2.2"
 dependencies = [
  "minisign",
- "minisign-verify 0.2.5",
+ "minisign-verify",
  "speedyspec-server-domain",
  "tempfile",
 ]
@@ -6682,9 +6638,9 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-wp-hooks-php"
-version = "0.2.7"
+version = "0.2.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c3403f8383918e423e11b09c80fa8430215401717c95b0a2d72666b27b5cb307"
+checksum = "39deca73109dd91f719ff74db4a93d24fc8bf6b9e36c40bf2f54b9f9ab280a7a"
 dependencies = [
  "speedyspec-container",
  "speedyspec-cqrs",
@@ -8642,9 +8598,9 @@ dependencies = [
 
 [[package]]
 name = "tokio-postgres"
-version = "0.7.18"
+version = "0.7.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a528f7d280f6d5b9cd149635c8705b0dd049754bc67d81d31fa25169a93809d3"
+checksum = "fe2abe36f278f336bb3c4204c0e700afe15769872a68df39d4c1351e33a2cf69"
 dependencies = [
  "async-trait",
  "byteorder",
@@ -8704,9 +8660,9 @@ dependencies = [
 
 [[package]]
 name = "toml"
-version = "1.2.1+spec-1.1.0"
+version = "1.2.3+spec-1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d5755c51863cdac711f1956baf8eb9588e060755f7d3c4c979e70ea1e1f32cd7"
+checksum = "26b1f26e9485c1fa43ee89fe76e9f3fb9e2e52bb227f8594b4d687496b83d073"
 dependencies = [
  "indexmap",
  "serde_core",
@@ -8740,9 +8696,9 @@ dependencies = [
 
 [[package]]
 name = "toml_parser"
-version = "1.1.5+spec-1.1.0"
+version = "1.1.7+spec-1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "baa693a8032d7e1cada7d0041e96126df243179ff061456783ac7f12bda4744c"
+checksum = "0bb28d6e049a9766c3bd91a8326e6179f5b132dec87906bb97018ef7a2f3431a"
 dependencies = [
  "winnow",
 ]
@@ -9002,9 +8958,9 @@ checksum = "8ecb6da28b8a351d773b68d5825ac39017e680750f980f3a1a85cd8dd28a47c1"
 
 [[package]]
 name = "ureq"
-version = "3.6.0"
+version = "3.5.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d14ef2a0a9a4a8ae4425f87bf7e33a29dcbb7ccfa382d5becaae62dca7e588a4"
+checksum = "3ac5cecf619ca81f66a96482db09687c9f7465af65f4300a8c30cca05bd5a59d"
 dependencies = [
  "base64 0.23.1",
  "der 0.8.3",

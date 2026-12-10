@@ -23,7 +23,7 @@ use speedyspec_operation_contracts::{
     Caller, Category, Identity, OperationError, RawInput, RawOutput, Value,
 };
 use speedyspec_operation_dispatch::{OperationHandler, bind_handler};
-use speedyspec_rest::{NoRestHooks, RestServer, RestTransport};
+use speedyspec_rest::{DispatchStack, NoRestHooks, RestServer, RestTransport};
 use speedyspec_rest_contracts::RestMethod;
 use speedyspec_transport::{MemoryBindingStore, TransportRegistry};
 use speedyspec_transport_contracts::Authenticator;
@@ -158,6 +158,7 @@ fn server(read_only: Rc<dyn Fn() -> bool>, ran: &Ran) -> RestServer {
             name: SETTINGS,
             ran: ran.clone(),
         }),
+        Rc::new(DispatchStack),
     )));
     bind_handler(&container, SETTINGS, move |_, _| Ok(handler.clone()));
     let bindings = Rc::new(MemoryBindingStore::new());
