@@ -183,7 +183,13 @@ fn subscriber_site_passes() {
     ] {
         let world = world(false, &["read"]);
         assert_passed(run_in(&world, name, method, Some("site")));
-        assert_eq!(world.identity.checked(), ["read"], "{name} {method:?}");
+        // The Dashboard's parts check their own capabilities after the route's.
+        let checked = world.identity.checked();
+        if name == DASHBOARD {
+            assert_eq!(checked.first().map(String::as_str), Some("read"));
+        } else {
+            assert_eq!(checked, ["read"], "{name} {method:?}");
+        }
         // The Dashboard sets its screen up once the check passed.
         if name == DASHBOARD {
             assert!(

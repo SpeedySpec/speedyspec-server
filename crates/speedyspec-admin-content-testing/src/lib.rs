@@ -202,6 +202,17 @@ pub struct FakeHelpers {
     pub loop_post: Cell<Option<u64>>,
     /// Every `_draft_or_post_title()` read: the post, and the loop's global post at the time.
     pub title_reads: RefCell<Vec<(u64, Option<u64>)>>,
+    /// `wp_is_block_theme()`.
+    pub block_theme: Cell<bool>,
+    /// Each user's `user_email`, by id; `''` for any other.
+    pub emails: RefCell<BTreeMap<u64, String>>,
+    /// `time()`; unset, 1_796_817_600 (2026-12-09 12:00:00 UTC).
+    pub timestamp: Cell<Option<i64>>,
+    /// The WordPress version, raw (`wp_get_wp_version()`) and as `get_bloginfo( 'version', 'display' )` gives it;
+    /// unset, `7.3`.
+    pub version: RefCell<Option<String>>,
+    /// Every `_wp_admin_without_hide_if_js()` call's HTML.
+    pub hide_if_js: RefCell<Vec<String>>,
 }
 
 impl FakeHelpers {
@@ -1079,7 +1090,10 @@ impl ContentHelpers for FakeHelpers {
         self.journal
             .borrow_mut()
             .push("get_bloginfo:version".to_owned());
-        "7.3".to_owned()
+        self.version
+            .borrow()
+            .clone()
+            .unwrap_or_else(|| "7.3".to_owned())
     }
     /// Whether `callback` is among `callbacks[hook]`.
     fn has_callback(&self, hook: &str, callback: &str) -> bool {
@@ -1094,6 +1108,58 @@ impl ContentHelpers for FakeHelpers {
     /// A flat JSON object of numbers and strings as a map; anything else `null`.
     fn json_decode(&self, json: &str) -> Value {
         flat_json(json).unwrap_or(Value::Null)
+    }
+    fn is_block_theme(&self) -> bool {
+        self.block_theme.get()
+    }
+    fn customize_url(&self) -> String {
+        format!("{ADMIN}customize.php")
+    }
+    fn user_email(&self, user: u64) -> String {
+        self.emails.borrow().get(&user).cloned().unwrap_or_default()
+    }
+    /// English, as WordPress words it (`%s min`/`mins` under an hour, `hours` under a day, else `days`), written to
+    /// the journal as `human_time_diff`.
+    fn human_time_diff(&self, from: i64) -> String {
+        self.journal.borrow_mut().push("human_time_diff".to_owned());
+        let diff = (self.now() - from).unsigned_abs();
+        let (n, single, plural) = if diff < 3600 {
+            ((diff as f64 / 60.0).round().max(1.0) as u64, "min", "mins")
+        } else if diff < 86_400 {
+            (
+                (diff as f64 / 3600.0).round().max(1.0) as u64,
+                "hour",
+                "hours",
+            )
+        } else {
+            (
+                (diff as f64 / 86_400.0).round().max(1.0) as u64,
+                "day",
+                "days",
+            )
+        };
+        format!("{n} {}", if n == 1 { single } else { plural })
+    }
+    fn now(&self) -> i64 {
+        self.timestamp.get().unwrap_or(1_796_817_600)
+    }
+    fn wp_get_wp_version(&self) -> String {
+        self.version
+            .borrow()
+            .clone()
+            .unwrap_or_else(|| "7.3".to_owned())
+    }
+    /// Recorded (`hide_if_js`); removes each `<span class="hide-if-js">…</span>`, enough for the tests.
+    fn without_hide_if_js(&self, html: &str) -> String {
+        self.hide_if_js.borrow_mut().push(html.to_owned());
+        let mut out = html.to_owned();
+        while let Some(start) = out.find("<span class=\"hide-if-js\">") {
+            let Some(end) = out[start..].find("</span>") else {
+                break;
+            };
+            out.replace_range(start..start + end + "</span>".len(), "");
+        }
+        out
     }
     fn take_failure(&self) -> Option<ShellFailure> {
         self.failure.borrow_mut().take()

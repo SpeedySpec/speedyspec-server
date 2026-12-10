@@ -215,6 +215,36 @@ function acme_quicktags($settings, $id) { $settings['seen'] = $id; return $setti
 function acme_builder($args) { echo 'printed by the builder'; return ['id' => $args['id'], 'builder' => 'acme']; }
 function acme_object_builder($args) { return (object) ['seen' => $args['id']]; }
 function acme_dying_builder($args) { wp_die('<i>Builder</i> refused', '', 409); }
+/* The Welcome panel's, the admin email reminder's and the Screen Options' helpers. */
+function wp_is_block_theme() { return true; }
+function wp_customize_url() { return 'http://x.test/wp-admin/customize.php'; }
+function wp_get_current_user() { return (object) ['ID' => 7, 'user_email' => 'seven@x.test']; }
+function get_userdata($id) { return 8 === $id ? (object) ['ID' => 8, 'user_email' => 'eight@x.test'] : false; }
+function human_time_diff($from, $to = 0) { return apply_filters('human_time_diff', ($from - ($to ?: time())) . 's', $from); }
+function wp_get_wp_version() { return '7.3-beta2-61234'; }
+/* As WP_HTML_Processor, enough for the case: each `<span class="hide-if-js">` a tag, the rest text. */
+class WP_HTML_Processor {
+    private $tokens = [];
+    private $at = -1;
+    public static function create_fragment($html) {
+        if (str_contains($html, '<unsupported>')) { return null; }
+        $p = new self();
+        foreach (preg_split('#(<span class="hide-if-js">|</span>)#', $html, -1, PREG_SPLIT_DELIM_CAPTURE | PREG_SPLIT_NO_EMPTY) as $t) {
+            $p->tokens[] = $t;
+        }
+        return $p;
+    }
+    public function next_token() { return ++$this->at < count($this->tokens); }
+    private function t() { return $this->tokens[$this->at]; }
+    public function get_token_type() { return '<' === $this->t()[0] ? '#tag' : '#text'; }
+    public function is_tag_closer() { return '</span>' === $this->t(); }
+    public function has_class($c) { return str_contains($this->t(), $c); }
+    public function expects_closer() { return true; }
+    public function get_current_depth() { return '<span class="hide-if-js">' === $this->t() ? 1 : ('</span>' === $this->t() ? 0 : 1); }
+    public function get_tag() { return 'SPAN'; }
+    public function serialize_token() { return $this->t(); }
+    public function get_last_error() { return null; }
+}
 /* Everything the adapters change and put back, as one comparable string. */
 function test_state() {
     $filters = [];
@@ -1440,6 +1470,45 @@ fn case_content_helpers_sprintf_and_theme(php: &Php, _env: &Env) -> Result<(), S
     restored(php, &before)
 }
 
+/// The Welcome panel's, the reminder's and the Screen Options' helpers: the current user's email from
+/// `wp_get_current_user()`, another's from `get_userdata()`, `''` for none; `time()` is PHP's; the `hide-if-js`
+/// elements removed through `WP_HTML_Processor`, HTML it does not support answered unchanged.
+fn case_content_helpers_welcome_and_options(php: &Php, _env: &Env) -> Result<(), String> {
+    let before = reset(php)?;
+    let helpers = PhpContentHelpers::new(PhpShellHelpers::new(AdminHosting::default()));
+    check(helpers.is_block_theme(), || "not a block theme".into())?;
+    let url = helpers.customize_url();
+    check(url == "http://x.test/wp-admin/customize.php", || {
+        url.clone()
+    })?;
+    let emails = (
+        helpers.user_email(7),
+        helpers.user_email(8),
+        helpers.user_email(9),
+    );
+    check(
+        emails == ("seven@x.test".into(), "eight@x.test".into(), String::new()),
+        || format!("{emails:?}"),
+    )?;
+    let now = helpers.now();
+    let system = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(0));
+    check((now - system).abs() <= 5, || format!("{now} vs {system}"))?;
+    let diff = helpers.human_time_diff(now + 30);
+    check(diff == "30s" || diff == "29s", || diff.clone())?;
+    let version = helpers.wp_get_wp_version();
+    check(version == "7.3-beta2-61234", || version.clone())?;
+    let label = helpers.without_hide_if_js(
+        "Quick Draft <span class=\"hide-if-js\">Your Recent Drafts</span> tail",
+    );
+    check(label == "Quick Draft  tail", || label.clone())?;
+    let kept = helpers.without_hide_if_js("<unsupported> hide-if-js");
+    check(kept == "<unsupported> hide-if-js", || kept.clone())?;
+    check(helpers.take_failure().is_none(), || "a failure".into())?;
+    restored(php, &before)
+}
+
 fn case_content_helpers_post_types(php: &Php, _env: &Env) -> Result<(), String> {
     let before = reset(php)?;
     let helpers = PhpContentHelpers::new(PhpShellHelpers::new(AdminHosting::default()));
@@ -1815,6 +1884,10 @@ const CASES: &[(&str, Case)] = &[
     (
         "content_helpers_post_types",
         case_content_helpers_post_types,
+    ),
+    (
+        "content_helpers_welcome_and_options",
+        case_content_helpers_welcome_and_options,
     ),
     (
         "apply_filters_with_post_object",

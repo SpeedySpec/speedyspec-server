@@ -293,6 +293,23 @@ pub trait ContentHelpers: TextHelpers {
     fn network_admin_url_to(&self, path: &str) -> String;
     /// `json_decode( $json, true )`: objects as maps, `null` for what is not JSON.
     fn json_decode(&self, json: &str) -> Value;
+    /// `wp_is_block_theme()`.
+    fn is_block_theme(&self) -> bool;
+    /// `wp_customize_url()`: the Customizer's address, unescaped.
+    fn customize_url(&self) -> String;
+    /// The user's `user_email` (`wp_get_current_user()->user_email` for the current user); `''` when there is no
+    /// such user.
+    fn user_email(&self, user: u64) -> String;
+    /// `human_time_diff( $from )` (to `time()`, its `human_time_diff` filter inside).
+    fn human_time_diff(&self, from: i64) -> String;
+    /// PHP's `time()`.
+    fn now(&self) -> i64;
+    /// `wp_get_wp_version()`: `$wp_version` as `version.php` sets it, unfiltered (not `get_bloginfo()`'s).
+    fn wp_get_wp_version(&self) -> String;
+    /// `_wp_admin_without_hide_if_js( $html )` once the HTML names `hide-if-js`: the elements with that class removed
+    /// with their content, read with `WP_HTML_Processor` (which normalizes what it keeps); HTML it does not support
+    /// is answered unchanged.
+    fn without_hide_if_js(&self, html: &str) -> String;
     /// The first failure a helper met since the last call (its own answer was then empty or false): the route
     /// answers it instead of what it computed.
     fn take_failure(&self) -> Option<ShellFailure>;

@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use speedyspec_admin::{MemoryPageRegistry, MemoryRouteRegistry};
+use speedyspec_admin_content::ContentHelpers;
 use speedyspec_admin_contracts::{
     AdminError, AdminReply, PageRegistry, RouteHandler, RouteRegistry,
 };
@@ -19,10 +20,12 @@ use speedyspec_admin_dashboard::widgets::WidgetOutcome;
 use speedyspec_admin_dashboard::{DASHBOARD, dashboard_operations, dashboard_registrar};
 use speedyspec_admin_shell::ShellFailure;
 use speedyspec_operation_contracts::Value;
+use speedyspec_php_serialize::PhpValue;
 use speedyspec_rest_contracts::RestMethod;
 use speedyspec_wp_dashboard_contracts::{
     CapturedBox, LayoutColumns, MetaBoxContext, MetaBoxEntry, MetaBoxLayout,
 };
+use speedyspec_wp_hooks_contracts::HookValue;
 use support::fakes::{FakeDashboardSetup, World, call, dashboard_page, s};
 
 /// User 1 allowed to read the Dashboard, on a multisite with the three Dashboards registered; `dashboard` bound.
@@ -152,6 +155,10 @@ const KEYS: [&str; 14] = [
 #[test]
 fn default_shape_keys_and_objects() {
     let world = world();
+    // No Screen Options, and the help's part failing: both keep their defaults (`null`, `{}`).
+    *world.dashboard.show_screen_options.borrow_mut() = Some(Ok(false));
+    *world.dashboard.received_comments.borrow_mut() =
+        Some(Err(FakeDashboardSetup::failure("comments")));
     let got = answer(&world, &[]);
     assert_eq!(keys(&got), KEYS);
     assert_eq!(got.get("context"), Some(&s("site")));
@@ -209,6 +216,9 @@ fn call_order() {
             "setup.layout:dashboard",
             "setup.layout_columns",
             "setup.reordering_enabled",
+            "setup.show_screen_options",
+            "setup.screen_boxes:dashboard",
+            "setup.has_received_comments",
             "classic.restore",
             "setup.restore",
         ]
@@ -547,19 +557,53 @@ fn columns_labels_plural() {
     assert_eq!(got.get("columns"), Some(&Value::Int(0)));
 }
 
-/// The network Dashboard has no Welcome panel and no admin email reminder.
+/// The network Dashboard has no Welcome panel and no admin email reminder, where the same request on the site
+/// Dashboard has both.
 #[test]
 fn network_context_no_welcome_or_remind() {
-    let world = world();
-    let got = answer(
-        &world,
-        &[
-            ("context", s("network")),
-            ("path", s("index.php?welcome=1&admin_email_remind_later=1")),
-        ],
+    let dashboard = |context: &str| {
+        let world = world();
+        world
+            .identity
+            .allow(&["read", "manage_network", "exist", "edit_theme_options"]);
+        world.helpers.callbacks.borrow_mut().insert(
+            "welcome_panel".to_owned(),
+            vec!["wp_welcome_panel".to_owned()],
+        );
+        world
+            .meta
+            .set("user", 1, "show_welcome_panel", PhpValue::Int(1));
+        // Postponed just now.
+        let now = world.helpers.now();
+        world.options.values.borrow_mut().insert(
+            "admin_email_lifespan".to_owned(),
+            HookValue::Int(now + 3 * 86_400),
+        );
+        let got = answer(
+            &world,
+            &[
+                ("context", s(context)),
+                ("path", s("index.php?welcome=1&admin_email_remind_later=1")),
+            ],
+        );
+        (got, world)
+    };
+
+    let (site, _) = dashboard("site");
+    assert_ne!(site.get("welcome"), Some(&Value::Null));
+    assert_ne!(site.get("remindLater"), Some(&Value::Null));
+
+    let (network, world) = dashboard("network");
+    assert_eq!(network.get("welcome"), Some(&Value::Null));
+    assert_eq!(network.get("remindLater"), Some(&Value::Null));
+    assert!(world.meta.updates.borrow().is_empty());
+    assert!(
+        !world
+            .hooks
+            .filters
+            .borrow()
+            .contains(&"admin_email_remind_interval".to_owned())
     );
-    assert_eq!(got.get("welcome"), Some(&Value::Null));
-    assert_eq!(got.get("remindLater"), Some(&Value::Null));
 }
 
 /// D2: `DashboardSetup` unbound answers the default data and `dashboard` unavailable, without loading the menu or

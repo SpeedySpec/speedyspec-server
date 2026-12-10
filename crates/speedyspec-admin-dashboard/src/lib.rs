@@ -17,7 +17,8 @@
 //!   auto-draft.
 //! - [`dashboard`] is `wp_admin_get_dashboard()`: the classic menu, the classic Dashboard screen, the setup, the
 //!   layout and the captured plugin widgets; [`core_ids`] the core widgets the detached admin renders itself, and
-//!   [`widgets`] each one's data (`_wp_admin_dashboard_widget_data()`).
+//!   [`widgets`] each one's data (`_wp_admin_dashboard_widget_data()`); [`welcome`] the Welcome panel and the admin
+//!   email reminder, [`screen_options`] the Screen Options and [`help`] what the help depends on.
 //!
 //! Every route starts as [`begin`] does: the admin context flags (`ContentHelpers::define_admin_context`), then its
 //! arguments; then its permission check.
@@ -31,10 +32,13 @@ pub mod core_ids;
 pub mod dashboard;
 pub mod event_dates;
 pub mod events;
+pub mod help;
 pub mod news;
 pub mod permissions;
 pub mod quick_draft;
+pub mod screen_options;
 pub mod text;
+pub mod welcome;
 pub mod widgets;
 
 use std::rc::Rc;
@@ -112,9 +116,14 @@ const DASHBOARD_HOOKS: &[&str] = &[
     "enter_title_here",
     "dashboard_recent_drafts_query_args",
     "screen_layout_columns",
+    // The Welcome panel; `screen_options_show_screen` fires before it instead when a `welcome` argument is given.
     "welcome_panel",
-    "screen_options_show_screen",
     "admin_email_remind_interval",
+    "human_time_diff",
+    "screen_options_show_screen",
+    // The help's version page.
+    "clean_url",
+    "sanitize_title",
 ];
 
 /// What `POST dashboard/quick-draft` fires itself (the default post and save hooks fire inside `PostEditing`).

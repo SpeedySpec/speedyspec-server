@@ -254,6 +254,48 @@ const SET_POST_ID_GLOBAL: &str =
     "$GLOBALS['post_ID'] = (int) $GLOBALS['_ss_admin_form_hook']; unset( $GLOBALS['_ss_admin_form_hook'] );
 return null;";
 
+/// The user's `user_email`, the id as the input: `wp_get_current_user()`'s for the current user, else
+/// `get_userdata()`'s; `''` when there is no such user.
+const USER_EMAIL: &str =
+    "$in = (int) $GLOBALS['_ss_admin_form_hook']; unset( $GLOBALS['_ss_admin_form_hook'] );
+$user = get_current_user_id() === $in ? wp_get_current_user() : get_userdata( $in );
+return $user ? (string) $user->user_email : '';";
+
+/// `_wp_admin_without_hide_if_js( $html )` (`wp-includes/admin/screen-meta-boxes.php`), the HTML as the input: the
+/// elements with the `hide-if-js` class removed with their content, read with `WP_HTML_Processor`; HTML it does not
+/// support answered unchanged.
+const WITHOUT_HIDE_IF_JS: &str =
+    "$html = (string) $GLOBALS['_ss_admin_form_hook']; unset( $GLOBALS['_ss_admin_form_hook'] );
+if ( ! str_contains( $html, 'hide-if-js' ) ) {
+	return $html;
+}
+$processor = WP_HTML_Processor::create_fragment( $html );
+if ( null === $processor ) {
+	return $html;
+}
+$output = '';
+while ( $processor->next_token() ) {
+	if ( '#tag' !== $processor->get_token_type() || $processor->is_tag_closer() || true !== $processor->has_class( 'hide-if-js' ) ) {
+		$output .= $processor->serialize_token();
+		continue;
+	}
+	if ( true !== $processor->expects_closer() ) {
+		continue;
+	}
+	$depth = $processor->get_current_depth();
+	$tag   = $processor->get_tag();
+	while ( $processor->next_token() ) {
+		if ( $processor->get_current_depth() >= $depth ) {
+			continue;
+		}
+		if ( ! ( '#tag' === $processor->get_token_type() && $processor->is_tag_closer() && $tag === $processor->get_tag() ) ) {
+			$output .= $processor->serialize_token();
+		}
+		break;
+	}
+}
+return null === $processor->get_last_error() ? $output : $html;";
+
 /// The WordPress helpers the content routes call, in PHP, over the shell's helpers (whose failure they share).
 pub struct PhpContentHelpers {
     shell: PhpShellHelpers,
@@ -1050,6 +1092,41 @@ impl ContentHelpers for PhpContentHelpers {
         self.shell
             .run("json_decode", &[s(json), Php::Bool(true)])
             .map_or(Value::Null, |decoded| from_php(&decoded))
+    }
+
+    fn is_block_theme(&self) -> bool {
+        self.shell.yes("wp_is_block_theme", &[])
+    }
+
+    fn customize_url(&self) -> String {
+        self.shell.text("wp_customize_url", &[])
+    }
+
+    fn user_email(&self, user: u64) -> String {
+        self.code(
+            "user-email",
+            Php::Int(i64::try_from(user).unwrap_or(0)),
+            USER_EMAIL,
+        )
+        .map(|email| text_of(&email))
+        .unwrap_or_default()
+    }
+
+    fn human_time_diff(&self, from: i64) -> String {
+        self.shell.text("human_time_diff", &[Php::Int(from)])
+    }
+
+    fn now(&self) -> i64 {
+        self.shell.run("time", &[]).map_or(0, |time| php_int(&time))
+    }
+
+    fn wp_get_wp_version(&self) -> String {
+        self.shell.text("wp_get_wp_version", &[])
+    }
+
+    fn without_hide_if_js(&self, html: &str) -> String {
+        self.code("without-hide-if-js", s(html), WITHOUT_HIDE_IF_JS)
+            .map_or_else(|| html.to_owned(), |out| text_of(&out))
     }
 
     fn take_failure(&self) -> Option<ShellFailure> {

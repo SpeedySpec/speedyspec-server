@@ -87,6 +87,12 @@ pub struct FakeDashboardSetup {
     pub classic_html: RefCell<Option<Result<String, DashboardError>>>,
     /// What `on_this_day_posts` answers.
     pub on_this_day: RefCell<Vec<u64>>,
+    /// What `show_screen_options` answers; unset, `Ok(true)`.
+    pub show_screen_options: RefCell<Option<Result<bool, DashboardError>>>,
+    /// What `screen_boxes` answers; unset, the screen has no boxes registered.
+    pub screen_boxes: RefCell<Option<Result<ScreenBoxes, DashboardError>>>,
+    /// What `has_received_comments` answers; unset, `Ok(false)`.
+    pub received_comments: RefCell<Option<Result<bool, DashboardError>>>,
 }
 
 impl FakeDashboardSetup {
@@ -140,19 +146,25 @@ impl DashboardSetup for FakeDashboardSetup {
     }
     fn show_screen_options(&self) -> Result<bool, DashboardError> {
         record(&self.calls, "setup.show_screen_options");
-        Ok(true)
+        self.show_screen_options
+            .borrow()
+            .clone()
+            .unwrap_or(Ok(true))
     }
-    fn screen_boxes(&self, _: &str) -> Result<ScreenBoxes, DashboardError> {
-        record(&self.calls, "setup.screen_boxes");
-        Ok(ScreenBoxes {
-            registered: false,
-            any: false,
-            options: Vec::new(),
-        })
+    fn screen_boxes(&self, screen_id: &str) -> Result<ScreenBoxes, DashboardError> {
+        record(&self.calls, &format!("setup.screen_boxes:{screen_id}"));
+        self.screen_boxes
+            .borrow()
+            .clone()
+            .unwrap_or(Ok(ScreenBoxes {
+                registered: false,
+                any: false,
+                options: Vec::new(),
+            }))
     }
     fn has_received_comments(&self) -> Result<bool, DashboardError> {
         record(&self.calls, "setup.has_received_comments");
-        Ok(false)
+        self.received_comments.borrow().clone().unwrap_or(Ok(false))
     }
     fn on_this_day_posts(&self) -> Result<Vec<u64>, DashboardError> {
         record(&self.calls, "setup.on_this_day_posts");

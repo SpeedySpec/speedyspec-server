@@ -19,6 +19,9 @@ use speedyspec_operation_contracts::Value;
 use speedyspec_wp_dashboard_contracts::{CapturedBox, DashboardError, DashboardSetup};
 
 use crate::core_ids::core_ids;
+use crate::help::help;
+use crate::screen_options::screen_options;
+use crate::welcome::{remind_later, welcome};
 use crate::widgets::{WidgetEnv, WidgetOutcome, widget_data};
 
 /// The area named when no `DashboardSetup` is bound.
@@ -214,16 +217,26 @@ pub fn order_contexts(contexts: Vec<(String, Vec<String>)>) -> Vec<(String, Vec<
 /// or `fallback` when it failed (a `DashboardError`, or a helper that died or threw while it ran, whose partly built
 /// value is discarded). What the part printed is discarded by the adapters; the failure is logged by the adapter that
 /// met it.
-pub fn capture_value<T>(
+pub fn capture_value<T, E>(
     p: &ContentPorts,
     fallback: T,
-    part: impl FnOnce() -> Result<T, DashboardError>,
+    part: impl FnOnce() -> Result<T, E>,
 ) -> T {
     let built = part();
     let helper_failed = p.helpers.take_failure().is_some();
     match built {
         Ok(value) if !helper_failed => value,
         _ => fallback,
+    }
+}
+
+/// A part of the Dashboard that failed (a port, a hook or a helper): [`capture_value`] answers the part's fallback; it
+/// never reaches the response.
+pub(crate) fn part_failed() -> AdminError {
+    AdminError::Handler {
+        code: "ss_admin_part_failed".to_owned(),
+        message: String::new(),
+        status: 500,
     }
 }
 
@@ -447,9 +460,32 @@ pub fn get_dashboard(
     });
     data.reordering = capture_value(p, true, || dashboard.reordering_enabled());
     data.columns = columns;
-    data.column_choices = choices;
-    // `welcome` and `remindLater` (not on the network Dashboard), `screenOptions` and `help` are not ported yet:
-    // they keep their defaults.
+    data.column_choices = choices.clone();
+
+    if context != AdminContext::Network {
+        data.welcome = capture_value(p, None, || {
+            welcome(p, dashboard.as_ref(), scope.as_ref(), user, &screen, query)
+        })
+        .unwrap_or(Value::Null);
+        data.remind_later =
+            capture_value(p, None, || remind_later(p, query)).unwrap_or(Value::Null);
+    }
+
+    // After the Welcome panel: a `welcome` argument changes what the checkbox shows.
+    let layout_option = Value::map([
+        ("value", Value::Int(columns)),
+        ("choices", Value::List(choices)),
+    ]);
+    data.screen_options = capture_value(p, None, || {
+        screen_options(p, dashboard.as_ref(), user, &screen, &layout_option)
+    })
+    .unwrap_or(Value::Null);
+    data.help = match capture_value(p, Value::Null, || {
+        help(p, dashboard.as_ref(), user, context)
+    }) {
+        Value::Map(map) => map.into_iter().collect(),
+        _ => Vec::new(),
+    };
 
     drop(scope);
     Ok(data.to_value())

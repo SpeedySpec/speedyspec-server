@@ -23,6 +23,10 @@ Draft checks the site Dashboard, then the `post` type's `create_posts` (403 `res
 answer is built in it on its own. A plugin widget or a part that fails is answered as a failed widget or with the
 part's default, never as an error; the screen is left, then the meta boxes are restored.
 
+The parts include the Welcome panel, the admin email reminder, the Screen Options and what the help depends on. As on
+the classic screen, a `welcome` argument in `path` is saved to the user's `show_welcome_panel` on the site Dashboard
+when it shows its Screen Options, so this `GET` can write.
+
 The WordPress areas under the routes are reached through contracts: `speedyspec-wp-dashboard-contracts`
 (`DashboardSetup`, `CommunityEvents`, `Feeds`, `HappyChecks`), the posts, comments and users contracts. An unbound
 area answers its shape with `unavailable`, or 501 `ss_admin_unavailable` for a write.
