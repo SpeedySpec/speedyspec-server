@@ -10,7 +10,10 @@ screens write (`WP_REST_Admin_Links_Controller` and `wp-includes/admin/link-acti
 - `POST links/categories` (`ss-admin-api/links-categories`): the Categories box's Add New Category.
 
 These are plain routes: none builds its answer through a filter. `POST links/bulk` (`ss-admin-api/links-bulk`), the
-list's bulk actions, is an operation of its own.
+list's bulk actions, is an operation of its own: it fires `current_screen` (the `link-manager` screen entered) and,
+for an action other than `delete`, the plugins' `handle_bulk_actions-link-manager`, isolated, a handler's redirect
+captured. `delete` answers the list with `deleted=` the count of ids given; no action or no ids answer the list
+without running anything.
 
 Every route checks its arguments first, as the REST server does (400 `rest_missing_callback_param` and
 `rest_invalid_param`), then the controller's `permissions_check()`: 401 `rest_not_logged_in`, then `manage_links`

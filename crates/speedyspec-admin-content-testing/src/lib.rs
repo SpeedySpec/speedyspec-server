@@ -1639,6 +1639,8 @@ pub enum BulkHandler {
     Fails,
     /// The handler answers a `WP_Error`.
     Error(AdminError),
+    /// One handler redirects there (captured), and a later one answers a `WP_Error`.
+    RedirectThenError(String, AdminError),
 }
 
 /// An `in_screen` call: the screen, its query and the hook name.
@@ -1673,6 +1675,10 @@ impl BulkHandlers for FakeHandlers<'_> {
                 Ok(given)
             }
             BulkHandler::Error(error) => Err(error),
+            BulkHandler::RedirectThenError(location, error) => {
+                self.redirect.borrow_mut().get_or_insert(location);
+                Err(error)
+            }
         }
     }
 }
