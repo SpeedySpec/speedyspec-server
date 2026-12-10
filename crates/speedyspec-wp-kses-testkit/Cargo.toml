@@ -22,7 +22,7 @@ sha2 = "0.11"
 speedyspec-wp-kses-contracts.workspace = true
 tar = "0.4"
 tempfile = "3"
-ureq = "3"
+ureq.workspace = true
 
 [dev-dependencies]
 speedyspec-wp-html-syntax.workspace = true

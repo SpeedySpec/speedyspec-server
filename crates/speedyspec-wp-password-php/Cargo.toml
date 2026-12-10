@@ -29,7 +29,7 @@ speedyspec-wp-hooks-contracts.workspace = true
 [dev-dependencies]
 speedyspec-compat.workspace = true
 sha2 = "0.11"
-ureq = "3"
+ureq.workspace = true
 speedyspec-hooks-memory.workspace = true
 speedyspec-wp-hooks-memory.workspace = true
 speedyspec-wp-hooks-php.workspace = true
