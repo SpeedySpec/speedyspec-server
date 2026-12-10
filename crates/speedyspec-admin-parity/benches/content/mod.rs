@@ -1,6 +1,8 @@
-//! The shared harness of the content routes' benches (`speedyspec-admin-posts/benches/posts.rs`,
-//! `speedyspec-admin-media/benches/media.rs` and `speedyspec-admin-terms/benches/terms.rs` include it): stock WordPress's `wp-admin/v1` against SpeedySpec's
-//! `ss-admin-api/v1`, over the same MySQL data, signed in as the administrator. Reported, never a gate.
+//! The shared harness of the content routes' benches, included by `#[path]` from
+//! `speedyspec-admin-posts/benches/posts.rs`, `speedyspec-admin-media/benches/media.rs`,
+//! `speedyspec-admin-terms/benches/terms.rs`, `speedyspec-admin-comments/benches/comments.rs` and
+//! `speedyspec-admin-links/benches/links.rs`: stock WordPress's `wp-admin/v1` against SpeedySpec's `ss-admin-api/v1`,
+//! over the same MySQL data, signed in as the administrator unless a case is `signed_out`. Reported, never a gate.
 //!
 //! What each side runs (read the numbers with this in mind):
 //! - `stock`: WordPress's own `wp-admin/v1` controllers in a Docker project (nginx, php-fpm, MySQL; the content
@@ -10,10 +12,15 @@
 //!   replay's stand-in app (`fixtures/apps/admin-api-content`) over the stock site's MySQL (`DB_*`) and its `src/`
 //!   classes (`SPEEDYSPEC_BENCH_WORDPRESS`), over FastCGI. The routes, REST server, posts, options and users are the real
 //!   native ones; the front controller is a small stand-in for WordPress (it cannot boot in the runtime yet) that
-//!   signs in the administrator with `wp_set_current_user()`, so no cookie or nonce is checked. The gap therefore
-//!   includes WordPress's own boot and authentication as well as the route. Areas the worker does not bind
-//!   (`post-editing`, `screen`, `media`, `uploads`) are `unavailable`: a case whose answer is a 501, or only names
-//!   unavailable areas, is reported "unavailable" and not timed.
+//!   signs in the administrator with `wp_set_current_user()`, so no cookie or nonce is checked. On every request the
+//!   stand-in re-reads the site's `taxonomy.php` and `category-template.php`, strips the functions already declared,
+//!   and registers the post types: the warm gap is mostly that overhead, not the native route. Areas the worker does
+//!   not bind (`post-editing`, `screen`, `media`, `uploads`, `terms`, `comments`, `list-tables`) are `unavailable`: a
+//!   case whose answer is a 501, or only names unavailable areas, is reported "unavailable" and not timed; a 200 that
+//!   names unavailable areas beside other parts (a frame) is timed and reported "partial", since it is not the work
+//!   stock does.
+//! - A case is sent signed in (stock: the session's cookie and REST nonce; SpeedySpec: `X-Parity-User`), or with
+//!   neither when `signed_out`; both sides must answer `status`.
 //! - Cases that change rows run `before` (SQL through `docker exec` into the stock MySQL container) before every
 //!   sample, outside the timing, to put the fixture rows back (a post in the Trash again, an attachment untrashed).
 //!
@@ -33,11 +40,12 @@
 //!   `SPEEDYSPEC_BENCH_DB_USER` (default `root`), `SPEEDYSPEC_BENCH_DB_PASSWORD` (default `password`): the stock site's
 //!   MySQL, for the worker;
 //! - `SPEEDYSPEC_BENCH_WORDPRESS=<site dir>/src`: the stock site's `src/`, for the stand-in app;
-//! - `SPEEDYSPEC_BENCH_WORKER`: the `speedyspec-php-runtime` binary (default: `target/release/speedyspec-php-runtime`);
+//! - `SPEEDYSPEC_BENCH_RUNTIME` (or `SPEEDYSPEC_BENCH_WORKER`): the `speedyspec-php-runtime` binary (default:
+//!   `target/release/speedyspec-php-runtime`);
 //! - `SPEEDYSPEC_BENCH_WORKER_LOG`: set, the worker's stderr is shown.
 //!
 //! The first launch of a newly built worker binary can take minutes on macOS: start it once by hand
-//! (`"$SPEEDYSPEC_BENCH_WORKER" --help`) after each build.
+//! (`"$SPEEDYSPEC_BENCH_RUNTIME" --help`) after each build.
 
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -67,7 +75,8 @@ fn env_or(key: &str, default: &str) -> String {
 }
 
 fn worker_binary() -> PathBuf {
-    std::env::var_os("SPEEDYSPEC_BENCH_WORKER")
+    std::env::var_os("SPEEDYSPEC_BENCH_RUNTIME")
+        .or_else(|| std::env::var_os("SPEEDYSPEC_BENCH_WORKER"))
         .map(PathBuf::from)
         .unwrap_or_else(|| {
             Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -257,6 +266,14 @@ fn unavailable(answer: &Response) -> Option<String> {
     None
 }
 
+/// The areas a 200 went without while it still answered other parts (a frame): timed, but not stock's work.
+fn partial(answer: &Response) -> Option<String> {
+    let body: serde_json::Value = serde_json::from_slice(&answer.body).unwrap_or_default();
+    let areas = body.get("unavailable")?;
+    (answer.status == 200 && areas.as_array().is_some_and(|a| !a.is_empty()))
+        .then(|| format!("unavailable {areas}"))
+}
+
 /// Sends `request` and requires `status`.
 fn send(target: &dyn Target, request: &Request, status: u16) -> Response {
     let answer = target.send(request).expect("a request");
@@ -274,6 +291,7 @@ fn send(target: &dyn Target, request: &Request, status: u16) -> Response {
 fn describe(side: Side, case: &Case, answer: &Response) {
     let note = unavailable(answer)
         .map(|why| format!("UNAVAILABLE ({why})"))
+        .or_else(|| partial(answer).map(|why| format!("PARTIAL ({why})")))
         .unwrap_or_else(|| "answers".to_owned());
     println!(
         "answer {:<10}  {:<22} status {} {} bytes: {note}",
@@ -361,11 +379,19 @@ fn warm(side: Side, cases: &[Case], target: &dyn Target, session: Option<&Sessio
             });
             group.finish();
         }
-        each.push((case, time_each(target, case, &request, warm_samples())));
+        let what = match partial(&first) {
+            Some(why) => format!("one request, PARTIAL ({why})"),
+            None => "one request".to_owned(),
+        };
+        each.push((
+            case,
+            what,
+            time_each(target, case, &request, warm_samples()),
+        ));
     }
     c.final_summary();
-    for (case, samples) in &each {
-        print_samples("warm", side, case, "one request", samples);
+    for (case, what, samples) in &each {
+        print_samples("warm", side, case, what, samples);
     }
 }
 
