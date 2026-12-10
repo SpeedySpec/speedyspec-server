@@ -1,6 +1,6 @@
 [package]
 name = "speedyspec-admin-members"
-version = "0.1.0"
+version = "0.2.0"
 publish = false
 description = "Connected installations on the hub: the access policy, the connection strategies, the admit service and the HMAC identity assertion signer."
 edition.workspace = true
@@ -12,16 +12,18 @@ seam = "admin"
 role = "domain"
 
 [dependencies]
-base64 = "0.22"
-getrandom = "0.3"
-serde_json = "1"
+base64 = "0.23"
+getrandom = "0.4"
 speedyspec-admin-contracts.workspace = true
 speedyspec-admin-members-contracts.workspace = true
+speedyspec-front-wire = { path = "../speedyspec-front-wire" }
 speedyspec-jws = { path = "../speedyspec-jws" }
+serde_json = "1"
+zeroize = "1.8"
 speedyspec-operation-contracts.workspace = true
 speedyspec-php-serialize.workspace = true
 speedyspec-rest-contracts.workspace = true
-speedyspec-secrets-contracts = "0.1.1"
+speedyspec-secrets-contracts = "0.2.0"
 speedyspec-wp-sites-contracts.workspace = true
 speedyspec-wp-users-contracts.workspace = true
 

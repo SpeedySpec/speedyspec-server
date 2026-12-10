@@ -15,14 +15,13 @@ use speedyspec_wp_meta_contracts::Metadata;
 use speedyspec_wp_options_contracts::Options;
 use speedyspec_wp_screen_contracts::Screens;
 use speedyspec_wp_scripts_contracts::{Dependencies, DependencyKind, ScriptModules};
+use speedyspec_wp_settings_contracts::{AllowedOptions, SettingsErrors};
 use speedyspec_wp_sites_contracts::MySites;
 use speedyspec_wp_tokens_contracts::TokenScope;
 use speedyspec_wp_users_contracts::{
     Authentication, Capabilities, Nonces, SessionChanges, SessionTokens, Sites, UserId,
     UserProfiles, Users,
 };
-
-use crate::settings::SettingsError;
 
 /// Everything a shell route reads through, resolved for one request.
 #[derive(Clone)]
@@ -51,6 +50,11 @@ pub struct ShellPorts {
     pub changes: Option<Rc<dyn SessionChanges>>,
     pub nonces: Option<Rc<dyn Nonces>>,
     pub sites: Option<Rc<dyn MySites>>,
+    /// The `settings` area's allowed options (`wp_get_allowed_options()`): with it or [`Self::settings_errors`]
+    /// unbound, a Settings API save (`options.php`) answers 501.
+    pub settings_allowed: Option<Rc<dyn AllowedOptions>>,
+    /// The `settings` area's settings errors (`add_settings_error()`, `get_settings_errors()`).
+    pub settings_errors: Option<Rc<dyn SettingsErrors>>,
     /// `$wp_textdomain_registry`: where plugin and theme text domains keep their files.
     pub text_domains: Option<Rc<dyn TextDomainDirectories>>,
     /// Reads translation files (`WP_Translation_File::create()`); always bound.
@@ -74,7 +78,13 @@ pub struct ShellPorts {
     /// The scopes of the API token the request authenticated with; `None` when it did not authenticate with one.
     /// `sites` lists only the blogs they reach.
     pub token_scopes: Option<Vec<TokenScope>>,
+    /// Whether the request being served may only read (a read-only member's connection or request): the shell then
+    /// writes nothing it would only cache (the router's version).
+    pub read_only: ReadOnlyRequest,
 }
+
+/// Asked during the request: whether it may only read. Always `false` outside a connected installation's worker.
+pub type ReadOnlyRequest = Rc<dyn Fn() -> bool>;
 
 /// Builds the answer of a request whose page data callback (or a classic screen's hook) exited: the HTTP status and
 /// the JSON body.
@@ -286,14 +296,6 @@ pub trait ShellHelpers: RedirectHelpers {
     fn sanitize_text_field(&self, text: &str) -> String;
     /// `set_transient( $name, $value, $expiration )`: whether it was set.
     fn set_transient(&self, name: &str, value: HookValue, expiration: i64) -> bool;
-    /// `wp_get_allowed_options()` (its `allowed_options` filter included): each options group with its option names,
-    /// in order.
-    fn wp_get_allowed_options(&self) -> Vec<(String, Vec<String>)>;
-    /// `add_settings_error( $setting, $code, $message, $type )`.
-    fn add_settings_error(&self, setting: &str, code: &str, message: &str, kind: &str);
-    /// `get_settings_errors()`: the settings errors of this request (and the `settings_errors` transient's, as it
-    /// reads them).
-    fn get_settings_errors(&self) -> Vec<SettingsError>;
     /// `load_default_textdomain( $locale )`: whether the text domain loaded.
     fn load_default_textdomain(&self, locale: &str) -> bool;
     /// `wp_get_referer()`: `$_REQUEST['_wp_http_referer']` (else the `Referer` header) when it is not the request's
@@ -311,6 +313,48 @@ pub trait ShellHelpers: RedirectHelpers {
     /// The first failure a helper met since the last call (its own answer was then empty or false): the route
     /// answers it instead of what it computed.
     fn take_failure(&self) -> Option<ShellFailure>;
+
+    /// Whether this is a connected network's member worker and, if so, where the hub serves the network's admin API.
+    /// [`MemberNetwork::NotNetwork`] anywhere else (the default), where each blog's admin API is under its own REST
+    /// root. Asked once per listing.
+    fn member_network(&self) -> MemberNetwork {
+        MemberNetwork::NotNetwork
+    }
+}
+
+/// Whether a worker serves a connected network's blogs, and where the hub serves them.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum MemberNetwork {
+    /// Not a connected network's member worker: each blog's admin API is under its own REST root.
+    #[default]
+    NotNetwork,
+    /// A connected network's member worker that was not told the hub's REST origin: its blogs are listed without
+    /// `adminRoot` rather than with a root that does not go through the hub.
+    Unrooted,
+    /// A connected network's member worker, and where the hub serves its blogs.
+    Rooted(MemberNetworkRoot),
+}
+
+/// Where the hub serves a connected network's admin API: `root` for the network's main blog (`BLOG_ID_CURRENT_SITE`),
+/// `{root}sites/{blog}/` for its other blogs.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MemberNetworkRoot {
+    /// The front's member root, made absolute with the hub's REST origin from its admit decision (never the request's
+    /// Host, nor the static admin's base), ending in `/`.
+    pub root: String,
+    /// The network's main blog.
+    pub main_blog: u64,
+}
+
+impl MemberNetworkRoot {
+    /// The admin root of `blog`.
+    pub fn admin_root(&self, blog: u64) -> String {
+        if blog == self.main_blog {
+            self.root.clone()
+        } else {
+            format!("{}sites/{blog}/", self.root)
+        }
+    }
 }
 
 /// Why plugin code a shell route ran (a hook callback, or a helper's filters) did not return.

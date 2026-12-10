@@ -1,0 +1,30 @@
+{
+  "name": "member-routes-unbound",
+  "enabled": true,
+  "note": "A hub worker no front started holds no front key: the front's routes answer WordPress's 404 rest_no_route and say members are unavailable (R8). Signed out and hub only, so replayable today. Source: speedyspec-admin-php/tests/admit.rs:826-851 (case_no_front), speedyspec-admin-members/src/routes/front.rs:196-201.",
+  "origin": "design",
+  "mount": "rest",
+  "route": "/sites/(?P<site>[1-9][0-9]*)/(?P<rest>.*)",
+  "method": "GET",
+  "path_params": {
+    "site": "12",
+    "rest": "posts"
+  },
+  "user": null,
+  "expect": {
+    "status": 404,
+    "body": {
+      "code": "rest_no_route",
+      "message": "No route was found matching the URL and request method.",
+      "data": {
+        "status": 404
+      },
+      "unavailable": [
+        "members"
+      ]
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}

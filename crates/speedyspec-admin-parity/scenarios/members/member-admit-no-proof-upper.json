@@ -1,0 +1,27 @@
+{
+  "name": "member-admit-no-proof-upper",
+  "enabled": false,
+  "note": "Replay drives one hub worker with no front and no members, so it cannot send the front's proof or reach a member: this needs replay that drives a front with members. No front proof, spelled 'SITES': WordPress matches routes ignoring case, so the proof decides, and the answer is a plain 404 rest_no_route that says nothing of members. Source: speedyspec-admin-php/tests/admit.rs:573 (case_no_proof), :426 (no_route); speedyspec-admin-members/src/routes/front.rs:173. The scenario format has no way to carry the front's server params, so SPEEDYSPEC_ADMIT=1 (which case_no_proof sends with the request) is not in the scenario; replay must add it. Also needs a signed-in user (admit.rs:577 signed_in(1)), which replay cannot do.",
+  "origin": "design",
+  "mount": "rest",
+  "route": "/SITES/(?P<site>[1-9][0-9]*)/(?P<rest>.*)",
+  "method": "GET",
+  "path_params": {
+    "site": "12",
+    "rest": "posts"
+  },
+  "user": "administrator",
+  "expect": {
+    "status": 404,
+    "body": {
+      "code": "rest_no_route",
+      "message": "No route was found matching the URL and request method.",
+      "data": {
+        "status": 404
+      }
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}

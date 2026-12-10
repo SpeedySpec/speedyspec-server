@@ -1,6 +1,6 @@
 [package]
 name = "speedyspec-server-infra-minisign"
-version = "0.2.1"
+version = "0.2.2"
 publish = false
 description = "Minisign signature checks for SpeedySpec server releases."
 edition.workspace = true
@@ -12,7 +12,7 @@ seam = "server"
 role = "root"
 
 [dependencies]
-minisign-verify = "0.2"
+minisign-verify = "0.3"
 speedyspec-server-domain = { path = "../speedyspec-server-domain" }
 
 [dev-dependencies]

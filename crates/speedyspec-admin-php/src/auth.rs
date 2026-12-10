@@ -29,7 +29,7 @@ use speedyspec_php::native::NativeError;
 use speedyspec_wp_tokens_contracts::{API_TOKENS, ApiTokens, TOKEN_PREFIX, TokenScope};
 use speedyspec_wp_users_contracts::{SESSION_TOKENS, SessionTokens};
 
-use crate::exit_answer::{in_admin_namespace, served_route};
+use crate::admin_request::is_admin_api_request;
 use crate::wp::{call, truthy};
 
 /// The `determine_current_user` callback.
@@ -56,6 +56,8 @@ thread_local! {
     static STATUS: Cell<Status> = const { Cell::new(Status::None) };
     /// The scopes of the API token that authenticated this request.
     static SCOPES: RefCell<Option<Vec<TokenScope>>> = const { RefCell::new(None) };
+    /// The session verifier of the bearer that authenticated this request (its claims' `session`).
+    static SESSION: RefCell<Option<String>> = const { RefCell::new(None) };
 }
 
 /// The scopes of the API token the current request authenticated with; `None` when it did not authenticate with one
@@ -69,10 +71,16 @@ pub(crate) fn token_authenticated() -> bool {
     SCOPES.with(|s| s.borrow().is_some())
 }
 
+/// The WordPress session verifier of the bearer token that authenticated this request, if one did.
+pub(crate) fn bearer_session() -> Option<String> {
+    SESSION.with(|s| s.borrow().clone())
+}
+
 /// What happened in this request: nothing yet.
 fn forget() {
     STATUS.with(|s| s.set(Status::None));
     SCOPES.with(|s| *s.borrow_mut() = None);
+    SESSION.with(|s| s.borrow_mut().take());
 }
 
 /// The longest `Authorization` header read; a longer bearer is refused unread.
@@ -172,18 +180,16 @@ fn is_api_request() -> bool {
     .is_ok_and(|v| truthy(&v))
 }
 
-/// The user `token` names, when the bound [`SessionTokens`] verifies it. Unbound, or failing to build, verifies
-/// nothing.
-fn verify(container: &Container, token: &str) -> Option<i64> {
+/// The user `token` names and its session verifier, when the bound [`SessionTokens`] verifies it. Unbound, or
+/// failing to build, verifies nothing.
+fn verify(container: &Container, token: &str) -> Option<(i64, String)> {
     let tokens = optional_port::<dyn SessionTokens>(container, SESSION_TOKENS)
         .ok()
         .flatten()?;
-    tokens.verify(token).ok().map(|claims| claims.user.0)
-}
-
-/// Whether the request's REST route is in the admin API's namespace: the only requests an API token may authenticate.
-fn is_admin_api_request() -> bool {
-    served_route().is_some_and(|route| in_admin_namespace(&route))
+    tokens
+        .verify(token)
+        .ok()
+        .map(|claims| (claims.user.0, claims.session))
 }
 
 /// The current user for API token `token` on an API request: the verified token's user, its scopes kept for the
@@ -235,8 +241,9 @@ pub(crate) fn determine_current_user(
         return Ok(api_token(container, token, input));
     }
     match token.and_then(|token| verify(container, token)) {
-        Some(user) if user > 0 => {
+        Some((user, session)) if user > 0 => {
             STATUS.with(|s| s.set(Status::Authenticated));
+            SESSION.with(|s| *s.borrow_mut() = Some(session));
             Ok(Value::Int(user))
         }
         _ => {
@@ -286,8 +293,11 @@ pub(crate) fn soil(dirty: bool) -> bool {
     if dirty {
         STATUS.with(|s| s.set(Status::Authenticated));
         SCOPES.with(|s| *s.borrow_mut() = Some(Vec::new()));
+        SESSION.with(|s| *s.borrow_mut() = Some("verifier".into()));
     }
-    STATUS.with(Cell::get) == Status::None && request_token_scopes().is_none()
+    STATUS.with(Cell::get) == Status::None
+        && request_token_scopes().is_none()
+        && bearer_session().is_none()
 }
 
 #[cfg(test)]

@@ -1,0 +1,31 @@
+{
+  "name": "users-id-unavailable",
+  "enabled": true,
+  "origin": "design",
+  "mount": "rest",
+  "route": "/users/(?P<id>[\\d]+)",
+  "method": "POST",
+  "path_params": {
+    "id": "3"
+  },
+  "body": {
+    "fields": {
+      "first_name": "Sub"
+    }
+  },
+  "user": "subscriber",
+  "expect": {
+    "status": 501,
+    "body": {
+      "code": "ss_admin_unavailable",
+      "message": "This part of the admin is not available yet.",
+      "data": {
+        "area": "users",
+        "status": 501
+      }
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}

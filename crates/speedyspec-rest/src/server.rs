@@ -18,9 +18,9 @@ use speedyspec_transport::Exposure;
 use speedyspec_transport_contracts::Authenticator;
 
 use crate::middleware::{DispatchRequestMiddleware, Dispatching};
-use crate::native::NativeRoutes;
-use crate::transport::REST;
 use crate::{RouteMatch, RouteTable, coerce, decode, encode, errors, fields, index, links, query};
+use speedyspec_rest_contracts::NativeRoutes;
+use speedyspec_rest_contracts::REST;
 
 /// Serves REST requests in WordPress trunk's order:
 ///
@@ -199,23 +199,31 @@ impl RestServer {
                 .post_dispatch(errors::error_response(&error), &shared),
             Ok(mut caller) => {
                 caller.transport = REST.to_owned();
-                let response = self.dispatch(shared.clone(), &caller);
-                let mut response = self.hooks.post_dispatch(response, &shared);
-                if let Some(Value::String(wanted)) = shared.borrow().query_params.get("_fields")
-                    && response.status < 400
-                {
-                    let wanted: Vec<String> = wanted
-                        .split(',')
-                        .map(|f| f.trim().to_owned())
-                        .filter(|f| !f.is_empty())
-                        .collect();
-                    response.data = fields::filter(&response.data, &wanted);
-                }
-                response
+                self.dispatch_batched(shared.clone(), &caller)
             }
         };
         let served = self.hooks.pre_serve(&response, &shared);
         Some(encode::http_response(&response, head || served))
+    }
+
+    /// One call as WordPress's `serve_batch_request_v1` runs each request: steps 2–11 ([`RestServer::dispatch`]),
+    /// then `rest_post_dispatch`, then `_fields`. No authentication step (the caller's own request already ran it)
+    /// and no `rest_pre_serve_request` (nothing is served yet). [`RestServer::serve`] runs the same steps after
+    /// authenticating; the live transports run them for each call of a frame.
+    pub fn dispatch_batched(&self, request: SharedRequest, caller: &Caller) -> RestResponse {
+        let response = self.dispatch(request.clone(), caller);
+        let mut response = self.hooks.post_dispatch(response, &request);
+        if let Some(Value::String(wanted)) = request.borrow().query_params.get("_fields")
+            && response.status < 400
+        {
+            let wanted: Vec<String> = wanted
+                .split(',')
+                .map(|f| f.trim().to_owned())
+                .filter(|f| !f.is_empty())
+                .collect();
+            response.data = fields::filter(&response.data, &wanted);
+        }
+        response
     }
 
     /// Steps 2–11 for one request, links rendered and embedded as served over HTTP. `_embed` is read from the

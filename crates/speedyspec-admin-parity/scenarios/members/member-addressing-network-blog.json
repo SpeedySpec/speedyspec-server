@@ -1,0 +1,24 @@
+{
+  "name": "member-addressing-network-blog",
+  "enabled": false,
+  "note": "Replay drives a hub with no members and signs no one in: this needs replay that drives a front with members (and signs the user in). Blog 3 of the connected network member 12, addressed as sites/12/sites/3/: the member worker enters blog 3 and answers its router. Source: speedyspec-admin-php/tests/member_blog.rs:57 (ROOT_OF_BLOG_3), :463 (case_blog_switched_and_restored); speedyspec-php-front/tests/admit.rs:652-662 (blog decisions).",
+  "origin": "design",
+  "mount": "rest",
+  "route": "/sites/(?P<site>[1-9][0-9]*)/(?P<rest>.*)",
+  "method": "GET",
+  "path_params": {
+    "site": "12",
+    "rest": "sites/3/router"
+  },
+  "ignore": [
+    "/body"
+  ],
+  "user": "administrator",
+  "expect": {
+    "status": 200,
+    "body": {},
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}

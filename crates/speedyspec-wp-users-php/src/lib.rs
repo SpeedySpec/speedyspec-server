@@ -63,6 +63,8 @@ mod consumers;
 mod counts_native;
 mod current_adapters;
 mod current_native;
+mod keys_adapters;
+mod keys_native;
 mod native;
 pub mod port_twins;
 mod query_adapters;
@@ -84,12 +86,13 @@ use speedyspec_php::NativeArea;
 use speedyspec_php::ext_php_rs::builders::FunctionBuilder;
 use speedyspec_php::native::NativeError;
 use speedyspec_php_ext::Value;
+use speedyspec_secrets_contracts::{SECRETS_STORE, SecretsStore};
 use speedyspec_wp_db_contracts::Wpdb;
 use speedyspec_wp_hooks_contracts::HookApi;
 use speedyspec_wp_meta_contracts::Metadata;
 use speedyspec_wp_object_cache_contracts::ObjectCache;
 use speedyspec_wp_options_contracts::{NetworkOptions, Options};
-use speedyspec_wp_users::UserReadPorts;
+use speedyspec_wp_users::{SaltCache, UserReadPorts};
 use speedyspec_wp_users_contracts::{
     ACTION_COUNTS, ActionCounts, CACHE_CLEANERS, CAPABILITIES, CAPABILITY_POSTS, CAPABILITY_TERMS,
     COMMENTS, CONSTANTS, COUNT_SCHEDULE, CURRENT_USER, CURRENT_USER_GETTER, CURRENT_USER_SETTER,
@@ -109,6 +112,12 @@ use speedyspec_wp_users_contracts::{
     PasswordSetter, Passwords, REQUEST_VALUES, RequestValues, URLS, USER_POSTS, USER_WRITES, Urls,
     UserPosts, UserWrites,
 };
+use speedyspec_wp_users_contracts::{
+    ADMIN_REFERER_CHECK, AJAX_REFERER_CHECK, AdminRefererCheck, AjaxRefererCheck, DIE, Die,
+    HASH_HMAC, HashHmac, KEYED_HASHER, KEYS, KeyedHasher, Keys, NONCE_CREATOR, NONCE_TICK,
+    NONCE_VERIFIER, NONCES, NonceCreator, NonceTick, NonceVerifier, Nonces, REDIRECTS, Redirects,
+    SALT_SOURCE, SESSION_TOKEN_SOURCE, SaltSource, SessionTokenSource,
+};
 use speedyspec_wp_users_sql::SqlUserRepository;
 
 pub use adapters::{
@@ -120,6 +129,13 @@ pub use codec::{Thrown, copied, from_php, to_php};
 pub use consumers::{IdentityProxy, NativeIdentity, NativePostUsers, NativeQueryUsers, POST_USERS};
 pub use current_adapters::{
     NativeCurrentUser, NativeCurrentUserGetter, NativeCurrentUserSetter, NativeLoggedInCheck,
+};
+pub use keys_adapters::{
+    PhpDie, PhpHashHmac, PhpRedirects, PhpSessionTokenSource, UnboundSecretsStore,
+};
+pub use keys_native::{
+    NativeAdminRefererCheck, NativeAjaxRefererCheck, NativeKeyedHasher, NativeKeys,
+    NativeNonceCreator, NativeNonceTick, NativeNonceVerifier, NativeNonces, NativeSaltSource,
 };
 pub use native::NATIVE;
 pub use query_adapters::{
@@ -149,6 +165,67 @@ const USER_SHIM: &str = include_str!("user.php");
 const CURRENT_SHIM: &str = include_str!("current.php");
 const QUERY_SHIM: &str = include_str!("user-query.php");
 const WRITE_SHIM: &str = include_str!("user-write.php");
+const KEYS_SHIM: &str = include_str!("keys.php");
+
+/// keys.php's label.
+const KEYS_LABEL: &str = "speedyspec://wp-users-keys";
+
+/// The files the area evaluates at the start of every request, in order: each label, its code, and what it installs.
+const SHIMS: [(&str, &str, &str); 6] = [
+    (
+        "speedyspec://wp-users-roles",
+        SHIM,
+        "the roles and capabilities",
+    ),
+    (
+        "speedyspec://wp-users-user",
+        USER_SHIM,
+        "WP_User and the user functions",
+    ),
+    (
+        "speedyspec://wp-users-current",
+        CURRENT_SHIM,
+        "the current-user functions",
+    ),
+    (
+        "speedyspec://wp-users-query",
+        QUERY_SHIM,
+        "WP_User_Query and the user counts",
+    ),
+    (
+        "speedyspec://wp-users-write",
+        WRITE_SHIM,
+        "the user write functions",
+    ),
+    (KEYS_LABEL, KEYS_SHIM, "the keys and nonces"),
+];
+
+/// The keys of the keys' and nonces' twins, in [`UsersArea::ports`]' order: pluggable.php's seven functions, then the
+/// four ports they reach unported code through.
+pub const KEYS_KEYS: [&str; 11] = [
+    "SpeedySpec\\WpUsers\\SaltSource",
+    "SpeedySpec\\WpUsers\\KeyedHasher",
+    "SpeedySpec\\WpUsers\\NonceTick",
+    "SpeedySpec\\WpUsers\\NonceCreator",
+    "SpeedySpec\\WpUsers\\NonceVerifier",
+    "SpeedySpec\\WpUsers\\AdminRefererCheck",
+    "SpeedySpec\\WpUsers\\AjaxRefererCheck",
+    "SpeedySpec\\WpUsers\\SessionTokenSource",
+    "SpeedySpec\\WpUsers\\HashHmac",
+    "SpeedySpec\\WpUsers\\Redirects",
+    "SpeedySpec\\WpUsers\\Die",
+];
+
+/// The log event of a request whose `keys.php` failed to install, or wasn't reached because a file the area installs
+/// before it failed: pluggable.php's own keys and nonces then run. The detail names the file.
+pub const KEYS_INSTALL_FAILED: &str = "users_keys_install_failed";
+
+/// The log event of a nonce the admin shell's [`Nonces::create`] could not make (it answers `""`, which never
+/// verifies). The detail is the error's `Display`: a class and message, never a key.
+pub const NONCE_FAILED: &str = "users_nonce_failed";
+
+/// Where the area finds the Secrets API's store: the secrets contracts' key, resolved on every call.
+pub const SECRETS_STORE_KEY: &str = SECRETS_STORE;
 
 /// The `ms_loaded` listener that adds `wp_send_new_user_notifications()` on the network screens' actions, as
 /// ms-default-filters.php L30-L32 does: named, so a plugin may remove it.
@@ -241,6 +318,31 @@ pub(crate) struct Shared {
     pub(crate) registration: Rc<dyn MetaRegistration>,
     pub(crate) cookies: Rc<dyn AuthCookieRefresh>,
     pub(crate) notifier: Rc<dyn NewUserNotification>,
+    /// This request's `wp_salt()` cache, replaced when a request starts.
+    pub(crate) salts: RefCell<Rc<SaltCache>>,
+    /// The area's log: `(event, detail)`.
+    pub(crate) log: RefCell<Rc<Log>>,
+    /// `wp_salt()`'s port, kept as the proxy so [`NativeKeys`] can tell the native default from a PHP rebinding.
+    pub(crate) salt_source: Rc<Resolved<dyn SaltSource>>,
+    pub(crate) hasher: Rc<dyn KeyedHasher>,
+    pub(crate) tick: Rc<dyn NonceTick>,
+    pub(crate) creator: Rc<dyn NonceCreator>,
+    pub(crate) verifier: Rc<dyn NonceVerifier>,
+    pub(crate) admin_referer: Rc<dyn AdminRefererCheck>,
+    pub(crate) ajax_referer: Rc<dyn AjaxRefererCheck>,
+    pub(crate) token: Rc<dyn SessionTokenSource>,
+    pub(crate) hmac: Rc<dyn HashHmac>,
+    pub(crate) redirects: Rc<dyn Redirects>,
+    pub(crate) stops: Rc<dyn Die>,
+    pub(crate) secrets: Rc<dyn SecretsStore>,
+}
+
+/// A log line, `(event, detail)`.
+type Log = dyn Fn(&str, &str);
+
+/// The area's log when the worker gives none: stderr, as the Secrets area's.
+fn stderr_log(event: &str, detail: &str) {
+    eprintln!("speedyspec_wordpress: {event}: {detail}");
 }
 
 impl Shared {
@@ -314,6 +416,11 @@ impl UsersArea {
             CAPABILITIES,
             Rc::new(NativeCapabilities),
         ));
+        // The Rust surfaces of the keys and nonces (the admin shell's): bound for Rust callers, never called here.
+        let keys: Rc<dyn Keys> = Rc::new(NativeKeys);
+        container.bind_port::<dyn Keys>(KEYS, move |_, _| Ok(keys.clone()));
+        let nonces: Rc<dyn Nonces> = Rc::new(NativeNonces);
+        container.bind_port::<dyn Nonces>(NONCES, move |_, _| Ok(nonces.clone()));
         let shared = Rc::new(Shared {
             hooks: adapters::ParkingHooks(hooks),
             options: adapters::ParkingOptions(options),
@@ -529,6 +636,65 @@ impl UsersArea {
                 NEW_USER_NOTIFICATION,
                 Rc::new(PhpNewUserNotification),
             )),
+            salts: RefCell::new(Rc::new(SaltCache::new())),
+            log: RefCell::new(Rc::new(stderr_log)),
+            salt_source: Rc::new(Resolved::<dyn SaltSource>::bind(
+                &container,
+                SALT_SOURCE,
+                Rc::new(NativeSaltSource),
+            )),
+            hasher: Rc::new(Resolved::<dyn KeyedHasher>::bind(
+                &container,
+                KEYED_HASHER,
+                Rc::new(NativeKeyedHasher),
+            )),
+            tick: Rc::new(Resolved::<dyn NonceTick>::bind(
+                &container,
+                NONCE_TICK,
+                Rc::new(NativeNonceTick),
+            )),
+            creator: Rc::new(Resolved::<dyn NonceCreator>::bind(
+                &container,
+                NONCE_CREATOR,
+                Rc::new(NativeNonceCreator),
+            )),
+            verifier: Rc::new(Resolved::<dyn NonceVerifier>::bind(
+                &container,
+                NONCE_VERIFIER,
+                Rc::new(NativeNonceVerifier),
+            )),
+            admin_referer: Rc::new(Resolved::<dyn AdminRefererCheck>::bind(
+                &container,
+                ADMIN_REFERER_CHECK,
+                Rc::new(NativeAdminRefererCheck),
+            )),
+            ajax_referer: Rc::new(Resolved::<dyn AjaxRefererCheck>::bind(
+                &container,
+                AJAX_REFERER_CHECK,
+                Rc::new(NativeAjaxRefererCheck),
+            )),
+            token: Rc::new(Resolved::<dyn SessionTokenSource>::bind(
+                &container,
+                SESSION_TOKEN_SOURCE,
+                Rc::new(PhpSessionTokenSource),
+            )),
+            hmac: Rc::new(Resolved::<dyn HashHmac>::bind(
+                &container,
+                HASH_HMAC,
+                Rc::new(PhpHashHmac),
+            )),
+            redirects: Rc::new(Resolved::<dyn Redirects>::bind(
+                &container,
+                REDIRECTS,
+                Rc::new(PhpRedirects),
+            )),
+            stops: Rc::new(Resolved::<dyn Die>::bind(&container, DIE, Rc::new(PhpDie))),
+            // Bound by the Secrets area, before or after this one: resolved on every call, and never bound here.
+            secrets: Rc::new(Resolved::<dyn SecretsStore>::unbound(
+                &container,
+                SECRETS_STORE,
+                Rc::new(UnboundSecretsStore),
+            )),
         });
         let _users: Rc<dyn Users> = Rc::new(Resolved::<dyn Users>::bind(
             &container,
@@ -607,6 +773,29 @@ impl UsersArea {
                 NEW_USER_NOTIFICATION,
                 port_twins::new_user_notification,
             )
+            .port::<dyn SaltSource>(SALT_SOURCE, port_twins::salt_source)
+            .port::<dyn KeyedHasher>(KEYED_HASHER, port_twins::keyed_hasher)
+            .port::<dyn NonceTick>(NONCE_TICK, port_twins::nonce_tick)
+            .port::<dyn NonceCreator>(NONCE_CREATOR, port_twins::nonce_creator)
+            .port::<dyn NonceVerifier>(NONCE_VERIFIER, port_twins::nonce_verifier)
+            .port::<dyn AdminRefererCheck>(ADMIN_REFERER_CHECK, port_twins::admin_referer_check)
+            .port::<dyn AjaxRefererCheck>(AJAX_REFERER_CHECK, port_twins::ajax_referer_check)
+            .port::<dyn SessionTokenSource>(SESSION_TOKEN_SOURCE, port_twins::session_token_source)
+            .port::<dyn HashHmac>(HASH_HMAC, port_twins::hash_hmac)
+            .port::<dyn Redirects>(REDIRECTS, port_twins::redirects)
+            .port::<dyn Die>(DIE, port_twins::die)
+    }
+
+    /// The area logging through `log( $event, $detail )` (the worker's JSON log line) instead of stderr: a request
+    /// whose keys the Secrets API couldn't answer logs `users_keys_unavailable` once, with the error's `Display`,
+    /// never a value.
+    pub fn with_log(self, log: impl Fn(&str, &str) + 'static) -> UsersArea {
+        SHARED.with(|s| {
+            if let Some(shared) = s.borrow().as_ref() {
+                *shared.log.borrow_mut() = Rc::new(log);
+            }
+        });
+        self
     }
 
     /// `add_filter( 'user_has_cap', $callback, 1, $accepted )`, through PHP's own `add_filter()`.
@@ -660,29 +849,30 @@ impl NativeArea for UsersArea {
         codec::reset_depth();
         native::reset_depth();
         let _ = adapters::take_parked();
-        if let Err(err) = speedyspec_php::eval("speedyspec://wp-users-roles", SHIM) {
-            eprintln!("speedyspec_wordpress: installing the roles and capabilities failed: {err}");
-            return;
-        }
-        if let Err(err) = speedyspec_php::eval("speedyspec://wp-users-user", USER_SHIM) {
-            eprintln!(
-                "speedyspec_wordpress: installing WP_User and the user functions failed: {err}"
-            );
-            return;
-        }
-        if let Err(err) = speedyspec_php::eval("speedyspec://wp-users-current", CURRENT_SHIM) {
-            eprintln!("speedyspec_wordpress: installing the current-user functions failed: {err}");
-            return;
-        }
-        if let Err(err) = speedyspec_php::eval("speedyspec://wp-users-query", QUERY_SHIM) {
-            eprintln!(
-                "speedyspec_wordpress: installing WP_User_Query and the user counts failed: {err}"
-            );
-            return;
-        }
-        if let Err(err) = speedyspec_php::eval("speedyspec://wp-users-write", WRITE_SHIM) {
-            eprintln!("speedyspec_wordpress: installing the user write functions failed: {err}");
-            return;
+        // RC2's `static $cached_salts` and `$duplicated_keys` live for one request.
+        SHARED.with(|s| {
+            if let Some(shared) = s.borrow().as_ref() {
+                *shared.salts.borrow_mut() = Rc::new(SaltCache::new());
+            }
+        });
+        for (label, code, what) in SHIMS {
+            if let Err(err) = speedyspec_php::eval(label, code) {
+                // Without keys.php (and every file before it), pluggable.php's own copies would run over WordPress's
+                // option rows: the worker's log must show it.
+                let detail = if label == KEYS_LABEL {
+                    format!("installing {what} failed: {err}")
+                } else {
+                    format!("installing {what} failed, so keys.php is not installed: {err}")
+                };
+                SHARED.with(|s| match s.borrow().as_ref() {
+                    Some(shared) => {
+                        let log = shared.log.borrow().clone();
+                        log(KEYS_INSTALL_FAILED, &detail);
+                    }
+                    None => eprintln!("speedyspec_wordpress: {detail}"),
+                });
+                return;
+            }
         }
         // default-filters.php L790-L792.
         self.grant_filter("wp_maybe_grant_install_languages_cap", 1);

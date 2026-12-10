@@ -1,0 +1,76 @@
+{
+  "name": "privacy-get-unavailable",
+  "enabled": false,
+  "note": "Authentication is not bound: the admin API signs no one in until the users lane binds it (C2). Twin of privacy-get-administrator: pins `unavailable` [\"posts\"] while those areas are unbound; the other fields are compared present only, since their unbound parts are empty.",
+  "origin": "design",
+  "mount": "rest",
+  "route": "/settings/privacy",
+  "method": "GET",
+  "user": "administrator",
+  "setup": [
+    [
+      "wp_page_for_privacy_policy",
+      "3"
+    ]
+  ],
+  "ignore": [
+    "/body/choices",
+    "/body/editPath",
+    "/body/guidePath",
+    "/body/hasPages",
+    "/body/notices",
+    "/body/page",
+    "/body/pageExists",
+    "/body/pageStatus",
+    "/body/selected",
+    "/body/viewUrl"
+  ],
+  "expect": {
+    "status": 200,
+    "body": {
+      "choices": {
+        "pages": [
+          {
+            "label": "— Select —",
+            "value": "0"
+          },
+          {
+            "label": "Home",
+            "value": "5"
+          },
+          {
+            "label": "News",
+            "value": "6"
+          },
+          {
+            "label": "Policy Draft",
+            "value": "7"
+          },
+          {
+            "label": "Privacy Policy",
+            "value": "3"
+          },
+          {
+            "label": "Sample Page",
+            "value": "2"
+          }
+        ]
+      },
+      "editPath": "post.php?post=3&action=edit",
+      "guidePath": "options-privacy.php?tab=policyguide",
+      "hasPages": true,
+      "notices": [],
+      "page": 3,
+      "pageExists": true,
+      "pageStatus": "draft",
+      "selected": "3",
+      "viewUrl": "http://localhost:8996/?page_id=3",
+      "unavailable": [
+        "posts"
+      ]
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}

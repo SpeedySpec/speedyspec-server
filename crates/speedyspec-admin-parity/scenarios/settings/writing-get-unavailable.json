@@ -1,0 +1,164 @@
+{
+  "name": "writing-get-unavailable",
+  "enabled": false,
+  "note": "Authentication is not bound: the admin API signs no one in until the users lane binds it (C2). Twin of writing-get-administrator: pins `unavailable` [\"taxonomy\", \"posts\", \"screen\"] while those areas are unbound; the other fields are compared present only, since their unbound parts are empty.",
+  "origin": "design",
+  "mount": "rest",
+  "route": "/settings/writing",
+  "method": "GET",
+  "user": "administrator",
+  "setup": [
+    [
+      "use_smilies",
+      "1"
+    ],
+    [
+      "use_balanceTags",
+      "0"
+    ],
+    [
+      "default_category",
+      "1"
+    ],
+    [
+      "default_post_format",
+      "0"
+    ],
+    [
+      "default_link_category",
+      "2"
+    ],
+    [
+      "mailserver_url",
+      "mail.example.com"
+    ],
+    [
+      "mailserver_port",
+      "110"
+    ],
+    [
+      "mailserver_login",
+      "login@example.com"
+    ],
+    [
+      "mailserver_pass",
+      ""
+    ],
+    [
+      "default_email_category",
+      "1"
+    ],
+    [
+      "ping_sites",
+      "https://rpc.pingomatic.com/"
+    ]
+  ],
+  "ignore": [
+    "/body/choices",
+    "/body/default_category",
+    "/body/default_email_category",
+    "/body/default_post_format",
+    "/body/flags",
+    "/body/legacySections",
+    "/body/locked",
+    "/body/mailserver_login",
+    "/body/mailserver_pass",
+    "/body/mailserver_port",
+    "/body/mailserver_url",
+    "/body/multisite",
+    "/body/randomStrings",
+    "/body/unshown"
+  ],
+  "expect": {
+    "status": 200,
+    "body": {
+      "choices": {
+        "categories": [
+          {
+            "depth": 0,
+            "label": "Uncategorized",
+            "value": 1
+          }
+        ],
+        "postFormats": [
+          {
+            "label": "Standard",
+            "value": "0"
+          },
+          {
+            "label": "Aside",
+            "value": "aside"
+          },
+          {
+            "label": "Chat",
+            "value": "chat"
+          },
+          {
+            "label": "Gallery",
+            "value": "gallery"
+          },
+          {
+            "label": "Link",
+            "value": "link"
+          },
+          {
+            "label": "Image",
+            "value": "image"
+          },
+          {
+            "label": "Quote",
+            "value": "quote"
+          },
+          {
+            "label": "Status",
+            "value": "status"
+          },
+          {
+            "label": "Video",
+            "value": "video"
+          },
+          {
+            "label": "Audio",
+            "value": "audio"
+          }
+        ]
+      },
+      "default_category": 1,
+      "default_email_category": 1,
+      "default_post_format": "0",
+      "flags": {
+        "blogPublic": false,
+        "formatting": false,
+        "linkManager": false,
+        "postByEmail": true,
+        "updateServices": true
+      },
+      "legacySections": {
+        "ajaxurl": "/wp-admin/admin-ajax.php",
+        "scripts": [],
+        "sections": [],
+        "styles": []
+      },
+      "locked": [],
+      "mailserver_login": "login@example.com",
+      "mailserver_pass": "",
+      "mailserver_port": "110",
+      "mailserver_url": "mail.example.com",
+      "multisite": false,
+      "randomStrings": [
+        "VAQzjV49",
+        "hkawYBSk",
+        "M67CDWXo"
+      ],
+      "unshown": [],
+      "unavailable": [
+        "taxonomy",
+        "posts",
+        "screen"
+      ]
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}

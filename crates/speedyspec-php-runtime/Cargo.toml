@@ -1,6 +1,6 @@
 [package]
 name = "speedyspec-php-runtime"
-version = "1.9.1"
+version = "1.10.0"
 publish = false
 description = "The SpeedySpec PHP runtime: embedded PHP serving FastCGI, with the Rust WordPress API."
 edition.workspace = true
@@ -13,6 +13,14 @@ path = "src/main.rs"
 
 [[bench]]
 name = "shell"
+harness = false
+
+[[bench]]
+name = "users"
+harness = false
+
+[[bench]]
+name = "privacy"
 harness = false
 
 [package.metadata.speedyspec]
@@ -61,6 +69,11 @@ speedyspec-wp-query-php = { path = "../speedyspec-wp-query-php" }
 speedyspec-wp-taxonomy-php = { path = "../speedyspec-wp-taxonomy-php" }
 speedyspec-wp-users-php = { path = "../speedyspec-wp-users-php" }
 speedyspec-wp-options-php = { path = "../speedyspec-wp-options-php" }
+speedyspec-wp-settings-php = { path = "../speedyspec-wp-settings-php" }
+# The settings screens' option rows (src/worker.rs).
+speedyspec-wp-settings = { path = "../speedyspec-wp-settings" }
+speedyspec-wp-settings-contracts.workspace = true
+speedyspec-wp-db-contracts.workspace = true
 speedyspec-wp-cron = { path = "../speedyspec-wp-cron" }
 speedyspec-wp-cron-php = { path = "../speedyspec-wp-cron-php" }
 speedyspec-wp-cron-contracts.workspace = true
@@ -86,7 +99,7 @@ speedyspec-wp-options-contracts.workspace = true
 speedyspec-wp-options = { path = "../speedyspec-wp-options" }
 # The Secrets API (src/secrets.rs).
 speedyspec-secrets = { path = "../speedyspec-secrets" }
-speedyspec-secrets-contracts = "0.1.0"
+speedyspec-secrets-contracts = "0.2.0"
 speedyspec-secrets-options = { path = "../speedyspec-secrets-options" }
 speedyspec-secrets-php = { path = "../speedyspec-secrets-php" }
 speedyspec-secrets-sodium = { path = "../speedyspec-secrets-sodium" }
@@ -98,22 +111,41 @@ speedyspec-transport = { path = "../speedyspec-transport" }
 speedyspec-transport-contracts.workspace = true
 speedyspec-admin = { path = "../speedyspec-admin" }
 speedyspec-admin-contracts.workspace = true
+speedyspec-admin-extensions = { path = "../speedyspec-admin-extensions" }
+speedyspec-admin-members-contracts.workspace = true
 speedyspec-admin-php = { path = "../speedyspec-admin-php" }
 speedyspec-admin-rest = { path = "../speedyspec-admin-rest" }
+speedyspec-admin-privacy = { path = "../speedyspec-admin-privacy" }
 speedyspec-admin-shell = { path = "../speedyspec-admin-shell" }
+speedyspec-admin-settings = { path = "../speedyspec-admin-settings" }
+speedyspec-admin-users = { path = "../speedyspec-admin-users" }
 speedyspec-abilities-php = { path = "../speedyspec-abilities-php" }
 speedyspec-rest-php = { path = "../speedyspec-rest-php" }
+# The admin API's live transports (src/live.rs).
+speedyspec-live-contracts.workspace = true
+speedyspec-rest = { path = "../speedyspec-rest" }
+speedyspec-rest-contracts.workspace = true
+speedyspec-transport-live = { path = "../speedyspec-transport-live" }
 speedyspec-xmlrpc-php = { path = "../speedyspec-xmlrpc-php" }
 # The admin's session tokens (src/ports.rs), bound only when the users contracts' Authentication is.
 speedyspec-wp-auth-jwt = { path = "../speedyspec-wp-auth-jwt" }
 speedyspec-wp-users-contracts.workspace = true
 zeroize = "1.8"
+# The `front` subcommand: the FastCGI front over the workers, on a single-threaded runtime.
+speedyspec-php-front = { path = "../speedyspec-php-front" }
+# The front's key names, which a worker never exports to PHP's environment.
+speedyspec-front-wire = { path = "../speedyspec-front-wire" }
+speedyspec-admin-members = { path = "../speedyspec-admin-members" }
+tokio = { version = "1", features = ["rt"] }
 
 [dev-dependencies]
 criterion = { version = "0.8", default-features = false }
 speedyspec-admin-parity = { path = "../speedyspec-admin-parity" }
 base64 = "0.23"
 tempfile = "3"
+speedyspec-jws = { path = "../speedyspec-jws" }
 bytes = "1"
 futures-util = "0.3"
+# The end-to-end test makes its databases and database users, which go around the SQL parser.
+mysql = { version = "28", default-features = false, features = ["minimal-rust"] }
 tokio = { version = "1", features = ["rt", "macros", "net", "time", "io-util"] }

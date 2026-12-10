@@ -1,0 +1,36 @@
+{
+  "name": "all-update-invalid-missing-changed",
+  "enabled": true,
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/settings/all",
+  "method": "POST",
+  "body": {},
+  "user": null,
+  "mask": [
+    {
+      "pattern": "(https?(://|%3A%2F%2F))?localhost((:|%3A)[0-9]+)?",
+      "replace": "{site}"
+    },
+    {
+      "pattern": "^1[0-9]{9}(\\.[0-9]+)?$",
+      "replace": "{timestamp}"
+    }
+  ],
+  "expect": {
+    "status": 400,
+    "body": {
+      "code": "rest_missing_callback_param",
+      "data": {
+        "params": [
+          "changed"
+        ],
+        "status": 400
+      },
+      "message": "Missing parameter(s): changed"
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}

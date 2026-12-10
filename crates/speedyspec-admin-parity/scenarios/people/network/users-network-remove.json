@@ -1,0 +1,80 @@
+{
+  "name": "users-network-remove",
+  "enabled": false,
+  "note": "stand-in: the replay's stand-in app is a single site (no multisite), and membership and signups are unbound on its worker; the network scenarios wait for a multisite worker",
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/users/remove",
+  "method": "POST",
+  "body": {
+    "ids": [
+      3
+    ],
+    "referer": "/wp-admin/users.php?update=remove"
+  },
+  "user": "administrator",
+  "watch": {
+    "hooks": [
+      "user_register",
+      "profile_update",
+      "set_user_role",
+      "delete_user",
+      "deleted_user",
+      "remove_user_from_blog",
+      "add_user_to_blog",
+      "retrieve_password",
+      "wp_mail",
+      "check_passwords",
+      "user_profile_update_errors",
+      "handle_bulk_actions-users",
+      "random_password",
+      "destroy_sessions"
+    ],
+    "rows": [
+      {
+        "table": "users",
+        "key": "ID",
+        "mask": [
+          "user_pass",
+          "user_registered",
+          "user_activation_key"
+        ]
+      },
+      {
+        "table": "usermeta",
+        "key": "umeta_id",
+        "where": "meta_key <> 'session_tokens'",
+        "mask": []
+      }
+    ]
+  },
+  "mask": [
+    {
+      "pattern": "(https?(://|%3A%2F%2F))?localhost((:|%3A)[0-9]+)?",
+      "replace": "{site}"
+    }
+  ],
+  "expect": {
+    "status": 200,
+    "body": {
+      "location": null,
+      "redirect": "users.php?update=remove"
+    },
+    "headers": [],
+    "hooks": [
+      "remove_user_from_blog"
+    ],
+    "db_changes": [
+      "row usermeta umeta_id=134 inserted",
+      "row usermeta umeta_id=134 meta_key = \"primary_blog\"",
+      "row usermeta umeta_id=134 meta_value = \"\"",
+      "row usermeta umeta_id=134 user_id = \"3\"",
+      "row usermeta umeta_id=135 inserted",
+      "row usermeta umeta_id=135 meta_key = \"source_domain\"",
+      "row usermeta umeta_id=135 meta_value = \"\"",
+      "row usermeta umeta_id=135 user_id = \"3\"",
+      "row usermeta umeta_id=51 deleted",
+      "row usermeta umeta_id=52 deleted"
+    ]
+  }
+}

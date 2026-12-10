@@ -1,0 +1,86 @@
+{
+  "name": "users-network-existing",
+  "enabled": false,
+  "note": "stand-in: the replay's stand-in app is a single site (no multisite), and membership and signups are unbound on its worker; the network scenarios wait for a multisite worker",
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/users/existing",
+  "method": "POST",
+  "body": {
+    "email": "outsider@example.com",
+    "noconfirmation": true,
+    "role": "author"
+  },
+  "user": "administrator",
+  "watch": {
+    "hooks": [
+      "user_register",
+      "profile_update",
+      "set_user_role",
+      "delete_user",
+      "deleted_user",
+      "remove_user_from_blog",
+      "add_user_to_blog",
+      "retrieve_password",
+      "wp_mail",
+      "check_passwords",
+      "user_profile_update_errors",
+      "handle_bulk_actions-users",
+      "random_password",
+      "destroy_sessions"
+    ],
+    "rows": [
+      {
+        "table": "users",
+        "key": "ID",
+        "mask": [
+          "user_pass",
+          "user_registered",
+          "user_activation_key"
+        ]
+      },
+      {
+        "table": "usermeta",
+        "key": "umeta_id",
+        "where": "meta_key <> 'session_tokens'",
+        "mask": []
+      }
+    ]
+  },
+  "mask": [
+    {
+      "pattern": "(https?(://|%3A%2F%2F))?localhost((:|%3A)[0-9]+)?",
+      "replace": "{site}"
+    }
+  ],
+  "expect": {
+    "status": 200,
+    "body": {
+      "location": null,
+      "redirect": "user-new.php?update=addnoconfirmation&user_id=5"
+    },
+    "headers": [],
+    "hooks": [
+      "set_user_role",
+      "add_user_to_blog"
+    ],
+    "db_changes": [
+      "row usermeta umeta_id=126 inserted",
+      "row usermeta umeta_id=126 meta_key = \"primary_blog\"",
+      "row usermeta umeta_id=126 meta_value = \"1\"",
+      "row usermeta umeta_id=126 user_id = \"5\"",
+      "row usermeta umeta_id=127 inserted",
+      "row usermeta umeta_id=127 meta_key = \"source_domain\"",
+      "row usermeta umeta_id=127 meta_value = \"{site}\"",
+      "row usermeta umeta_id=127 user_id = \"5\"",
+      "row usermeta umeta_id=128 inserted",
+      "row usermeta umeta_id=128 meta_key = \"wp_capabilities\"",
+      "row usermeta umeta_id=128 meta_value = \"a:1:{s:6:\\\"author\\\";b:1;}\"",
+      "row usermeta umeta_id=128 user_id = \"5\"",
+      "row usermeta umeta_id=129 inserted",
+      "row usermeta umeta_id=129 meta_key = \"wp_user_level\"",
+      "row usermeta umeta_id=129 meta_value = \"2\"",
+      "row usermeta umeta_id=129 user_id = \"5\""
+    ]
+  }
+}

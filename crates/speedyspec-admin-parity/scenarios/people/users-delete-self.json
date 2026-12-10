@@ -1,0 +1,69 @@
+{
+  "name": "users-delete-self",
+  "enabled": false,
+  "note": "users: unbound on the replay's worker, which has no database, so the route answers 501 users",
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/users/delete",
+  "method": "POST",
+  "body": {
+    "ids": [
+      1
+    ],
+    "options": {
+      "1": "delete"
+    }
+  },
+  "user": "administrator",
+  "watch": {
+    "hooks": [
+      "user_register",
+      "profile_update",
+      "set_user_role",
+      "delete_user",
+      "deleted_user",
+      "remove_user_from_blog",
+      "add_user_to_blog",
+      "retrieve_password",
+      "wp_mail",
+      "check_passwords",
+      "user_profile_update_errors",
+      "handle_bulk_actions-users",
+      "random_password",
+      "destroy_sessions"
+    ],
+    "rows": [
+      {
+        "table": "users",
+        "key": "ID",
+        "mask": [
+          "user_pass",
+          "user_registered",
+          "user_activation_key"
+        ]
+      },
+      {
+        "table": "usermeta",
+        "key": "umeta_id",
+        "where": "meta_key <> 'session_tokens'",
+        "mask": []
+      }
+    ]
+  },
+  "mask": [
+    {
+      "pattern": "(https?(://|%3A%2F%2F))?localhost((:|%3A)[0-9]+)?",
+      "replace": "{site}"
+    }
+  ],
+  "expect": {
+    "status": 200,
+    "body": {
+      "location": null,
+      "redirect": "users.php?delete_count=0&update=err_admin_del"
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}

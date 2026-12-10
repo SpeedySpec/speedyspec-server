@@ -14,7 +14,7 @@ role = "adapter"
 [dependencies]
 speedyspec-admin-members = { path = "../speedyspec-admin-members" }
 speedyspec-admin-members-contracts.workspace = true
-speedyspec-secrets-contracts = "0.1.1"
+speedyspec-secrets-contracts = "0.2.0"
 ureq = "3"
 url = "2"
 zeroize = "1"

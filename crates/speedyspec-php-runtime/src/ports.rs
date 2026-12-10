@@ -26,7 +26,7 @@ use speedyspec_abilities_php::{AbilitiesArea, AbilitiesService};
 use speedyspec_admin::cors::CorsPolicy;
 use speedyspec_admin::optional_port;
 use speedyspec_admin_contracts::RouteRegistry;
-use speedyspec_admin_rest::{AdminRestRoutes, bind_operation_routes};
+use speedyspec_admin_rest::{AdminRestRoutes, ReadOnlyWhen, bind_operation_routes};
 use speedyspec_container::{Container, ContainerError, Lifetime};
 use speedyspec_operation_contracts::{Identity, OperationSpec};
 use speedyspec_operation_php::{OperationArea, PhpIdentity, PhpSiteKey};
@@ -92,13 +92,17 @@ fn current_blog_id() -> u64 {
 
 /// Operations, and abilities, REST and XML-RPC over them. REST also serves `admin_routes` (`ss-admin-api/v1`) and
 /// the admin's own operations, `admin_operations`, when `serves_admin`: only the admin API app does. Its responses'
-/// CORS headers come from `cors` in every app.
+/// CORS headers come from `cors` in every app. While `read_only` answers `true` (a read-only member's request), the
+/// REST server refuses every write before any route runs (`ReadOnlyRoutes`). The REST service is put in `live` once
+/// built, for the live transports' dispatch.
 pub fn transport_areas(
     container: &Rc<Container>,
     admin_routes: Rc<dyn RouteRegistry>,
     admin_operations: Vec<OperationSpec>,
     serves_admin: bool,
     cors: CorsPolicy,
+    read_only: ReadOnlyWhen,
+    live: &crate::live::RestSlot,
 ) -> Vec<Rc<dyn NativeArea>> {
     let identity: Rc<dyn Identity> =
         Rc::new(IdentityProxy::new(container, Rc::new(PhpIdentity::new())));
@@ -126,7 +130,8 @@ pub fn transport_areas(
             .with_rest_url(Rc::new(rest_base_url))
             // A request an API token authenticated reaches only what its scopes allow.
             .with_token_scopes(Rc::new(speedyspec_admin_php::request_token_scopes))
-            .with_current_blog(Rc::new(current_blog_id)),
+            .with_current_blog(Rc::new(current_blog_id))
+            .with_read_only(read_only),
     ))
     .with_operations(if serves_admin {
         admin_operations
@@ -144,6 +149,8 @@ pub fn transport_areas(
         // A worker that is not the admin API serves nothing under its namespace, whatever binds there.
         rest = rest.with_hidden_namespace(speedyspec_admin_contracts::NAMESPACE);
     }
+    let rest = Rc::new(rest);
+    let _ = live.set(rest.clone());
     let xmlrpc = XmlRpcService::new(
         container.clone(),
         operations.clone(),
@@ -153,7 +160,7 @@ pub fn transport_areas(
     vec![
         operations,
         Rc::new(AbilitiesArea::new(bindings.clone()).with_service(Rc::new(abilities))),
-        Rc::new(RestArea::new(bindings.clone()).with_service(Rc::new(rest))),
+        Rc::new(RestArea::new(bindings.clone()).with_service(rest)),
         Rc::new(XmlRpcArea::new(bindings).with_service(Rc::new(xmlrpc))),
     ]
 }
@@ -183,7 +190,7 @@ pub fn serve_members(
     admin: &speedyspec_admin_php::AdminArea,
     env: &[(String, String)],
     database: Option<&crate::database::WorkerDatabase>,
-    secrets: speedyspec_admin_php::SecretsApiSource,
+    secrets: crate::members_secrets::SecretsApiSource,
 ) -> Result<(), String> {
     use speedyspec_admin_php::{BlogSequence, MembersDatabase, MembersServices};
     admin.serve_members(
@@ -195,8 +202,15 @@ pub fn serve_members(
                 // The worker registers only the MySQL engine (`database::boot_database`).
                 engine: BlogSequence::MySql,
             }),
-            secrets,
-            scope: Rc::new(speedyspec_secrets_php::PhpCurrentScope),
+            secrets: Rc::new(crate::members_secrets::SecretsConnectionSecrets::new(
+                secrets,
+                Rc::new(speedyspec_secrets_php::PhpCurrentScope),
+            )),
+            multisite: Rc::new(|| {
+                speedyspec_secrets::CurrentScope::is_multisite(
+                    &speedyspec_secrets_php::PhpCurrentScope,
+                )
+            }),
         },
     )
 }

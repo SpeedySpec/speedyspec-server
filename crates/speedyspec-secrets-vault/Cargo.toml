@@ -1,6 +1,6 @@
 [package]
 name = "speedyspec-secrets-vault"
-version = "0.2.0"
+version = "0.3.0"
 publish = false
 description = "The Secrets API's Vault/OpenBao adapters: KV v2 storage and the Transit keyring, configured from the environment."
 edition.workspace = true
@@ -16,14 +16,14 @@ role = "adapter"
 testing = []
 
 [dependencies]
-speedyspec-secrets-contracts = "0.1.0"
+speedyspec-secrets-contracts = "0.2.0"
 base64 = "0.23"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 ureq = "3"
 
 [dev-dependencies]
-speedyspec-secrets-contracts = { version = "0.1.0", features = ["conformance"] }
+speedyspec-secrets-contracts = { version = "0.2.0", features = ["conformance"] }
 tempfile = "3"
 
 # The tests that drive the fake transport need the `testing` feature: `cargo test -p speedyspec-secrets-vault

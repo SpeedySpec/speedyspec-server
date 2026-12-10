@@ -32,9 +32,16 @@
 //!   [`query`] runs it through the salted `user-queries` cache, and [`NativeUserQueries`] and [`NativeUserCounts`] are
 //!   the Rust surfaces of the query and user.php's counting functions.
 //!
+//! - The keys (pluggable.php): [`salt`] (`wp_salt()`'s key lookup over [`KeyPorts`], with a [`SaltCache`] per
+//!   request), [`hash`] (`wp_hash()`), [`hmac_hex`] and [`generate_key`]; the nonces ([`nonce_tick`],
+//!   [`create_nonce`], [`verify_nonce`], with PHP 8's arithmetic and [`php_concat`]) and the referer checks
+//!   ([`check_admin_referer`], [`check_ajax_referer`]), each reaching the other pluggables through their ports.
+//!
 //! Patterns: Repository ([`OptionRoleStore`]), Data Mapper ([`RolesMapper`]), Strategy (the `map_meta_cap` table),
 //! Specification (`has_cap`), Composed Method (each rule), Observer (the hooks), Command (each role step answers the
-//! write it needs rather than doing it), Identity Map (the user caches), Data Mapper ([`UserDataMapper`]).
+//! write it needs rather than doing it), Identity Map (the user caches), Data Mapper ([`UserDataMapper`]), Composed
+//! Method over a fixed lookup order (`wp_salt()`'s keys: constants, secret, one-time import, generate), and for HMAC
+//! a Rust fast path for `md5`, `sha1` and `sha256`, with the `HashHmac` port for every other algorithm.
 
 mod caches;
 mod counts;
@@ -42,6 +49,7 @@ mod current;
 mod get_data_by;
 mod grants;
 mod has_cap;
+mod keys;
 mod map_meta_cap;
 mod membership;
 mod php;
@@ -72,6 +80,11 @@ pub use grants::{
     grant_install_languages, grant_resume_extensions, grant_site_health, site_health_needs_check,
 };
 pub use has_cap::{HasCapStart, has_cap_finish, has_cap_start};
+pub use keys::{
+    KEYS_UNAVAILABLE, KeyPorts, PASSWORD_CHARS, PlainProperties, PropertyReader, SaltAnswer,
+    SaltCache, check_admin_referer, check_ajax_referer, create_nonce, ensure, generate_key, hash,
+    hmac_hex, nonce_tick, php_concat, salt, verify_nonce,
+};
 pub use map_meta_cap::{MapMetaCap, Reenter};
 pub use membership::{
     capability_site_ids, is_spammy, member_key, new_primary, single_site_blogs, site_entries,

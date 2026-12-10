@@ -1,7 +1,8 @@
 //! The admin shell's PHP edge: [`PhpShellHelpers`] (the WordPress helpers with no Rust port yet), [`PhpShellHooks`]
 //! (WordPress's hooks), [`PhpResponseCookies`] (`Set-Cookie` through PHP's `header()`, one line each, never replacing
-//! another), [`PhpOptions`] (the options through `get_option()` and friends, for a worker without a database) and
-//! the `rest_endpoints` callback that keeps every `ss-admin-api/v1` route out of `/batch/v1`.
+//! another), [`PhpOptions`] and [`PhpNetworkOptions`] (the options and network options through `get_option()`,
+//! `get_network_option()` and friends, for a worker without a database) and the `rest_endpoints` callback that keeps
+//! every `ss-admin-api/v1` route out of `/batch/v1`.
 
 use speedyspec_admin::RedirectHelpers;
 use speedyspec_admin_contracts::NAMESPACE;
@@ -10,13 +11,13 @@ use std::rc::Rc;
 
 use speedyspec_admin_contracts::{AdminContext, CapturedAsset, Interrupted, ScreenEntry};
 use speedyspec_admin_shell::{
-    ResponseCookies, RestoreGlobals, ScreenExitAnswer, SettingsError, ShellFailure, ShellHelpers,
-    ShellHooks,
+    MemberNetwork, MemberNetworkRoot, ResponseCookies, RestoreGlobals, ScreenExitAnswer,
+    ShellFailure, ShellHelpers, ShellHooks,
 };
 use speedyspec_hooks::{Key, Value as Php};
 use speedyspec_operation_contracts::Value;
 use speedyspec_php::native::NativeError;
-use speedyspec_wp_options_contracts::{Options, OptionsError};
+use speedyspec_wp_options_contracts::{NetworkOptions, Options, OptionsError};
 use speedyspec_wp_scripts_contracts::{Dependencies, DependencyKind};
 use speedyspec_wp_users_contracts::UserId;
 
@@ -24,9 +25,12 @@ use crate::classic::assets::{Origins, ajax_url, captured};
 use crate::classic::die::Interception;
 use crate::classic_admin::PhpClassicAdmin;
 use crate::convert::{from_php, to_php};
-use crate::hosting::AdminHosting;
+use crate::hosting::{AdminHosting, server_var};
 use crate::php_array::{key_of_str, key_text};
 use crate::wp::{call, constant, object_vars, prop, text_of, truthy};
+use speedyspec_front_wire::{
+    HUB_REST_ORIGIN_PARAM, MEMBER_BLOG_PARAM, MEMBER_ROOT_PARAM, rest_origin,
+};
 
 /// The `rest_endpoints` callback.
 pub(crate) const NO_BATCH_FILTER: &str = "_ss_admin_no_batch";
@@ -54,21 +58,43 @@ pub(crate) fn forced_locale(args: &[Php]) -> Result<Php, NativeError> {
 
 /// `name( args… )` with `wp_die()` intercepted: a die is [`ShellFailure::Died`] (its message and status, as the
 /// route answers it), any other exception [`ShellFailure::Thrown`] (logged; the route answers WordPress's fatal error).
-fn guarded(name: &str, args: &[Php]) -> Result<Php, ShellFailure> {
+/// Either is also reported to the write or privacy step running it ([`crate::write_scope::report`]).
+pub(crate) fn guarded(name: &str, args: &[Php]) -> Result<Php, ShellFailure> {
+    match intercepted(&format!("{name}()"), || call(name, args)) {
+        (Ok(value), None) => Ok(value),
+        (_, failure) => {
+            let failure = failure.unwrap_or_else(|| thrown(format!("{name}() failed")));
+            crate::write_scope::report(&failure);
+            Err(failure)
+        }
+    }
+}
+
+/// `run` with `wp_die()` intercepted: its answer, and the failure it met (a die as [`ShellFailure::Died`], an
+/// interruption or an error as [`ShellFailure::Thrown`], logged). `what` names `run` for the log.
+pub(crate) fn intercepted<T, E: std::fmt::Debug>(
+    what: &str,
+    run: impl FnOnce() -> Result<T, E>,
+) -> (Result<T, E>, Option<ShellFailure>) {
     let die = Interception::begin(false).ok();
-    let result = call(name, args);
+    let result = run();
     let died = die.as_ref().and_then(Interception::take);
     drop(die);
-    let failure = match (result, died) {
-        (Ok(value), None) => return Ok(value),
+    let failure = match (&result, died) {
+        (Ok(_), None) => None,
         (_, Some(Interrupted::Died { message, status })) => {
-            return Err(ShellFailure::Died { message, status });
+            Some(ShellFailure::Died { message, status })
         }
-        (_, Some(other)) => format!("{name}() was interrupted: {other:?}"),
-        (Err(err), None) => format!("{name}() failed: {err:?}"),
+        (_, Some(other)) => Some(thrown(format!("{what} was interrupted: {other:?}"))),
+        (Err(err), None) => Some(thrown(format!("{what} failed: {err:?}"))),
     };
-    crate::wp::error_log(&format!("speedyspec admin shell: {failure}"));
-    Err(ShellFailure::Thrown { detail: failure })
+    (result, failure)
+}
+
+/// A failure that was not a die, logged: the route answers WordPress's fatal error.
+pub(crate) fn thrown(detail: String) -> ShellFailure {
+    crate::wp::error_log(&format!("speedyspec admin shell: {detail}"));
+    ShellFailure::Thrown { detail }
 }
 
 /// `name( args… )` with no plugin code in it (PHP built-ins and existence checks): truthy, false when it fails.
@@ -135,7 +161,32 @@ impl PhpShellHelpers {
         self
     }
 
-    fn run(&self, name: &str, args: &[Php]) -> Option<Php> {
+    /// A port call whose plugin code (filters run through the Hook API) may die or throw, guarded as the helpers'
+    /// own calls are (Decorator support): a die or a failure is kept for [`ShellHelpers::take_failure`], and `run`'s
+    /// answer is still given. While the script is ending (an `exit` answered), nothing runs: `ending()` is the answer.
+    pub(crate) fn guard_port<T, E: std::fmt::Debug>(
+        &self,
+        what: &str,
+        ending: impl FnOnce() -> E,
+        run: impl FnOnce() -> Result<T, E>,
+    ) -> Result<T, E> {
+        if crate::exit_answer::exiting() {
+            return Err(ending());
+        }
+        let (result, failure) = intercepted(what, run);
+        if let Some(failure) = failure {
+            self.failure.borrow_mut().get_or_insert(failure);
+        }
+        result
+    }
+
+    /// Keeps `failure` for [`ShellHelpers::take_failure`], unless one is kept already (the first wins).
+    pub(crate) fn keep_failure(&self, failure: ShellFailure) {
+        self.failure.borrow_mut().get_or_insert(failure);
+    }
+
+    /// `name( args… )` with `wp_die()` intercepted: its answer, or `None` with the failure kept.
+    pub(crate) fn run(&self, name: &str, args: &[Php]) -> Option<Php> {
         match guarded(name, args) {
             Ok(value) => Some(value),
             Err(failure) => {
@@ -145,13 +196,13 @@ impl PhpShellHelpers {
         }
     }
 
-    fn text(&self, name: &str, args: &[Php]) -> String {
+    pub(crate) fn text(&self, name: &str, args: &[Php]) -> String {
         self.run(name, args)
             .map(|v| text_of(&v))
             .unwrap_or_default()
     }
 
-    fn yes(&self, name: &str, args: &[Php]) -> bool {
+    pub(crate) fn yes(&self, name: &str, args: &[Php]) -> bool {
         self.run(name, args).is_some_and(|v| truthy(&v))
     }
 
@@ -161,6 +212,42 @@ impl PhpShellHelpers {
             Some(Php::Array(items)) => items.iter().map(|(k, _)| key_text(k)).collect(),
             _ => Vec::new(),
         }
+    }
+}
+
+/// The text helpers' WordPress functions, failing as the other helpers do (empty, the first failure kept).
+impl speedyspec_admin::text::TextHelpers for PhpShellHelpers {
+    fn kses_inline(&self, html: &str) -> String {
+        ShellHelpers::kses(
+            self,
+            html,
+            &[
+                ("a", &["href"]),
+                ("code", &[]),
+                ("strong", &[]),
+                ("em", &[]),
+            ],
+        )
+    }
+
+    fn strip_all_tags(&self, s: &str) -> String {
+        ShellHelpers::strip_tags(self, s)
+    }
+
+    fn entity_decode(&self, s: &str) -> String {
+        // ENT_QUOTES | ENT_HTML5, as `_wp_admin_list_table_text()`.
+        self.text(
+            "html_entity_decode",
+            &[self::s(s), Php::Int(3 | 48), self::s("UTF-8")],
+        )
+    }
+
+    fn admin_url(&self, path: &str) -> String {
+        self.text("admin_url", &[self::s(path)])
+    }
+
+    fn validate_redirect(&self, url: &str, fallback: &str) -> String {
+        self.text("wp_validate_redirect", &[self::s(url), self::s(fallback)])
     }
 }
 
@@ -598,69 +685,6 @@ impl ShellHelpers for PhpShellHelpers {
         self.yes("set_transient", &[s(name), value, Php::Int(expiration)])
     }
 
-    fn wp_get_allowed_options(&self) -> Vec<(String, Vec<String>)> {
-        if crate::exit_answer::exiting() {
-            return Vec::new();
-        }
-        match self
-            .run("wp_get_allowed_options", &[])
-            .map(|v| v.read().into_owned())
-        {
-            Some(Php::Array(groups)) => groups
-                .iter()
-                .map(|(group, options)| {
-                    let names = match &*options.read() {
-                        Php::Array(names) => names.iter().map(|(_, name)| text_of(name)).collect(),
-                        _ => Vec::new(),
-                    };
-                    (key_text(group), names)
-                })
-                .collect(),
-            _ => Vec::new(),
-        }
-    }
-
-    fn add_settings_error(&self, setting: &str, code: &str, message: &str, kind: &str) {
-        if crate::exit_answer::exiting() {
-            return;
-        }
-        self.run(
-            "add_settings_error",
-            &[s(setting), s(code), s(message), s(kind)],
-        );
-    }
-
-    fn get_settings_errors(&self) -> Vec<SettingsError> {
-        if crate::exit_answer::exiting() {
-            return Vec::new();
-        }
-        let Some(Php::Array(errors)) = self
-            .run("get_settings_errors", &[])
-            .map(|v| v.read().into_owned())
-        else {
-            return Vec::new();
-        };
-        errors
-            .iter()
-            .filter_map(|(_, error)| {
-                let Php::Array(fields) = &*error.read() else {
-                    return None;
-                };
-                let field = |name: &str| {
-                    crate::php_array::get(fields, &key_of_str(name))
-                        .map(text_of)
-                        .unwrap_or_default()
-                };
-                Some(SettingsError {
-                    setting: field("setting"),
-                    code: field("code"),
-                    message: field("message"),
-                    kind: field("type"),
-                })
-            })
-            .collect()
-    }
-
     fn load_default_textdomain(&self, locale: &str) -> bool {
         if crate::exit_answer::exiting() {
             return false;
@@ -711,6 +735,48 @@ impl ShellHelpers for PhpShellHelpers {
 
     fn take_failure(&self) -> Option<ShellFailure> {
         self.failure.borrow_mut().take()
+    }
+
+    fn member_network(&self) -> MemberNetwork {
+        if !self.hosting.is_member() || !self.yes("is_multisite", &[]) {
+            return MemberNetwork::NotNetwork;
+        }
+        let root = server_var(MEMBER_ROOT_PARAM)
+            .and_then(|root| network_root(&root, server_var(MEMBER_BLOG_PARAM).as_deref()));
+        // The origin is the hub's own REST origin, stamped on its admit decision and passed by the front: never the
+        // client's Host, nor the static admin's base, which may be another host.
+        let origin = server_var(HUB_REST_ORIGIN_PARAM)
+            .filter(|origin| rest_origin(origin).as_deref() == Some(origin.as_str()));
+        let (Some(root), Some(origin)) = (root, origin) else {
+            crate::wp::error_log(UNROOTED_LOG);
+            return MemberNetwork::Unrooted;
+        };
+        let main_blog = constant("BLOG_ID_CURRENT_SITE")
+            .and_then(|id| id.parse::<u64>().ok())
+            .filter(|id| *id > 0)
+            .unwrap_or(1);
+        MemberNetwork::Rooted(MemberNetworkRoot {
+            root: format!("{origin}{root}"),
+            main_blog,
+        })
+    }
+}
+
+/// The one line a network member's worker logs when it cannot say where the hub serves its blogs.
+const UNROOTED_LOG: &str = "ss-admin-api: the hub's REST origin is missing; the network's blogs are listed without adminRoot";
+
+/// The member root of the network's main blog: the front's `root` without the `sites/{blog}/` it ends with when the
+/// request addressed `blog`. `None` when `root` is not a path from `/` ending in `/` (a path route) or in a
+/// `rest_route` ending in `/` (a query route), or does not end with the addressed blog.
+fn network_root(root: &str, blog: Option<&str>) -> Option<String> {
+    if !root.starts_with('/') || !root.ends_with('/') {
+        return None;
+    }
+    match blog {
+        None => Some(root.to_owned()),
+        Some(blog) => root
+            .strip_suffix(&format!("sites/{blog}/"))
+            .map(str::to_owned),
     }
 }
 
@@ -826,6 +892,64 @@ impl Options for PhpOptions {
     }
 }
 
+/// The network options through WordPress's own functions (`get_network_option()` and friends, which
+/// `get_site_option()` calls with no network), for a worker without a database, as [`PhpOptions`] is for the options.
+pub struct PhpNetworkOptions;
+
+fn network(network_id: Option<u64>) -> Php {
+    network_id.map_or(Php::Null, |id| {
+        Php::Int(i64::try_from(id).unwrap_or(i64::MAX))
+    })
+}
+
+impl NetworkOptions for PhpNetworkOptions {
+    fn get_network_option(
+        &self,
+        network_id: Option<u64>,
+        name: &str,
+        default: Option<Php>,
+    ) -> Result<Php, OptionsError> {
+        let mut args = vec![network(network_id), s(name)];
+        args.extend(default);
+        call("get_network_option", &args).map_err(options_error)
+    }
+
+    fn add_network_option(
+        &self,
+        network_id: Option<u64>,
+        name: &str,
+        value: Php,
+    ) -> Result<bool, OptionsError> {
+        call("add_network_option", &[network(network_id), s(name), value])
+            .map(|v| truthy(&v))
+            .map_err(options_error)
+    }
+
+    fn update_network_option(
+        &self,
+        network_id: Option<u64>,
+        name: &str,
+        value: Php,
+    ) -> Result<bool, OptionsError> {
+        call(
+            "update_network_option",
+            &[network(network_id), s(name), value],
+        )
+        .map(|v| truthy(&v))
+        .map_err(options_error)
+    }
+
+    fn delete_network_option(
+        &self,
+        network_id: Option<u64>,
+        name: &str,
+    ) -> Result<bool, OptionsError> {
+        call("delete_network_option", &[network(network_id), s(name)])
+            .map(|v| truthy(&v))
+            .map_err(options_error)
+    }
+}
+
 /// `_ss_admin_no_batch( $endpoints )`: every route of the `ss-admin-api/v1` namespace without `allow_batch`, on the
 /// route and on each of its handlers, so `/batch/v1` refuses them whatever registered them (Task 9's ruling: admin
 /// routes are never batchable).
@@ -894,4 +1018,34 @@ pub(crate) fn soil(dirty: bool) -> bool {
         FORCED_LOCALE.with(|forced| *forced.borrow_mut() = Some("de_DE".into()));
     }
     FORCED_LOCALE.with(|forced| forced.borrow().is_none())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::network_root;
+
+    #[test]
+    fn the_network_root_drops_the_addressed_blog() {
+        let path = "/wp-json/ss-admin-api/v1/sites/12/";
+        assert_eq!(network_root(path, None).as_deref(), Some(path));
+        assert_eq!(
+            network_root("/wp-json/ss-admin-api/v1/sites/12/sites/3/", Some("3")).as_deref(),
+            Some(path)
+        );
+        let query = "/index.php?rest_route=/ss-admin-api/v1/sites/12/";
+        assert_eq!(
+            network_root(&format!("{query}sites/3/"), Some("3")).as_deref(),
+            Some(query)
+        );
+        // Not the addressed blog, or not a root at all.
+        assert_eq!(
+            network_root("/wp-json/ss-admin-api/v1/sites/12/sites/4/", Some("3")),
+            None
+        );
+        assert_eq!(network_root("https://x/sites/12/", None), None);
+        assert_eq!(
+            network_root("/wp-json/ss-admin-api/v1/sites/12", None),
+            None
+        );
+    }
 }

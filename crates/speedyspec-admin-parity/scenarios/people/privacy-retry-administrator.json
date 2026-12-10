@@ -1,0 +1,78 @@
+{
+  "name": "privacy-retry-administrator",
+  "enabled": false,
+  "note": "posts: unbound on the replay's worker, which has no database, so the route answers 501 posts",
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/privacy/requests/(?P<id>[\\d]+)/retry",
+  "method": "POST",
+  "path_params": {
+    "id": "5"
+  },
+  "body": {},
+  "user": "administrator",
+  "watch": {
+    "hooks": [
+      "user_request_action_confirmed",
+      "wp_privacy_personal_data_exporters",
+      "wp_privacy_personal_data_erasers",
+      "wp_privacy_personal_data_export_page",
+      "wp_privacy_personal_data_erased",
+      "wp_mail"
+    ],
+    "rows": [
+      {
+        "table": "posts",
+        "key": "ID",
+        "where": "post_type = 'user_request'",
+        "mask": [
+          "post_date",
+          "post_date_gmt",
+          "post_modified",
+          "post_modified_gmt",
+          "post_password"
+        ]
+      },
+      {
+        "table": "postmeta",
+        "key": "meta_id",
+        "where": "post_id IN (SELECT ID FROM wp_posts WHERE post_type = 'user_request')",
+        "mask": [
+          "meta_value"
+        ]
+      }
+    ]
+  },
+  "ignore": [
+    "/body/list"
+  ],
+  "mask": [
+    {
+      "pattern": "(https?(://|%3A%2F%2F))?localhost((:|%3A)[0-9]+)?",
+      "replace": "{site}"
+    }
+  ],
+  "expect": {
+    "status": 200,
+    "body": {
+      "list": "(ignored)",
+      "notices": [
+        {
+          "code": "privacy_action_email_retry",
+          "markup": "Confirmation request sent again successfully.",
+          "type": "success"
+        }
+      ]
+    },
+    "headers": [],
+    "hooks": [
+      "wp_mail",
+      "wp_privacy_personal_data_exporters"
+    ],
+    "db_changes": [
+      "row posts ID=5 post_modified = \"(masked)\"",
+      "row posts ID=5 post_modified_gmt = \"(masked)\"",
+      "row posts ID=5 post_password = \"(masked)\""
+    ]
+  }
+}

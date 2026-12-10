@@ -1,5 +1,5 @@
 //! Boots PHP as a worker has it for the users area: the Hook API, `wpdb`, the object cache, and the meta, options,
-//! posts, taxonomy and users areas, over a MySQL database of the test's own and the release their preparations make
+//! posts, taxonomy, Secrets (memory storage, a fixed master key) and users areas, over a MySQL database of the test's own and the release their preparations make
 //! in one copy, as the runtime runs them.
 //!
 //! Each test binary gets its own database (`<database>_<suffix>`, made when missing): compat/users-capabilities'
@@ -20,6 +20,10 @@ use speedyspec_data_query::{EngineRegistry, parse_one};
 use speedyspec_hooks_memory::MemoryHooks;
 use speedyspec_php::{BootOptions, NativeArea, Php};
 use speedyspec_php_ext::{Value, twins_area};
+use speedyspec_secrets::{LocalKeyring, MemorySecretStorage, ResolvedKeys};
+use speedyspec_secrets_contracts::{DataKey, Keyring, SecretStorage};
+use speedyspec_secrets_php::{SECRET_STORAGE, SecretsArea};
+use speedyspec_secrets_sodium::SodiumCipher;
 use speedyspec_wp_db::WpDbConfig;
 use speedyspec_wp_db_php::WpDbArea;
 use speedyspec_wp_hooks_memory::MemoryHookStore;
@@ -82,6 +86,40 @@ pub fn prepared() -> PathBuf {
 pub struct Booted {
     pub php: Php,
     pub container: Rc<Container>,
+    /// The users area's log lines, `(event, detail)`, as the worker's `with_log` callback gets them.
+    pub log: Log,
+}
+
+/// The users area's log lines, in order.
+pub type Log = Rc<std::cell::RefCell<Vec<(String, String)>>>;
+
+/// How many lines of `log` have `event`.
+pub fn logged(log: &Log, event: &str) -> usize {
+    log.borrow().iter().filter(|(e, _)| e == event).count()
+}
+
+/// The master key the Secrets area seals with in every test: fixed, so a run is repeatable.
+pub const MASTER_KEY: [u8; 32] = [0xa1; 32];
+
+/// Binds a fresh, empty memory storage at the Secrets area's storage port: what a fresh install's empty tables are to
+/// WordPress's key options. Each compat scenario starts with it.
+pub fn fresh_secrets(container: &Container) {
+    let storage: Rc<dyn SecretStorage> = Rc::new(MemorySecretStorage::new());
+    container.bind_port::<dyn SecretStorage>(SECRET_STORAGE, move |_, _| Ok(storage.clone()));
+}
+
+/// The Secrets area over a memory storage and a local keyring holding [`MASTER_KEY`], as a worker binds it.
+fn secrets(container: &Rc<Container>, hooks: &WpHooksArea) -> SecretsArea {
+    let cipher = Rc::new(SodiumCipher::new());
+    let keys = ResolvedKeys {
+        current: DataKey::from_slice(&MASTER_KEY).expect("32 bytes"),
+        previous: None,
+        generated: None,
+    };
+    let keyring: Rc<dyn Keyring> = Rc::new(LocalKeyring::new(keys, cipher.clone(), cipher.clone()));
+    let area = SecretsArea::new(hooks.api(), container.clone(), cipher);
+    area.bind_defaults(Rc::new(MemorySecretStorage::new()), keyring);
+    area
 }
 
 /// Boots PHP with the twins, the container, the Hook API (with its testing class when `testing`), `wpdb`, the object
@@ -171,6 +209,9 @@ fn boot_areas(url: &str, testing: bool, with_query: bool) -> Booted {
         query
     });
     let taxonomy = TaxonomyArea::new(container.clone(), hooks.api(), options.api());
+    let secrets = secrets(&container, &hooks);
+    let log: Log = Rc::default();
+    let kept = log.clone();
     let users = UsersArea::new(
         container.clone(),
         hooks.api(),
@@ -179,7 +220,12 @@ fn boot_areas(url: &str, testing: bool, with_query: bool) -> Booted {
         cache.api(),
         wpdb.api(),
         meta.api(),
-    );
+    )
+    .with_log(move |event, detail| {
+        eprintln!("speedyspec_wordpress: {event}: {detail}");
+        kept.borrow_mut()
+            .push((event.to_owned(), detail.to_owned()));
+    });
     let base = PostsArea::ports(MetaArea::ports(ContainerArea::new(
         "tests",
         container.clone(),
@@ -189,7 +235,7 @@ fn boot_areas(url: &str, testing: bool, with_query: bool) -> Booted {
     } else {
         base
     };
-    let ports = UsersArea::ports(TaxonomyArea::ports(base));
+    let ports = SecretsArea::ports(UsersArea::ports(TaxonomyArea::ports(base)));
     let mut areas: Vec<Rc<dyn NativeArea>> = vec![
         twins_area(),
         Rc::new(ports),
@@ -205,6 +251,8 @@ fn boot_areas(url: &str, testing: bool, with_query: bool) -> Booted {
     areas.extend([
         Rc::new(options) as Rc<dyn NativeArea>,
         Rc::new(taxonomy),
+        Rc::new(secrets),
+        Rc::new(Preamble),
         Rc::new(users),
     ]);
     let php = Php::boot(BootOptions {
@@ -213,7 +261,36 @@ fn boot_areas(url: &str, testing: bool, with_query: bool) -> Booted {
         areas,
     })
     .expect("PHP boots");
-    Booted { php, container }
+    Booted {
+        php,
+        container,
+        log,
+    }
+}
+
+thread_local! {
+    /// The code [`Preamble`] evaluates at the start of every request: empty for none.
+    static PREAMBLE: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
+}
+
+/// Sets the code evaluated at the start of every later request, just before the users area installs its files (empty
+/// for none): a test declares there what makes one of those files fail to install.
+pub fn preamble(code: &str) {
+    PREAMBLE.with(|p| *p.borrow_mut() = code.to_owned());
+}
+
+/// The area that evaluates [`preamble`]'s code, booted just before the users area.
+struct Preamble;
+
+impl NativeArea for Preamble {
+    fn request_start(&self) {
+        let code = PREAMBLE.with(|p| p.borrow().clone());
+        if !code.is_empty()
+            && let Err(e) = speedyspec_php::eval("speedyspec://tests/preamble", &code)
+        {
+            eprintln!("the test's preamble failed: {e}");
+        }
+    }
 }
 
 /// [`boot_with`], without the Hook API's testing class.

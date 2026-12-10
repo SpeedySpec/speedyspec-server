@@ -45,13 +45,17 @@ pub struct Scenario {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub headers: Vec<(String, String)>,
     /// A JSON body, or (with `form`) an object of form fields. A string `"{nonce:<action>}"` is replaced with a nonce
-    /// for `<action>` of the signed-in user when recording.
+    /// for `<action>` of the signed-in user when recording. `<action>` holds only letters, digits, `_` and `-`; an
+    /// action with `.` or `/` (the file editor's `edit-plugin_<file>`) writes them `-DOT-` and `-SLASH-`, which the
+    /// recorder (`fixtures/mu-plugins/parity-recorder.php`) turns back: `{nonce:edit-theme_x_style-DOT-css}`. Any
+    /// other nonce source must map them the same way.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub body: Option<Value>,
     /// Send `body` form-encoded instead of as JSON.
     #[serde(default, skip_serializing_if = "is_false")]
     pub form: bool,
-    /// `None` signed out; else the role of the user signed in (`administrator`).
+    /// `None` signed out; else the user signed in: `administrator` (the site's administrator) or the login of another
+    /// seeded user, named for its role (`editor`, `subscriber`).
     pub user: Option<String>,
     /// Options set before the request, so the request starts from a known state (`null` deletes the option). The
     /// recorder applies them before it starts watching.
@@ -184,7 +188,7 @@ pub fn apply_masks(value: &mut Value, masks: &[Mask]) -> Result<(), String> {
     Ok(())
 }
 
-/// The hooks, options and headers a scenario records besides status and body.
+/// The hooks, options, headers and table rows a scenario records besides status and body.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Watch {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -193,11 +197,48 @@ pub struct Watch {
     pub options: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub headers: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rows: Vec<RowWatch>,
 }
 
 impl Watch {
     fn is_empty(&self) -> bool {
-        self.hooks.is_empty() && self.options.is_empty() && self.headers.is_empty()
+        self.hooks.is_empty()
+            && self.options.is_empty()
+            && self.headers.is_empty()
+            && self.rows.is_empty()
+    }
+}
+
+/// The columns whose values are masked when a [`RowWatch`] names none: every write sets them to the time it ran.
+pub const DEFAULT_ROW_MASK: &[&str] = &["post_modified", "post_modified_gmt", "comment_date_gmt"];
+
+/// What a masked column's value records as.
+pub const MASKED: &str = "(masked)";
+
+/// One table whose rows are recorded: the rows matching `where` (all of them without one), told apart by `key`.
+/// `{"table": "posts", "key": "ID", "where": "post_type = 'post'"}`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RowWatch {
+    /// Without the prefix: `posts`, `postmeta`, `comments`.
+    pub table: String,
+    /// The column that identifies a row: `ID`, `meta_id`, `comment_ID`.
+    pub key: String,
+    /// An SQL condition on the table's rows.
+    #[serde(default, rename = "where", skip_serializing_if = "Option::is_none")]
+    pub filter: Option<String>,
+    /// The columns whose values are masked; [`DEFAULT_ROW_MASK`] when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mask: Option<Vec<String>>,
+}
+
+impl RowWatch {
+    /// Whether `column`'s value is masked.
+    pub fn masks(&self, column: &str) -> bool {
+        match &self.mask {
+            Some(own) => own.iter().any(|c| c == column),
+            None => DEFAULT_ROW_MASK.contains(&column),
+        }
     }
 }
 
@@ -213,7 +254,9 @@ pub struct Recorded {
     /// The watched hooks that fired, in the order they first fired.
     #[serde(default)]
     pub hooks: Vec<String>,
-    /// The watched options' changes: `option <name> = <JSON>` or `option <name> deleted`.
+    /// The watched options' changes, `option <name> = <JSON>` or `option <name> deleted`, as they happened; then the
+    /// watched rows' changes, sorted: `row <table> <key>=<id> inserted` (and a line for each of its columns),
+    /// `row <table> <key>=<id> deleted`, or `row <table> <key>=<id> <column> = <JSON>`.
     #[serde(default)]
     pub db_changes: Vec<String>,
 }
@@ -256,6 +299,73 @@ impl Recorded {
             "db_changes": self.db_changes,
         })
     }
+}
+
+/// What an ignored value is stored as.
+pub const IGNORED: &str = "(ignored)";
+
+/// `recorded` as a scenario stores it: `masks` applied to every string, and each value at an `ignore` pointer replaced
+/// with [`IGNORED`]. A recording keeps no generated secret, token or run-dependent value, and still compares the same:
+/// masks are applied to both answers again, and an ignored value is compared for presence only.
+pub fn scrubbed(
+    recorded: &Recorded,
+    ignore: &[String],
+    masks: &[Mask],
+) -> Result<Recorded, String> {
+    let mut document = recorded.to_document();
+    apply_masks(&mut document, masks)?;
+    let ignore: Vec<Vec<&str>> = ignore.iter().map(|p| split_pointer(p)).collect();
+    fn walk(value: &mut Value, path: &mut Vec<String>, ignore: &[Vec<&str>]) {
+        if !path.is_empty() && ignored(path, ignore) {
+            *value = Value::from(IGNORED);
+            return;
+        }
+        match value {
+            Value::Object(fields) => {
+                for (key, item) in fields.iter_mut() {
+                    path.push(key.clone());
+                    walk(item, path, ignore);
+                    path.pop();
+                }
+            }
+            Value::Array(items) => {
+                for (i, item) in items.iter_mut().enumerate() {
+                    path.push(i.to_string());
+                    walk(item, path, ignore);
+                    path.pop();
+                }
+            }
+            _ => {}
+        }
+    }
+    walk(&mut document, &mut Vec::new(), &ignore);
+    let strings = |key: &str| -> Vec<String> {
+        document[key]
+            .as_array()
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(|v| v.as_str().map(str::to_owned))
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    Ok(Recorded {
+        status: recorded.status,
+        body: document["body"].clone(),
+        headers: recorded
+            .headers
+            .iter()
+            .map(|(name, _)| {
+                let value = document["headers"][name.as_str()]
+                    .as_str()
+                    .unwrap_or_default();
+                (name.clone(), value.to_owned())
+            })
+            .collect(),
+        hooks: strings("hooks"),
+        db_changes: strings("db_changes"),
+    })
 }
 
 /// Every difference between `expected` and `actual`, skipping the values at `ignore`.

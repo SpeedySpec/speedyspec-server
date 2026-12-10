@@ -813,6 +813,8 @@ impl World {
             changes: None,
             nonces: None,
             sites: None,
+            settings_allowed: None,
+            settings_errors: None,
             text_domains: None,
             translation_files: Rc::new(i18n_support::UnusedFiles),
             screens: self
@@ -831,6 +833,7 @@ impl World {
             database: Rc::new(Unused),
             members: None,
             token_scopes: None,
+            read_only: Rc::new(|| false),
         }
     }
 

@@ -14,7 +14,8 @@ use speedyspec_admin_contracts::{
     PageData, PageRegistry, RouteName, ScreenEntry,
 };
 use speedyspec_admin_php::{
-    AdminArea, AdminHosting, PhpClassicAdmin, PhpClassicEnvironment, PhpShellHelpers,
+    AdminArea, AdminHosting, GuardedAllowedOptions, PhpClassicAdmin, PhpClassicEnvironment,
+    PhpShellHelpers,
 };
 use speedyspec_admin_shell::{
     NOTICES, SCREEN_ASSETS, SCREENS_POST, SCREENS_RENDER, ScreenExitAnswer, SettingsError,
@@ -28,6 +29,9 @@ use speedyspec_wp_hooks_memory::MemoryHookStore;
 use speedyspec_wp_hooks_php::WpHooksArea;
 use speedyspec_wp_screen_contracts::{ScreenInfo, Screens};
 use speedyspec_wp_scripts_contracts::{Dependencies, Dependency, DependencyKind};
+use speedyspec_wp_settings::{RestRegistrations, WpAllowedOptions, WpSettingsErrors};
+use speedyspec_wp_settings_contracts::{AllowedOptions, SettingsErrors};
+use speedyspec_wp_settings_php::{PhpAllowedOptionsSite, PhpDeprecatedHook, PhpSettingsState};
 
 /// The WordPress functions the environment calls, as small stand-ins.
 const WORDPRESS: &str = r#"
@@ -231,6 +235,8 @@ struct Env {
     classic: PhpClassicEnvironment,
     pages: Rc<dyn PageRegistry>,
     helpers: Rc<PhpShellHelpers>,
+    settings_allowed: Rc<dyn AllowedOptions>,
+    settings_errors: Rc<dyn SettingsErrors>,
 }
 
 fn run(php: &Php, code: &str) -> Result<Value, String> {
@@ -359,6 +365,14 @@ const CASES: &[(&str, Case)] = &[
     (
         "options_post_forged_nonce_refused",
         case_options_post_forged_nonce,
+    ),
+    (
+        "options_post_allowed_options_filter_dies",
+        case_options_post_allowed_options_dies,
+    ),
+    (
+        "options_post_allowed_options_filter_throws",
+        case_options_post_allowed_options_throws,
     ),
     (
         "admin_post_runs_without_a_screen",
@@ -1060,6 +1074,9 @@ struct ScreenRoute {
     screens: Rc<FakeScreens>,
     scripts: Rc<FakeScripts>,
     styles: Rc<FakeScripts>,
+    /// The settings area as production binds it: `speedyspec-wp-settings` over WordPress's globals and helpers.
+    settings_allowed: Rc<dyn AllowedOptions>,
+    settings_errors: Rc<dyn SettingsErrors>,
 }
 
 /// User 7 may `read`.
@@ -1128,6 +1145,8 @@ impl ScreenRoute {
             changes: None,
             nonces: None,
             sites: None,
+            settings_allowed: None,
+            settings_errors: None,
             text_domains: None,
             translation_files: Rc::new(Unreached),
             screens: Some(self.screens.clone()),
@@ -1144,6 +1163,7 @@ impl ScreenRoute {
             database: Rc::new(Unreached),
             members: None,
             token_scopes: None,
+            read_only: Rc::new(|| false),
         }
     }
 }
@@ -1182,6 +1202,12 @@ impl ScreenRoute {
         ports.identity = Rc::new(Manager);
         ports.nonces =
             nonces.then(|| Rc::new(HarnessNonces) as Rc<dyn speedyspec_wp_users_contracts::Nonces>);
+        // As `AdminArea::shell_ports` binds it: guarded by the same helpers the ports answer failures from.
+        ports.settings_allowed = Some(Rc::new(GuardedAllowedOptions {
+            inner: self.settings_allowed.clone(),
+            helpers: self.helpers.clone(),
+        }));
+        ports.settings_errors = Some(self.settings_errors.clone());
         if !screens {
             ports.screens = None;
             ports.classic = Rc::new(PhpClassicEnvironment::new(
@@ -1302,6 +1328,8 @@ impl NativeArea for ScreenRoute {
             screens: self.screens.clone(),
             scripts: self.scripts.clone(),
             styles: self.styles.clone(),
+            settings_allowed: self.settings_allowed.clone(),
+            settings_errors: self.settings_errors.clone(),
         });
         let real = speedyspec_php::native::function("test_real_route", move |args| {
             let name = args
@@ -1340,6 +1368,8 @@ impl NativeArea for ScreenRoute {
             screens: self.screens.clone(),
             scripts: self.scripts.clone(),
             styles: self.styles.clone(),
+            settings_allowed: self.settings_allowed.clone(),
+            settings_errors: self.settings_errors.clone(),
         });
         let screen_route = speedyspec_php::native::function("test_screen_route", move |args| {
             let text = |at: usize| {
@@ -1407,6 +1437,8 @@ impl NativeArea for ScreenRoute {
             screens: self.screens.clone(),
             scripts: self.scripts.clone(),
             styles: self.styles.clone(),
+            settings_allowed: self.settings_allowed.clone(),
+            settings_errors: self.settings_errors.clone(),
         });
         let screen_post = speedyspec_php::native::function("test_screen_post", move |args| {
             let text = |at: usize| match args.get(at) {
@@ -1623,6 +1655,19 @@ fn main() -> ExitCode {
         move |_, _| Ok(bound_scripts.clone()),
     );
     let hooks = WpHooksArea::new(container.clone(), Rc::new(MemoryHookStore::new()));
+    // The settings ports as `speedyspec-wp-settings-php` builds them (its PHP functions are not declared here: the
+    // harness keeps its own Settings API stand-ins, which share the same globals).
+    let settings_state = Rc::new(PhpSettingsState);
+    let settings_allowed: Rc<dyn AllowedOptions> = Rc::new(WpAllowedOptions {
+        state: settings_state.clone(),
+        hooks: hooks.api(),
+        site: Rc::new(PhpAllowedOptionsSite),
+        deprecated_hook: Rc::new(PhpDeprecatedHook { hooks: hooks.api() }),
+        rest: Rc::new(RestRegistrations::default()),
+    });
+    let settings_errors: Rc<dyn SettingsErrors> = Rc::new(WpSettingsErrors {
+        state: settings_state,
+    });
     let admin = AdminArea::new(container.clone(), Rc::new(|_| Value::Null));
     let classic = PhpClassicEnvironment::from_container(&container);
     let pages = admin.pages();
@@ -1651,6 +1696,8 @@ fn main() -> ExitCode {
             screens: screens.clone(),
             scripts: scripts.clone(),
             styles: styles.clone(),
+            settings_allowed: settings_allowed.clone(),
+            settings_errors: settings_errors.clone(),
         }),
     ];
     let php = match Php::boot(BootOptions {
@@ -1671,6 +1718,8 @@ fn main() -> ExitCode {
         classic,
         pages,
         helpers,
+        settings_allowed,
+        settings_errors,
     };
     let mut failed = 0;
     for (name, case) in CASES {
@@ -2033,11 +2082,15 @@ function register_setting($option_group, $option_name, $args = array()) {
     $GLOBALS['new_allowed_options'][$option_group][] = $option_name;
     if (!empty($args['sanitize_callback'])) { add_filter("sanitize_option_{$option_name}", $args['sanitize_callback']); }
 }
-function wp_get_allowed_options() {
-    $allowed = ['general' => ['blogname'], 'options' => []];
-    foreach ($GLOBALS['new_allowed_options'] ?? [] as $group => $names) { $allowed[$group] = array_merge($allowed[$group] ?? [], $names); }
-    return apply_filters('allowed_options', $allowed);
+function get_site_option($option, $default = false) { return $default; }
+// wp-includes/admin/admin-filters.php hooks option_update_filter() on allowed_options (reduced to its merge).
+function option_update_filter($options) {
+    foreach ($GLOBALS['new_allowed_options'] ?? [] as $group => $names) {
+        foreach ($names as $name) { if (!in_array($name, $options[$group] ?? [], true)) { $options[$group][] = $name; } }
+    }
+    return $options;
 }
+add_filter('allowed_options', 'option_update_filter');
 function sanitize_hex_color($color) {
     if ('' === $color) { return ''; }
     if (preg_match('|^#([A-Fa-f0-9]{3}){1,2}$|', $color)) { return $color; }
@@ -2174,6 +2227,63 @@ fn case_options_post_forged_nonce(php: &Php, _env: &Env) -> Result<(), String> {
     )
 }
 
+/// A plugin's `allowed_options` filter (run by the settings area through the Hook API) calls `wp_die()` during an
+/// options.php save: answered as the shell answers a dying helper (its message and status), nothing written.
+fn case_options_post_allowed_options_dies(php: &Php, _env: &Env) -> Result<(), String> {
+    reset(php)?;
+    run(php, ACME_PLUGIN)?;
+    run(php, SETTINGS_PLUGIN)?;
+    run(
+        php,
+        "add_filter('allowed_options', function ($allowed) { wp_die('Not today.', '', 403); });",
+    )?;
+    let got = screen_post(
+        php,
+        "options.php",
+        &format!(
+            "option_page=acme&action=update&_wpnonce=nonce-acme-options&_wp_http_referer={REFERER}&acme_color=%23fff"
+        ),
+        7,
+        "nonces,screens",
+    )?;
+    let want = serde_json::json!({"status": 403, "body": {"code": "wp_die", "data": {"status": 403}, "message": "Not today."}});
+    check(got == want, || format!("got  {got}\nwant {want}"))?;
+    expect_php(
+        php,
+        "return serialize([$GLOBALS['options'], $GLOBALS['transients']]);",
+        Value::Str("a:2:{i:0;a:0:{}i:1;a:0:{}}".into()),
+    )
+}
+
+/// The same filter throwing: WordPress's fatal error (500), nothing written.
+fn case_options_post_allowed_options_throws(php: &Php, _env: &Env) -> Result<(), String> {
+    reset(php)?;
+    run(php, ACME_PLUGIN)?;
+    run(php, SETTINGS_PLUGIN)?;
+    run(
+        php,
+        "add_filter('allowed_options', function ($allowed) { throw new RuntimeException('broken'); });",
+    )?;
+    let got = screen_post(
+        php,
+        "options.php",
+        &format!(
+            "option_page=acme&action=update&_wpnonce=nonce-acme-options&_wp_http_referer={REFERER}&acme_color=%23fff"
+        ),
+        7,
+        "nonces,screens",
+    )?;
+    check(got["status"] == 500, || format!("got {got}"))?;
+    check(got["body"]["code"] == "internal_server_error", || {
+        format!("got {got}")
+    })?;
+    expect_php(
+        php,
+        "return serialize([$GLOBALS['options'], $GLOBALS['transients']]);",
+        Value::Str("a:2:{i:0;a:0:{}i:1;a:0:{}}".into()),
+    )
+}
+
 /// admin-post.php with no screen area: `admin_init`, then the signed-in or signed-out action, its redirect answered.
 fn case_admin_post_without_screen(php: &Php, _env: &Env) -> Result<(), String> {
     reset(php)?;
@@ -2305,10 +2415,27 @@ fn case_settings_helpers(php: &Php, env: &Env) -> Result<(), String> {
          add_settings_error('acme', 'bad', 'Bad <b>value</b>.', 'warning');",
     )?;
     let helpers = env.helpers.as_ref();
-    let allowed = helpers.wp_get_allowed_options();
+    // The settings area as production binds it: the core list and the site's conditions, then the plugins'
+    // registrations (option_update_filter) and filters.
+    let allowed = env
+        .settings_allowed
+        .allowed_options()
+        .map_err(|e| e.to_string())?;
+    let group = |name: &str| {
+        allowed
+            .iter()
+            .find(|(g, _)| g == name)
+            .map(|(_, names)| names.clone())
+    };
+    let general = group("general").unwrap_or_default();
+    check(
+        ["blogname", "siteurl", "home", "default_role"]
+            .iter()
+            .all(|o| general.iter().any(|n| n == o)),
+        || format!("general: {general:?}"),
+    )?;
+    let tail: Vec<(String, Vec<String>)> = allowed.iter().rev().take(3).rev().cloned().collect();
     let want = [
-        ("general", vec!["blogname"]),
-        ("options", vec![]),
         ("acme", vec!["acme_color", "acme_size"]),
         ("other", vec!["other_one"]),
         ("filtered", vec!["f1", "f2"]),
@@ -2319,8 +2446,9 @@ fn case_settings_helpers(php: &Php, env: &Env) -> Result<(), String> {
             names.into_iter().map(str::to_owned).collect::<Vec<_>>(),
         )
     });
-    check(allowed == want, || format!("{allowed:?}"))?;
-    let errors = helpers.get_settings_errors();
+    check(tail == want, || format!("{allowed:?}"))?;
+    // The settings errors share $wp_settings_errors with PHP's add_settings_error() and get_settings_errors().
+    let errors = env.settings_errors.all();
     check(
         errors
             == [SettingsError {
@@ -2330,6 +2458,17 @@ fn case_settings_helpers(php: &Php, env: &Env) -> Result<(), String> {
                 kind: "warning".into(),
             }],
         || format!("{errors:?}"),
+    )?;
+    env.settings_errors.add(SettingsError {
+        setting: "general".into(),
+        code: "settings_updated".into(),
+        message: "Saved.".into(),
+        kind: "success".into(),
+    });
+    expect_php(
+        php,
+        "return count(get_settings_errors()) . ' ' . get_settings_errors()[1]['type'];",
+        Value::Str("2 success".into()),
     )?;
     check(helpers.has_action("check_admin_referer"), || {
         "has_action( check_admin_referer )".into()

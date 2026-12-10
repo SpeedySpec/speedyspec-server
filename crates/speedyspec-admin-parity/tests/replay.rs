@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 
 use speedyspec_admin_parity::replay::{Outcome, replay};
-use speedyspec_admin_parity::scenario::{Mismatch, load_dir};
+use speedyspec_admin_parity::scenario::{Mismatch, Scenario, load_dir};
 use speedyspec_admin_parity::transport::HttpTarget;
 
 /// A one-route admin API: `GET /wp-json/ss-admin-api/v1/session` answers 401 signed out (with a fresh nonce the
@@ -125,18 +125,90 @@ fn disabled_scenarios_are_skipped_with_their_note() {
     );
 }
 
-/// Every route the inventory marks ported has its shell scenarios, signed out and as an administrator, and every
-/// scenario file holds an expectation.
+/// Why a scenario may be disabled: an unbound area (phase 2's capitalised names, phase 8's lowercase ones), a gap of
+/// the replay's stand-in app, or a network the stand-in is not.
+const DISABLED_BECAUSE: &[&str] = &[
+    "Authentication",
+    "Screens",
+    "Dependencies",
+    "Nonces",
+    "users",
+    "membership",
+    "signups",
+    "sessions",
+    "password-reset",
+    "application-passwords",
+    "passwords",
+    "mail",
+    "privacy",
+    "language-packs",
+    "posts",
+    "screen",
+    // A gap in the replay's stand-in app (`fixtures/apps/admin-api`), not an unbound area.
+    "stand-in",
+];
+
+/// The scenario folders held to an enabled scenario per method and area-named notes (phase 2's shell, phase 8's people).
+const STRICT_AREAS: &[&str] = &[
+    "scenarios/shell",
+    "scenarios/people",
+    "scenarios/people/network",
+];
+
+/// Whether a disabled scenario's note starts with what it waits for (`users: …`, `Authentication is not bound…`).
+fn names_an_area(note: Option<&str>) -> bool {
+    let first = note
+        .unwrap_or_default()
+        .split([':', ',', ' '])
+        .next()
+        .unwrap_or_default();
+    DISABLED_BECAUSE.contains(&first)
+}
+
+/// Every scenario under `scenarios/<area>/`, for every area.
+fn every_area_scenario(root: &Path) -> Vec<speedyspec_admin_parity::scenario::ScenarioFile> {
+    let mut areas: Vec<_> = std::fs::read_dir(root.join("scenarios"))
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.is_dir())
+        .collect();
+    areas.sort();
+    assert!(!areas.is_empty());
+    areas
+        .iter()
+        .flat_map(|dir| load_dir(dir).unwrap())
+        .collect()
+}
+
+/// Every route the inventory marks ported has its scenarios, in whichever area's folder: for each of its methods, one
+/// signed out and one as an administrator. Every scenario file holds an expectation, and a disabled one says
+/// why. The shell and people scenarios hold to more: each of their routes' methods has an enabled scenario, and a
+/// disabled one's note starts with what it waits for ([`names_an_area`]).
 #[test]
-fn shell_scenarios_cover_the_ported_routes() {
+fn scenarios_cover_the_ported_routes() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let files = load_dir(&root.join("scenarios/shell")).unwrap();
+    let files = every_area_scenario(root);
+    let strict = |file: &speedyspec_admin_parity::scenario::ScenarioFile| {
+        STRICT_AREAS
+            .iter()
+            .any(|area| file.path.parent().is_some_and(|dir| dir.ends_with(area)))
+    };
     for file in &files {
-        assert_ne!(
-            file.scenario.expect.status, 0,
-            "{}: nothing recorded",
-            file.scenario.name
+        let s = &file.scenario;
+        assert_ne!(s.expect.status, 0, "{}: nothing recorded", s.name);
+        assert!(
+            !strict(file) || s.enabled || names_an_area(s.note.as_deref()),
+            "{}: disabled without a note naming an area: {:?}",
+            s.name,
+            s.note
         );
+        if !file.scenario.enabled {
+            assert!(
+                file.scenario.note.as_deref().is_some_and(|n| !n.is_empty()),
+                "{}: disabled with no note",
+                file.scenario.name
+            );
+        }
     }
     let inventory: speedyspec_admin_parity::Inventory =
         serde_json::from_str(&std::fs::read_to_string(root.join("inventory.json")).unwrap())
@@ -148,14 +220,87 @@ fn shell_scenarios_cover_the_ported_routes() {
         .collect();
     assert!(!ported.is_empty());
     for route in ported {
-        for user in [None, Some("administrator")] {
+        let of = |method: &str| -> Vec<&Scenario> {
+            files
+                .iter()
+                .filter(|f| strict(f))
+                .map(|f| &f.scenario)
+                .filter(|s| s.route == route.path && s.method == method)
+                .collect()
+        };
+        let held = route.methods.iter().any(|m| !of(m).is_empty());
+        for method in &route.methods {
             assert!(
-                files
-                    .iter()
-                    .any(|f| f.scenario.route == route.path && f.scenario.user.as_deref() == user),
-                "{} has no scenario for {user:?}",
+                !held || of(method).iter().any(|s| s.enabled),
+                "{method} {} has no enabled scenario",
                 route.path
             );
+            for user in [None, Some("administrator")] {
+                assert!(
+                    files.iter().any(|f| f.scenario.route == route.path
+                        && &f.scenario.method == method
+                        && f.scenario.user.as_deref() == user),
+                    "{} has no {method} scenario for {user:?}",
+                    route.path
+                );
+            }
         }
     }
+}
+
+/// A scenario signed in as a user is sent with the user named in `X-Parity-User`, which the replay's admin API app
+/// signs in; a signed-out one carries no such header.
+#[test]
+fn signed_in_scenarios_name_their_user() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let noted = Arc::clone(&seen);
+    thread::spawn(move || {
+        for stream in listener.incoming().take(2) {
+            let mut stream = stream.unwrap();
+            let mut raw = Vec::new();
+            let mut buf = [0u8; 4096];
+            while !raw.windows(4).any(|w| w == b"\r\n\r\n") {
+                let n = stream.read(&mut buf).unwrap();
+                if n == 0 {
+                    break;
+                }
+                raw.extend_from_slice(&buf[..n]);
+            }
+            let user = String::from_utf8_lossy(&raw)
+                .lines()
+                .find_map(|l| l.strip_prefix("X-Parity-User: ").map(str::to_owned));
+            noted.lock().unwrap().push(user);
+            let body = r#"{"code":"user_forbidden"}"#;
+            write!(
+                stream,
+                "HTTP/1.0 403 Forbidden\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+                body.len()
+            )
+            .unwrap();
+        }
+    });
+    let scenario =
+        |name: &str, user: Option<&str>| speedyspec_admin_parity::scenario::ScenarioFile {
+            path: format!("{name}.json").into(),
+            scenario: serde_json::from_value(serde_json::json!({
+                "name": name,
+                "route": "/users/bulk",
+                "method": "POST",
+                "user": user,
+                "expect": {"status": 403, "body": {"code": "user_forbidden"}}
+            }))
+            .unwrap(),
+        };
+    let files = [
+        scenario("bulk-subscriber", Some("subscriber")),
+        scenario("bulk-signed-out", None),
+    ];
+    let report = replay(&HttpTarget::new(&url).unwrap(), &files, None);
+    assert!(report.passed(), "{report}");
+    assert_eq!(
+        *seen.lock().unwrap(),
+        vec![Some("subscriber".to_owned()), None]
+    );
 }

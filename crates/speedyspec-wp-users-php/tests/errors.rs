@@ -1,4 +1,5 @@
-//! An exception thrown in a role or capability hook reaches the caller unchanged, and leaves what WordPress leaves.
+//! An exception thrown in a role, capability, user, key or nonce hook reaches the caller unchanged, and leaves what
+//! WordPress leaves.
 //!
 //! Needs MySQL (`SPEEDYSPEC_TEST_MYSQL_URL`); without it the test reports that it was skipped.
 
@@ -399,5 +400,78 @@ fn main() {
             &code,
         );
     }
+    // The keys' and nonces' hooks: the very object thrown reaches the caller, through the native functions.
+    let keys_setup = support::area_fixture_code("users-keys", &support::prepared(), false);
+    support::yes(
+        php,
+        &keys_setup,
+        &mut failures,
+        "keys_are_the_areas",
+        "return (new ReflectionFunction('wp_salt'))->getFileName() === 'speedyspec://wp-users-keys';",
+    );
+    let admin = "wp_set_current_user($GLOBALS['speedyspec_compat_keys_ids']['user:admin'])";
+    for (hook, accepted, call) in [
+        ("salt", 2, "wp_salt('auth')".to_owned()),
+        ("nonce_life", 2, "wp_create_nonce('guide')".to_owned()),
+        (
+            "nonce_user_logged_out",
+            2,
+            "wp_set_current_user(0); wp_create_nonce('guide')".to_owned(),
+        ),
+        (
+            "wp_verify_nonce_failed",
+            4,
+            format!("{admin}; wp_verify_nonce('not-a-nonce', 'guide')"),
+        ),
+        (
+            "check_admin_referer",
+            2,
+            format!(
+                "{admin}; $_REQUEST = array('_wpnonce' => wp_create_nonce('guide')); \
+                 check_admin_referer('guide')"
+            ),
+        ),
+        (
+            "check_ajax_referer",
+            2,
+            format!(
+                "{admin}; $_REQUEST = array('_ajax_nonce' => wp_create_nonce('guide')); \
+                 check_ajax_referer('guide')"
+            ),
+        ),
+    ] {
+        let code = format!(
+            "class Guide_Thrown extends RuntimeException {{}} \
+             function guide_throw(...$a) {{ throw $GLOBALS['guide_thrown'] = new Guide_Thrown('from {hook}'); }} \
+             add_filter('{hook}', 'guide_throw', 10, {accepted}); \
+             try {{ {call}; return false; }} \
+             catch (Guide_Thrown $e) {{ remove_filter('{hook}', 'guide_throw', 10); \
+                 return $GLOBALS['guide_thrown'] === $e && 'from {hook}' === $e->getMessage(); }}"
+        );
+        support::yes(
+            php,
+            &keys_setup,
+            &mut failures,
+            &format!("{hook}_throws_from_the_keys"),
+            &code,
+        );
+    }
+    // A `speedyspec_secret_changed` callback that throws while the first wp_salt() creates a key: the one Secrets
+    // path that doesn't fail closed. The very object reaches the caller, and the created secret stays stored.
+    support::fresh_secrets(&booted.container);
+    support::yes(
+        php,
+        &keys_setup,
+        &mut failures,
+        "speedyspec_secret_changed_throws_from_the_first_salt",
+        "class Guide_Thrown extends RuntimeException {} \
+         function guide_throw(...$a) { throw $GLOBALS['guide_thrown'] = new Guide_Thrown('from speedyspec_secret_changed'); } \
+         add_action('speedyspec_secret_changed', 'guide_throw', 10, 6); \
+         try { wp_salt('auth'); return 'returned'; } \
+         catch (Guide_Thrown $e) { remove_action('speedyspec_secret_changed', 'guide_throw', 10); \
+             return $GLOBALS['guide_thrown'] === $e && 'from speedyspec_secret_changed' === $e->getMessage() \
+                 && null !== SpeedySpec\\Secrets\\get_secret('speedyspec.salt.auth_key') \
+                 ?: 'the secret is not stored'; }",
+    );
     support::finish(failures);
 }

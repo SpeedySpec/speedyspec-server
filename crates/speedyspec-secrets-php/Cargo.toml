@@ -1,6 +1,6 @@
 [package]
 name = "speedyspec-secrets-php"
-version = "0.2.0"
+version = "0.3.0"
 publish = false
 description = "The Secrets API in PHP: the SpeedySpec\\Secrets functions, the Secret and SecretVersion classes, the capabilities that gate writes, and the #[php_port] twins of the storage and keyring ports."
 edition.workspace = true
@@ -13,14 +13,14 @@ role = "php"
 
 [dependencies]
 # The native classes (#[php_class]): the version speedyspec-php links.
-ext-php-rs = "=0.16.5"
+ext-php-rs = "=0.17.0"
 speedyspec-container.workspace = true
 speedyspec-container-php.workspace = true
 speedyspec-hooks.workspace = true
 speedyspec-php.workspace = true
 speedyspec-php-ext.workspace = true
 speedyspec-secrets = { path = "../speedyspec-secrets" }
-speedyspec-secrets-contracts = "0.1.0"
+speedyspec-secrets-contracts = "0.2.0"
 speedyspec-wp-hooks.workspace = true
 speedyspec-wp-hooks-contracts.workspace = true
 

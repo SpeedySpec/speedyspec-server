@@ -295,7 +295,7 @@ fn superglobals_restored_after_post() {
     assert!(world.classic.request.borrow().is_none());
     assert!(take_log().contains(&"scope restored".to_owned()));
 
-    world.helpers.allowed.borrow_mut().clear();
+    world.settings.allowed.borrow_mut().clear();
     world.post(
         "acme",
         Some(7),

@@ -37,7 +37,7 @@ pub struct SecretsBoot {
     pub unavailable: Vec<String>,
     /// The Secrets API's Service Layer over the storage and keyring bound when it is called (a PHP object bound for
     /// the request answers for it), for the admin area's connection secrets.
-    pub api: speedyspec_admin_php::SecretsApiSource,
+    pub api: crate::members_secrets::SecretsApiSource,
 }
 
 /// [`OptionNames`] over the option and `wp_sitemeta` repositories (their prefix listings).
@@ -135,7 +135,7 @@ fn secrets_api(
     container: Rc<Container>,
     cipher: Rc<SodiumCipher>,
     hooks: Rc<WpHookApi>,
-) -> speedyspec_admin_php::SecretsApiSource {
+) -> crate::members_secrets::SecretsApiSource {
     Rc::new(move || {
         let unbound = |_| SecretsError::Unavailable("no secrets backend is bound".into());
         let storage = container
@@ -189,14 +189,23 @@ pub fn secrets_area(
                     unavailable.push(why.clone());
                     Rc::new(Unavailable::new(why))
                 }
-                // With the key in the environment the key file is never read.
-                dir => {
-                    let keys = MasterKeySource::new(cipher.clone())
-                        .resolve(env, dir.unwrap_or(Path::new("")))
-                        .map_err(|e| e.to_string())?;
-                    generated = keys.generated.clone();
-                    Rc::new(LocalKeyring::new(keys, cipher.clone(), cipher.clone()))
-                }
+                // With the key in the environment the key file is never read. With
+                // `SPEEDYSPEC_SECRETS_KEY_GENERATE=never` (a connected installation's workers, ruling P47) no key
+                // file is created: without a key the keyring is unavailable.
+                dir => match MasterKeySource::new(cipher.clone())
+                    .with_generation(config.generate)
+                    .resolve(env, dir.unwrap_or(Path::new("")))
+                {
+                    Ok(keys) => {
+                        generated = keys.generated.clone();
+                        Rc::new(LocalKeyring::new(keys, cipher.clone(), cipher.clone()))
+                    }
+                    Err(SecretsError::Unavailable(why)) => {
+                        unavailable.push(why.clone());
+                        Rc::new(Unavailable::new(why))
+                    }
+                    Err(e) => return Err(e.to_string()),
+                },
             }
         }
         // The master key never leaves Vault, so no key file is read or generated.
@@ -341,6 +350,92 @@ mod tests {
             boot.generated.as_deref(),
             Some(site.path().join("secrets/master.key").as_path())
         );
+    }
+
+    /// A member worker's environment (`member_spec`): no key in the environment, a site directory, and
+    /// `SPEEDYSPEC_SECRETS_KEY_GENERATE=never` (ruling P47).
+    const NEVER: (&str, &str) = ("SPEEDYSPEC_SECRETS_KEY_GENERATE", "never");
+
+    #[test]
+    fn never_without_a_key_creates_no_file_and_is_unavailable() {
+        let site = tempfile::tempdir().unwrap();
+        let container = Rc::new(Container::new());
+        let hooks = WpHooksArea::new(container.clone(), Rc::new(MemoryHookStore::new()));
+        let boot = secrets_area(
+            &env(&[("SPEEDYSPEC_SECRETS_STORAGE", "memory"), NEVER]),
+            Some(site.path()),
+            hooks.api(),
+            container.clone(),
+            None,
+        )
+        .unwrap();
+        assert!(boot.generated.is_none(), "{:?}", boot.generated);
+        assert!(
+            !site.path().join("secrets").exists(),
+            "no key directory or file is created"
+        );
+        assert_eq!(boot.unavailable.len(), 1, "{:?}", boot.unavailable);
+        assert!(boot.unavailable[0].contains("SPEEDYSPEC_SECRETS_KEY"));
+        let keyring = container.make_port::<dyn Keyring>(KEYRING).unwrap();
+        assert!(matches!(
+            keyring.fingerprint(&Scope::Network { network: 1 }, b"x"),
+            Err(SecretsError::Unavailable(_))
+        ));
+    }
+
+    #[test]
+    fn never_uses_an_existing_key_file() {
+        use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+        let site = tempfile::tempdir().unwrap();
+        std::fs::DirBuilder::new()
+            .mode(0o700)
+            .create(site.path().join("secrets"))
+            .unwrap();
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(site.path().join("secrets/master.key"))
+            .unwrap();
+        std::io::Write::write_all(&mut file, format!("{KEY}\n").as_bytes()).unwrap();
+        let container = Rc::new(Container::new());
+        let hooks = WpHooksArea::new(container.clone(), Rc::new(MemoryHookStore::new()));
+        let boot = secrets_area(
+            &env(&[("SPEEDYSPEC_SECRETS_STORAGE", "memory"), NEVER]),
+            Some(site.path()),
+            hooks.api(),
+            container.clone(),
+            None,
+        )
+        .unwrap();
+        assert!(boot.generated.is_none() && boot.unavailable.is_empty());
+        let keyring = container.make_port::<dyn Keyring>(KEYRING).unwrap();
+        assert!(
+            keyring
+                .fingerprint(&Scope::Network { network: 1 }, b"x")
+                .is_ok()
+        );
+    }
+
+    #[test]
+    fn never_uses_the_key_in_the_environment() {
+        let site = tempfile::tempdir().unwrap();
+        let container = Rc::new(Container::new());
+        let hooks = WpHooksArea::new(container.clone(), Rc::new(MemoryHookStore::new()));
+        let boot = secrets_area(
+            &env(&[
+                ("SPEEDYSPEC_SECRETS_STORAGE", "memory"),
+                ("SPEEDYSPEC_SECRETS_KEY", KEY),
+                NEVER,
+            ]),
+            Some(site.path()),
+            hooks.api(),
+            container,
+            None,
+        )
+        .unwrap();
+        assert!(boot.generated.is_none() && boot.unavailable.is_empty());
+        assert!(!site.path().join("secrets").exists());
     }
 
     #[test]

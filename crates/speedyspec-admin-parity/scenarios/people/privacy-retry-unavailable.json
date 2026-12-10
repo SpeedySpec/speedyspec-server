@@ -1,0 +1,29 @@
+{
+  "name": "privacy-retry-unavailable",
+  "enabled": true,
+  "origin": "design",
+  "mount": "rest",
+  "route": "/privacy/requests/(?P<id>[\\d]+)/retry",
+  "method": "POST",
+  "path_params": {
+    "id": "5"
+  },
+  "body": {
+    "type": "export_personal_data"
+  },
+  "user": "administrator",
+  "expect": {
+    "status": 501,
+    "body": {
+      "code": "ss_admin_unavailable",
+      "message": "This part of the admin is not available yet.",
+      "data": {
+        "area": "posts",
+        "status": 501
+      }
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}

@@ -178,7 +178,7 @@ pub(crate) struct ActionCapture {
 }
 
 /// `_wp_admin_callback_name()`: `function`, `Class::method` or `closure`, for the log.
-fn callback_name(callback: &Value) -> Vec<u8> {
+pub(crate) fn callback_name(callback: &Value) -> Vec<u8> {
     match &*callback.read() {
         Value::Str(_) | Value::Bytes(_) => php_bytes(callback),
         Value::Array(parts) if parts.len() == 2 => {
@@ -197,7 +197,7 @@ fn callback_name(callback: &Value) -> Vec<u8> {
 }
 
 /// The hook global `$GLOBALS[$global][$name]` (an array entry, or an `ArrayAccess` proxy's), if set.
-fn hook_global_entry(global: &str, name: &str) -> Option<Value> {
+pub(crate) fn hook_global_entry(global: &str, name: &str) -> Option<Value> {
     let key = Value::Str(name.to_owned());
     match speedyspec_php::global(global)? {
         Value::Array(entries) => get(&entries, &Key::Str(name.to_owned())).cloned(),
@@ -234,7 +234,7 @@ fn count_action(name: &str) {
 }
 
 /// A hook's callbacks by priority, as `WP_Hook::$callbacks` holds them now.
-fn hook_callbacks(name: &str) -> Vec<(Key, Value)> {
+pub(crate) fn hook_callbacks(name: &str) -> Vec<(Key, Value)> {
     let Some(hook) = hook_global_entry("wp_filter", name) else {
         return Vec::new();
     };
@@ -253,7 +253,7 @@ fn hook_callbacks(name: &str) -> Vec<(Key, Value)> {
     }
 }
 
-fn priority_number(key: &Key) -> f64 {
+pub(crate) fn priority_number(key: &Key) -> f64 {
     match key {
         Key::Int(i) => *i as f64,
         Key::Str(s) => crate::wp::numeric(&Value::Str(s.clone())).unwrap_or(0.0),
@@ -366,6 +366,99 @@ pub(crate) fn capture_action(
     ActionCapture {
         outputs,
         stopped: None,
+        ending: false,
+    }
+}
+
+/// Runs one isolated callback: given it, what it is passed and a label for the log; its value, `None` when it failed.
+pub(crate) type IsolatedRun<'a> = dyn FnMut(&Value, &[Value], &[u8]) -> Option<Value> + 'a;
+
+/// What [`apply_isolated`] gave: the filtered value, and whether an `exit` is ending the script (nothing after it
+/// ran).
+pub(crate) struct IsolatedFilter {
+    pub(crate) value: Value,
+    pub(crate) ending: bool,
+}
+
+/// `apply_filters( $name, ...$args )` with each callback isolated, as `_wp_admin_list_table_replace_hooks( [ $name ],
+/// true, $around )` runs them: `run` calls one callback (given it, what it is passed and a label for the log) and
+/// answers its value, or `None` when the callback failed, and the value then passes on unchanged. Each callback is
+/// passed the value so far and the other arguments, at least one (`max( 1, accepted_args )`). The `all` listeners run
+/// first (their output discarded); the priorities are read again before each next one, as [`capture_action`] reads
+/// them.
+pub(crate) fn apply_isolated(
+    name: &str,
+    args: &[Value],
+    run: &mut IsolatedRun<'_>,
+) -> IsolatedFilter {
+    let mut value = args.first().cloned().unwrap_or(Value::Null);
+    let pushed = speedyspec_php::global_push("wp_current_filter", &Value::Str(name.to_owned()))
+        .unwrap_or(false);
+    let pop = || {
+        if pushed {
+            let _ = speedyspec_php::global_pop("wp_current_filter");
+        }
+    };
+    if hook_global_entry("wp_filter", "all").is_some() {
+        let mut all = vec![Value::Str(name.to_owned())];
+        all.extend_from_slice(args);
+        let all = capture_callback(
+            &Value::Str("_wp_call_all_hook".into()),
+            &[list(all)],
+            b"The all hook",
+        );
+        if all.ending {
+            return IsolatedFilter {
+                value,
+                ending: true,
+            };
+        }
+    }
+    let mut done: Option<f64> = None;
+    loop {
+        let by_priority = hook_callbacks(name);
+        let next = by_priority
+            .iter()
+            .filter(|(key, _)| done.is_none_or(|d| priority_number(key) > d))
+            .min_by(|(a, _), (b, _)| priority_number(a).total_cmp(&priority_number(b)));
+        let Some((priority, callbacks)) = next.cloned() else {
+            break;
+        };
+        done = Some(priority_number(&priority));
+        let Value::Array(callbacks) = callbacks.read().into_owned() else {
+            continue;
+        };
+        for (_, entry) in callbacks {
+            let Value::Array(entry) = entry.read().into_owned() else {
+                continue;
+            };
+            let function = get(&entry, &Key::Str("function".into()))
+                .cloned()
+                .unwrap_or(Value::Null);
+            let mut passed = vec![value.clone()];
+            passed.extend_from_slice(args.get(1..).unwrap_or_default());
+            let accepted = get(&entry, &Key::Str("accepted_args".into()))
+                .map_or(1, php_int)
+                .clamp(1, passed.len().max(1) as i64) as usize;
+            passed.truncate(accepted);
+            let mut label = b"The ".to_vec();
+            label.extend_from_slice(name.as_bytes());
+            label.extend_from_slice(b" callback ");
+            label.extend_from_slice(&callback_name(&function));
+            if let Some(filtered) = run(&function, &passed, &label) {
+                value = filtered;
+            }
+            if exit_pending() {
+                return IsolatedFilter {
+                    value,
+                    ending: true,
+                };
+            }
+        }
+    }
+    pop();
+    IsolatedFilter {
+        value,
         ending: false,
     }
 }

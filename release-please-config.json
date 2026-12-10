@@ -494,6 +494,61 @@
       "skip-github-release": true,
       "skip-changelog": true
     },
+    "crates/speedyspec-php-front": {
+      "component": "speedyspec-php-front",
+      "skip-github-release": true,
+      "skip-changelog": true
+    },
+    "crates/speedyspec-front-wire": {
+      "component": "speedyspec-front-wire",
+      "skip-github-release": true,
+      "skip-changelog": true
+    },
+    "crates/speedyspec-admin-privacy": {
+      "component": "speedyspec-admin-privacy",
+      "skip-github-release": true,
+      "skip-changelog": true
+    },
+    "crates/speedyspec-admin-settings": {
+      "component": "speedyspec-admin-settings",
+      "skip-github-release": true,
+      "skip-changelog": true
+    },
+    "crates/speedyspec-admin-users": {
+      "component": "speedyspec-admin-users",
+      "skip-github-release": true,
+      "skip-changelog": true
+    },
+    "crates/speedyspec-wp-settings": {
+      "component": "speedyspec-wp-settings",
+      "skip-github-release": true,
+      "skip-changelog": true
+    },
+    "crates/speedyspec-wp-settings-php": {
+      "component": "speedyspec-wp-settings-php",
+      "skip-github-release": true,
+      "skip-changelog": true
+    },
+    "crates/speedyspec-admin-members": {
+      "component": "speedyspec-admin-members",
+      "skip-github-release": true,
+      "skip-changelog": true
+    },
+    "crates/speedyspec-admin-members-sql": {
+      "component": "speedyspec-admin-members-sql",
+      "skip-github-release": true,
+      "skip-changelog": true
+    },
+    "crates/speedyspec-jws": {
+      "component": "speedyspec-jws",
+      "skip-github-release": true,
+      "skip-changelog": true
+    },
+    "crates/speedyspec-admin-extensions": {
+      "component": "speedyspec-admin-extensions",
+      "skip-github-release": true,
+      "skip-changelog": true
+    },
     "crates/speedyspec-admin-parity": {
       "component": "speedyspec-admin-parity",
       "skip-github-release": true,
@@ -551,6 +606,11 @@
     },
     "crates/speedyspec-transport": {
       "component": "speedyspec-transport",
+      "skip-github-release": true,
+      "skip-changelog": true
+    },
+    "crates/speedyspec-transport-live": {
+      "component": "speedyspec-transport-live",
       "skip-github-release": true,
       "skip-changelog": true
     },

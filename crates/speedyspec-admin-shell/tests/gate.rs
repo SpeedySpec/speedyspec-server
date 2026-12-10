@@ -480,6 +480,8 @@ impl World {
             changes: self.changes.clone().map(|c| c as Rc<dyn SessionChanges>),
             nonces: None,
             sites: None,
+            settings_allowed: None,
+            settings_errors: None,
             text_domains: None,
             translation_files: Rc::new(i18n_support::UnusedFiles),
             screens: None,
@@ -496,6 +498,7 @@ impl World {
             database: self.database.clone(),
             members: None,
             token_scopes: None,
+            read_only: Rc::new(|| false),
         }
     }
 

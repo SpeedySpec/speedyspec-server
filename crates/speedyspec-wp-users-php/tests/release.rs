@@ -3,7 +3,9 @@
 //! left in `user.php` or `capabilities.php`. `ms-functions.php` keeps its three user functions, each a one-line body
 //! over its native, so they exist only where WordPress loads that file (on multisite). pluggable.php's guarded
 //! `get_userdata()`, `get_user_by()`, `cache_users()`, `wp_set_current_user()`, `wp_get_current_user()` and
-//! `is_user_logged_in()`, and `wp_insert_user()`, stay WordPress's. A copy an earlier preparation stripped with phase
+//! `is_user_logged_in()`, and `wp_insert_user()`, stay WordPress's, as do its guarded keys, nonces and referer checks
+//! (`wp_salt()`, `wp_hash()`, `wp_nonce_tick()`, `wp_create_nonce()`, `wp_verify_nonce()`, `check_admin_referer()`,
+//! `check_ajax_referer()`), which the area declares first. A copy an earlier preparation stripped with phase
 //! 2's list loses the current-user functions too.
 
 use speedyspec_wp_users_php::{
@@ -25,6 +27,18 @@ const WRITE_FUNCTIONS: [&str; 12] = [
     "send_confirmation_on_profile_email",
     "new_user_email_admin_notice",
     "wp_register_persisted_preferences_meta",
+];
+
+/// pluggable.php's keys, nonces and referer checks, which the area declares and pluggable.php keeps guarded
+/// (WordPress 7.2-RC2).
+const KEYS_FUNCTIONS: [&str; 7] = [
+    "check_admin_referer",
+    "check_ajax_referer",
+    "wp_nonce_tick",
+    "wp_verify_nonce",
+    "wp_create_nonce",
+    "wp_salt",
+    "wp_hash",
 ];
 
 fn main() {
@@ -134,6 +148,16 @@ fn main() {
     if !pluggable.contains("if ( ! function_exists( 'wp_set_password' ) ) :") {
         eprintln!("FAIL: the prepared pluggable.php lost its guarded wp_set_password()");
         failures += 1;
+    }
+    // The keys, nonces and referer checks are the area's (keys.php declares them first): pluggable.php keeps its seven
+    // guarded copies, which are then skipped.
+    for kept in KEYS_FUNCTIONS {
+        if !pluggable.contains(&format!("if ( ! function_exists( '{kept}' ) ) :"))
+            || !pluggable.contains(&format!("\tfunction {kept}("))
+        {
+            eprintln!("FAIL: the prepared pluggable.php lost its guarded {kept}()");
+            failures += 1;
+        }
     }
     let admin = std::fs::read_to_string(root.join(speedyspec_wp_users_php::ADMIN_USER_FILE))
         .expect("the admin user file");

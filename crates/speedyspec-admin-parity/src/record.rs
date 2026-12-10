@@ -1,9 +1,10 @@
 //! Recording: each scenario sent to stock WordPress with `wp-admin/v1` (at the pinned reference, in Docker), its
-//! answer written back as the scenario's `expect`. Scenarios written from the design (no stock counterpart) are left
-//! as they are.
+//! answer written back as the scenario's `expect`, scrubbed (see [`scrubbed`]). Scenarios written from the design (no
+//! stock counterpart) are left as they are.
 //!
 //! The recording site loads `fixtures/mu-plugins/parity-recorder.php`, which writes each request's watched hooks,
-//! option changes and rendered screen to the trace directory; without one, those record empty.
+//! option changes, rendered screen and watched tables' rows (before and after) to the trace directory; without one,
+//! those record empty.
 
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -12,7 +13,7 @@ use regex::Regex;
 use serde_json::Value;
 
 use crate::exchange::{Session, Side, build_request, encode_pairs, observe, take_trace};
-use crate::scenario::{Origin, Scenario, load_dir, save};
+use crate::scenario::{Origin, Scenario, load_dir, save, scrubbed};
 use crate::transport::{Request, Response, Target};
 
 /// The stock site's test user, signed in for scenarios with a `user`.
@@ -20,6 +21,20 @@ use crate::transport::{Request, Response, Target};
 pub struct Credentials {
     pub username: String,
     pub password: String,
+}
+
+impl Credentials {
+    /// Who signs in for a scenario's `user`: `administrator` is this user; any other is the seeded user of that login
+    /// (`editor`, `subscriber`), with the same password.
+    pub fn of(&self, user: &str) -> Credentials {
+        if user == "administrator" {
+            return self.clone();
+        }
+        Credentials {
+            username: user.to_owned(),
+            password: self.password.clone(),
+        }
+    }
 }
 
 /// What a recording did with each scenario.
@@ -47,8 +62,7 @@ pub fn record_dir(
         // A session of its own for each scenario, so one that signs out leaves the others signed in.
         let session = match &scenario.user {
             None => None,
-            Some(role) if role == "administrator" => Some(sign_in(target, credentials)?),
-            Some(role) => return Err(format!("{}: no test user for {role}", scenario.name)),
+            Some(user) => Some(sign_in(target, &credentials.of(user))?),
         };
         let signed_in = session.as_ref();
         let id = format!("record-{n}-{}", std::process::id());
@@ -61,7 +75,9 @@ pub fn record_dir(
             .send(&request)
             .map_err(|e| format!("{}: {e}", scenario.name))?;
         let trace = take_trace(trace_dir, &id);
-        scenario.expect = observe(&scenario, Side::Reference, &response, &trace);
+        let observed = observe(&scenario, Side::Reference, &response, &trace);
+        scenario.expect = scrubbed(&observed, &scenario.ignore, &scenario.mask)
+            .map_err(|e| format!("{}: {e}", scenario.name))?;
         save(&file.path, &scenario)?;
         report.recorded.push(scenario.name);
     }
@@ -173,6 +189,8 @@ fn fill_nonces(
 }
 
 fn fill_value(target: &dyn Target, session: &Session, value: &mut Value) -> Result<(), String> {
+    // The action travels in the recorder's query unencoded, so it is kept to `[A-Za-z0-9_-]`: `.` and `/` are written
+    // `-DOT-` and `-SLASH-`, and the recorder maps them back (see `Scenario::body`).
     static NONCE: OnceLock<Regex> = OnceLock::new();
     let re =
         NONCE.get_or_init(|| Regex::new(r"^\{nonce:([A-Za-z0-9_-]+)\}$").expect("a valid pattern"));

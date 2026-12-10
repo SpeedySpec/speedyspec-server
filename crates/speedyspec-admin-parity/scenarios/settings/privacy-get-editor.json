@@ -1,0 +1,35 @@
+{
+  "name": "privacy-get-editor",
+  "enabled": false,
+  "note": "Authentication is not bound: the admin API signs no one in until the users lane binds it (C2).",
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/settings/privacy",
+  "method": "GET",
+  "user": "editor",
+  "setup": [
+    [
+      "wp_page_for_privacy_policy",
+      "3"
+    ]
+  ],
+  "mask": [
+    {
+      "pattern": "(https?(://|%3A%2F%2F))?localhost((:|%3A)[0-9]+)?",
+      "replace": "{site}"
+    }
+  ],
+  "expect": {
+    "status": 403,
+    "body": {
+      "code": "rest_forbidden",
+      "data": {
+        "status": 403
+      },
+      "message": "Sorry, you are not allowed to manage privacy options on this site."
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}

@@ -1,0 +1,195 @@
+{
+  "name": "writing-patch-administrator",
+  "enabled": false,
+  "note": "Authentication is not bound: the admin API signs no one in until the users lane binds it (C2). The answer also needs taxonomy (TermChoices), posts (PostFormats) and screen (Screens): unbound, the screen lists them in `unavailable`.",
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/settings/writing",
+  "method": "PATCH",
+  "body": {
+    "default_post_format": "0"
+  },
+  "user": "administrator",
+  "setup": [
+    [
+      "use_smilies",
+      "1"
+    ],
+    [
+      "use_balanceTags",
+      "0"
+    ],
+    [
+      "default_category",
+      "1"
+    ],
+    [
+      "default_link_category",
+      "2"
+    ],
+    [
+      "mailserver_url",
+      "mail.example.com"
+    ],
+    [
+      "mailserver_port",
+      "110"
+    ],
+    [
+      "mailserver_login",
+      "login@example.com"
+    ],
+    [
+      "mailserver_pass",
+      ""
+    ],
+    [
+      "default_email_category",
+      "1"
+    ],
+    [
+      "ping_sites",
+      "https://rpc.pingomatic.com/"
+    ],
+    [
+      "default_post_format",
+      "aside"
+    ]
+  ],
+  "watch": {
+    "hooks": [
+      "admin_init",
+      "option_page_capability_writing",
+      "allowed_options"
+    ],
+    "options": [
+      "use_smilies",
+      "use_balanceTags",
+      "default_category",
+      "default_post_format",
+      "default_link_category",
+      "mailserver_url",
+      "mailserver_port",
+      "mailserver_login",
+      "mailserver_pass",
+      "default_email_category",
+      "ping_sites",
+      "admin_email",
+      "adminhash",
+      "new_admin_email",
+      "siteurl",
+      "home",
+      "image_default_size",
+      "wp_page_for_privacy_policy",
+      "show_on_front"
+    ]
+  },
+  "ignore": [
+    "/body/randomStrings/*"
+  ],
+  "mask": [
+    {
+      "pattern": "(https?(://|%3A%2F%2F))?localhost((:|%3A)[0-9]+)?",
+      "replace": "{site}"
+    }
+  ],
+  "expect": {
+    "status": 200,
+    "body": {
+      "choices": {
+        "categories": [
+          {
+            "depth": 0,
+            "label": "Uncategorized",
+            "value": 1
+          }
+        ],
+        "postFormats": [
+          {
+            "label": "Standard",
+            "value": "0"
+          },
+          {
+            "label": "Aside",
+            "value": "aside"
+          },
+          {
+            "label": "Chat",
+            "value": "chat"
+          },
+          {
+            "label": "Gallery",
+            "value": "gallery"
+          },
+          {
+            "label": "Link",
+            "value": "link"
+          },
+          {
+            "label": "Image",
+            "value": "image"
+          },
+          {
+            "label": "Quote",
+            "value": "quote"
+          },
+          {
+            "label": "Status",
+            "value": "status"
+          },
+          {
+            "label": "Video",
+            "value": "video"
+          },
+          {
+            "label": "Audio",
+            "value": "audio"
+          }
+        ]
+      },
+      "default_category": 1,
+      "default_email_category": 1,
+      "default_post_format": "0",
+      "flags": {
+        "blogPublic": false,
+        "formatting": false,
+        "linkManager": false,
+        "postByEmail": true,
+        "updateServices": true
+      },
+      "legacySections": {
+        "ajaxurl": "/wp-admin/admin-ajax.php",
+        "scripts": [],
+        "sections": [],
+        "styles": []
+      },
+      "locked": [],
+      "mailserver_login": "login@example.com",
+      "mailserver_pass": "",
+      "mailserver_port": "110",
+      "mailserver_url": "mail.example.com",
+      "multisite": false,
+      "notices": [
+        {
+          "message": "Settings saved.",
+          "type": "success"
+        }
+      ],
+      "randomStrings": [
+        "6UoNEvEj",
+        "ZJ6jEJwz",
+        "rR71kPre"
+      ],
+      "unshown": []
+    },
+    "headers": [],
+    "hooks": [
+      "option_page_capability_writing",
+      "admin_init",
+      "allowed_options"
+    ],
+    "db_changes": [
+      "option default_post_format = \"0\""
+    ]
+  }
+}
