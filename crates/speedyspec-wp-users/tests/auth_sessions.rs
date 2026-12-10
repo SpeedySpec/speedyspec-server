@@ -3,11 +3,20 @@
 //! `wp_generate_password()`: a new session's shape and key order, the purge on read, the verifier, the token and the
 //! meta row an empty set deletes.
 //!
-//! No assertion message, and nothing a failure prints, holds a token: tokens are compared with `assert!`.
+//! Then the auth cookies (pluggable.php L788-L1253) and the cookie constants (default-constants.php L243-L341,
+//! ms-default-constants.php L52-L91) over the same world, with fakes of the constants, the options, the sites, the
+//! users, `wp_hash()` and `setcookie()`: the cookie's bytes against PHP's own `hash_hmac()`, the parse shapes, every
+//! validation edge with its hook, the `setcookie()` calls of setting and clearing, the constants of a single site and
+//! a network, and the `Set-Cookie` line.
+//!
+//! No assertion message, and nothing a failure prints, holds a token, a cookie value or an HMAC: they are compared
+//! with `assert!` and a plain message. The keys are fixed test values (`test_salt()`), never real ones.
 
-use std::cell::RefCell;
+mod support;
+
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 
 use speedyspec_php_serialize::{PhpKey, PhpValue, from_hook_value, serialize, to_hook_value};
 use speedyspec_wp_hooks::{IgnoreDeprecations, WpHookApi};
@@ -16,11 +25,18 @@ use speedyspec_wp_hooks_memory::MemoryHookStore;
 use speedyspec_wp_meta_contracts::{
     MetaId, MetaKey, MetaType, Metadata, MetadataError, ObjectId, UpdateOutcome,
 };
-use speedyspec_wp_users::AuthPorts;
+use speedyspec_wp_users::constants::cookie_constants;
 use speedyspec_wp_users::sessions::{
     self, SESSION_TOKENS, Session, Sessions, is_still_valid, new_session, prepare, verifier,
 };
-use speedyspec_wp_users_contracts::{Microtime, Passwords, Redacted, RequestValues, UserError};
+use speedyspec_wp_users::{
+    AuthPorts, PlainProperties, StandIns, UserMetaSessions, cookies, hmac_hex, set_cookie_line,
+};
+use speedyspec_wp_users_contracts::{
+    AuthCookieGenerator, AuthCookieParser, Constants, CurrentUserGetter, Die, KeyedHasher,
+    Microtime, Network, Notices, Passwords, Redacted, RequestValues, ResponseCookies, SetCookie,
+    Sites, UserByField, UserById, UserError,
+};
 
 const NOW: i64 = 1_767_225_600;
 
@@ -245,9 +261,14 @@ impl Microtime for Garbage {
     }
 }
 
-/// `$_SERVER`; the other request values are unset.
+/// `$_SERVER`, `$_COOKIE`, `is_ssl()` and `$GLOBALS`; `$_POST` is unset.
 #[derive(Default)]
-struct Server(HashMap<String, PhpValue>);
+struct Server {
+    server: RefCell<HashMap<String, PhpValue>>,
+    cookies: RefCell<HashMap<String, PhpValue>>,
+    globals: RefCell<HashMap<String, HookValue>>,
+    ssl: Cell<bool>,
+}
 
 impl RequestValues for Server {
     fn post(&self, _: &str) -> Result<Option<PhpValue>, UserError> {
@@ -256,17 +277,28 @@ impl RequestValues for Server {
     fn set_post(&self, _: &str, _: &PhpValue) -> Result<(), UserError> {
         Ok(())
     }
-    fn cookie(&self, _: &str) -> Result<Option<PhpValue>, UserError> {
-        Ok(None)
+    fn cookie(&self, key: &str) -> Result<Option<PhpValue>, UserError> {
+        Ok(self.cookies.borrow().get(key).cloned())
     }
-    fn global(&self, _: &str) -> Result<HookValue, UserError> {
-        Ok(HookValue::Null)
+    fn global(&self, name: &str) -> Result<HookValue, UserError> {
+        Ok(self
+            .globals
+            .borrow()
+            .get(name)
+            .cloned()
+            .unwrap_or(HookValue::Null))
     }
-    fn set_global(&self, _: &str, _: &HookValue) -> Result<(), UserError> {
+    fn set_global(&self, name: &str, value: &HookValue) -> Result<(), UserError> {
+        self.globals
+            .borrow_mut()
+            .insert(name.to_owned(), value.clone());
         Ok(())
     }
     fn server(&self, name: &str) -> Result<Option<PhpValue>, UserError> {
-        Ok(self.0.get(name).cloned())
+        Ok(self.server.borrow().get(name).cloned())
+    }
+    fn is_ssl(&self) -> Result<bool, UserError> {
+        Ok(self.ssl.get())
     }
 }
 
@@ -322,40 +354,363 @@ impl Passwords for Generator {
     }
 }
 
+/// The constants, by name; `define()` adds one only when it isn't defined.
+#[derive(Default)]
+struct Consts(RefCell<HashMap<String, PhpValue>>);
+
+impl Constants for Consts {
+    fn is_true(&self, name: &str) -> Result<bool, UserError> {
+        Ok(self
+            .0
+            .borrow()
+            .get(name)
+            .is_some_and(|v| !speedyspec_php_serialize::semantics::is_empty(v)))
+    }
+    fn is_defined(&self, name: &str) -> Result<bool, UserError> {
+        Ok(self.0.borrow().contains_key(name))
+    }
+    fn value(&self, name: &str) -> Result<Option<PhpValue>, UserError> {
+        Ok(self.0.borrow().get(name).cloned())
+    }
+    fn define(&self, name: &str, value: &PhpValue) -> Result<bool, UserError> {
+        if self.0.borrow().contains_key(name) {
+            return Ok(false);
+        }
+        self.0.borrow_mut().insert(name.to_owned(), value.clone());
+        Ok(true)
+    }
+}
+
+/// A single site, or a multisite network with its path, domain, cookie domain and install type.
+#[derive(Default)]
+struct NetSites {
+    multisite: Cell<bool>,
+    subdomain: Cell<bool>,
+    network: RefCell<Option<Network>>,
+}
+
+impl Sites for NetSites {
+    fn is_multisite(&self) -> Result<bool, UserError> {
+        Ok(self.multisite.get())
+    }
+    fn current_blog_id(&self) -> Result<u64, UserError> {
+        Ok(1)
+    }
+    fn blog_prefix(&self, _: u64) -> Result<Vec<u8>, UserError> {
+        Ok(b"wp_".to_vec())
+    }
+    fn blog_option(&self, _: u64, _: &[u8], default: &PhpValue) -> Result<PhpValue, UserError> {
+        Ok(default.clone())
+    }
+    fn update_blog_option(&self, _: u64, _: &[u8], _: &PhpValue) -> Result<bool, UserError> {
+        Ok(false)
+    }
+    fn network(&self) -> Result<Option<Network>, UserError> {
+        Ok(self.network.borrow().clone())
+    }
+    fn is_subdomain_install(&self) -> Result<bool, UserError> {
+        Ok(self.subdomain.get())
+    }
+}
+
+/// PHP's warnings, kept as `level message`.
+#[derive(Default)]
+struct Warnings(RefCell<Vec<String>>);
+
+impl Notices for Warnings {
+    fn doing_it_wrong(&self, _: &str, _: &str, _: &str) -> Result<(), UserError> {
+        panic!("the cookie rules raise no _doing_it_wrong()");
+    }
+    fn deprecated_function(&self, _: &str, _: &str, _: &str) -> Result<(), UserError> {
+        panic!("the cookie rules call no deprecated function");
+    }
+    fn deprecated_hook(&self, _: &str, _: &str, _: &str) -> Result<(), UserError> {
+        panic!("the cookie rules fire no deprecated hook");
+    }
+    fn trigger_error(&self, _: &str, message: &str, level: i64) -> Result<(), UserError> {
+        self.0.borrow_mut().push(format!("{level} {message}"));
+        Ok(())
+    }
+}
+
+/// `wp_doing_ajax()`; the rest of `Die` never runs here.
+#[derive(Default)]
+struct Ajax(Cell<bool>);
+
+impl Die for Ajax {
+    fn nonce_ays(&self, _: &HookValue) -> Result<(), UserError> {
+        panic!("no nonce check");
+    }
+    fn wp_die(&self, _: &PhpValue, _: i64) -> Result<(), UserError> {
+        panic!("no wp_die()");
+    }
+    fn die(&self, _: &PhpValue) -> Result<(), UserError> {
+        panic!("no die");
+    }
+    fn doing_ajax(&self) -> Result<bool, UserError> {
+        Ok(self.0.get())
+    }
+}
+
+/// The fixed test keys `wp_salt()` answers here: never a real key.
+fn test_salt(scheme: &[u8]) -> Vec<u8> {
+    match scheme {
+        b"auth" => b"test-auth-key-not-a-secrettest-auth-salt-not-a-secret".to_vec(),
+        b"secure_auth" => {
+            b"test-secure-auth-key-not-a-secrettest-secure-auth-salt-not-a-secret".to_vec()
+        }
+        b"logged_in" => b"test-logged-in-key-not-a-secrettest-logged-in-salt-not-a-secret".to_vec(),
+        _ => b"test-other-key-not-a-secret".to_vec(),
+    }
+}
+
+/// `wp_hash( $data, $scheme, $algo )` over [`test_salt`], each call logged as `wp_hash <scheme> <algo>`.
+#[derive(Default)]
+struct Hasher(RefCell<Vec<String>>);
+
+impl KeyedHasher for Hasher {
+    fn wp_hash(
+        &self,
+        data: &HookValue,
+        scheme: &HookValue,
+        algo: &HookValue,
+    ) -> Result<HookValue, UserError> {
+        let data = from_hook_value(data).expect("a plain value");
+        let scheme = from_hook_value(scheme).expect("a plain value");
+        let algo = from_hook_value(algo).expect("a plain value");
+        let (PhpValue::Str(data), PhpValue::Str(scheme), PhpValue::Str(algo)) =
+            (data, scheme, algo)
+        else {
+            panic!("wp_hash() takes strings here");
+        };
+        self.0.borrow_mut().push(format!(
+            "wp_hash {} {}",
+            String::from_utf8_lossy(&scheme),
+            String::from_utf8_lossy(&algo)
+        ));
+        let hex = hmac_hex(&algo, &data, &test_salt(&scheme)).expect("md5");
+        Ok(HookValue::Str(hex))
+    }
+}
+
+/// The schemes whose key is a stand-in this request.
+#[derive(Default)]
+struct Flags(RefCell<Vec<Vec<u8>>>);
+
+impl StandIns for Flags {
+    fn is_stand_in(&self, scheme: &[u8]) -> bool {
+        self.0.borrow().iter().any(|s| s == scheme)
+    }
+}
+
+/// The users, as `WP_User`s with `ID`, `user_login` and `user_pass`. `get_user_by( 'login' )` compares logins as
+/// MySQL's collation does, ignoring case.
+#[derive(Default)]
+struct Users(RefCell<Vec<PhpValue>>);
+
+fn wp_user(id: i64, login: &str, pass: &str) -> PhpValue {
+    PhpValue::Object {
+        class: "WP_User".into(),
+        properties: vec![
+            (k("ID"), PhpValue::Int(id)),
+            (k("user_login"), s(login)),
+            (k("user_pass"), s(pass)),
+        ],
+    }
+}
+
+fn field<'v>(user: &'v PhpValue, name: &str) -> &'v PhpValue {
+    match user {
+        PhpValue::Object { properties, .. } => properties
+            .iter()
+            .find(|(key, _)| *key == k(name))
+            .map(|(_, v)| v)
+            .expect("a WP_User field"),
+        _ => panic!("not a WP_User"),
+    }
+}
+
+impl Users {
+    fn set_pass(&self, id: i64, pass: &str) {
+        for user in self.0.borrow_mut().iter_mut() {
+            if *field(user, "ID") == PhpValue::Int(id)
+                && let PhpValue::Object { properties, .. } = user
+            {
+                for (key, value) in properties.iter_mut() {
+                    if *key == k("user_pass") {
+                        *value = s(pass);
+                    }
+                }
+            }
+        }
+    }
+}
+
+impl UserByField for Users {
+    fn get_user_by(
+        &self,
+        field_name: &HookValue,
+        value: &HookValue,
+    ) -> Result<HookValue, UserError> {
+        assert_eq!(
+            *field_name,
+            HookValue::Str("login".into()),
+            "get_user_by( 'login', … )"
+        );
+        let value = from_hook_value(value).expect("a plain value");
+        let PhpValue::Str(login) = value else {
+            return Ok(HookValue::Bool(false));
+        };
+        Ok(self
+            .0
+            .borrow()
+            .iter()
+            .find(|u| matches!(field(u, "user_login"), PhpValue::Str(l) if l.eq_ignore_ascii_case(&login)))
+            .map_or(HookValue::Bool(false), to_hook_value))
+    }
+}
+
+impl UserById for Users {
+    fn get_userdata(&self, user_id: &HookValue) -> Result<HookValue, UserError> {
+        let id = speedyspec_php_serialize::semantics::to_php_int(
+            &from_hook_value(user_id).expect("plain"),
+        );
+        Ok(self
+            .0
+            .borrow()
+            .iter()
+            .find(|u| *field(u, "ID") == PhpValue::Int(id))
+            .map_or(HookValue::Bool(false), to_hook_value))
+    }
+}
+
+/// `wp_get_current_user()`: the user with this id, or an empty `WP_User` for 0.
+#[derive(Default)]
+struct Current(Cell<i64>);
+
+impl CurrentUserGetter for Current {
+    fn wp_get_current_user(&self) -> Result<HookValue, UserError> {
+        Ok(to_hook_value(&PhpValue::Object {
+            class: "WP_User".into(),
+            properties: vec![(k("ID"), PhpValue::Int(self.0.get()))],
+        }))
+    }
+}
+
+/// `setcookie()`, keeping each call.
+#[derive(Default)]
+struct Jar(RefCell<Vec<SetCookie>>);
+
+impl ResponseCookies for Jar {
+    fn set(&self, cookie: &SetCookie) -> Result<(), UserError> {
+        self.0.borrow_mut().push(cookie.clone());
+        Ok(())
+    }
+}
+
+/// `wp_parse_auth_cookie()` and `wp_generate_auth_cookie()` as the default ports bind them: the Rust rules, over
+/// the same world. Each generate is logged as `generate_auth_cookie <scheme>`.
+struct Pluggables {
+    world: Weak<World>,
+    log: Log,
+}
+
+impl AuthCookieParser for Pluggables {
+    fn parse(&self, cookie: &HookValue, scheme: &HookValue) -> Result<PhpValue, UserError> {
+        let world = self.world.upgrade().expect("the world");
+        cookies::parse(&world.ports(), cookie, scheme)
+    }
+}
+
+impl AuthCookieGenerator for Pluggables {
+    fn generate(
+        &self,
+        user_id: &HookValue,
+        expiration: &HookValue,
+        scheme: &HookValue,
+        token: &HookValue,
+    ) -> Result<PhpValue, UserError> {
+        let scheme_text = match from_hook_value(scheme) {
+            Ok(PhpValue::Str(b)) => String::from_utf8_lossy(&b).into_owned(),
+            _ => "?".into(),
+        };
+        self.log
+            .borrow_mut()
+            .push(format!("generate_auth_cookie {scheme_text}"));
+        let world = self.world.upgrade().expect("the world");
+        cookies::generate(&world.ports(), user_id, expiration, scheme, token)
+    }
+}
+
+/// The hooks a [`World::trace`] saw, by name with their arguments, in firing order.
+type Trace = Rc<RefCell<Vec<(String, Vec<HookValue>)>>>;
+
 /// One request: the Hook API, the fakes and a shared log.
 struct World {
     hooks: Rc<WpHookApi>,
     meta: FakeMeta,
     server: Server,
     passwords: Generator,
-    clock: &'static dyn Microtime,
+    clock: Cell<&'static dyn Microtime>,
+    constants: Consts,
+    sites: NetSites,
+    options: support::MapOptions,
+    network: support::MapNetworkOptions,
+    warnings: Warnings,
+    ajax: Ajax,
+    hasher: Hasher,
+    flags: Flags,
+    users: Users,
+    current: Current,
+    jar: Jar,
+    pluggables: Pluggables,
     log: Log,
 }
 
 impl World {
-    fn new() -> World {
-        let log: Log = Rc::new(RefCell::new(Vec::new()));
-        let hooks = Rc::new(WpHookApi::new(
-            Rc::new(MemoryHookStore::new()),
-            Rc::new(IgnoreDeprecations),
-        ));
-        World {
-            hooks: hooks.clone(),
-            meta: FakeMeta::new(log.clone()),
-            server: Server::default(),
-            passwords: Generator {
-                hooks,
-                log: log.clone(),
-                seed: RefCell::new(7),
-            },
-            clock: &Clock,
-            log,
-        }
+    fn new() -> Rc<World> {
+        Rc::new_cyclic(|me| {
+            let log: Log = Rc::new(RefCell::new(Vec::new()));
+            let hooks = Rc::new(WpHookApi::new(
+                Rc::new(MemoryHookStore::new()),
+                Rc::new(IgnoreDeprecations),
+            ));
+            World {
+                hooks: hooks.clone(),
+                meta: FakeMeta::new(log.clone()),
+                server: Server::default(),
+                passwords: Generator {
+                    hooks,
+                    log: log.clone(),
+                    seed: RefCell::new(7),
+                },
+                clock: Cell::new(&Clock),
+                constants: Consts::default(),
+                sites: NetSites::default(),
+                options: support::MapOptions::default(),
+                network: support::MapNetworkOptions::default(),
+                warnings: Warnings::default(),
+                ajax: Ajax::default(),
+                hasher: Hasher::default(),
+                flags: Flags::default(),
+                users: Users::default(),
+                current: Current::default(),
+                jar: Jar::default(),
+                pluggables: Pluggables {
+                    world: me.clone(),
+                    log: log.clone(),
+                },
+                log,
+            }
+        })
     }
 
-    fn with_server(mut self, pairs: &[(&str, &str)]) -> World {
+    fn with_server(self: Rc<Self>, pairs: &[(&str, &str)]) -> Rc<World> {
         for (name, value) in pairs {
-            self.server.0.insert((*name).to_owned(), s(value));
+            self.server
+                .server
+                .borrow_mut()
+                .insert((*name).to_owned(), s(value));
         }
         self
     }
@@ -364,9 +719,25 @@ impl World {
         AuthPorts {
             hooks: self.hooks.as_ref(),
             meta: &self.meta,
-            clock: self.clock,
+            clock: self.clock.get(),
             passwords: &self.passwords,
             request: &self.server,
+            constants: &self.constants,
+            sites: &self.sites,
+            options: &self.options,
+            network: &self.network,
+            notices: &self.warnings,
+            stops: &self.ajax,
+            hasher: &self.hasher,
+            keys: &self.flags,
+            users: &self.users,
+            userdata: &self.users,
+            current: &self.current,
+            props: &PlainProperties,
+            parser: &self.pluggables,
+            generator: &self.pluggables,
+            cookies: &self.jar,
+            manager: &UserMetaSessions,
         }
     }
 
@@ -392,6 +763,69 @@ impl World {
             )
             .expect("add_filter");
         seen
+    }
+
+    /// Records the hook names in firing order, for each of `hooks`, into one list.
+    fn trace(&self, hooks: &[&str]) -> Trace {
+        let seen = Rc::new(RefCell::new(Vec::new()));
+        for hook in hooks {
+            let calls = seen.clone();
+            let name = (*hook).to_owned();
+            self.hooks
+                .add_filter(
+                    &HookName::from(*hook),
+                    Callback::rust("trace", move |args: &[HookValue]| {
+                        calls.borrow_mut().push((name.clone(), args.to_vec()));
+                        Ok(args.first().cloned().unwrap_or(HookValue::Null))
+                    }),
+                    &HookValue::Int(10),
+                    99,
+                )
+                .expect("add_filter");
+        }
+        seen
+    }
+
+    /// The single site the recordings use: `http://example.org`, its cookie constants defined.
+    fn site(self: Rc<Self>) -> Rc<World> {
+        for (name, value) in [
+            ("home", "http://example.org"),
+            ("siteurl", "http://example.org"),
+        ] {
+            self.options
+                .values
+                .borrow_mut()
+                .insert(name.into(), s(value));
+        }
+        self.network
+            .values
+            .borrow_mut()
+            .insert("siteurl".into(), s("http://example.org"));
+        self.constants.0.borrow_mut().insert(
+            "WP_PLUGIN_URL".into(),
+            s("http://example.org/wp-content/plugins"),
+        );
+        let defined = cookie_constants(&self.ports()).expect("cookie constants");
+        for (name, value) in defined {
+            self.constants.define(name, &value).expect("define");
+        }
+        self
+    }
+
+    /// The fixture users: `admin` (1, a `$wp$` bcrypt hash), `phpass` (3), `md5user` (4, a raw MD5) and `bcrypt`
+    /// (5, a vanilla `$2y$` hash). Fixture hashes only; none is a real password's.
+    fn with_users(self: Rc<Self>) -> Rc<World> {
+        self.users.0.borrow_mut().extend([
+            wp_user(1, "admin", ADMIN_PASS),
+            wp_user(3, "phpass", PHPASS_PASS),
+            wp_user(4, "md5user", "5f4dcc3b5aa765d61d8327deb882cf99"),
+            wp_user(5, "bcrypt", BCRYPT_PASS),
+        ]);
+        self
+    }
+
+    fn cookies(&self) -> Vec<SetCookie> {
+        self.jar.0.borrow().clone()
     }
 }
 
@@ -853,8 +1287,8 @@ fn empty_set_deletes_meta() {
 #[test]
 fn unreadable_clock_fails_closed() {
     // A clock answer without readable seconds must never read as time() = 0, which would keep expired sessions.
-    let mut world = World::new();
-    world.clock = &Garbage;
+    let world = World::new();
+    world.clock.set(&Garbage);
     world.meta.put(
         5,
         SESSION_TOKENS,
@@ -875,11 +1309,1797 @@ fn unreadable_clock_fails_closed() {
     }
 
     // new_session() fails too, before it generates a token.
-    let mut world = World::new();
-    world.clock = &Garbage;
+    let world = World::new();
+    world.clock.set(&Garbage);
     assert!(new_session(&world.ports(), &user(), &PhpValue::Int(NOW)).is_err());
     assert!(
         world.log().iter().all(|line| !line.starts_with("generate")),
         "no token is generated"
     );
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The auth cookies (pluggable.php L788-L1253) and the cookie constants.
+//
+// The fixture token, keys and hashes are test values, never real ones. Even so, a cookie, an HMAC or a token is
+// only ever compared with `assert!` and a plain message, so a failure prints none of them.
+
+/// A fixture session token, 43 characters as `create()` draws them.
+const TOKEN: &str = "Tk0123456789abcdefghijklmnopqrstuvwxyzABCDE";
+/// A second fixture token, with no stored session.
+const OTHER_TOKEN: &str = "Zz0123456789abcdefghijklmnopqrstuvwxyzABCDE";
+/// Two days from [`NOW`], `wp_set_auth_cookie()`'s default expiration.
+const EXP: i64 = NOW + 2 * 86_400;
+/// A `$wp$` bcrypt hash: the last four characters are its `$pass_frag`.
+const ADMIN_PASS: &str = "$wp$2y$10$abcdefghijklmnopqrstuuJUNKJUNKJUNKJUNKJUNKJUNKJUNKwxyz";
+/// A phpass hash: characters 8 to 11 are its `$pass_frag`.
+const PHPASS_PASS: &str = "$P$BabcdefghIJKLMNOPQRSTUVWXYZ0123";
+/// A vanilla bcrypt hash: characters 8 to 11 are its `$pass_frag`.
+const BCRYPT_PASS: &str = "$2y$10$abcdefghijklmnopqrstuuABCDEFGHIJKLMNOPQRSTUVWXYZ01234";
+
+// The HMACs PHP 8.5's own hash_hmac() computes for TOKEN, EXP and the fixture users under test_salt(), as
+// wp_generate_auth_cookie() does (pinned like phase 6's hash_algorithms).
+const HMAC_ADMIN_AUTH: &str = "77af01f300f52537b7b42154dc9f072528166d571b74fe2bb25634aa723ce48b";
+const HMAC_ADMIN_SECURE_AUTH: &str =
+    "dfb50c131f7d18aa866b675a7a7b0fc1236b04e7532f43e7037b518f189fbd44";
+const HMAC_ADMIN_LOGGED_IN: &str =
+    "8b86d18c3031a36d4e50d061776165d82cb57f4a5c1a23210ba2fe9f19aeece0";
+const HMAC_PHPASS_AUTH: &str = "b178ad0e1634cdb5dc7e4ca863ed83598c4167a91e4396e85d32f491c237356a";
+const HMAC_PHPASS_SECURE_AUTH: &str =
+    "30a6bd31b9ce73148572415f393481ff91df52d8022259782e5284e27b485fb6";
+const HMAC_PHPASS_LOGGED_IN: &str =
+    "ad95e0e6a8c1212dbc1b9c8eb9a290fe8692c24622ba339563c9ea9b004f4a02";
+const HMAC_BCRYPT_AUTH: &str = "b162ba0f2c98dd29dcbb1bc06ea1f724002c10de1590f90e387caac6cd46fbbc";
+const HMAC_BCRYPT_SECURE_AUTH: &str =
+    "1592e717df4842799d676980a968616f86fa75be6d5e2485b20dbd4155682249";
+const HMAC_BCRYPT_LOGGED_IN: &str =
+    "ab58e3f19638f7e81635b9c013889343a8390b9b00f27257a0b29f52ca9b78fd";
+
+fn hstr(text: &str) -> HookValue {
+    HookValue::Str(text.to_owned())
+}
+
+/// RC2's HMAC, computed here independently of the rules: `wp_hash()` over [`test_salt`] with the `$pass_frag` rule,
+/// then `hash_hmac( 'sha256', … )`.
+fn sign(login: &str, pass: &str, expiration: &str, token: &str, scheme: &str) -> String {
+    let p = pass.as_bytes();
+    let frag = if pass.starts_with("$P$") || pass.starts_with("$2y$") {
+        &p[8.min(p.len())..12.min(p.len())]
+    } else {
+        &p[p.len().saturating_sub(4)..]
+    };
+    let mut data = format!("{login}|").into_bytes();
+    data.extend_from_slice(frag);
+    data.extend_from_slice(format!("|{expiration}|{token}").as_bytes());
+    let key = hmac_hex(b"md5", &data, &test_salt(scheme.as_bytes())).expect("md5");
+    let message = format!("{login}|{expiration}|{token}");
+    hmac_hex(b"sha256", message.as_bytes(), key.as_bytes()).expect("sha256")
+}
+
+/// A session for `token` on `user`, expiring in 14 days, stored as `WP_User_Meta_Session_Tokens` keeps it.
+fn store_session(world: &World, user: u64, token: &str) {
+    let key = verifier(&Redacted::new(token.as_bytes().to_vec()));
+    let mut row = match world.meta.row(user, SESSION_TOKENS) {
+        Some(PhpValue::Array(items)) => items,
+        _ => Vec::new(),
+    };
+    row.push((
+        k(&key),
+        arr(vec![("expiration", PhpValue::Int(NOW + 14 * 86_400))]),
+    ));
+    world
+        .meta
+        .rows
+        .borrow_mut()
+        .retain(|(o, name, _)| !(*o == user && name == SESSION_TOKENS.as_bytes()));
+    world.meta.put(user, SESSION_TOKENS, PhpValue::Array(row));
+}
+
+/// The five `compact()`ed elements.
+fn elements(
+    username: &str,
+    expiration: &str,
+    token: &str,
+    hmac: &str,
+    scheme: PhpValue,
+) -> PhpValue {
+    PhpValue::Array(vec![
+        (k("username"), s(username)),
+        (k("expiration"), s(expiration)),
+        (k("token"), s(token)),
+        (k("hmac"), s(hmac)),
+        (k("scheme"), scheme),
+    ])
+}
+
+#[test]
+fn generate_matches_rc2_bytes() {
+    let world = World::new().site().with_users();
+    let cases = [
+        ("admin", 1, "auth", HMAC_ADMIN_AUTH),
+        ("admin", 1, "secure_auth", HMAC_ADMIN_SECURE_AUTH),
+        ("admin", 1, "logged_in", HMAC_ADMIN_LOGGED_IN),
+        ("phpass", 3, "auth", HMAC_PHPASS_AUTH),
+        ("phpass", 3, "secure_auth", HMAC_PHPASS_SECURE_AUTH),
+        ("phpass", 3, "logged_in", HMAC_PHPASS_LOGGED_IN),
+        ("bcrypt", 5, "auth", HMAC_BCRYPT_AUTH),
+        ("bcrypt", 5, "secure_auth", HMAC_BCRYPT_SECURE_AUTH),
+        ("bcrypt", 5, "logged_in", HMAC_BCRYPT_LOGGED_IN),
+    ];
+    for (login, id, scheme, hmac) in cases {
+        let cookie = cookies::generate(
+            &world.ports(),
+            &HookValue::Int(id),
+            &HookValue::Int(EXP),
+            &hstr(scheme),
+            &hstr(TOKEN),
+        )
+        .expect("generate");
+        let expected = format!("{login}|{EXP}|{TOKEN}|{hmac}");
+        assert!(
+            cookie == s(&expected),
+            "cookie mismatch for {login} {scheme}"
+        );
+        // The independent oracle agrees with PHP's bytes.
+        let pass = match login {
+            "admin" => ADMIN_PASS,
+            "phpass" => PHPASS_PASS,
+            _ => BCRYPT_PASS,
+        };
+        assert!(
+            sign(login, pass, &EXP.to_string(), TOKEN, scheme) == hmac,
+            "oracle mismatch for {login} {scheme}"
+        );
+    }
+    // wp_hash( $data, $scheme ) went through KeyedHasher, with md5, once per cookie.
+    let hashes = world.hasher.0.borrow().clone();
+    assert_eq!(hashes.len(), 9);
+    assert_eq!(hashes[0], "wp_hash auth md5");
+    assert_eq!(hashes[1], "wp_hash secure_auth md5");
+    assert_eq!(hashes[2], "wp_hash logged_in md5");
+
+    // apply_filters( 'auth_cookie', $cookie, $user_id, $expiration, $scheme, $token ), whose answer is returned.
+    let seen = world.watch("auth_cookie", Some(s("filtered")));
+    let cookie = cookies::generate(
+        &world.ports(),
+        &HookValue::Int(1),
+        &HookValue::Int(EXP),
+        &hstr("auth"),
+        &hstr(TOKEN),
+    )
+    .expect("generate");
+    assert!(cookie == s("filtered"), "the auth_cookie filter's answer");
+    {
+        let calls = seen.borrow();
+        assert_eq!(calls.len(), 1);
+        let expected = vec![
+            hstr(&format!("admin|{EXP}|{TOKEN}|{HMAC_ADMIN_AUTH}")),
+            HookValue::Int(1),
+            HookValue::Int(EXP),
+            hstr("auth"),
+            hstr(TOKEN),
+        ];
+        assert!(calls[0] == expected, "auth_cookie's arguments");
+    }
+
+    // An unknown user: '' and no hook.
+    let cookie = cookies::generate(
+        &world.ports(),
+        &HookValue::Int(99),
+        &HookValue::Int(EXP),
+        &hstr("auth"),
+        &hstr(TOKEN),
+    )
+    .expect("generate");
+    assert_eq!(cookie, s(""));
+    assert_eq!(seen.borrow().len(), 1, "no auth_cookie for an unknown user");
+}
+
+#[test]
+fn generate_creates_a_session_for_a_falsy_token() {
+    // ! $token: WP_Session_Tokens::get_instance( $user_id )->create( $expiration ), whose token is signed.
+    let world = World::new().site().with_users();
+    let trace = world.trace(&["session_token_manager", "attach_session_information"]);
+    let cookie = cookies::generate(
+        &world.ports(),
+        &HookValue::Int(1),
+        &HookValue::Int(EXP),
+        &hstr("logged_in"),
+        &HookValue::Str(String::new()),
+    )
+    .expect("generate");
+    let PhpValue::Str(cookie) = cookie else {
+        panic!("generate answered a non-string");
+    };
+    let parts: Vec<&[u8]> = cookie.split(|b| *b == b'|').collect();
+    assert_eq!(parts.len(), 4);
+    assert_eq!(parts[0], b"admin");
+    assert_eq!(parts[2].len(), 43, "a 43-character token");
+    let key = verifier(&Redacted::new(parts[2].to_vec()));
+    let all = sessions::read(&world.ports(), SESSION_TOKENS, &PhpValue::Int(1)).expect("read");
+    assert!(all.get(&key).is_some(), "the new token's session is stored");
+    let token = String::from_utf8(parts[2].to_vec()).expect("ASCII");
+    assert!(
+        sign("admin", ADMIN_PASS, &EXP.to_string(), &token, "logged_in").as_bytes() == parts[3],
+        "the new token is signed"
+    );
+    let names: Vec<String> = trace.borrow().iter().map(|(n, _)| n.clone()).collect();
+    assert_eq!(
+        names,
+        ["session_token_manager", "attach_session_information"]
+    );
+}
+
+#[test]
+fn parse_shapes() {
+    let world = World::new().site();
+    let ports = world.ports();
+    let parse = |cookie: HookValue, scheme: HookValue| cookies::parse(&ports, &cookie, &scheme);
+
+    // A supplied cookie: four parts, compact()ed in order, with the scheme as passed (even '').
+    assert_eq!(
+        parse(hstr("admin|123|tok|mac"), hstr("auth")).expect("parse"),
+        elements("admin", "123", "tok", "mac", s("auth"))
+    );
+    assert_eq!(
+        parse(hstr("admin|123|tok|mac"), hstr("")).expect("parse"),
+        elements("admin", "123", "tok", "mac", s(""))
+    );
+    assert_eq!(
+        parse(hstr("a||c|"), HookValue::Null).expect("parse"),
+        elements("a", "", "c", "", PhpValue::Null)
+    );
+    // Not exactly four parts.
+    for bad in ["admin|123|tok", "admin|123|tok|mac|extra", "nopipes"] {
+        assert_eq!(
+            parse(hstr(bad), hstr("auth")).expect("parse"),
+            PhpValue::Bool(false),
+            "{bad}"
+        );
+    }
+    // A non-empty int is explode()d as its string.
+    assert_eq!(
+        parse(HookValue::Int(5), hstr("auth")).expect("parse"),
+        PhpValue::Bool(false)
+    );
+    // An array is explode()'s TypeError.
+    match parse(to_hook_value(&arr(vec![("a", s("b"))])), hstr("auth")) {
+        Err(UserError::Type(message)) => assert_eq!(
+            message,
+            "explode(): Argument #2 ($string) must be of type string, array given"
+        ),
+        other => panic!("not a TypeError: {other:?}"),
+    }
+
+    // An empty cookie is read from $_COOKIE under the scheme's constant.
+    let hash = "dab521de65f9250b4cca7383feef67dc";
+    let jar = &world.server.cookies;
+    jar.borrow_mut()
+        .insert(format!("wordpress_{hash}"), s("u|1|t|h"));
+    jar.borrow_mut()
+        .insert(format!("wordpress_sec_{hash}"), s("u|2|t|h"));
+    jar.borrow_mut()
+        .insert(format!("wordpress_logged_in_{hash}"), s("u|3|t|h"));
+    assert_eq!(
+        parse(hstr(""), hstr("auth")).expect("parse"),
+        elements("u", "1", "t", "h", s("auth"))
+    );
+    assert_eq!(
+        parse(HookValue::Null, hstr("secure_auth")).expect("parse"),
+        elements("u", "2", "t", "h", s("secure_auth"))
+    );
+    assert_eq!(
+        parse(HookValue::Int(0), hstr("logged_in")).expect("parse"),
+        elements("u", "3", "t", "h", s("logged_in"))
+    );
+    // switch compares loosely: true == 'auth'.
+    assert_eq!(
+        parse(hstr(""), HookValue::Bool(true)).expect("parse"),
+        elements("u", "1", "t", "h", PhpValue::Bool(true))
+    );
+    // Any other scheme: is_ssl() picks the cookie and rewrites the scheme.
+    assert_eq!(
+        parse(hstr(""), hstr("")).expect("parse"),
+        elements("u", "1", "t", "h", s("auth"))
+    );
+    assert_eq!(
+        parse(hstr(""), hstr("nonce")).expect("parse"),
+        elements("u", "1", "t", "h", s("auth"))
+    );
+    world.server.ssl.set(true);
+    assert_eq!(
+        parse(hstr(""), hstr("")).expect("parse"),
+        elements("u", "2", "t", "h", s("secure_auth"))
+    );
+    world.server.ssl.set(false);
+    // An empty() $_COOKIE value, or none: false.
+    jar.borrow_mut().insert(format!("wordpress_{hash}"), s("0"));
+    assert_eq!(
+        parse(hstr(""), hstr("auth")).expect("parse"),
+        PhpValue::Bool(false)
+    );
+    jar.borrow_mut().clear();
+    assert_eq!(
+        parse(hstr(""), hstr("logged_in")).expect("parse"),
+        PhpValue::Bool(false)
+    );
+}
+
+/// The six hooks `wp_validate_auth_cookie()` can end with.
+const VALIDATE_HOOKS: [&str; 6] = [
+    "auth_cookie_malformed",
+    "auth_cookie_expired",
+    "auth_cookie_bad_username",
+    "auth_cookie_bad_hash",
+    "auth_cookie_bad_session_token",
+    "auth_cookie_valid",
+];
+
+/// One `wp_validate_auth_cookie()` edge: the cookie, the request, and what RC2 answers and fires.
+struct Edge {
+    name: &'static str,
+    cookie: String,
+    method: Option<&'static str>,
+    ajax: bool,
+    result: PhpValue,
+    hook: &'static str,
+    grace: bool,
+}
+
+fn cookie_for(
+    login: &str,
+    hash_login: &str,
+    pass: &str,
+    expiration: i64,
+    token: &str,
+    scheme: &str,
+) -> String {
+    let exp = expiration.to_string();
+    format!(
+        "{login}|{exp}|{token}|{}",
+        sign(hash_login, pass, &exp, token, scheme)
+    )
+}
+
+#[test]
+fn validate_edges() {
+    // Review Focus 2, as Task 2 recorded each case from RC2 (validate_edges_*): each is refused, or accepted, with
+    // its hook and that hook's arguments.
+    let world = World::new().site().with_users();
+    for id in [1, 3, 4, 5] {
+        store_session(&world, id, TOKEN);
+    }
+    let good = |login: &str, pass: &str| cookie_for(login, login, pass, EXP, TOKEN, "auth");
+    let mut tampered = good("admin", ADMIN_PASS);
+    let last = tampered.pop().expect("a character");
+    tampered.push(if last == '0' { '1' } else { '0' });
+    let get = Some("GET");
+    let post = Some("POST");
+    let edges = vec![
+        Edge {
+            name: "valid",
+            cookie: good("admin", ADMIN_PASS),
+            method: get,
+            ajax: false,
+            result: PhpValue::Int(1),
+            hook: "auth_cookie_valid",
+            grace: false,
+        },
+        Edge {
+            name: "three parts",
+            cookie: format!("admin|{EXP}|{TOKEN}"),
+            method: get,
+            ajax: false,
+            result: PhpValue::Bool(false),
+            hook: "auth_cookie_malformed",
+            grace: false,
+        },
+        Edge {
+            name: "five parts",
+            cookie: format!("{}|x", good("admin", ADMIN_PASS)),
+            method: get,
+            ajax: false,
+            result: PhpValue::Bool(false),
+            hook: "auth_cookie_malformed",
+            grace: false,
+        },
+        // get_user_by( 'login' ) ignores case, so a cookie signed for "Admin" is good, as RC2 records...
+        Edge {
+            name: "other case, signed for it",
+            cookie: cookie_for("Admin", "Admin", ADMIN_PASS, EXP, TOKEN, "auth"),
+            method: get,
+            ajax: false,
+            result: PhpValue::Int(1),
+            hook: "auth_cookie_valid",
+            grace: false,
+        },
+        // ...and a cookie for "admin" with its username's case changed is refused.
+        Edge {
+            name: "other case",
+            cookie: cookie_for("Admin", "admin", ADMIN_PASS, EXP, TOKEN, "auth"),
+            method: get,
+            ajax: false,
+            result: PhpValue::Bool(false),
+            hook: "auth_cookie_bad_hash",
+            grace: false,
+        },
+        Edge {
+            name: "unknown user",
+            cookie: good("nobody", ADMIN_PASS),
+            method: get,
+            ajax: false,
+            result: PhpValue::Bool(false),
+            hook: "auth_cookie_bad_username",
+            grace: false,
+        },
+        Edge {
+            name: "one second past",
+            cookie: cookie_for("admin", "admin", ADMIN_PASS, NOW - 1, TOKEN, "auth"),
+            method: get,
+            ajax: false,
+            result: PhpValue::Bool(false),
+            hook: "auth_cookie_expired",
+            grace: false,
+        },
+        Edge {
+            name: "one second past, POST",
+            cookie: cookie_for("admin", "admin", ADMIN_PASS, NOW - 1, TOKEN, "auth"),
+            method: post,
+            ajax: false,
+            result: PhpValue::Int(1),
+            hook: "auth_cookie_valid",
+            grace: true,
+        },
+        Edge {
+            name: "HMAC off by one character",
+            cookie: tampered,
+            method: get,
+            ajax: false,
+            result: PhpValue::Bool(false),
+            hook: "auth_cookie_bad_hash",
+            grace: false,
+        },
+        Edge {
+            name: "destroyed session",
+            cookie: cookie_for("admin", "admin", ADMIN_PASS, EXP, OTHER_TOKEN, "auth"),
+            method: get,
+            ajax: false,
+            result: PhpValue::Bool(false),
+            hook: "auth_cookie_bad_session_token",
+            grace: false,
+        },
+        Edge {
+            name: "phpass pass_frag",
+            cookie: good("phpass", PHPASS_PASS),
+            method: get,
+            ajax: false,
+            result: PhpValue::Int(3),
+            hook: "auth_cookie_valid",
+            grace: false,
+        },
+        Edge {
+            name: "phpass with the last four",
+            cookie: format!(
+                "phpass|{EXP}|{TOKEN}|{}",
+                sign("phpass", "xxxxxxxx0123", &EXP.to_string(), TOKEN, "auth")
+            ),
+            method: get,
+            ajax: false,
+            result: PhpValue::Bool(false),
+            hook: "auth_cookie_bad_hash",
+            grace: false,
+        },
+        Edge {
+            name: "bcrypt pass_frag",
+            cookie: good("bcrypt", BCRYPT_PASS),
+            method: get,
+            ajax: false,
+            result: PhpValue::Int(5),
+            hook: "auth_cookie_valid",
+            grace: false,
+        },
+        Edge {
+            name: "bcrypt with the last four",
+            cookie: format!(
+                "bcrypt|{EXP}|{TOKEN}|{}",
+                sign("bcrypt", "xxxxxxxx1234", &EXP.to_string(), TOKEN, "auth")
+            ),
+            method: get,
+            ajax: false,
+            result: PhpValue::Bool(false),
+            hook: "auth_cookie_bad_hash",
+            grace: false,
+        },
+        Edge {
+            name: "md5 pass_frag",
+            cookie: good("md5user", "5f4dcc3b5aa765d61d8327deb882cf99"),
+            method: get,
+            ajax: false,
+            result: PhpValue::Int(4),
+            hook: "auth_cookie_valid",
+            grace: false,
+        },
+        Edge {
+            name: "59 minutes past, GET",
+            cookie: cookie_for("admin", "admin", ADMIN_PASS, NOW - 3_540, TOKEN, "auth"),
+            method: get,
+            ajax: false,
+            result: PhpValue::Bool(false),
+            hook: "auth_cookie_expired",
+            grace: false,
+        },
+        Edge {
+            name: "59 minutes past, POST",
+            cookie: cookie_for("admin", "admin", ADMIN_PASS, NOW - 3_540, TOKEN, "auth"),
+            method: post,
+            ajax: false,
+            result: PhpValue::Int(1),
+            hook: "auth_cookie_valid",
+            grace: true,
+        },
+        Edge {
+            name: "59 minutes past, Ajax",
+            cookie: cookie_for("admin", "admin", ADMIN_PASS, NOW - 3_540, TOKEN, "auth"),
+            method: get,
+            ajax: true,
+            result: PhpValue::Int(1),
+            hook: "auth_cookie_valid",
+            grace: true,
+        },
+        Edge {
+            name: "an hour and a second past, POST",
+            cookie: cookie_for("admin", "admin", ADMIN_PASS, NOW - 3_601, TOKEN, "auth"),
+            method: post,
+            ajax: false,
+            result: PhpValue::Bool(false),
+            hook: "auth_cookie_expired",
+            grace: false,
+        },
+        Edge {
+            name: "no REQUEST_METHOD",
+            cookie: good("admin", ADMIN_PASS),
+            method: None,
+            ajax: false,
+            result: PhpValue::Int(1),
+            hook: "auth_cookie_valid",
+            grace: false,
+        },
+    ];
+
+    let trace = world.trace(&VALIDATE_HOOKS);
+    for edge in edges {
+        trace.borrow_mut().clear();
+        world.server.globals.borrow_mut().clear();
+        world.ajax.0.set(edge.ajax);
+        let mut server = world.server.server.borrow_mut();
+        server.remove("REQUEST_METHOD");
+        if let Some(method) = edge.method {
+            server.insert("REQUEST_METHOD".into(), s(method));
+        }
+        drop(server);
+
+        let cookie = hstr(&edge.cookie);
+        let answer = cookies::validate(&world.ports(), &cookie, &hstr("auth")).expect(edge.name);
+        assert_eq!(answer, edge.result, "{}: the answer", edge.name);
+
+        let fired = trace.borrow();
+        assert_eq!(fired.len(), 1, "{}: one hook", edge.name);
+        assert_eq!(fired[0].0, edge.hook, "{}: the hook", edge.name);
+        let args = &fired[0].1;
+        if edge.hook == "auth_cookie_malformed" {
+            assert!(
+                args == &vec![cookie.clone(), hstr("auth")],
+                "{}: ( $cookie, $scheme )",
+                edge.name
+            );
+        } else {
+            let parts: Vec<&str> = edge.cookie.split('|').collect();
+            let expected = elements(parts[0], parts[1], parts[2], parts[3], s("auth"));
+            assert!(
+                args[0] == to_hook_value(&expected),
+                "{}: the cookie elements",
+                edge.name
+            );
+            if edge.hook == "auth_cookie_valid" {
+                assert_eq!(args.len(), 2, "{}: ( $cookie_elements, $user )", edge.name);
+                let user = from_hook_value(&args[1]).expect("a plain user");
+                assert_eq!(*field(&user, "ID"), edge.result, "{}: the user", edge.name);
+            } else {
+                assert_eq!(args.len(), 1, "{}: ( $cookie_elements )", edge.name);
+            }
+        }
+        drop(fired);
+        let grace = world
+            .server
+            .globals
+            .borrow()
+            .get("login_grace_period")
+            .cloned();
+        assert_eq!(
+            grace,
+            edge.grace.then_some(HookValue::Int(1)),
+            "{}: login_grace_period",
+            edge.name
+        );
+    }
+
+    // A cookie made before the user's password changed is refused.
+    world
+        .server
+        .server
+        .borrow_mut()
+        .insert("REQUEST_METHOD".into(), s("GET"));
+    let before = hstr(&good("admin", ADMIN_PASS));
+    world.users.set_pass(
+        1,
+        "$wp$2y$10$abcdefghijklmnopqrstuuCHANGEDCHANGEDCHANGEDCHANGEDnew4",
+    );
+    trace.borrow_mut().clear();
+    let answer = cookies::validate(&world.ports(), &before, &hstr("auth")).expect("validate");
+    assert_eq!(answer, PhpValue::Bool(false));
+    assert_eq!(trace.borrow()[0].0, "auth_cookie_bad_hash");
+
+    // The session check ran through session_token_manager and the user meta, as WP_Session_Tokens::verify() does.
+    world.users.set_pass(1, ADMIN_PASS);
+    let managers = world.watch("session_token_manager", None);
+    cookies::validate(
+        &world.ports(),
+        &hstr(&good("admin", ADMIN_PASS)),
+        &hstr("auth"),
+    )
+    .expect("validate");
+    assert_eq!(managers.borrow().len(), 1);
+    assert!(
+        world
+            .log()
+            .contains(&"get user 1 session_tokens".to_owned())
+    );
+
+    // wp_validate_auth_cookie() reaches wp_parse_auth_cookie() for an empty cookie, which reads $_COOKIE.
+    let logged_in = cookie_for("admin", "admin", ADMIN_PASS, EXP, TOKEN, "logged_in");
+    world.server.cookies.borrow_mut().insert(
+        "wordpress_logged_in_dab521de65f9250b4cca7383feef67dc".into(),
+        s(&logged_in),
+    );
+    let answer =
+        cookies::validate(&world.ports(), &hstr(""), &hstr("logged_in")).expect("validate");
+    assert_eq!(answer, PhpValue::Int(1));
+}
+
+#[test]
+fn validate_refuses_stand_in_key() {
+    // Fail closed: when this request's key for the scheme is a phase 6 stand-in, a cookie whose HMAC matches is
+    // still refused, with the bad-hash hook a plain mismatch fires.
+    let world = World::new().site().with_users();
+    store_session(&world, 1, TOKEN);
+    world
+        .server
+        .server
+        .borrow_mut()
+        .insert("REQUEST_METHOD".into(), s("GET"));
+    world.flags.0.borrow_mut().push(b"auth".to_vec());
+    let trace = world.trace(&VALIDATE_HOOKS);
+
+    let auth = hstr(&cookie_for(
+        "admin", "admin", ADMIN_PASS, EXP, TOKEN, "auth",
+    ));
+    let answer = cookies::validate(&world.ports(), &auth, &hstr("auth")).expect("validate");
+    assert_eq!(answer, PhpValue::Bool(false));
+    let names: Vec<String> = trace.borrow().iter().map(|(n, _)| n.clone()).collect();
+    assert_eq!(names, ["auth_cookie_bad_hash"]);
+    assert!(
+        world.log().iter().all(|l| !l.starts_with("get user")),
+        "no session is read"
+    );
+
+    // Another scheme's real key still signs in.
+    trace.borrow_mut().clear();
+    let logged_in = hstr(&cookie_for(
+        "admin",
+        "admin",
+        ADMIN_PASS,
+        EXP,
+        TOKEN,
+        "logged_in",
+    ));
+    let answer =
+        cookies::validate(&world.ports(), &logged_in, &hstr("logged_in")).expect("validate");
+    assert_eq!(answer, PhpValue::Int(1));
+}
+
+/// One `setcookie()` call as a tuple a failure may print: the value is left out.
+fn shape(cookie: &SetCookie) -> (String, i64, String, String, bool, bool) {
+    (
+        String::from_utf8_lossy(&cookie.name).into_owned(),
+        cookie.expires,
+        String::from_utf8_lossy(&cookie.path).into_owned(),
+        String::from_utf8_lossy(&cookie.domain).into_owned(),
+        cookie.secure,
+        cookie.httponly,
+    )
+}
+
+fn names(trace: &Trace) -> Vec<String> {
+    trace.borrow().iter().map(|(n, _)| n.clone()).collect()
+}
+
+fn args_of(trace: &Trace, hook: &str) -> Vec<HookValue> {
+    trace
+        .borrow()
+        .iter()
+        .find(|(n, _)| n == hook)
+        .map(|(_, a)| a.clone())
+        .expect("the hook fired")
+}
+
+const SET_HOOKS: [&str; 9] = [
+    "auth_cookie_expiration",
+    "secure_auth_cookie",
+    "secure_logged_in_cookie",
+    "session_token_manager",
+    "attach_session_information",
+    "auth_cookie",
+    "set_auth_cookie",
+    "set_logged_in_cookie",
+    "send_auth_cookies",
+];
+
+const HASH: &str = "dab521de65f9250b4cca7383feef67dc";
+
+#[test]
+fn set_calls_in_rc2_order() {
+    let auth = format!("wordpress_{HASH}");
+    let sec = format!("wordpress_sec_{HASH}");
+    let logged = format!("wordpress_logged_in_{HASH}");
+
+    // The default: remember false, secure '' over HTTP, a new session; three cookies, as set_cookie_default records.
+    let world = World::new().site().with_users();
+    let trace = world.trace(&SET_HOOKS);
+    cookies::set(
+        &world.ports(),
+        &HookValue::Int(1),
+        &HookValue::Bool(false),
+        &hstr(""),
+        &hstr(""),
+    )
+    .expect("set");
+    assert_eq!(
+        names(&trace),
+        [
+            "auth_cookie_expiration",
+            "secure_auth_cookie",
+            "secure_logged_in_cookie",
+            "session_token_manager",
+            "attach_session_information",
+            "auth_cookie",
+            "auth_cookie",
+            "set_auth_cookie",
+            "set_logged_in_cookie",
+            "send_auth_cookies",
+        ]
+    );
+    assert_eq!(
+        args_of(&trace, "auth_cookie_expiration"),
+        [
+            HookValue::Int(172_800),
+            HookValue::Int(1),
+            HookValue::Bool(false)
+        ]
+    );
+    assert_eq!(
+        args_of(&trace, "secure_auth_cookie"),
+        [HookValue::Bool(false), HookValue::Int(1)]
+    );
+    assert_eq!(
+        args_of(&trace, "secure_logged_in_cookie"),
+        [
+            HookValue::Bool(false),
+            HookValue::Int(1),
+            HookValue::Bool(false)
+        ]
+    );
+    let generated: Vec<String> = world
+        .log()
+        .into_iter()
+        .filter(|l| l.starts_with("generate_auth_cookie"))
+        .collect();
+    assert_eq!(
+        generated,
+        [
+            "generate_auth_cookie auth",
+            "generate_auth_cookie logged_in"
+        ]
+    );
+
+    let set_auth = args_of(&trace, "set_auth_cookie");
+    let set_logged_in = args_of(&trace, "set_logged_in_cookie");
+    let send = args_of(&trace, "send_auth_cookies");
+    let token = set_auth[5].clone();
+    let HookValue::Str(token_text) = &token else {
+        panic!("the token is a string");
+    };
+    assert_eq!(token_text.len(), 43);
+    let auth_value = format!(
+        "admin|{EXP}|{token_text}|{}",
+        sign("admin", ADMIN_PASS, &EXP.to_string(), token_text, "auth")
+    );
+    let logged_value = format!(
+        "admin|{EXP}|{token_text}|{}",
+        sign(
+            "admin",
+            ADMIN_PASS,
+            &EXP.to_string(),
+            token_text,
+            "logged_in"
+        )
+    );
+    assert!(
+        set_auth
+            == vec![
+                hstr(&auth_value),
+                HookValue::Int(0),
+                HookValue::Int(EXP),
+                HookValue::Int(1),
+                hstr("auth"),
+                token.clone()
+            ],
+        "set_auth_cookie( $auth_cookie, $expire, $expiration, $user_id, $scheme, $token )"
+    );
+    assert!(
+        set_logged_in
+            == vec![
+                hstr(&logged_value),
+                HookValue::Int(0),
+                HookValue::Int(EXP),
+                HookValue::Int(1),
+                hstr("logged_in"),
+                token.clone()
+            ],
+        "set_logged_in_cookie( … 'logged_in', $token )"
+    );
+    assert!(
+        send == vec![
+            HookValue::Bool(true),
+            HookValue::Int(0),
+            HookValue::Int(EXP),
+            HookValue::Int(1),
+            hstr("auth"),
+            token.clone()
+        ],
+        "send_auth_cookies( true, $expire, $expiration, $user_id, $scheme, $token )"
+    );
+    let sent = world.cookies();
+    assert_eq!(
+        sent.iter().map(shape).collect::<Vec<_>>(),
+        [
+            (
+                auth.clone(),
+                0,
+                "/wp-content/plugins".into(),
+                String::new(),
+                false,
+                true
+            ),
+            (
+                auth.clone(),
+                0,
+                "/wp-admin".into(),
+                String::new(),
+                false,
+                true
+            ),
+            (logged.clone(), 0, "/".into(), String::new(), false, true),
+        ]
+    );
+    assert!(
+        sent[0].value == auth_value.as_bytes() && sent[1].value == auth_value.as_bytes(),
+        "the auth cookie's value"
+    );
+    assert!(
+        sent[2].value == logged_value.as_bytes(),
+        "the logged-in cookie's value"
+    );
+    // The session is stored under the token's verifier.
+    let all = sessions::read(&world.ports(), SESSION_TOKENS, &PhpValue::Int(1)).expect("read");
+    assert!(
+        all.get(&verifier(&Redacted::new(token_text.as_bytes().to_vec())))
+            .is_some()
+    );
+
+    // Remembered: 14 days, and $expire 12 hours later.
+    let world = World::new().site().with_users();
+    let trace = world.trace(&SET_HOOKS);
+    cookies::set(
+        &world.ports(),
+        &HookValue::Int(1),
+        &HookValue::Bool(true),
+        &hstr(""),
+        &hstr(""),
+    )
+    .expect("set");
+    let expiration = NOW + 14 * 86_400;
+    let expire = expiration + 12 * 3_600;
+    assert_eq!(
+        args_of(&trace, "auth_cookie_expiration"),
+        [
+            HookValue::Int(1_209_600),
+            HookValue::Int(1),
+            HookValue::Bool(true)
+        ]
+    );
+    assert_eq!(
+        args_of(&trace, "set_auth_cookie")[1..3],
+        [HookValue::Int(expire), HookValue::Int(expiration)]
+    );
+    assert!(
+        world.cookies().iter().all(|c| c.expires == expire),
+        "every cookie expires at $expire"
+    );
+
+    // Secure with an https home: every cookie is secure.
+    let world = World::new().site().with_users();
+    world
+        .options
+        .values
+        .borrow_mut()
+        .insert("home".into(), s("https://example.org"));
+    let trace = world.trace(&SET_HOOKS);
+    cookies::set(
+        &world.ports(),
+        &HookValue::Int(1),
+        &HookValue::Bool(false),
+        &HookValue::Bool(true),
+        &hstr(""),
+    )
+    .expect("set");
+    assert_eq!(
+        args_of(&trace, "secure_logged_in_cookie"),
+        [
+            HookValue::Bool(true),
+            HookValue::Int(1),
+            HookValue::Bool(true)
+        ]
+    );
+    assert_eq!(args_of(&trace, "set_auth_cookie")[4], hstr("secure_auth"));
+    assert_eq!(
+        world.cookies().iter().map(shape).collect::<Vec<_>>(),
+        [
+            (
+                sec.clone(),
+                0,
+                "/wp-content/plugins".into(),
+                String::new(),
+                true,
+                true
+            ),
+            (
+                sec.clone(),
+                0,
+                "/wp-admin".into(),
+                String::new(),
+                true,
+                true
+            ),
+            (logged.clone(), 0, "/".into(), String::new(), true, true),
+        ]
+    );
+
+    // Secure with an http home: the logged-in cookie isn't.
+    let world = World::new().site().with_users();
+    cookies::set(
+        &world.ports(),
+        &HookValue::Int(1),
+        &HookValue::Bool(false),
+        &HookValue::Bool(true),
+        &hstr(""),
+    )
+    .expect("set");
+    let flags: Vec<bool> = world.cookies().iter().map(|c| c.secure).collect();
+    assert_eq!(flags, [true, true, false]);
+
+    // secure '' takes is_ssl().
+    let world = World::new().site().with_users();
+    world.server.ssl.set(true);
+    cookies::set(
+        &world.ports(),
+        &HookValue::Int(1),
+        &HookValue::Bool(false),
+        &hstr(""),
+        &hstr(""),
+    )
+    .expect("set");
+    assert_eq!(shape(&world.cookies()[0]).0, sec);
+
+    // A filter's answers are what the cookies use.
+    let world = World::new().site().with_users();
+    world.watch("auth_cookie_expiration", Some(PhpValue::Int(100)));
+    world.watch("secure_auth_cookie", Some(PhpValue::Bool(true)));
+    world.watch("secure_logged_in_cookie", Some(s("yes")));
+    cookies::set(
+        &world.ports(),
+        &HookValue::Int(1),
+        &HookValue::Bool(true),
+        &HookValue::Bool(false),
+        &hstr(""),
+    )
+    .expect("set");
+    assert_eq!(
+        world.cookies().iter().map(shape).collect::<Vec<_>>(),
+        [
+            (
+                sec.clone(),
+                NOW + 100 + 43_200,
+                "/wp-content/plugins".into(),
+                String::new(),
+                true,
+                true
+            ),
+            (
+                sec.clone(),
+                NOW + 100 + 43_200,
+                "/wp-admin".into(),
+                String::new(),
+                true,
+                true
+            ),
+            (
+                logged.clone(),
+                NOW + 100 + 43_200,
+                "/".into(),
+                String::new(),
+                true,
+                true
+            ),
+        ]
+    );
+
+    // A token passed in: no session is created, and the cookies carry it.
+    let world = World::new().site().with_users();
+    let trace = world.trace(&SET_HOOKS);
+    cookies::set(
+        &world.ports(),
+        &HookValue::Int(1),
+        &HookValue::Bool(false),
+        &hstr(""),
+        &hstr(TOKEN),
+    )
+    .expect("set");
+    assert!(
+        !names(&trace).iter().any(|n| n == "session_token_manager"),
+        "no session is created"
+    );
+    assert!(
+        args_of(&trace, "set_auth_cookie")[5] == hstr(TOKEN),
+        "the token passed in"
+    );
+
+    // COOKIEPATH !== SITECOOKIEPATH: a fourth cookie at SITECOOKIEPATH, as set_cookie_paths_constants records.
+    let world = World::new();
+    world
+        .constants
+        .0
+        .borrow_mut()
+        .insert("COOKIEPATH".into(), s("/blog/"));
+    world
+        .constants
+        .0
+        .borrow_mut()
+        .insert("SITECOOKIEPATH".into(), s("/"));
+    world
+        .constants
+        .0
+        .borrow_mut()
+        .insert("COOKIE_DOMAIN".into(), s(".example.org"));
+    let world = world.site().with_users();
+    cookies::set(
+        &world.ports(),
+        &HookValue::Int(1),
+        &HookValue::Bool(false),
+        &hstr(""),
+        &hstr(""),
+    )
+    .expect("set");
+    assert_eq!(
+        world.cookies().iter().map(shape).collect::<Vec<_>>(),
+        [
+            (
+                auth.clone(),
+                0,
+                "/wp-content/plugins".into(),
+                ".example.org".into(),
+                false,
+                true
+            ),
+            (
+                auth.clone(),
+                0,
+                "/wp-admin".into(),
+                ".example.org".into(),
+                false,
+                true
+            ),
+            (
+                logged.clone(),
+                0,
+                "/blog/".into(),
+                ".example.org".into(),
+                false,
+                true
+            ),
+            (
+                logged.clone(),
+                0,
+                "/".into(),
+                ".example.org".into(),
+                false,
+                true
+            ),
+        ]
+    );
+
+    // send_auth_cookies false: the actions still fire, and no cookie is sent.
+    let world = World::new().site().with_users();
+    world.watch("send_auth_cookies", Some(PhpValue::Bool(false)));
+    let trace = world.trace(&["set_auth_cookie", "set_logged_in_cookie"]);
+    cookies::set(
+        &world.ports(),
+        &HookValue::Int(1),
+        &HookValue::Bool(false),
+        &hstr(""),
+        &hstr(""),
+    )
+    .expect("set");
+    assert_eq!(names(&trace), ["set_auth_cookie", "set_logged_in_cookie"]);
+    assert!(world.cookies().is_empty(), "no setcookie()");
+}
+
+#[test]
+fn clear_seventeen() {
+    let world = World::new();
+    world
+        .constants
+        .0
+        .borrow_mut()
+        .insert("COOKIE_DOMAIN".into(), s(".example.org"));
+    let world = world.site();
+    world.current.0.set(7);
+    let trace = world.trace(&["clear_auth_cookie", "send_auth_cookies"]);
+    cookies::clear(&world.ports()).expect("clear");
+    assert_eq!(names(&trace), ["clear_auth_cookie", "send_auth_cookies"]);
+    // do_action( 'clear_auth_cookie' ): the Hook API passes WordPress's lone '' to a hook fired with no argument.
+    assert_eq!(args_of(&trace, "clear_auth_cookie"), [hstr("")]);
+    assert_eq!(
+        args_of(&trace, "send_auth_cookies"),
+        [
+            HookValue::Bool(true),
+            HookValue::Int(0),
+            HookValue::Int(0),
+            HookValue::Int(0),
+            hstr(""),
+            hstr("")
+        ]
+    );
+
+    let past = NOW - 365 * 86_400;
+    let d = ".example.org".to_owned();
+    let c = |name: &str, path: &str, domain: &str| {
+        (
+            name.to_owned(),
+            past,
+            path.to_owned(),
+            domain.to_owned(),
+            false,
+            false,
+        )
+    };
+    let auth = format!("wordpress_{HASH}");
+    let sec = format!("wordpress_sec_{HASH}");
+    let logged = format!("wordpress_logged_in_{HASH}");
+    let user = format!("wordpressuser_{HASH}");
+    let pass = format!("wordpresspass_{HASH}");
+    let postpass = format!("wp-postpass_{HASH}");
+    let sent = world.cookies();
+    assert_eq!(
+        sent.iter().map(shape).collect::<Vec<_>>(),
+        [
+            c(&auth, "/wp-admin", &d),
+            c(&sec, "/wp-admin", &d),
+            c(&auth, "/wp-content/plugins", &d),
+            c(&sec, "/wp-content/plugins", &d),
+            c(&logged, "/", &d),
+            c(&logged, "/", &d),
+            c("wp-settings-7", "/", ""),
+            c("wp-settings-time-7", "/", ""),
+            c(&auth, "/", &d),
+            c(&auth, "/", &d),
+            c(&sec, "/", &d),
+            c(&sec, "/", &d),
+            c(&user, "/", &d),
+            c(&pass, "/", &d),
+            c(&user, "/", &d),
+            c(&pass, "/", &d),
+            c(&postpass, "/", &d),
+        ]
+    );
+    assert!(sent.iter().all(|c| c.value == b" "), "every value is ' '");
+
+    // send_auth_cookies false: clear_auth_cookie still fires, and nothing is sent.
+    let world = World::new().site();
+    world.watch("send_auth_cookies", Some(PhpValue::Bool(false)));
+    let trace = world.trace(&["clear_auth_cookie"]);
+    cookies::clear(&world.ports()).expect("clear");
+    assert_eq!(names(&trace), ["clear_auth_cookie"]);
+    assert!(world.cookies().is_empty());
+}
+
+/// What the constants come to: each name and its value as a string (`null` for PHP's null).
+fn defined(list: &[(&'static str, PhpValue)]) -> Vec<(String, String)> {
+    list.iter()
+        .map(|(n, v)| {
+            let text = match v {
+                PhpValue::Str(b) => String::from_utf8_lossy(b).into_owned(),
+                PhpValue::Null => "null".into(),
+                other => panic!("{n} is not a string: {other:?}"),
+            };
+            ((*n).to_owned(), text)
+        })
+        .collect()
+}
+
+fn pairs(list: &[(&str, &str)]) -> Vec<(String, String)> {
+    list.iter()
+        .map(|(n, v)| ((*n).to_owned(), (*v).to_owned()))
+        .collect()
+}
+
+/// A world for the constants: `home`, `siteurl` (also the network's), and `WP_PLUGIN_URL` unless `None`.
+fn constants_world(home: &str, siteurl: &str, plugin_url: Option<&str>) -> Rc<World> {
+    let world = World::new();
+    world
+        .options
+        .values
+        .borrow_mut()
+        .insert("home".into(), s(home));
+    world
+        .options
+        .values
+        .borrow_mut()
+        .insert("siteurl".into(), s(siteurl));
+    world
+        .network
+        .values
+        .borrow_mut()
+        .insert("siteurl".into(), s(siteurl));
+    if let Some(url) = plugin_url {
+        world
+            .constants
+            .0
+            .borrow_mut()
+            .insert("WP_PLUGIN_URL".into(), s(url));
+    }
+    world
+}
+
+/// The 13 constants `wp_cookie_constants()` defines over `hash`, `cookiepath`, `sitecookiepath`, `admin` and
+/// `domain`, in its order.
+fn single_list(
+    hash: &str,
+    cookiepath: &str,
+    sitecookiepath: &str,
+    admin: &str,
+    plugins: &str,
+    domain: &str,
+) -> Vec<(String, String)> {
+    pairs(&[
+        ("COOKIEHASH", hash),
+        ("USER_COOKIE", &format!("wordpressuser_{hash}")),
+        ("PASS_COOKIE", &format!("wordpresspass_{hash}")),
+        ("AUTH_COOKIE", &format!("wordpress_{hash}")),
+        ("SECURE_AUTH_COOKIE", &format!("wordpress_sec_{hash}")),
+        ("LOGGED_IN_COOKIE", &format!("wordpress_logged_in_{hash}")),
+        ("TEST_COOKIE", "wordpress_test_cookie"),
+        ("COOKIEPATH", cookiepath),
+        ("SITECOOKIEPATH", sitecookiepath),
+        ("ADMIN_COOKIE_PATH", admin),
+        ("PLUGINS_COOKIE_PATH", plugins),
+        ("COOKIE_DOMAIN", domain),
+        ("RECOVERY_MODE_COOKIE", &format!("wordpress_rec_{hash}")),
+    ])
+}
+
+#[test]
+fn constants_single_and_multisite() {
+    let plugins = Some("http://example.org/wp-content/plugins");
+
+    // constants_single: every row of the table, in wp_cookie_constants()' order.
+    let world = constants_world("http://example.org", "http://example.org", plugins);
+    let list = cookie_constants(&world.ports()).expect("constants");
+    assert_eq!(
+        defined(&list),
+        single_list(HASH, "/", "/", "/wp-admin", "/wp-content/plugins", "")
+    );
+
+    // constants_single_paths: the origin is stripped case-insensitively; home and siteurl differ. (The recording
+    // stored home with a trailing slash, which sanitize_option() untrailingslashit()s, so get_option() answers none.)
+    let world = constants_world("https://example.org/blog", "http://Example.org/wp", plugins);
+    let list = cookie_constants(&world.ports()).expect("constants");
+    assert_eq!(
+        defined(&list),
+        single_list(
+            "f2d44c229542663d92cc38bd6ae0c004",
+            "/blog/",
+            "/wp/",
+            "/wp/wp-admin",
+            "/wp-content/plugins",
+            ""
+        )
+    );
+
+    // No siteurl: COOKIEHASH is ''.
+    let world = constants_world("http://example.org", "", plugins);
+    let list = cookie_constants(&world.ports()).expect("constants");
+    assert_eq!(defined(&list)[0], ("COOKIEHASH".to_owned(), String::new()));
+    assert_eq!(
+        defined(&list)[3],
+        ("AUTH_COOKIE".to_owned(), "wordpress_".to_owned())
+    );
+
+    // constants_predefined: constants from wp-config.php win, are skipped, and feed the rest.
+    let world = constants_world(
+        "http://example.org",
+        "http://example.org",
+        Some("https://cdn.example.org/assets/plugins"),
+    );
+    for (name, value) in [
+        ("COOKIEHASH", "compathash"),
+        ("COOKIEPATH", "/custom/"),
+        ("SITECOOKIEPATH", "/site/"),
+        ("ADMIN_COOKIE_PATH", "/site/admin"),
+        ("COOKIE_DOMAIN", ".example.net"),
+        ("LOGGED_IN_COOKIE", "compat_logged_in"),
+    ] {
+        world.constants.0.borrow_mut().insert(name.into(), s(value));
+    }
+    let list = cookie_constants(&world.ports()).expect("constants");
+    assert_eq!(
+        defined(&list),
+        pairs(&[
+            ("USER_COOKIE", "wordpressuser_compathash"),
+            ("PASS_COOKIE", "wordpresspass_compathash"),
+            ("AUTH_COOKIE", "wordpress_compathash"),
+            ("SECURE_AUTH_COOKIE", "wordpress_sec_compathash"),
+            ("TEST_COOKIE", "wordpress_test_cookie"),
+            ("PLUGINS_COOKIE_PATH", "/assets/plugins"),
+            ("RECOVERY_MODE_COOKIE", "wordpress_rec_compathash"),
+        ])
+    );
+    // Run again after defining them: nothing is left to define.
+    for (name, value) in &list {
+        world.constants.define(name, value).expect("define");
+    }
+    assert!(
+        cookie_constants(&world.ports())
+            .expect("constants")
+            .is_empty()
+    );
+
+    // WP_PLUGIN_URL undefined: derived as wp_plugin_directory_constants() would, from WP_CONTENT_URL...
+    let world = constants_world("http://example.org", "http://example.org", None);
+    world.constants.0.borrow_mut().insert(
+        "WP_CONTENT_URL".into(),
+        s("https://cdn.example.org/content"),
+    );
+    let list = defined(&cookie_constants(&world.ports()).expect("constants"));
+    assert_eq!(
+        list[10],
+        (
+            "PLUGINS_COOKIE_PATH".to_owned(),
+            "/content/plugins".to_owned()
+        )
+    );
+    assert!(
+        !world
+            .constants
+            .is_defined("WP_PLUGIN_URL")
+            .expect("defined"),
+        "WP_PLUGIN_URL is another area's"
+    );
+    // ...or from siteurl.
+    let world = constants_world("http://example.org", "http://example.org/sub", None);
+    let list = defined(&cookie_constants(&world.ports()).expect("constants"));
+    assert_eq!(
+        list[10],
+        (
+            "PLUGINS_COOKIE_PATH".to_owned(),
+            "/sub/wp-content/plugins".to_owned()
+        )
+    );
+
+    // Multisite: ms_cookie_constants() first, then wp_cookie_constants() for the rest.
+    let ms = |home: &str, siteurl: &str, subdomain: bool, network: Network| {
+        let world = constants_world(home, siteurl, plugins);
+        world.sites.multisite.set(true);
+        world.sites.subdomain.set(subdomain);
+        *world.sites.network.borrow_mut() = Some(network);
+        world
+    };
+    let network = |path: &str, domain: &str, cookie_domain: &str| Network {
+        path: path.into(),
+        domain: domain.into(),
+        cookie_domain: cookie_domain.into(),
+    };
+    let rest = |hash: &str, domain: Option<&str>| {
+        let mut list = pairs(&[
+            ("COOKIEHASH", hash),
+            ("USER_COOKIE", &format!("wordpressuser_{hash}")),
+            ("PASS_COOKIE", &format!("wordpresspass_{hash}")),
+            ("AUTH_COOKIE", &format!("wordpress_{hash}")),
+            ("SECURE_AUTH_COOKIE", &format!("wordpress_sec_{hash}")),
+            ("LOGGED_IN_COOKIE", &format!("wordpress_logged_in_{hash}")),
+            ("TEST_COOKIE", "wordpress_test_cookie"),
+            ("PLUGINS_COOKIE_PATH", "/wp-content/plugins"),
+        ]);
+        if let Some(domain) = domain {
+            list.extend(pairs(&[("COOKIE_DOMAIN", domain)]));
+        }
+        list.extend(pairs(&[(
+            "RECOVERY_MODE_COOKIE",
+            &format!("wordpress_rec_{hash}"),
+        )]));
+        list
+    };
+
+    // constants_ms_subdirectory: the network's path; ADMIN_COOKIE_PATH is SITECOOKIEPATH; COOKIE_DOMAIN ''.
+    let world = ms(
+        "http://example.org",
+        "http://example.org",
+        false,
+        network("/", "example.org", ""),
+    );
+    let mut expected = pairs(&[
+        ("COOKIEPATH", "/"),
+        ("SITECOOKIEPATH", "/"),
+        ("ADMIN_COOKIE_PATH", "/"),
+    ]);
+    expected.extend(rest(HASH, Some("")));
+    assert_eq!(
+        defined(&cookie_constants(&world.ports()).expect("constants")),
+        expected
+    );
+
+    // constants_ms_subdirectory_path.
+    let world = ms(
+        "http://example.org/net",
+        "http://example.org/net",
+        false,
+        network("/net/", "example.org", ""),
+    );
+    let mut expected = pairs(&[
+        ("COOKIEPATH", "/net/"),
+        ("SITECOOKIEPATH", "/net/"),
+        ("ADMIN_COOKIE_PATH", "/net/"),
+    ]);
+    expected.extend(rest("8d4a0796d7db7d8ef29923140dd1562c", Some("")));
+    assert_eq!(
+        defined(&cookie_constants(&world.ports()).expect("constants")),
+        expected
+    );
+
+    // constants_ms_subdomain: ADMIN_COOKIE_PATH gets wp-admin; COOKIE_DOMAIN is '.' . the network's domain.
+    let world = ms(
+        "http://www.example.org",
+        "http://www.example.org",
+        true,
+        network("/", "www.example.org", ""),
+    );
+    let mut expected = pairs(&[
+        ("COOKIEPATH", "/"),
+        ("SITECOOKIEPATH", "/"),
+        ("ADMIN_COOKIE_PATH", "/wp-admin"),
+        ("COOKIE_DOMAIN", ".www.example.org"),
+    ]);
+    expected.extend(rest("4a50a998251d5f8ef307f0dbf977b981", None));
+    assert_eq!(
+        defined(&cookie_constants(&world.ports()).expect("constants")),
+        expected
+    );
+
+    // constants_ms_subdomain_cookie_domain: the network's cookie_domain wins when it isn't empty.
+    let world = ms(
+        "http://example.org",
+        "http://example.org",
+        true,
+        network("/", "example.org", "cookies.example.org"),
+    );
+    let mut expected = pairs(&[
+        ("COOKIEPATH", "/"),
+        ("SITECOOKIEPATH", "/"),
+        ("ADMIN_COOKIE_PATH", "/wp-admin"),
+        ("COOKIE_DOMAIN", ".cookies.example.org"),
+    ]);
+    expected.extend(rest(HASH, None));
+    assert_eq!(
+        defined(&cookie_constants(&world.ports()).expect("constants")),
+        expected
+    );
+
+    // constants_ms_subdomain_site_path: a subdomain install whose siteurl has a path keeps SITECOOKIEPATH.
+    let world = ms(
+        "http://example.org",
+        "http://example.org/wp",
+        true,
+        network("/", "example.org", ""),
+    );
+    let mut expected = pairs(&[
+        ("COOKIEPATH", "/"),
+        ("SITECOOKIEPATH", "/"),
+        ("ADMIN_COOKIE_PATH", "/"),
+        ("COOKIE_DOMAIN", ".example.org"),
+    ]);
+    expected.extend(rest("1cf28b7ef91d298c5c1a374fd3b1bf16", None));
+    assert_eq!(
+        defined(&cookie_constants(&world.ports()).expect("constants")),
+        expected
+    );
+
+    // constants_ms_predefined_domain: a defined COOKIE_DOMAIN is kept.
+    let world = ms(
+        "http://example.org",
+        "http://example.org",
+        true,
+        network("/", "example.org", ""),
+    );
+    world
+        .constants
+        .0
+        .borrow_mut()
+        .insert("COOKIE_DOMAIN".into(), s(".example.net"));
+    let mut expected = pairs(&[
+        ("COOKIEPATH", "/"),
+        ("SITECOOKIEPATH", "/"),
+        ("ADMIN_COOKIE_PATH", "/wp-admin"),
+    ]);
+    expected.extend(rest(HASH, None));
+    assert_eq!(
+        defined(&cookie_constants(&world.ports()).expect("constants")),
+        expected
+    );
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The Set-Cookie line.
+
+fn set_cookie(
+    name: &str,
+    value: &str,
+    expires: i64,
+    path: &str,
+    domain: &str,
+    secure: bool,
+    httponly: bool,
+) -> SetCookie {
+    SetCookie {
+        name: name.as_bytes().to_vec(),
+        value: value.as_bytes().to_vec(),
+        expires,
+        path: path.as_bytes().to_vec(),
+        domain: domain.as_bytes().to_vec(),
+        secure,
+        httponly,
+    }
+}
+
+fn line(cookie: &SetCookie, now: i64) -> String {
+    String::from_utf8(set_cookie_line::format(cookie, now).expose().to_vec()).expect("ASCII")
+}
+
+#[test]
+fn line_formats_as_php() {
+    // Max-Age is expires - now, from the clock the caller passes (PHP's real one), never 0 for a future expiry.
+    let cookie = set_cookie(
+        "wordpress_x",
+        "a|b c",
+        NOW + 1_209_600 + 43_200,
+        "/wp-admin",
+        "",
+        true,
+        true,
+    );
+    let expected = "Set-Cookie: wordpress_x=a%7Cb%20c; expires=Thu, 15 Jan 2026 12:00:00 GMT; Max-Age=1252800; \
+                    path=/wp-admin; secure; HttpOnly";
+    assert!(line(&cookie, NOW) == expected, "a future expiry's line");
+    let cookie = set_cookie("wordpress_x", "v", NOW + 100, "/", "", false, true);
+    assert!(
+        line(&cookie, NOW).contains("; Max-Age=100; "),
+        "a non-zero Max-Age"
+    );
+    // A past expiry floors Max-Age at 0: wp_clear_auth_cookie()'s shape, as clear_cookie records it.
+    let cookie = set_cookie(
+        "wordpress_x",
+        " ",
+        NOW - 31_536_000,
+        "/",
+        ".example.org",
+        false,
+        false,
+    );
+    let expected = "Set-Cookie: wordpress_x=%20; expires=Wed, 01 Jan 2025 00:00:00 GMT; Max-Age=0; path=/; \
+                    domain=.example.org";
+    assert!(line(&cookie, NOW) == expected, "a past expiry's line");
+    // expires 0: a session cookie, with no expires or Max-Age.
+    let cookie = set_cookie("n", "v~._-", 0, "", "", false, false);
+    assert!(
+        line(&cookie, NOW) == "Set-Cookie: n=v~._-",
+        "a session cookie's line"
+    );
+    // An empty value is PHP's deletion.
+    let cookie = set_cookie("n", "", 0, "/", "", false, false);
+    assert!(
+        line(&cookie, NOW)
+            == "Set-Cookie: n=deleted; expires=Thu, 01 Jan 1970 00:00:01 GMT; Max-Age=0; path=/",
+        "a deletion's line"
+    );
+    // The line is Redacted: its Debug shows nothing of it.
+    let cookie = set_cookie("n", "secret-value", 0, "/", "", false, false);
+    assert!(!format!("{:?}", set_cookie_line::format(&cookie, NOW)).contains("secret"));
+}
+
+/// The `setcookie()` call shapes RC2 makes (wp_set_auth_cookie() and wp_clear_auth_cookie()), with fixture values.
+fn rc2_shapes(now: i64) -> Vec<SetCookie> {
+    vec![
+        // wp_clear_auth_cookie(): ' ', a year ago, with and without a domain, no flags.
+        set_cookie(
+            "wordpress_x",
+            " ",
+            now - 31_536_000,
+            "/wp-admin",
+            ".example.org",
+            false,
+            false,
+        ),
+        set_cookie(
+            "wp-settings-1",
+            " ",
+            now - 31_536_000,
+            "/",
+            "",
+            false,
+            false,
+        ),
+        // wp_set_auth_cookie(): a session cookie, then remembered, httponly, secure on and off, empty domain.
+        set_cookie(
+            "wordpress_x",
+            "admin|1767398400|tok|mac",
+            0,
+            "/wp-content/plugins",
+            "",
+            false,
+            true,
+        ),
+        set_cookie(
+            "wordpress_sec_x",
+            "admin|1767398400|tok|mac",
+            0,
+            "/wp-admin",
+            "",
+            true,
+            true,
+        ),
+        set_cookie(
+            "wordpress_logged_in_x",
+            "admin|1768435200|tok|mac",
+            now + 1_252_800,
+            "/",
+            "",
+            true,
+            true,
+        ),
+        set_cookie(
+            "wordpress_logged_in_x",
+            "admin|1768435200|tok|mac",
+            now + 1_252_800,
+            "/blog/",
+            ".example.org",
+            false,
+            true,
+        ),
+        // A past, positive expiry.
+        set_cookie("n", "v", now - 10, "/", "", false, false),
+    ]
+}
+
+/// The PHP router that makes `rc2_shapes()`' calls with PHP's own `setcookie()`, then prints its `time()` before and
+/// after, so the test knows the clock PHP used for Max-Age.
+fn php_router(shapes: &[SetCookie], base: i64) -> String {
+    let mut php = String::from("<?php\n$before = time();\n");
+    for c in shapes {
+        let lit = |b: &[u8]| {
+            format!(
+                "'{}'",
+                String::from_utf8_lossy(b)
+                    .replace('\\', "\\\\")
+                    .replace('\'', "\\'")
+            )
+        };
+        // Expiries are written relative to PHP's clock, as RC2's time() - YEAR_IN_SECONDS is.
+        let expires = if c.expires == 0 {
+            "0".to_owned()
+        } else {
+            format!("$before + ({})", c.expires - base)
+        };
+        php.push_str(&format!(
+            "setcookie({}, {}, {expires}, {}, {}, {}, {});\n",
+            lit(&c.name),
+            lit(&c.value),
+            lit(&c.path),
+            lit(&c.domain),
+            c.secure,
+            c.httponly
+        ));
+    }
+    php.push_str("echo $before, ' ', time();\n");
+    php
+}
+
+#[test]
+#[ignore = "needs a PHP binary (env PHP); Task 6 runs it in the users-php harness"]
+fn line_matches_php() {
+    use std::io::{Read, Write};
+    use std::net::{TcpListener, TcpStream};
+    use std::process::{Command, Stdio};
+
+    let php = std::env::var("PHP").expect("PHP names a php binary");
+    let shapes = rc2_shapes(0);
+    let dir = std::env::temp_dir().join(format!("users-line-matches-php-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("a temporary directory");
+    std::fs::write(dir.join("router.php"), php_router(&shapes, 0)).expect("the router");
+
+    let port = TcpListener::bind("127.0.0.1:0")
+        .expect("a free port")
+        .local_addr()
+        .expect("addr")
+        .port();
+    let mut server = Command::new(php)
+        .args(["-S", &format!("127.0.0.1:{port}"), "-t"])
+        .arg(&dir)
+        .arg(dir.join("router.php"))
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("php -S");
+
+    let mut response = String::new();
+    for _ in 0..100 {
+        if let Ok(mut stream) = TcpStream::connect(("127.0.0.1", port)) {
+            stream
+                .write_all(b"GET / HTTP/1.0\r\nHost: localhost\r\n\r\n")
+                .expect("request");
+            stream.read_to_string(&mut response).expect("response");
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    server.kill().ok();
+    server.wait().ok();
+    std::fs::remove_dir_all(&dir).ok();
+
+    let (head, body) = response.split_once("\r\n\r\n").expect("a response");
+    let (before, after) = body.trim().split_once(' ').expect("PHP's clock");
+    let before: i64 = before.parse().expect("seconds");
+    let after: i64 = after.parse().expect("seconds");
+    assert_eq!(
+        before, after,
+        "PHP's clock ticked during the request; run again"
+    );
+    let php_lines: Vec<&str> = head
+        .lines()
+        .filter(|l| l.starts_with("Set-Cookie: "))
+        .collect();
+    assert_eq!(php_lines.len(), shapes.len(), "one line per setcookie()");
+    for (i, (cookie, php_line)) in rc2_shapes(before).iter().zip(php_lines).enumerate() {
+        assert!(
+            line(cookie, before) == php_line,
+            "shape {i}: the line differs from PHP's"
+        );
+    }
 }

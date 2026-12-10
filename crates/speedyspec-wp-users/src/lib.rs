@@ -39,7 +39,9 @@
 //!
 //! - The sessions ([`sessions`], class-wp-session-tokens.php and class-wp-user-meta-session-tokens.php): a new
 //!   [`Session`] in RC2's key order with its token, and one user's [`Sessions`] read from and written to the
-//!   `session_tokens` user meta row, over [`AuthPorts`].
+//!   `session_tokens` user meta row, over [`AuthPorts`], with [`UserMetaSessions`] as the default
+//!   [`SessionManager`]; the auth cookies ([`cookies`]: generate, parse, validate, set and clear), the cookie
+//!   constants ([`constants`]) and the `Set-Cookie` line PHP writes ([`set_cookie_line`]).
 //!
 //! Patterns: Repository ([`OptionRoleStore`]), Data Mapper ([`RolesMapper`]), Strategy (the `map_meta_cap` table),
 //! Specification (`has_cap`), Composed Method (each rule), Observer (the hooks), Command (each role step answers the
@@ -71,8 +73,10 @@ mod user_query;
 mod values;
 mod writes;
 
-pub use auth::sessions::{SESSION_TOKENS, Session, Sessions};
-pub use auth::{AuthPorts, sessions};
+pub use auth::sessions::{
+    SESSION_TOKENS, Session, SessionManager, Sessions, USER_META_SESSION_TOKENS, UserMetaSessions,
+};
+pub use auth::{AuthPorts, StandIns, constants, cookies, sessions, set_cookie_line};
 pub use caches::{
     UserCacheKeys, cache_users, clean_user_cache, non_cached_ids, set_users_last_changed,
     update_user_caches,

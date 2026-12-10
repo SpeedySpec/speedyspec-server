@@ -193,7 +193,7 @@ pub fn is_still_valid(session: &Session, now: i64) -> bool {
 }
 
 /// `$value >= $now` for an `int` `$now`, as PHP 8 compares.
-fn at_least(value: &PhpValue, now: i64) -> bool {
+pub(crate) fn at_least(value: &PhpValue, now: i64) -> bool {
     match value {
         // null and bool compare as bools.
         PhpValue::Null => now == 0,
@@ -263,8 +263,12 @@ pub fn new_session(
         set(&mut session, skey(b"ua"), wp_unslash(&ua));
     }
     set(&mut session, skey(b"login"), PhpValue::Int(now(ports)?));
-    let token = ports.passwords.generate(43, false)?;
-    Ok((Redacted::new(to_php_string(&token)), Session(session)))
+    // The token's bytes move into the Redacted without a copy, so no plain copy is left behind to be freed.
+    let token = match ports.passwords.generate(43, false)? {
+        PhpValue::Str(bytes) => Redacted::new(bytes),
+        other => Redacted::new(to_php_string(&other)),
+    };
+    Ok((token, Session(session)))
 }
 
 /// The filter's answer made ready for `$session['expiration'] = …`, or the throwable PHP raises for it.
@@ -311,7 +315,7 @@ fn object_offset(class: &str) -> UserError {
 ///
 /// An answer without readable seconds is an error, never `0`: a clock at 0 would make every expired session
 /// valid, so the rules fail closed.
-fn now(ports: &AuthPorts) -> Result<i64, UserError> {
+pub(crate) fn now(ports: &AuthPorts) -> Result<i64, UserError> {
     let micro = ports.clock.microtime()?;
     String::from_utf8_lossy(&micro)
         .split(' ')
@@ -386,4 +390,95 @@ pub fn write(ports: &AuthPorts, user: &PhpValue, sessions: &Sessions) -> Result<
             .map_err(|e| UserError::Hook(e.to_string()))?;
     }
     Ok(())
+}
+
+/// `WP_User_Meta_Session_Tokens`, the `session_token_manager` filter's default answer.
+pub const USER_META_SESSION_TOKENS: &str = "WP_User_Meta_Session_Tokens";
+
+/// `WP_Session_Tokens::get_instance( $user_id )`, then its `verify()` or `create()`: how the cookie rules reach the
+/// session store (Strategy). [`UserMetaSessions`] is WordPress's own class in Rust; the PHP crate binds one that
+/// constructs whatever class `session_token_manager` names, so a plugin's storage runs.
+pub trait SessionManager {
+    /// `WP_Session_Tokens::get_instance( $user )->verify( $token )`: whether the token's session exists and is
+    /// still valid.
+    fn verify(
+        &self,
+        ports: &AuthPorts,
+        user: &PhpValue,
+        token: &PhpValue,
+    ) -> Result<bool, UserError>;
+
+    /// `WP_Session_Tokens::get_instance( $user )->create( $expiration )`: stores a new session and answers its
+    /// token.
+    fn create(
+        &self,
+        ports: &AuthPorts,
+        user: &PhpValue,
+        expiration: &PhpValue,
+    ) -> Result<Redacted, UserError>;
+}
+
+/// `WP_User_Meta_Session_Tokens`: the sessions in the `session_tokens` user meta row, through [`read`] and
+/// [`write()`].
+///
+/// `get_instance()` applies `session_token_manager` first, as RC2 does. When the filter names another class, only
+/// PHP can construct it, so this answers an error rather than guess: the caller signs nobody in.
+pub struct UserMetaSessions;
+
+impl UserMetaSessions {
+    /// `get_instance()`'s `apply_filters( 'session_token_manager', 'WP_User_Meta_Session_Tokens' )`, which must still
+    /// name WordPress's class (PHP's class names are case-insensitive).
+    fn instance(ports: &AuthPorts) -> Result<(), UserError> {
+        let manager = ports
+            .hooks
+            .apply_filters(
+                &HookName::from("session_token_manager"),
+                HookValue::Str(USER_META_SESSION_TOKENS.into()),
+                Vec::new(),
+            )
+            .map_err(hook_error)?;
+        match pv(&manager) {
+            Some(PhpValue::Str(name))
+                if name.eq_ignore_ascii_case(USER_META_SESSION_TOKENS.as_bytes()) =>
+            {
+                Ok(())
+            }
+            _ => Err(UserError::Hook(
+                "session_token_manager names a class only PHP can construct".into(),
+            )),
+        }
+    }
+}
+
+impl SessionManager for UserMetaSessions {
+    /// `verify( $token )`: `(bool) $this->get_session( $this->hash_token( $token ) )`.
+    fn verify(
+        &self,
+        ports: &AuthPorts,
+        user: &PhpValue,
+        token: &PhpValue,
+    ) -> Result<bool, UserError> {
+        Self::instance(ports)?;
+        let token = Redacted::new(to_php_string(token));
+        let sessions = read(ports, SESSION_TOKENS, user)?;
+        Ok(sessions
+            .get(&verifier(&token))
+            .is_some_and(|session| !is_empty(session.value())))
+    }
+
+    /// `create( $expiration )`: [`new_session`], then `update( $token, $session )`, which reads the set, sets the
+    /// session under its verifier and writes the set back.
+    fn create(
+        &self,
+        ports: &AuthPorts,
+        user: &PhpValue,
+        expiration: &PhpValue,
+    ) -> Result<Redacted, UserError> {
+        Self::instance(ports)?;
+        let (token, session) = new_session(ports, user, expiration)?;
+        let mut sessions = read(ports, SESSION_TOKENS, user)?;
+        sessions.update(&verifier(&token), Some(session));
+        write(ports, user, &sessions)?;
+        Ok(token)
+    }
 }
