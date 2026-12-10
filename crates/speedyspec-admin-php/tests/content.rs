@@ -98,7 +98,24 @@ function get_edit_post_link($post = 0, $context = 'display') {
 }
 function _n($single, $plural, $number, $domain = 'default') { return 1 == $number ? $single : $plural; }
 function _nx($single, $plural, $number, $context, $domain = 'default') { return (1 == $number ? $single : $plural) . '|' . $context; }
-function number_format_i18n($number, $decimals = 0) { return number_format($number); }
+function number_format_i18n($number, $decimals = 0) { return number_format($number, $decimals); }
+/* The Dashboard widgets' helpers. */
+function is_ssl() { return ! empty($GLOBALS['test_ssl']); }
+class Test_Theme {
+    public function __toString() { return esc_html($this->display('Name', false)); }
+    public function display($header, $markup = true) { return 'Ann & Bo'; }
+}
+function wp_get_theme() { return new Test_Theme(); }
+function get_preferred_from_update_core() { return $GLOBALS['test_core_update'] ?? false; }
+function get_site_option($option, $default = false) { return $GLOBALS['test_site_options'][$option] ?? $default; }
+function get_space_allowed() { return 100; }
+function get_space_used() { return 75.5; }
+function get_user_count() { return '12'; }
+function get_blog_count() { return 3; }
+function get_bloginfo($show = '', $filter = 'raw') { return 'version' === $show && 'display' === $filter ? '7.3' : ''; }
+function network_admin_url($path = '') { return 'http://x.test/wp-admin/network/' . $path; }
+function acme_title_label($title, $post) { return $title . ' for ' . $post->post_title; }
+function acme_quota() {}
 function wp_parse_args($args, $defaults = array()) { return array_merge($defaults, (array) $args); }
 function get_user_option($name) {
     if ('community-events-location' === $name) { return ['ip' => '203.0.113.0', 'description' => 'Chicago']; }
@@ -1014,6 +1031,108 @@ fn case_content_helpers_quick_draft(php: &Php, _env: &Env) -> Result<(), String>
     restored(php, &before)
 }
 
+/// `enter_title_here` as the Quick Draft widget fires it (D6): the title, then the auto-draft loaded as a post
+/// object (`get_post()`), which the callback reads.
+fn case_apply_filters_with_post_object(php: &Php, _env: &Env) -> Result<(), String> {
+    let before = reset(php)?;
+    let helpers = PhpContentHelpers::new(PhpShellHelpers::new(AdminHosting::default()));
+    run(
+        php,
+        "add_filter('enter_title_here', 'acme_title_label', 10, 2);",
+    )?;
+    let got = helpers.apply_filters_with(
+        "enter_title_here",
+        &[
+            HookArg::Value(Neutral::String("Title".into())),
+            HookArg::Post(5),
+        ],
+    );
+    check(
+        got == Ok(Neutral::String("Title for Post 5".into())),
+        || format!("{got:?}"),
+    )?;
+    run(php, "remove_all_filters('enter_title_here');")?;
+    restored(php, &before)
+}
+
+/// The Dashboard widgets' helpers: `is_ssl()`, `number_format_i18n()` with decimals and PHP's `number_format()`, the
+/// theme's name (escaped as `(string) $theme`, plain as `display( 'Name', false )`), the preferred core update's
+/// properties, the quota (none while the check is off), the network counts, the version, `has_action()` of a named
+/// callback, `network_admin_url( $path )` and `json_decode( $json, true )`.
+fn case_content_helpers_dashboard_widgets(php: &Php, _env: &Env) -> Result<(), String> {
+    let before = reset(php)?;
+    let helpers = PhpContentHelpers::new(PhpShellHelpers::new(AdminHosting::default()));
+    check(!helpers.is_ssl(), || "not over HTTPS".into())?;
+    run(php, "$GLOBALS['test_ssl'] = true;")?;
+    check(helpers.is_ssl(), || "over HTTPS".into())?;
+    let numbers = (
+        helpers.number_format_decimals(1234.567, 2),
+        helpers.number_format_decimals(100.0, 0),
+        helpers.number_format(75.5, 0),
+    );
+    check(
+        numbers == ("1,234.57".into(), "100".into(), "76".into()),
+        || format!("{numbers:?}"),
+    )?;
+    let names = (helpers.theme_name(true), helpers.theme_name(false));
+    check(names == ("Ann &amp; Bo".into(), "Ann & Bo".into()), || {
+        format!("{names:?}")
+    })?;
+    check(helpers.preferred_core_update().is_none(), || {
+        "no update".into()
+    })?;
+    run(
+        php,
+        "$GLOBALS['test_core_update'] = (object) ['response' => 'upgrade', 'current' => '7.4'];",
+    )?;
+    let update = helpers.preferred_core_update();
+    let want = Neutral::map([
+        ("response", Neutral::from("upgrade")),
+        ("current", Neutral::from("7.4")),
+    ]);
+    check(update == Some(want), || format!("{update:?}"))?;
+    check(helpers.space_quota() == Some((100.0, 75.5)), || {
+        format!("{:?}", helpers.space_quota())
+    })?;
+    run(
+        php,
+        "$GLOBALS['test_site_options']['upload_space_check_disabled'] = '1';",
+    )?;
+    check(helpers.space_quota().is_none(), || {
+        "the check is off".into()
+    })?;
+    check(helpers.network_counts() == (12, 3), || {
+        format!("{:?}", helpers.network_counts())
+    })?;
+    check(helpers.wp_version() == "7.3", || helpers.wp_version())?;
+    check(
+        !helpers.has_callback("activity_box_end", "acme_quota"),
+        || "not hooked".into(),
+    )?;
+    run(php, "add_action('activity_box_end', 'acme_quota');")?;
+    check(
+        helpers.has_callback("activity_box_end", "acme_quota"),
+        || "hooked".into(),
+    )?;
+    let url = helpers.network_admin_url_to("update-core.php");
+    check(
+        url == "http://x.test/wp-admin/network/update-core.php",
+        || url.clone(),
+    )?;
+    let decoded = helpers.json_decode(r#"{"good":5,"critical":"1"}"#);
+    let want = Neutral::map([("good", Neutral::Int(5)), ("critical", Neutral::from("1"))]);
+    check(decoded == want, || format!("{decoded:?}"))?;
+    check(helpers.json_decode("not json") == Neutral::Null, || {
+        "not JSON is null".into()
+    })?;
+    check(helpers.take_failure().is_none(), || "a failure".into())?;
+    run(
+        php,
+        "remove_all_actions('activity_box_end'); unset($GLOBALS['test_ssl'], $GLOBALS['test_core_update'], $GLOBALS['test_site_options']);",
+    )?;
+    restored(php, &before)
+}
+
 fn case_content_helpers_post_types(php: &Php, _env: &Env) -> Result<(), String> {
     let before = reset(php)?;
     let helpers = PhpContentHelpers::new(PhpShellHelpers::new(AdminHosting::default()));
@@ -1389,6 +1508,14 @@ const CASES: &[(&str, Case)] = &[
     (
         "content_helpers_post_types",
         case_content_helpers_post_types,
+    ),
+    (
+        "apply_filters_with_post_object",
+        case_apply_filters_with_post_object,
+    ),
+    (
+        "content_helpers_dashboard_widgets",
+        case_content_helpers_dashboard_widgets,
     ),
     (
         "content_helpers_transients",

@@ -171,6 +171,16 @@ pub struct FakeHelpers {
     /// The callbacks hooked by hook, named as `_wp_admin_callback_name()` names them, for `has_other_callbacks`; a hook
     /// of [`FakeHelpers::hook`] has one unnamed callback.
     pub callbacks: RefCell<BTreeMap<String, Vec<String>>>,
+    /// `is_ssl()`.
+    pub ssl: Cell<bool>,
+    /// The active theme's name; unset, `Twenty Twenty-Six` (`&` escaped as `&amp;` for the markup form).
+    pub theme: RefCell<Option<String>>,
+    /// What `get_preferred_from_update_core()` answers (its properties).
+    pub core_update: RefCell<Option<Value>>,
+    /// `get_space_allowed()` and `get_space_used()`; unset, the quota check is off.
+    pub quota: RefCell<Option<(f64, f64)>>,
+    /// `get_user_count()` and `get_blog_count()`.
+    pub network_counts: Cell<(u64, u64)>,
 }
 
 impl FakeHelpers {
@@ -266,6 +276,43 @@ fn number_format(n: u64) -> String {
         out.push(c);
     }
     out
+}
+
+/// `number_format_i18n( $n, $decimals )` in English: rounded half away from zero, thousands separated by commas.
+fn float_format(n: f64, decimals: u32) -> String {
+    let fixed = format!("{:.*}", decimals as usize, n.abs());
+    let (whole, fraction) = fixed.split_once('.').unwrap_or((&fixed, ""));
+    let whole = number_format(whole.parse().unwrap_or(0));
+    let sign = if n < 0.0 && fixed.chars().any(|c| ('1'..='9').contains(&c)) {
+        "-"
+    } else {
+        ""
+    };
+    if fraction.is_empty() {
+        format!("{sign}{whole}")
+    } else {
+        format!("{sign}{whole}.{fraction}")
+    }
+}
+
+/// A flat JSON object (`{"a":1,"b":"x"}`), enough for the tests; `None` for anything else.
+fn flat_json(json: &str) -> Option<Value> {
+    let inner = json.trim().strip_prefix('{')?.strip_suffix('}')?.trim();
+    let mut out: Vec<(String, Value)> = Vec::new();
+    for pair in inner.split(',').filter(|p| !p.trim().is_empty()) {
+        let (key, value) = pair.split_once(':')?;
+        let key = key.trim().strip_prefix('"')?.strip_suffix('"')?.to_owned();
+        let value = value.trim();
+        let value = if let Some(text) = value.strip_prefix('"').and_then(|v| v.strip_suffix('"')) {
+            Value::from(text)
+        } else if let Ok(i) = value.parse::<i64>() {
+            Value::Int(i)
+        } else {
+            Value::Float(value.parse().ok()?)
+        };
+        out.push((key, value));
+    }
+    Some(Value::map(out))
 }
 
 impl TextHelpers for FakeHelpers {
@@ -711,6 +758,53 @@ impl ContentHelpers for FakeHelpers {
     fn ajax_url(&self) -> String {
         "/wp-admin/admin-ajax.php".to_owned()
     }
+    fn is_ssl(&self) -> bool {
+        self.ssl.get()
+    }
+    fn number_format_decimals(&self, n: f64, decimals: u32) -> String {
+        float_format(n, decimals)
+    }
+    fn number_format(&self, n: f64, decimals: u32) -> String {
+        float_format(n, decimals)
+    }
+    fn theme_name(&self, markup: bool) -> String {
+        let name = self
+            .theme
+            .borrow()
+            .clone()
+            .unwrap_or_else(|| "Twenty Twenty-Six".to_owned());
+        if markup {
+            name.replace('&', "&amp;")
+        } else {
+            name
+        }
+    }
+    fn preferred_core_update(&self) -> Option<Value> {
+        self.core_update.borrow().clone()
+    }
+    fn space_quota(&self) -> Option<(f64, f64)> {
+        *self.quota.borrow()
+    }
+    fn network_counts(&self) -> (u64, u64) {
+        self.network_counts.get()
+    }
+    fn wp_version(&self) -> String {
+        "7.3".to_owned()
+    }
+    /// Whether `callback` is among `callbacks[hook]`.
+    fn has_callback(&self, hook: &str, callback: &str) -> bool {
+        self.callbacks
+            .borrow()
+            .get(hook)
+            .is_some_and(|names| names.iter().any(|n| n == callback))
+    }
+    fn network_admin_url_to(&self, path: &str) -> String {
+        format!("{ADMIN}network/{path}")
+    }
+    /// A flat JSON object of numbers and strings as a map; anything else `null`.
+    fn json_decode(&self, json: &str) -> Value {
+        flat_json(json).unwrap_or(Value::Null)
+    }
     fn take_failure(&self) -> Option<ShellFailure> {
         self.failure.borrow_mut().take()
     }
@@ -878,6 +972,10 @@ impl Identity for FakeIdentity {
 pub struct FakePosts {
     pub posts: RefCell<BTreeMap<u64, Post>>,
     pub reads: Cell<usize>,
+    /// What `wp_count_posts( $type )` answers, by type; unset, an object with no status.
+    pub counts: RefCell<BTreeMap<String, PhpValue>>,
+    /// Whether `wp_count_posts()` fails.
+    pub counts_fail: Cell<bool>,
     /// Each post's ancestors (`get_post_ancestors()`).
     pub ancestors: RefCell<BTreeMap<u64, Vec<u64>>>,
     /// How many times the ancestors were read.
@@ -946,8 +1044,19 @@ impl Posts for FakePosts {
     fn all_page_ids(&self) -> Result<Vec<PostId>, PostError> {
         unimplemented!()
     }
-    fn count_posts(&self, _: &PostTypeName, _: &str) -> Result<PhpValue, PostError> {
-        unimplemented!()
+    fn count_posts(&self, post_type: &PostTypeName, _: &str) -> Result<PhpValue, PostError> {
+        if self.counts_fail.get() {
+            return Err(PostError::Db("count".into()));
+        }
+        Ok(self
+            .counts
+            .borrow()
+            .get(post_type.as_str())
+            .cloned()
+            .unwrap_or_else(|| PhpValue::Object {
+                class: "stdClass".to_owned(),
+                properties: Vec::new(),
+            }))
     }
     fn count_attachments(&self, _: Option<&MimeFilter>) -> Result<PhpValue, PostError> {
         unimplemented!()
@@ -2222,6 +2331,7 @@ impl Default for World {
             }),
             happy_checks: Rc::new(FakeHappyChecks {
                 calls: dashboard_calls.clone(),
+                ..FakeHappyChecks::default()
             }),
             dashboard_calls,
             journal,

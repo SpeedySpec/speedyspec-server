@@ -34,3 +34,4 @@ speedyspec-wp-posts-contracts.workspace = true
 
 [dev-dependencies]
 speedyspec-admin-content-testing = { path = "../speedyspec-admin-content-testing" }
+speedyspec-wp-comments-contracts.workspace = true

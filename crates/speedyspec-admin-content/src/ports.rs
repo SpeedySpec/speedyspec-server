@@ -231,6 +231,30 @@ pub trait ContentHelpers: TextHelpers {
     /// `_wp_admin_root_relative( admin_url( 'admin-ajax.php' ) )['url']`: the classic `ajaxurl`, as
     /// `wp_admin_capture_assets()` answers it.
     fn ajax_url(&self) -> String;
+    /// `is_ssl()`.
+    fn is_ssl(&self) -> bool;
+    /// `number_format_i18n( $number, $decimals )` of a float (its filter inside): the locale's separators.
+    fn number_format_decimals(&self, n: f64, decimals: u32) -> String;
+    /// PHP's `number_format( $number, $decimals )`: `.` and `,`, whatever the locale.
+    fn number_format(&self, n: f64, decimals: u32) -> String;
+    /// The active theme's name: `(string) wp_get_theme()` (escaped) when `markup`, else
+    /// `(string) wp_get_theme()->display( 'Name', false )`.
+    fn theme_name(&self, markup: bool) -> String;
+    /// `get_preferred_from_update_core()`'s properties (`response`, `current`, ...), `None` where it answers `false`.
+    fn preferred_core_update(&self) -> Option<Value>;
+    /// `get_space_allowed()` and `get_space_used()`, in megabytes; `None` when the site option
+    /// `upload_space_check_disabled` is set (read first). Multisite only.
+    fn space_quota(&self) -> Option<(f64, f64)>;
+    /// `get_user_count()` and `get_blog_count()`. Multisite only.
+    fn network_counts(&self) -> (u64, u64);
+    /// `get_bloginfo( 'version', 'display' )`.
+    fn wp_version(&self) -> String;
+    /// `has_action( $hook, $callback )` read as PHP's truth (a callback at priority 0 is not).
+    fn has_callback(&self, hook: &str, callback: &str) -> bool;
+    /// `network_admin_url( $path )`.
+    fn network_admin_url_to(&self, path: &str) -> String;
+    /// `json_decode( $json, true )`: objects as maps, `null` for what is not JSON.
+    fn json_decode(&self, json: &str) -> Value;
     /// The first failure a helper met since the last call (its own answer was then empty or false): the route
     /// answers it instead of what it computed.
     fn take_failure(&self) -> Option<ShellFailure>;

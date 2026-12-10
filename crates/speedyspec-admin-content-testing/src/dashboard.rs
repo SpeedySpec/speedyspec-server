@@ -83,6 +83,8 @@ pub struct FakeDashboardSetup {
     pub columns: RefCell<Option<Result<Option<LayoutColumns>, DashboardError>>>,
     /// What `reordering_enabled` answers; unset, `Ok(true)`.
     pub reordering: RefCell<Option<Result<bool, DashboardError>>>,
+    /// What `classic_html` answers; unset, `Ok("")`.
+    pub classic_html: RefCell<Option<Result<String, DashboardError>>>,
 }
 
 impl FakeDashboardSetup {
@@ -154,9 +156,12 @@ impl DashboardSetup for FakeDashboardSetup {
         record(&self.calls, "setup.on_this_day_posts");
         Ok(Vec::new())
     }
-    fn classic_html(&self, _: ClassicCall) -> Result<String, DashboardError> {
-        record(&self.calls, "setup.classic_html");
-        Ok(String::new())
+    fn classic_html(&self, call: ClassicCall) -> Result<String, DashboardError> {
+        record(&self.calls, &format!("setup.classic_html:{call:?}"));
+        self.classic_html
+            .borrow()
+            .clone()
+            .unwrap_or(Ok(String::new()))
     }
 }
 
@@ -172,6 +177,9 @@ pub struct FakeClassic {
     pub failure: RefCell<Option<AdminError>>,
     /// What `capture_assets` answers (its `ajaxurl` `/wp-admin/admin-ajax.php` unless set).
     pub assets: RefCell<Option<CapturedAssets>>,
+    /// What each action's callbacks print when an entered scope captures it (`capture_action`), by hook; an action
+    /// not listed prints nothing.
+    pub actions: Rc<RefCell<BTreeMap<String, Vec<CapturedOutput>>>>,
 }
 
 impl ClassicEnvironment for FakeClassic {
@@ -187,6 +195,7 @@ impl ClassicEnvironment for FakeClassic {
         self.entered.borrow_mut().push(entry.clone());
         Ok(Box::new(FakeScope {
             calls: self.calls.clone(),
+            actions: self.actions.clone(),
             failure: self.failure.borrow().clone(),
             assets: self.assets.borrow().clone().unwrap_or(CapturedAssets {
                 scripts: Vec::new(),
@@ -200,6 +209,7 @@ impl ClassicEnvironment for FakeClassic {
 /// An entered fake screen; dropping it is recorded as `classic.restore`.
 struct FakeScope {
     calls: DashboardCalls,
+    actions: Rc<RefCell<BTreeMap<String, Vec<CapturedOutput>>>>,
     failure: Option<AdminError>,
     assets: CapturedAssets,
 }
@@ -220,8 +230,14 @@ impl ScreenScope for FakeScope {
     fn do_action(&self, _: &str, _: &[Value]) -> Result<String, Interrupted> {
         Ok(String::new())
     }
-    fn capture_action(&self, _: &str, _: &[Value], _: &[&str]) -> Vec<CapturedOutput> {
-        Vec::new()
+    /// Recorded as `classic.capture_action:{hook}` (then `-{skip}` for each callback skipped); answers `actions`.
+    fn capture_action(&self, hook: &str, _: &[Value], skip: &[&str]) -> Vec<CapturedOutput> {
+        let skipped: String = skip.iter().map(|s| format!("-{s}")).collect();
+        record(
+            &self.calls,
+            &format!("classic.capture_action:{hook}{skipped}"),
+        );
+        self.actions.borrow().get(hook).cloned().unwrap_or_default()
     }
     fn capture_action_stopping(
         &self,
@@ -327,29 +343,36 @@ impl Feeds for FakeFeeds {
     }
 }
 
-/// The browser and PHP checks: nothing to report.
+/// The browser and PHP checks: by default nothing to report and empty URLs; a test sets what each answers. Every
+/// call is recorded (`checks.browser:{user_agent}`, `checks.php`, `checks.php_update_urls`).
 #[derive(Default)]
 pub struct FakeHappyChecks {
     pub calls: DashboardCalls,
+    /// What `wp_check_browser_version()` answers.
+    pub browser: RefCell<Option<BrowserCheck>>,
+    /// What `wp_check_php_version()` answers.
+    pub php: RefCell<Option<PhpCheck>>,
+    /// What the Update PHP URLs are; unset, all empty.
+    pub urls: RefCell<Option<PhpUpdateUrls>>,
 }
 
 impl HappyChecks for FakeHappyChecks {
     fn browser(&self, user_agent: &str) -> Option<BrowserCheck> {
         record(&self.calls, &format!("checks.browser:{user_agent}"));
-        None
+        self.browser.borrow().clone()
     }
     fn php(&self) -> Option<PhpCheck> {
         record(&self.calls, "checks.php");
-        None
+        self.php.borrow().clone()
     }
     fn php_update_urls(&self) -> PhpUpdateUrls {
         record(&self.calls, "checks.php_update_urls");
-        PhpUpdateUrls {
+        self.urls.borrow().clone().unwrap_or(PhpUpdateUrls {
             update_url: String::new(),
             annotation: String::new(),
             default_url: String::new(),
             direct_url: String::new(),
             php_version: String::new(),
-        }
+        })
     }
 }

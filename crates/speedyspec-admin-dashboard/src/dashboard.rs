@@ -19,7 +19,7 @@ use speedyspec_operation_contracts::Value;
 use speedyspec_wp_dashboard_contracts::{CapturedBox, DashboardError, DashboardSetup};
 
 use crate::core_ids::core_ids;
-use crate::widgets::{WidgetOutcome, widget_data};
+use crate::widgets::{WidgetEnv, WidgetOutcome, widget_data};
 
 /// The area named when no `DashboardSetup` is bound.
 const AREA: &str = "dashboard";
@@ -248,7 +248,8 @@ fn plugin_widget(html: &str, error: bool, configurable: bool) -> Value {
 }
 
 /// The reference's widget loop: each core id's data (`data`, in the screen), a failed one answered as a plugin
-/// widget that failed (`{html: "", error: true, configurable: false}`), and an unbound area listed too (R5); then
+/// widget that failed (`{html: "", error: true, configurable: false}`), and an unbound area listed too (R5), as are
+/// the areas a widget answered without; then
 /// each captured box, after the failed core ids (a box id already there keeps its place, as a PHP array key does).
 pub fn collect_widgets(
     core: &[String],
@@ -259,6 +260,14 @@ pub fn collect_widgets(
     for id in core {
         match data(id) {
             WidgetOutcome::Data(value) => entries.widgets.push((id.clone(), value)),
+            WidgetOutcome::Partial(value, areas) => {
+                entries.widgets.push((id.clone(), value));
+                for area in areas {
+                    if !entries.unavailable.contains(&area) {
+                        entries.unavailable.push(area);
+                    }
+                }
+            }
             WidgetOutcome::Failed => entries
                 .plugin_widgets
                 .push((id.clone(), plugin_widget("", true, false))),
@@ -412,8 +421,14 @@ pub fn get_dashboard(
 
     // Signed in: `check_dashboard()` answered 401 otherwise.
     let user = call.user.unwrap_or_default();
+    let env = WidgetEnv {
+        call,
+        scope: scope.as_ref(),
+        user,
+        context,
+    };
     let entries = collect_widgets(&core, &captured, |id| {
-        let outcome = widget_data(p, call, user, id);
+        let outcome = widget_data(p, &env, id);
         // A helper that failed inside the widget's data: `_wp_admin_capture_value()` answered `null`.
         if p.helpers.take_failure().is_some() {
             WidgetOutcome::Failed

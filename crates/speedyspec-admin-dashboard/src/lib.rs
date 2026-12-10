@@ -82,6 +82,7 @@ const DASHBOARD_HOOKS: &[&str] = &[
     "wp_user_dashboard_setup",
     "wp_user_dashboard_widgets",
     "do_meta_boxes",
+    "browse-happy-notice",
     "dashboard_glance_items",
     "privacy_on_link_title",
     "privacy_on_link_text",

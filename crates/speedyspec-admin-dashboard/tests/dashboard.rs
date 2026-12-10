@@ -400,8 +400,9 @@ fn failing_core_widget_becomes_plugin_entry() {
     );
     assert!(got.unavailable.is_empty());
 
-    // Through the route: a core widget with no data (not ported yet, `dashboard`) fails alone.
+    // Through the route: a core widget whose port fails (At a Glance's post counts) fails alone.
     let world = world();
+    world.posts.counts_fail.set(true);
     boxes_with_two_core(&world);
     let got = answer(&world, &[]);
     assert_eq!(

@@ -181,6 +181,34 @@ $result = array();
 wp_parse_str( (string) $in, $result );
 return $result;";
 
+/// The active theme's name, the input whether with markup: `(string) wp_get_theme()` (its escaped name), else
+/// `wp_get_theme()->display( 'Name', false )`.
+const THEME_NAME: &str =
+    "$in = $GLOBALS['_ss_admin_form_hook']; unset( $GLOBALS['_ss_admin_form_hook'] );
+$theme = wp_get_theme();
+return $in ? (string) $theme : (string) $theme->display( 'Name', false );";
+
+/// `get_preferred_from_update_core()` (`wp-admin/includes/update.php` loaded first when a request has not loaded
+/// it): its properties, `null` for `false`.
+const PREFERRED_CORE_UPDATE: &str = "unset( $GLOBALS['_ss_admin_form_hook'] );
+if ( ! function_exists( 'get_preferred_from_update_core' ) ) {
+	require_once ABSPATH . 'wp-admin/includes/update.php';
+}
+$cur = get_preferred_from_update_core();
+return is_object( $cur ) ? get_object_vars( $cur ) : null;";
+
+/// `_wp_admin_dashboard_quota()`'s reads after its capability check: `null` when the site option
+/// `upload_space_check_disabled` is set, else `[ get_space_allowed(), get_space_used() ]`.
+const SPACE_QUOTA: &str = "unset( $GLOBALS['_ss_admin_form_hook'] );
+if ( get_site_option( 'upload_space_check_disabled' ) ) {
+	return null;
+}
+return array( get_space_allowed(), get_space_used() );";
+
+/// `[ get_user_count(), get_blog_count() ]`.
+const NETWORK_COUNTS: &str = "unset( $GLOBALS['_ss_admin_form_hook'] );
+return array( (int) get_user_count(), (int) get_blog_count() );";
+
 /// `$GLOBALS['post_ID'] = (int) $post_id`, the id as the input.
 const SET_POST_ID_GLOBAL: &str =
     "$GLOBALS['post_ID'] = (int) $GLOBALS['_ss_admin_form_hook']; unset( $GLOBALS['_ss_admin_form_hook'] );
@@ -763,6 +791,85 @@ impl ContentHelpers for PhpContentHelpers {
 
     fn ajax_url(&self) -> String {
         ShellHelpers::ajax_url(&self.shell)
+    }
+
+    fn is_ssl(&self) -> bool {
+        self.shell.yes("is_ssl", &[])
+    }
+
+    fn number_format_decimals(&self, n: f64, decimals: u32) -> String {
+        self.shell.text(
+            "number_format_i18n",
+            &[Php::Float(n), Php::Int(i64::from(decimals))],
+        )
+    }
+
+    fn number_format(&self, n: f64, decimals: u32) -> String {
+        self.shell.text(
+            "number_format",
+            &[Php::Float(n), Php::Int(i64::from(decimals))],
+        )
+    }
+
+    fn theme_name(&self, markup: bool) -> String {
+        self.code("theme-name", Php::Bool(markup), THEME_NAME)
+            .map(|name| text_of(&name))
+            .unwrap_or_default()
+    }
+
+    fn preferred_core_update(&self) -> Option<Value> {
+        let update = self.code("preferred-core-update", Php::Null, PREFERRED_CORE_UPDATE)?;
+        match &*update.read() {
+            Php::Array(_) => Some(from_php(&update)),
+            _ => None,
+        }
+    }
+
+    fn space_quota(&self) -> Option<(f64, f64)> {
+        let quota = self.code("space-quota", Php::Null, SPACE_QUOTA)?;
+        let Php::Array(items) = quota.read().into_owned() else {
+            return None;
+        };
+        // `get_space_allowed()` and `get_space_used()` answer numbers (a filter may answer a numeric string).
+        let number = |at: usize| match items.get(at).map(|(_, v)| v.read().into_owned()) {
+            Some(Php::Int(i)) => i as f64,
+            Some(Php::Float(f)) => f,
+            Some(other) => text_of(&other).trim().parse().unwrap_or(0.0),
+            None => 0.0,
+        };
+        Some((number(0), number(1)))
+    }
+
+    fn network_counts(&self) -> (u64, u64) {
+        let counts = self.code("network-counts", Php::Null, NETWORK_COUNTS);
+        let Some(Php::Array(items)) = counts.map(|c| c.read().into_owned()) else {
+            return (0, 0);
+        };
+        let count = |at: usize| {
+            items
+                .get(at)
+                .map_or(0, |(_, v)| u64::try_from(php_int(v)).unwrap_or(0))
+        };
+        (count(0), count(1))
+    }
+
+    fn wp_version(&self) -> String {
+        self.shell
+            .text("get_bloginfo", &[s("version"), s("display")])
+    }
+
+    fn has_callback(&self, hook: &str, callback: &str) -> bool {
+        self.shell.yes("has_action", &[s(hook), s(callback)])
+    }
+
+    fn network_admin_url_to(&self, path: &str) -> String {
+        self.shell.text("network_admin_url", &[s(path)])
+    }
+
+    fn json_decode(&self, json: &str) -> Value {
+        self.shell
+            .run("json_decode", &[s(json), Php::Bool(true)])
+            .map_or(Value::Null, |decoded| from_php(&decoded))
     }
 
     fn take_failure(&self) -> Option<ShellFailure> {
