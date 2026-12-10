@@ -1,7 +1,7 @@
 //! The shared harness of the content routes' benches, included by `#[path]` from
 //! `speedyspec-admin-posts/benches/posts.rs`, `speedyspec-admin-media/benches/media.rs`,
-//! `speedyspec-admin-terms/benches/terms.rs`, `speedyspec-admin-comments/benches/comments.rs` and
-//! `speedyspec-admin-links/benches/links.rs`: stock WordPress's `wp-admin/v1` against SpeedySpec's `ss-admin-api/v1`,
+//! `speedyspec-admin-terms/benches/terms.rs`, `speedyspec-admin-comments/benches/comments.rs`,
+//! `speedyspec-admin-links/benches/links.rs` and `speedyspec-admin-dashboard/benches/dashboard.rs`: stock WordPress's `wp-admin/v1` against SpeedySpec's `ss-admin-api/v1`,
 //! over the same MySQL data, signed in as the administrator unless a case is `signed_out`. Reported, never a gate.
 //!
 //! What each side runs (read the numbers with this in mind):
@@ -42,7 +42,10 @@
 //! - `SPEEDYSPEC_BENCH_WORDPRESS=<site dir>/src`: the stock site's `src/`, for the stand-in app;
 //! - `SPEEDYSPEC_BENCH_RUNTIME` (or `SPEEDYSPEC_BENCH_WORKER`): the `speedyspec-php-runtime` binary (default:
 //!   `target/release/speedyspec-php-runtime`);
-//! - `SPEEDYSPEC_BENCH_WORKER_LOG`: set, the worker's stderr is shown.
+//! - `SPEEDYSPEC_BENCH_WORKER_LOG`: set, the worker's stderr is shown;
+//! - `SPEEDYSPEC_BENCH_ADMIN_BASE=http://localhost:8985/wp-admin/`: set, every request on both sides carries it as
+//!   `X-SS-Admin-Base` (stock ignores it) and its origin is the worker's admin allow list (`SPEEDYSPEC_ADMIN_ORIGINS`),
+//!   as the parity scenarios and `replay.sh` do, so an answer's admin URLs are root-relative on both sides (Ruling R5).
 //!
 //! The first launch of a newly built worker binary can take minutes on macOS: start it once by hand
 //! (`"$SPEEDYSPEC_BENCH_RUNTIME" --help`) after each build.
@@ -82,6 +85,21 @@ fn worker_binary() -> PathBuf {
             Path::new(env!("CARGO_MANIFEST_DIR"))
                 .join("../../target/release/speedyspec-php-runtime")
         })
+}
+
+/// `SPEEDYSPEC_BENCH_ADMIN_BASE`: the admin base every request names (`X-SS-Admin-Base`), when set.
+fn admin_base() -> Option<String> {
+    std::env::var("SPEEDYSPEC_BENCH_ADMIN_BASE")
+        .ok()
+        .filter(|base| !base.is_empty())
+}
+
+/// The scheme and authority of `url` (`http://localhost:8985` of `http://localhost:8985/wp-admin/`).
+fn origin_of(url: &str) -> &str {
+    let authority = url.find("://").map_or(0, |at| at + 3);
+    url[authority..]
+        .find('/')
+        .map_or(url, |end| &url[..authority + end])
 }
 
 /// The stand-in app the worker serves, in the parity crate (it reads its neighbours by relative path).
@@ -132,10 +150,16 @@ impl Worker {
         let wordpress = env_or("SPEEDYSPEC_BENCH_WORDPRESS", "");
         let socket_dir = tempfile::tempdir().expect("a temporary folder");
         let socket = socket_dir.path().join("w.sock");
+        let mut env = vec![
+            ["SPEEDYSPEC_APP_ROLE".to_owned(), "admin-api".to_owned()],
+            ["PARITY_WORDPRESS".to_owned(), wordpress.clone()],
+        ];
+        if let Some(origin) = admin_base().as_deref().map(origin_of) {
+            env.push(["SPEEDYSPEC_ADMIN_ORIGINS".to_owned(), origin.to_owned()]);
+        }
         let spec = serde_json::json!({
             "contract": 1, "app": "bench", "socket": socket, "release_dir": app, "site_dir": null,
-            "ini": {}, "bindings": [],
-            "env": [["SPEEDYSPEC_APP_ROLE", "admin-api"], ["PARITY_WORDPRESS", wordpress]]
+            "ini": {}, "bindings": [], "env": env
         })
         .to_string();
         let database = [
@@ -232,6 +256,9 @@ impl Side {
             if let Some(nonce) = &session.rest_nonce {
                 headers.push(("X-WP-Nonce".to_owned(), nonce.clone()));
             }
+        }
+        if let Some(base) = admin_base() {
+            headers.push(("X-SS-Admin-Base".to_owned(), base));
         }
         if !case.body.is_empty() {
             headers.push(("Content-Type".to_owned(), "application/json".to_owned()));
