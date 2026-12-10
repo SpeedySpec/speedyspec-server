@@ -121,6 +121,12 @@ abstract class WP_UnitTestCase extends TestCase
         $_GET = array();
         $_POST = array();
         $_REQUEST = array();
+        // As WordPress's set_up (abstract-testcase.php L272, tests_reset__SERVER() in includes/functions.php): the
+        // request method and address a test may have changed are reset, and the user agent with them, so a session
+        // a test creates records the same `ip` and no `ua`.
+        $_SERVER['REQUEST_METHOD'] = 'GET';
+        $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
+        $_SERVER['HTTP_USER_AGENT'] = '';
         $this->_backup_hooks();
         if (isset($GLOBALS['wpdb']))
         {
