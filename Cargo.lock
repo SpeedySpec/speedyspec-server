@@ -2585,7 +2585,7 @@ dependencies = [
  "cc",
  "libc",
  "libflate",
- "minisign-verify 0.3.0",
+ "minisign-verify",
  "pkg-config",
  "tar",
  "ureq",
@@ -2752,12 +2752,6 @@ dependencies = [
  "rpassword",
  "scrypt",
 ]
-
-[[package]]
-name = "minisign-verify"
-version = "0.2.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "22f9645cb765ea72b8111f36c522475d2daa0d22c957a9826437e97534bc4e9e"
 
 [[package]]
 name = "minisign-verify"
@@ -6300,7 +6294,7 @@ name = "speedyspec-server-infra-minisign"
 version = "0.2.2"
 dependencies = [
  "minisign",
- "minisign-verify 0.2.5",
+ "minisign-verify",
  "speedyspec-server-domain",
  "tempfile",
 ]
