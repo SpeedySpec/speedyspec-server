@@ -167,6 +167,41 @@ fn answer(out: &Php) -> PhpAnswer {
     }
 }
 
+/// What an exporter or eraser returned, for the checks the step makes on it: `is_array( $response )`, then
+/// `is_array( $response['data'] )` and `is_array( $response['messages'] )`. [`from_php`] writes an object as
+/// `json_encode()` does (a map), which those checks would pass, so a response that is an object answers `null`, and
+/// an object under `data` or `messages` answers `null` there; every other value is converted as usual.
+fn registered_answer(out: &Php) -> PhpAnswer {
+    let PhpAnswer::Value(converted) = answer(out) else {
+        return answer(out);
+    };
+    let response = item(out, 1);
+    let response = response.read();
+    let Php::Array(items) = &*response else {
+        return PhpAnswer::Value(match &*response {
+            Php::Opaque(_) => Value::Null,
+            _ => converted,
+        });
+    };
+    let objects: Vec<String> = ["data", "messages"]
+        .into_iter()
+        .filter(|key| {
+            get(items, &key_of_str(key))
+                .is_some_and(|value| matches!(&*value.read(), Php::Opaque(_)))
+        })
+        .map(str::to_owned)
+        .collect();
+    PhpAnswer::Value(match converted {
+        Value::Map(mut map) if !objects.is_empty() => {
+            for key in objects {
+                map.insert(key, Value::Null);
+            }
+            Value::Map(map)
+        }
+        other => other,
+    })
+}
+
 impl PrivacyHelpers for PhpPrivacyHelpers {
     fn is_email(&self, text: &str) -> bool {
         self.helpers.yes("is_email", &[Php::Str(text.to_owned())])
@@ -235,7 +270,7 @@ impl PrivacyHelpers for PhpPrivacyHelpers {
             s(email),
             Php::Int(page),
         ]);
-        Ok(answer(&run_intercepting(
+        Ok(registered_answer(&run_intercepting(
             "privacy-callback",
             input,
             CALL_REGISTERED,

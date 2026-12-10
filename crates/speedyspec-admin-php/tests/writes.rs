@@ -1255,11 +1255,17 @@ function acme_exporter($email, $page) {
         case 'die': ob_start(); echo 'half'; wp_die('Acme <em>died</em>');
         case 'throw': echo 'half'; throw new RuntimeException('secret detail');
         case 'wp_error': return new WP_Error('acme', 'Acme refused.');
+        case 'object': return (object) array('data' => array(), 'done' => true);
+        case 'object_data': return array('data' => (object) array('a' => 1), 'done' => true);
         case 'redirect': echo 'half'; wp_redirect('https://x.test/elsewhere'); exit;
         default: return array('data' => array(array('group_id' => 'acme', 'item_id' => $email)), 'done' => $page > 1);
     }
 }
 function acme_eraser($email, $page) {
+    switch ($GLOBALS['acme_mode'] ?? 'ok') {
+        case 'object': return (object) array('items_removed' => 1, 'items_retained' => 0, 'messages' => array(), 'done' => true);
+        case 'object_messages': return array('items_removed' => 1, 'items_retained' => 0, 'messages' => (object) array('a' => 'x'), 'done' => true);
+    }
     return array('items_removed' => 1, 'items_retained' => 0, 'messages' => array('Kept <em>one</em>'), 'done' => true);
 }
 add_filter('wp_privacy_personal_data_exporters', function ($exporters) {
@@ -1646,6 +1652,61 @@ fn case_privacy_export_plugin_throws(php: &Php, env: &Env) -> Result<(), String>
         got == Err((400, "privacy_step_failed".into(), "Acme refused.".into())),
         || format!("{got:?}"),
     )
+}
+
+/// An exporter that answers an object, or whose `data` is an object: `is_array()` refuses each
+/// (privacy-actions.php:449-467), though `json_encode()` would write it as a map.
+fn case_privacy_export_object_refused(php: &Php, env: &Env) -> Result<(), String> {
+    let got = export_acme(php, env, "object")?;
+    check(
+        got == Err((
+            400,
+            "privacy_step_failed".into(),
+            "Expected response as an array from exporter: Acme.".into(),
+        )),
+        || format!("object: {got:?}"),
+    )?;
+    let got = export_acme(php, env, "object_data")?;
+    check(
+        got == Err((
+            400,
+            "privacy_step_failed".into(),
+            "Expected data array in response array from exporter: Acme.".into(),
+        )),
+        || format!("object_data: {got:?}"),
+    )
+}
+
+/// An eraser that answers an object, or whose `messages` is an object: `is_array()` refuses each
+/// (privacy-actions.php:627-636, and the `messages` check after it).
+fn case_privacy_erase_object_refused(php: &Php, env: &Env) -> Result<(), String> {
+    for (mode, want) in [
+        (
+            "object",
+            "Did not receive array from Acme eraser (index 2).",
+        ),
+        (
+            "object_messages",
+            "Expected messages key to reference an array in response array from Acme eraser (index 2).",
+        ),
+    ] {
+        let before = reset(php)?;
+        run(php, PRIVACY_PLUGIN)?;
+        run(php, &format!("$GLOBALS['acme_mode'] = '{mode}';"))?;
+        let got = call_step(
+            env,
+            "ss-admin-api/privacy-erase",
+            8,
+            &[("eraser", Neutral::Int(2)), ("page", Neutral::Int(1))],
+        );
+        run(php, CLEAN_PRIVACY)?;
+        check(
+            got == Err((400, "privacy_step_failed".into(), want.into())),
+            || format!("{mode}: {got:?}"),
+        )?;
+        restored(php, &before)?;
+    }
+    Ok(())
 }
 
 /// Core's step ending the request (`wp_send_json_error()` from the native filter): 400 with its text.
@@ -2044,6 +2105,14 @@ const CASES: &[(&str, Case)] = &[
     (
         "privacy_export_core_step_ends",
         case_privacy_export_core_step_ends,
+    ),
+    (
+        "privacy_export_object_refused",
+        case_privacy_export_object_refused,
+    ),
+    (
+        "privacy_erase_object_refused",
+        case_privacy_erase_object_refused,
     ),
     (
         "privacy_core_registrations_in_reference_order",

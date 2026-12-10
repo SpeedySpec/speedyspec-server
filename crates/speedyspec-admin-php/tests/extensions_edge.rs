@@ -523,6 +523,7 @@ fn case_answer_builders(php: &Php) -> Result<(), String> {
                 $builders['throws'] = function ($item, $query) { throw new Error('secret'); };
                 $builders['dies'] = function ($item, $query) { wp_die('<b>No</b>', '', 403); };
                 $builders['text'] = function ($item, $query) { return 'x'; };
+                $builders['nested'] = function ($item, $query) { return ['rows' => [], 'meta' => new stdClass()]; };
                 return $builders;
             }
             add_filter('wp_admin_plugin_answer_builders', 'acme_builders');
@@ -547,6 +548,7 @@ fn case_answer_builders(php: &Php) -> Result<(), String> {
             ("throws", "callable"),
             ("dies", "callable"),
             ("text", "callable"),
+            ("nested", "callable"),
         ]
         .iter()
         .map(|(a, b)| ((*a).to_owned(), (*b).to_owned()))
@@ -581,6 +583,13 @@ fn case_answer_builders(php: &Php) -> Result<(), String> {
         let text = callable("text").build("x", &query);
         let expected = indexmap::IndexMap::from([("0".to_owned(), Neutral::from("x"))]);
         check(text == Ok(expected), || format!("text: {text:?}"))?;
+        // A nested empty array is `[]`, as `json_encode()` writes it; an empty `stdClass` stays `{}`.
+        let nested = callable("nested").build("x", &query);
+        let expected = indexmap::IndexMap::from([
+            ("rows".to_owned(), Neutral::List(Vec::new())),
+            ("meta".to_owned(), Neutral::Map(Default::default())),
+        ]);
+        check(nested == Ok(expected), || format!("nested: {nested:?}"))?;
         run(
             php,
             "remove_filter('wp_admin_plugin_answer_builders', 'acme_builders');",
