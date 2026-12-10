@@ -127,14 +127,10 @@ pub trait ContentHelpers: TextHelpers {
     fn esc_url(&self, url: &str) -> String;
     /// `sanitize_title( $title )`.
     fn sanitize_title(&self, title: &str) -> String;
-    /// `current_time( 'mysql', true )`.
-    fn current_time_mysql_gmt(&self) -> String;
     /// `_draft_or_post_title( $post_id )`: the title, escaped, or "(no title)".
     fn draft_or_post_title(&self, post_id: u64) -> String;
     /// `get_the_permalink( $post_id )`, `""` where WordPress answers `false`.
     fn permalink(&self, post_id: u64) -> String;
-    /// `wp_create_nonce( $action )`.
-    fn create_nonce(&self, action: &str) -> String;
     /// `wp_is_internal_link( $url )`.
     fn is_internal_link(&self, url: &str) -> bool;
     /// `post_password_required( $post_id )`.

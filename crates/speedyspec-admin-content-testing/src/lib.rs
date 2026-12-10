@@ -647,9 +647,6 @@ impl ContentHelpers for FakeHelpers {
     fn sanitize_title(&self, title: &str) -> String {
         title.to_lowercase().replace(' ', "-")
     }
-    fn current_time_mysql_gmt(&self) -> String {
-        "2026-12-09 12:00:00".to_owned()
-    }
     fn draft_or_post_title(&self, post_id: u64) -> String {
         self.title_reads
             .borrow_mut()
@@ -662,9 +659,6 @@ impl ContentHelpers for FakeHelpers {
     }
     fn permalink(&self, post_id: u64) -> String {
         format!("https://example.test/?p={post_id}")
-    }
-    fn create_nonce(&self, action: &str) -> String {
-        format!("nonce-{action}")
     }
     fn is_internal_link(&self, url: &str) -> bool {
         let url = url.to_lowercase();
@@ -2139,7 +2133,7 @@ impl Avatars for FakeAvatars {
     }
 }
 
-/// `wp_create_nonce( $action )` as `nonce-{action}` (as [`FakeHelpers`]' `create_nonce`); nothing verifies.
+/// `wp_create_nonce( $action )` as `nonce-{action}`; nothing verifies.
 pub struct FakeNonces;
 
 impl Nonces for FakeNonces {

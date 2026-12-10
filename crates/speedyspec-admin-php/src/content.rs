@@ -593,11 +593,6 @@ impl ContentHelpers for PhpContentHelpers {
         self.shell.text("sanitize_title", &[s(title)])
     }
 
-    fn current_time_mysql_gmt(&self) -> String {
-        self.shell
-            .text("current_time", &[s("mysql"), Php::Bool(true)])
-    }
-
     fn draft_or_post_title(&self, post_id: u64) -> String {
         self.code(
             "draft-or-post-title",
@@ -617,10 +612,6 @@ impl ContentHelpers for PhpContentHelpers {
             Some(Php::Str(link)) => link,
             _ => String::new(),
         }
-    }
-
-    fn create_nonce(&self, action: &str) -> String {
-        self.shell.text("wp_create_nonce", &[s(action)])
     }
 
     fn is_internal_link(&self, url: &str) -> bool {
