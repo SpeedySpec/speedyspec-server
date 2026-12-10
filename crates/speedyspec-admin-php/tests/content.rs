@@ -105,7 +105,7 @@ class Test_Theme {
     public function __toString() { return esc_html($this->display('Name', false)); }
     public function display($header, $markup = true) { return 'Ann & Bo'; }
 }
-function wp_get_theme() { return new Test_Theme(); }
+function wp_get_theme() { $GLOBALS['test_theme_loads'] = ($GLOBALS['test_theme_loads'] ?? 0) + 1; return new Test_Theme(); }
 function get_preferred_from_update_core() { return $GLOBALS['test_core_update'] ?? false; }
 function get_site_option($option, $default = false) { return $GLOBALS['test_site_options'][$option] ?? $default; }
 function get_space_allowed() { return 100; }
@@ -1133,6 +1133,42 @@ fn case_content_helpers_dashboard_widgets(php: &Php, _env: &Env) -> Result<(), S
     restored(php, &before)
 }
 
+/// `sprintf()` is PHP's own: `%1$d` of `7.3` is 7, width and precision apply; a missing argument or an unknown
+/// conversion throws, which is kept as the helper's failure and answers `''`. The theme is loaded once and both
+/// names read from it.
+fn case_content_helpers_sprintf_and_theme(php: &Php, _env: &Env) -> Result<(), String> {
+    let before = reset(php)?;
+    let helpers = PhpContentHelpers::new(PhpShellHelpers::new(AdminHosting::default()));
+    let got = helpers.sprintf(
+        "v%1$d [%2$5.3s] %3$06.2f %%",
+        &[
+            Neutral::from("7.3"),
+            Neutral::from("Twenty"),
+            Neutral::Float(4.56789),
+        ],
+    );
+    check(got == "v7 [  Twe] 004.57 %", || got.clone())?;
+    check(helpers.take_failure().is_none(), || "a failure".into())?;
+    for format in ["%1$s %3$s", "WordPress %1$s %y"] {
+        let got = helpers.sprintf(format, &[Neutral::from("7.3"), Neutral::from("T")]);
+        check(got.is_empty(), || format!("{format}: {got}"))?;
+        let failure = helpers.take_failure();
+        check(matches!(failure, Some(ShellFailure::Thrown { .. })), || {
+            format!("{format}: {failure:?}")
+        })?;
+    }
+    run(php, "$GLOBALS['test_theme_loads'] = 0;")?;
+    helpers.load_theme();
+    let names = (helpers.theme_name(true), helpers.theme_name(false));
+    check(names == ("Ann &amp; Bo".into(), "Ann & Bo".into()), || {
+        format!("{names:?}")
+    })?;
+    let loads = run(php, "return $GLOBALS['test_theme_loads'];")?;
+    check(loads == Value::Int(1), || format!("{loads:?}"))?;
+    run(php, "unset($GLOBALS['test_theme_loads']);")?;
+    restored(php, &before)
+}
+
 fn case_content_helpers_post_types(php: &Php, _env: &Env) -> Result<(), String> {
     let before = reset(php)?;
     let helpers = PhpContentHelpers::new(PhpShellHelpers::new(AdminHosting::default()));
@@ -1516,6 +1552,10 @@ const CASES: &[(&str, Case)] = &[
     (
         "content_helpers_dashboard_widgets",
         case_content_helpers_dashboard_widgets,
+    ),
+    (
+        "content_helpers_sprintf_and_theme",
+        case_content_helpers_sprintf_and_theme,
     ),
     (
         "content_helpers_transients",

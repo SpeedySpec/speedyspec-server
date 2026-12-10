@@ -52,7 +52,9 @@ pub fn widget_data(p: &ContentPorts, env: &WidgetEnv<'_>, id: &str) -> WidgetOut
             nags::browser_nag(p, env.call.header("user_agent").unwrap_or(""))
         }
         "dashboard_php_nag" => nags::php_nag(p),
-        "dashboard_site_health" => WidgetOutcome::Data(site_health::site_health(p)),
+        "dashboard_site_health" => {
+            site_health::site_health(p).map_or(WidgetOutcome::Failed, WidgetOutcome::Data)
+        }
         "dashboard_right_now" => right_now::right_now(p, env),
         "network_dashboard_right_now" => network_right_now::network_right_now(p, env),
         "dashboard_quick_press" => quick_press::quick_press(p, env.user),

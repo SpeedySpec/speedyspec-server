@@ -11,6 +11,7 @@
 //! Patterns: Adapter ([`PhpContentHelpers`] behind `ContentHelpers`); Service Locator, optional (every area port
 //! resolved with `optional_port`; unbound is `None`); Factory Method ([`ports`]).
 
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
@@ -181,12 +182,21 @@ $result = array();
 wp_parse_str( (string) $in, $result );
 return $result;";
 
-/// The active theme's name, the input whether with markup: `(string) wp_get_theme()` (its escaped name), else
-/// `wp_get_theme()->display( 'Name', false )`.
+/// The kept theme's name, the input `[ $markup, $theme ]`: `(string) $theme` (its escaped name) with markup, else
+/// `$theme->display( 'Name', false )`.
 const THEME_NAME: &str =
     "$in = $GLOBALS['_ss_admin_form_hook']; unset( $GLOBALS['_ss_admin_form_hook'] );
-$theme = wp_get_theme();
-return $in ? (string) $theme : (string) $theme->display( 'Name', false );";
+list( $markup, $theme ) = $in;
+return $markup ? (string) $theme : (string) $theme->display( 'Name', false );";
+
+/// `wp_get_theme()`.
+const LOAD_THEME: &str = "unset( $GLOBALS['_ss_admin_form_hook'] );
+return wp_get_theme();";
+
+/// `sprintf( $format, ...$args )`, the input `[ $format, ...$args ]`.
+const SPRINTF: &str =
+    "$in = $GLOBALS['_ss_admin_form_hook']; unset( $GLOBALS['_ss_admin_form_hook'] );
+return sprintf( ...array_values( $in ) );";
 
 /// `get_preferred_from_update_core()` (`wp-admin/includes/update.php` loaded first when a request has not loaded
 /// it): its properties, `null` for `false`.
@@ -221,6 +231,8 @@ pub struct PhpContentHelpers {
     classic: Option<Rc<dyn ClassicEnvironment>>,
     /// The request's classic menu `load_classic_menu` builds; none, and there is no menu to build.
     menu: Option<ClassicMenu>,
+    /// The `WP_Theme` `load_theme` kept, which `theme_name` reads.
+    theme: RefCell<Option<Php>>,
 }
 
 impl PhpContentHelpers {
@@ -230,6 +242,7 @@ impl PhpContentHelpers {
             shell,
             classic: None,
             menu: None,
+            theme: RefCell::new(None),
         }
     }
 
@@ -811,9 +824,37 @@ impl ContentHelpers for PhpContentHelpers {
         )
     }
 
+    fn load_theme(&self) {
+        let theme = self.code("load-theme", Php::Null, LOAD_THEME);
+        *self.theme.borrow_mut() = theme;
+    }
+
     fn theme_name(&self, markup: bool) -> String {
-        self.code("theme-name", Php::Bool(markup), THEME_NAME)
-            .map(|name| text_of(&name))
+        if self.theme.borrow().is_none() {
+            self.load_theme();
+        }
+        let Some(theme) = self.theme.borrow().clone() else {
+            return String::new();
+        };
+        self.code(
+            "theme-name",
+            Php::Array(vec![(Key::Int(0), Php::Bool(markup)), (Key::Int(1), theme)]),
+            THEME_NAME,
+        )
+        .map(|name| text_of(&name))
+        .unwrap_or_default()
+    }
+
+    fn sprintf(&self, format: &str, args: &[Value]) -> String {
+        let mut input = vec![(Key::Int(0), s(format))];
+        for (n, arg) in args.iter().enumerate() {
+            input.push((
+                Key::Int(i64::try_from(n + 1).unwrap_or(i64::MAX)),
+                to_php(arg),
+            ));
+        }
+        self.code("sprintf", Php::Array(input), SPRINTF)
+            .map(|text| text_of(&text))
             .unwrap_or_default()
     }
 

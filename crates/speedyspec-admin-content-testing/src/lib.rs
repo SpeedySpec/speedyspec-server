@@ -42,6 +42,7 @@ use speedyspec_admin::MemoryPageRegistry;
 use speedyspec_admin::text::TextHelpers;
 use speedyspec_admin_content::{
     ContentHelpers, ContentPorts, ContentPortsFactory, HookArg, PostTypeInfo, UploadedFile,
+    php_int, php_string,
 };
 use speedyspec_admin_contracts::{
     AdminCall, AdminContext, AdminError, AdminPage, AdminPath, AnswerBuilders, AnswerFamily,
@@ -181,6 +182,8 @@ pub struct FakeHelpers {
     pub quota: RefCell<Option<(f64, f64)>>,
     /// `get_user_count()` and `get_blog_count()`.
     pub network_counts: Cell<(u64, u64)>,
+    /// Whether `wp_get_theme()` was kept (`load_theme`).
+    pub theme_loaded: Cell<bool>,
 }
 
 impl FakeHelpers {
@@ -278,9 +281,13 @@ fn number_format(n: u64) -> String {
     out
 }
 
-/// `number_format_i18n( $n, $decimals )` in English: rounded half away from zero, thousands separated by commas.
+/// `number_format_i18n( $n, $decimals )` in English, as PHP's `number_format()` rounds: half away from zero (74.5 is
+/// 75), thousands separated by commas.
 fn float_format(n: f64, decimals: u32) -> String {
-    let fixed = format!("{:.*}", decimals as usize, n.abs());
+    let scale = 10f64.powi(i32::try_from(decimals).unwrap_or(0));
+    // `f64::round` rounds half away from zero; `format!` alone would round a tie to even.
+    let rounded = (n.abs() * scale).round() / scale;
+    let fixed = format!("{:.*}", decimals as usize, rounded);
     let (whole, fraction) = fixed.split_once('.').unwrap_or((&fixed, ""));
     let whole = number_format(whole.parse().unwrap_or(0));
     let sign = if n < 0.0 && fixed.chars().any(|c| ('1'..='9').contains(&c)) {
@@ -293,6 +300,100 @@ fn float_format(n: f64, decimals: u32) -> String {
     } else {
         format!("{sign}{whole}.{fraction}")
     }
+}
+
+/// PHP's `sprintf()`, enough for the tests: `None` where PHP throws (an unknown conversion, a `%` at the end, a
+/// missing argument).
+fn php_sprintf(format: &str, args: &[Value]) -> Option<String> {
+    let chars: Vec<char> = format.chars().collect();
+    let mut out = String::new();
+    let mut next = 0;
+    let mut i = 0;
+    let digits = |i: &mut usize| {
+        let start = *i;
+        while *i < chars.len() && chars[*i].is_ascii_digit() {
+            *i += 1;
+        }
+        chars[start..*i]
+            .iter()
+            .collect::<String>()
+            .parse::<usize>()
+            .ok()
+    };
+    while i < chars.len() {
+        if chars[i] != '%' {
+            out.push(chars[i]);
+            i += 1;
+            continue;
+        }
+        i += 1;
+        if chars.get(i) == Some(&'%') {
+            out.push('%');
+            i += 1;
+            continue;
+        }
+        // An argument number is digits then `$`.
+        let save = i;
+        let index = match digits(&mut i) {
+            Some(n) if chars.get(i) == Some(&'$') => {
+                i += 1;
+                n.checked_sub(1)?
+            }
+            _ => {
+                i = save;
+                next += 1;
+                next - 1
+            }
+        };
+        let (mut left, mut pad) = (false, ' ');
+        loop {
+            match chars.get(i) {
+                Some('-') => left = true,
+                Some('0') => pad = '0',
+                Some('\'') => {
+                    i += 1;
+                    pad = *chars.get(i)?;
+                }
+                _ => break,
+            }
+            i += 1;
+        }
+        let width = digits(&mut i).unwrap_or(0);
+        let precision = if chars.get(i) == Some(&'.') {
+            i += 1;
+            Some(digits(&mut i).unwrap_or(0))
+        } else {
+            None
+        };
+        let conversion = *chars.get(i)?;
+        i += 1;
+        let arg = args.get(index)?;
+        let text = match conversion {
+            's' => {
+                let text = php_string(arg);
+                match precision {
+                    Some(p) => text.chars().take(p).collect(),
+                    None => text,
+                }
+            }
+            'd' => php_int(arg).to_string(),
+            'f' | 'F' => {
+                let f: f64 = php_string(arg).trim().parse().unwrap_or(0.0);
+                format!("{:.*}", precision.unwrap_or(6), f)
+            }
+            _ => return None,
+        };
+        let fill: String =
+            std::iter::repeat_n(pad, width.saturating_sub(text.chars().count())).collect();
+        if left {
+            out.push_str(&text);
+            out.push_str(&fill);
+        } else {
+            out.push_str(&fill);
+            out.push_str(&text);
+        }
+    }
+    Some(out)
 }
 
 /// A flat JSON object (`{"a":1,"b":"x"}`), enough for the tests; `None` for anything else.
@@ -767,7 +868,19 @@ impl ContentHelpers for FakeHelpers {
     fn number_format(&self, n: f64, decimals: u32) -> String {
         float_format(n, decimals)
     }
+    /// Written to the journal as `wp_get_theme`.
+    fn load_theme(&self) {
+        self.journal.borrow_mut().push("wp_get_theme".to_owned());
+        self.theme_loaded.set(true);
+    }
+    /// Written to the journal as `theme_name:{markup}` (after `wp_get_theme` when none is kept).
     fn theme_name(&self, markup: bool) -> String {
+        if !self.theme_loaded.get() {
+            self.load_theme();
+        }
+        self.journal
+            .borrow_mut()
+            .push(format!("theme_name:{markup}"));
         let name = self
             .theme
             .borrow()
@@ -779,6 +892,21 @@ impl ContentHelpers for FakeHelpers {
             name
         }
     }
+    /// PHP's `sprintf()` for `%%`, `%n$`, the `-`, `0` and `'c` flags, width, precision and `s`, `d`, `f`; anything
+    /// else, or a missing argument, fails as PHP throws.
+    fn sprintf(&self, format: &str, args: &[Value]) -> String {
+        match php_sprintf(format, args) {
+            Some(text) => text,
+            None => {
+                self.failure
+                    .borrow_mut()
+                    .get_or_insert(ShellFailure::Thrown {
+                        detail: format!("sprintf({format})"),
+                    });
+                String::new()
+            }
+        }
+    }
     fn preferred_core_update(&self) -> Option<Value> {
         self.core_update.borrow().clone()
     }
@@ -788,7 +916,11 @@ impl ContentHelpers for FakeHelpers {
     fn network_counts(&self) -> (u64, u64) {
         self.network_counts.get()
     }
+    /// Written to the journal as `get_bloginfo:version`.
     fn wp_version(&self) -> String {
+        self.journal
+            .borrow_mut()
+            .push("get_bloginfo:version".to_owned());
         "7.3".to_owned()
     }
     /// Whether `callback` is among `callbacks[hook]`.

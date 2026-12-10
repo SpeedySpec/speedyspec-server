@@ -237,9 +237,16 @@ pub trait ContentHelpers: TextHelpers {
     fn number_format_decimals(&self, n: f64, decimals: u32) -> String;
     /// PHP's `number_format( $number, $decimals )`: `.` and `,`, whatever the locale.
     fn number_format(&self, n: f64, decimals: u32) -> String;
-    /// The active theme's name: `(string) wp_get_theme()` (escaped) when `markup`, else
-    /// `(string) wp_get_theme()->display( 'Name', false )`.
+    /// `wp_get_theme()`: the active theme loaded and kept for [`ContentHelpers::theme_name`], so one object answers
+    /// every read of it, as a reference function that calls it once does.
+    fn load_theme(&self);
+    /// The kept theme's name (loaded first when none is kept): `(string) $theme` (escaped) when `markup`, else
+    /// `(string) $theme->display( 'Name', false )`.
     fn theme_name(&self, markup: bool) -> String;
+    /// PHP's `sprintf( $format, ...$args )`, for a format a plugin may have filtered: PHP's conversions, widths,
+    /// padding and precision. A `ValueError` or `ArgumentCountError` it throws is kept for `take_failure`, and the
+    /// answer is then `''`.
+    fn sprintf(&self, format: &str, args: &[Value]) -> String;
     /// `get_preferred_from_update_core()`'s properties (`response`, `current`, ...), `None` where it answers `false`.
     fn preferred_core_update(&self) -> Option<Value>;
     /// `get_space_allowed()` and `get_space_used()`, in megabytes; `None` when the site option

@@ -66,19 +66,20 @@ pub fn site_health_progress(
     )
 }
 
-/// `json_decode( $get_issues, true )` of the stored results, when it is a non-empty array; `None` otherwise (no
-/// counts).
-fn decoded_counts(p: &ContentPorts, stored: &Value) -> Option<Value> {
+/// `json_decode( $get_issues, true )` of the stored results: `Ok(Some)` when it is a non-empty array, `Ok(None)`
+/// otherwise (no counts); `Err` for stored results a filter made an array, on which `json_decode()` throws a
+/// `TypeError`.
+fn decoded_counts(p: &ContentPorts, stored: &Value) -> Result<Option<Value>, ()> {
     // `json_decode()` takes a string; a scalar a filter stored is read as PHP casts it to one.
     let decoded = match stored {
-        Value::Map(_) | Value::List(_) => return None,
+        Value::Map(_) | Value::List(_) => return Err(()),
         other => p.helpers.json_decode(&php_string(other)),
     };
-    match &decoded {
+    Ok(match &decoded {
         Value::Map(map) if !map.is_empty() => Some(decoded),
         Value::List(items) if !items.is_empty() => Some(decoded),
         _ => None,
-    }
+    })
 }
 
 /// `(int) ( $issue_counts[ $key ] ?? 0 )`.
@@ -90,11 +91,14 @@ fn count(counts: Option<&Value>, key: &str) -> i64 {
 /// issuesText, label, progress, url}`. `message` is `no-results` (no stored results), `all-clear` (no recommended or
 /// critical issue), then `critical-one`, `critical-many`, `recommended-one` or `recommended-many`; `issuesText` the
 /// "Take a look at …" sentence when there are issues and results; `label` `no-information` when there are no results
-/// and no score.
-pub fn site_health(p: &ContentPorts) -> Value {
+/// and no score. `None` when the stored results cannot be decoded (the widget fails, as PHP's `TypeError` makes it).
+pub fn site_health(p: &ContentPorts) -> Option<Value> {
     let h = p.helpers.as_ref();
     let stored = h.get_transient(RESULT_TRANSIENT);
-    let issue_counts = stored.as_ref().and_then(|stored| decoded_counts(p, stored));
+    let issue_counts = match stored.as_ref() {
+        Some(stored) => decoded_counts(p, stored).ok()?,
+        None => None,
+    };
 
     let good = count(issue_counts.as_ref(), "good");
     let recommended = count(issue_counts.as_ref(), "recommended");
@@ -131,7 +135,7 @@ pub fn site_health(p: &ContentPorts) -> Value {
         label = "no-information";
     }
 
-    Value::map([
+    Some(Value::map([
         ("hasResults", Value::Bool(stored.is_some())),
         (
             "counts",
@@ -150,5 +154,5 @@ pub fn site_health(p: &ContentPorts) -> Value {
             progress.map_or(Value::Null, |progress| progress.to_value()),
         ),
         ("url", Value::from(SCREEN)),
-    ])
+    ]))
 }

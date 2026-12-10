@@ -222,26 +222,31 @@ fn build(p: &ContentPorts, env: &WidgetEnv<'_>) -> Result<(Value, Vec<&'static s
 /// who may update WordPress, when an upgrade is offered.
 pub fn version(p: &ContentPorts, user: u64) -> Result<Value, AdminError> {
     let h = p.helpers.as_ref();
+    // `wp_get_theme()` once, before the capability check; every read below is of that object.
+    h.load_theme();
     let can_switch = p.identity.can(Some(user), "switch_themes", &[]);
 
     let mut text = Value::Null;
     if h.has_other_callbacks("update_right_now_text", &[]) {
-        // `(string) $theme`: its escaped name.
-        let theme = h.theme_name(true);
-        let theme_name = if can_switch {
-            sprintf("<a href=\"themes.php\">%1$s</a>", &[&theme])
-        } else {
-            theme
-        };
+        // `(string) $theme` (its escaped name): in the link now, else late, when `sprintf()` reads its arguments.
+        let link =
+            can_switch.then(|| sprintf("<a href=\"themes.php\">%1$s</a>", &[&h.theme_name(true)]));
         let content = h.translate("WordPress %1$s running %2$s theme.");
         let content = p
             .hooks
             .apply_filters("update_right_now_text", &[Value::from(content)])
             .map_err(|_| widget_failed())?;
-        text = Value::from(sprintf(
+        let version = h.wp_version();
+        let theme_name = link.unwrap_or_else(|| h.theme_name(true));
+        // A plugin's format: PHP's `sprintf()`, whose `ValueError` or `ArgumentCountError` fails the widget.
+        let line = h.sprintf(
             &php_string(&content),
-            &[&h.wp_version(), &theme_name],
-        ));
+            &[Value::from(version), Value::from(theme_name)],
+        );
+        if h.take_failure().is_some() {
+            return Err(widget_failed());
+        }
+        text = Value::from(line);
     }
 
     let mut update = Value::Null;

@@ -1031,3 +1031,115 @@ fn quick_press_title_label_filter_gets_post() {
         .expect("enter_title_here");
     assert_eq!(args, &[HookArg::Value(s("Title")), HookArg::Post(100)]);
 }
+
+// ---- Fix round 1 --------------------------------------------------------------------------------------------------
+
+/// At a Glance with `update_right_now_text` hooked, answering `format`; the user may not switch themes.
+fn version_text(format: &'static str) -> (Rc<World>, Value) {
+    let world = glance_world();
+    world.helpers.callbacks.borrow_mut().insert(
+        "update_right_now_text".to_owned(),
+        vec!["acme_version".to_owned()],
+    );
+    *world.hooks.respond.borrow_mut() = Some(Rc::new(move |hook: &str, _: &[Value]| {
+        (hook == "update_right_now_text").then(|| s(format))
+    }));
+    let got = answer(&world, &[]);
+    (world, got)
+}
+
+/// I1: the filtered line is formatted by PHP's `sprintf()`: `%1$d` of `7.3` is 7, width and precision apply.
+#[test]
+fn glance_version_text_uses_php_sprintf() {
+    let (_, got) = version_text("v%1$d [%2$5.3s] %%");
+    assert_eq!(
+        widget(&got, "dashboard_right_now")
+            .get("version")
+            .and_then(|v| v.get("text")),
+        Some(&s("v7 [  Twe] %"))
+    );
+}
+
+/// I1: a format PHP's `sprintf()` throws on (a missing argument, an unknown conversion) fails the widget.
+#[test]
+fn glance_version_text_sprintf_throw_fails_widget() {
+    for format in ["%1$s %3$s", "WordPress %1$s %y"] {
+        let (_, got) = version_text(format);
+        assert!(
+            got.get("pluginWidgets")
+                .and_then(|p| p.get("dashboard_right_now"))
+                .is_some(),
+            "{format}: {got:?}"
+        );
+        assert!(
+            got.get("widgets")
+                .and_then(|w| w.get("dashboard_right_now"))
+                .is_none()
+        );
+    }
+}
+
+/// M1: `wp_get_theme()` once, before the capability check; for a user who may not switch themes the name is cast
+/// after the filter and `get_bloginfo()`, then read plain from the same object.
+#[test]
+fn glance_theme_loaded_once_in_order() {
+    let (world, _) = version_text("%1$s %2$s");
+    let fired = world.fired();
+    let at = |h: &str| {
+        fired
+            .iter()
+            .position(|x| x == h)
+            .unwrap_or_else(|| panic!("{h}: {fired:?}"))
+    };
+    assert_eq!(fired.iter().filter(|h| *h == "wp_get_theme").count(), 1);
+    assert!(at("wp_get_theme") < at("update_right_now_text"));
+    assert!(at("update_right_now_text") < at("get_bloginfo:version"));
+    assert!(at("get_bloginfo:version") < at("theme_name:true"));
+    assert!(at("theme_name:true") < at("theme_name:false"));
+
+    // A user who may switch themes: the link is built before the filter.
+    let world = glance_world();
+    allow(&world, &["switch_themes"]);
+    world.helpers.hook(&["update_right_now_text"]);
+    answer(&world, &[]);
+    let fired = world.fired();
+    let at = |h: &str| fired.iter().position(|x| x == h).unwrap();
+    assert_eq!(fired.iter().filter(|h| *h == "wp_get_theme").count(), 1);
+    assert!(at("theme_name:true") < at("update_right_now_text"));
+}
+
+/// M3: stored results a filter made an array: PHP's `json_decode()` throws a `TypeError`, so the widget fails.
+#[test]
+fn site_health_array_transient_fails() {
+    let world = health_world(None);
+    world.helpers.transients.borrow_mut().insert(
+        "health-check-site-status-result".to_owned(),
+        Value::map([("good", Value::Int(3))]),
+    );
+    let got = answer(&world, &[]);
+    assert!(
+        got.get("pluginWidgets")
+            .and_then(|p| p.get("dashboard_site_health"))
+            .is_some(),
+        "{got:?}"
+    );
+}
+
+/// M4: the percentage rounds half away from zero, as PHP's `number_format()` does (74.5 is 75, not 74).
+#[test]
+fn glance_quota_rounds_half_away() {
+    let world = glance_world();
+    allow(&world, &["upload_files"]);
+    world.helpers.callbacks.borrow_mut().insert(
+        "activity_box_end".to_owned(),
+        vec!["wp_dashboard_quota".to_owned()],
+    );
+    *world.helpers.quota.borrow_mut() = Some((100.0, 74.5));
+    let got = widget(&answer(&world, &[]), "dashboard_right_now");
+    assert_eq!(
+        got.get("quota")
+            .and_then(|q| q.get("used"))
+            .and_then(|u| u.get("text")),
+        Some(&s("74.50 MB (75%) Space Used"))
+    );
+}
