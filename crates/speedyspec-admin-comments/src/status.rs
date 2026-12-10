@@ -20,6 +20,7 @@ use speedyspec_wp_comments_contracts::{
 use crate::answer::{AnswerArgs, answer, answer_args};
 use crate::args::{CommentRoute, parse, request_screen};
 use crate::permissions::{check_moderation, check_screen_post, get_comment};
+use crate::refused::{Refusal, add_status};
 
 pub use crate::args::MODERATION_STATUSES as STATUSES;
 
@@ -55,7 +56,7 @@ pub fn moderate_comment(
     c: &dyn Comments,
     id: u64,
     status: &str,
-) -> Result<bool, AdminError> {
+) -> Result<bool, Refusal> {
     let current = current_status(p, c, id)?;
     let result = match status {
         "approve" | "unapprove" => {
@@ -77,11 +78,16 @@ pub fn moderate_comment(
             };
             match w.set_status(id, set, true) {
                 Ok(result) => result,
-                // `$result->add_data( array( 'status' => 500 ) )`: the error's own status is replaced.
-                Err(CommentWriteError::Refused { code, message, .. }) => {
-                    return Err(error(&code, message, 500));
+                // `$result->add_data( array( 'status' => 500 ) )`: the error's own data becomes `additional_data`.
+                Err(CommentWriteError::Refused {
+                    code,
+                    message,
+                    data,
+                    ..
+                }) => {
+                    return Err(add_status(&code, message, &data, 500));
                 }
-                Err(_) => return port_failed(p),
+                Err(_) => return Ok(port_failed(p)?),
             }
         }
         "trash" => {
@@ -113,7 +119,8 @@ pub fn moderate_comment(
                 "rest_invalid_param",
                 p.helpers.translate("Invalid comment status."),
                 400,
-            ));
+            )
+            .into());
         }
     };
     if !result {
@@ -121,7 +128,8 @@ pub fn moderate_comment(
             "rest_comment_failed_edit",
             p.helpers.translate("Updating comment status failed."),
             500,
-        ));
+        )
+        .into());
     }
     Ok(true)
 }
@@ -187,7 +195,10 @@ impl PlainRouteHandler for UpdateStatus {
             run_comment_handler(&p, writes.as_ref(), comment.id, &format!("{status}comment"))?;
             current_status(&p, comments.as_ref(), comment.id)? != before
         } else {
-            moderate_comment(&p, writes.as_ref(), comments.as_ref(), comment.id, &status)?
+            match moderate_comment(&p, writes.as_ref(), comments.as_ref(), comment.id, &status) {
+                Ok(changed) => changed,
+                Err(refusal) => return refusal.answer(),
+            }
         };
 
         let (_, list, referer) = answer_args(call);

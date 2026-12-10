@@ -222,6 +222,7 @@ fn reply_duplicate_refused_400() {
             code: code.to_owned(),
             message: message.to_owned(),
             status,
+            data: PhpValue::Null,
         });
         let error = reply(&world, &reply_call("Thanks!", None)).unwrap_err();
         assert_eq!(handler(error), parts(code, 400, message));
@@ -238,6 +239,32 @@ fn reply_duplicate_refused_400() {
         handler(error),
         parts("ss_admin_error", 500, "The request could not be processed.")
     );
+}
+
+/// `$comment_id->add_data( array( 'status' => 400 ) )` over a `WP_Error` that had data: the old data becomes
+/// `additional_data`, as `rest_convert_error_to_response()` writes it (the `reply-duplicate` recording).
+#[test]
+fn reply_duplicate_keeps_its_data_as_additional_data() {
+    let world = world("1");
+    let message = "Duplicate comment detected; it looks as though you&#8217;ve already said that!";
+    *world.comment_writes.refuse.borrow_mut() = Some(CommentWriteError::Refused {
+        code: "comment_duplicate".to_owned(),
+        message: message.to_owned(),
+        status: None,
+        data: PhpValue::Int(409),
+    });
+    let answer = reply(&world, &reply_call("Thanks!", None)).unwrap();
+    assert_eq!(answer.status, 400);
+    assert_eq!(
+        answer.body,
+        Value::map([
+            ("code", s("comment_duplicate")),
+            ("message", s(message)),
+            ("data", Value::map([("status", Value::Int(400))])),
+            ("additional_data", Value::List(vec![Value::Int(409)])),
+        ])
+    );
+    assert!(world.answers.built.borrow().is_empty());
 }
 
 #[test]

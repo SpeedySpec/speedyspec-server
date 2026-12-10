@@ -539,6 +539,7 @@ fn edit_update_refused_status_400_message_unconverted() {
         code: "comment_x".to_owned(),
         message: "<b>x</b>".to_owned(),
         status: None,
+        data: PhpValue::Null,
     });
     let error = edit(&world, fields(vec![])).unwrap_err();
     assert_eq!(handler(error), parts("comment_x", 400, "<b>x</b>"));
@@ -547,11 +548,60 @@ fn edit_update_refused_status_400_message_unconverted() {
         code: "comment_flood".to_owned(),
         message: "Slow &amp; down".to_owned(),
         status: Some(429),
+        data: PhpValue::Array(vec![(PhpKey::Str(b"status".to_vec()), PhpValue::Int(429))]),
     });
     let error = edit(&world, fields(vec![])).unwrap_err();
     assert_eq!(
         handler(error),
         parts("comment_flood", 429, "Slow &amp; down")
+    );
+}
+
+/// The controller adds `status` 400 only to data without one: such data becomes `additional_data`; data with a
+/// `status` is answered whole.
+#[test]
+fn edit_update_refused_keeps_its_data() {
+    let world = world();
+    *world.comment_writes.refuse.borrow_mut() = Some(CommentWriteError::Refused {
+        code: "comment_x".to_owned(),
+        message: "x".to_owned(),
+        status: None,
+        data: PhpValue::Int(409),
+    });
+    let answer = edit(&world, fields(vec![])).unwrap();
+    assert_eq!(answer.status, 400);
+    assert_eq!(
+        answer.body,
+        Value::map([
+            ("code", s("comment_x")),
+            ("message", s("x")),
+            ("data", Value::map([("status", Value::Int(400))])),
+            ("additional_data", Value::List(vec![Value::Int(409)])),
+        ])
+    );
+
+    let key = |k: &str| PhpKey::Str(k.as_bytes().to_vec());
+    *world.comment_writes.refuse.borrow_mut() = Some(CommentWriteError::Refused {
+        code: "comment_flood".to_owned(),
+        message: "Slow down".to_owned(),
+        status: Some(429),
+        data: PhpValue::Array(vec![
+            (key("status"), PhpValue::Int(429)),
+            (key("retry"), PhpValue::Int(5)),
+        ]),
+    });
+    let answer = edit(&world, fields(vec![])).unwrap();
+    assert_eq!(answer.status, 429);
+    assert_eq!(
+        answer.body,
+        Value::map([
+            ("code", s("comment_flood")),
+            ("message", s("Slow down")),
+            (
+                "data",
+                Value::map([("status", Value::Int(429)), ("retry", Value::Int(5))])
+            ),
+        ])
     );
 }
 

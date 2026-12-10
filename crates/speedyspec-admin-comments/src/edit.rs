@@ -32,6 +32,7 @@ use speedyspec_wp_hooks_contracts::HookValue;
 use crate::answer::{AnswerArgs, answer, answer_args};
 use crate::args::{CommentRoute, parse, request_screen};
 use crate::permissions::{check_edit, check_screen_post, get_comment};
+use crate::refused::{Refusal, status_or};
 
 /// The edit's arguments, as `update_item()` reads them from the request (each sanitized by its schema).
 #[derive(Clone, Debug, PartialEq)]
@@ -423,7 +424,7 @@ pub fn edit_comment(
     p: &ContentPorts,
     w: &dyn CommentWrites,
     form: PhpValue,
-) -> Result<u8, AdminError> {
+) -> Result<u8, Refusal> {
     let prepared = prepare_comment_edit(p, form)?;
     match w.update(prepared) {
         Ok(updated) => Ok(updated),
@@ -431,8 +432,9 @@ pub fn edit_comment(
             code,
             message,
             status,
-        }) => Err(error(&code, message, status.unwrap_or(400))),
-        Err(_) => port_failed(p),
+            data,
+        }) => Err(status_or(&code, message, &data, status, 400)),
+        Err(_) => Ok(port_failed(p)?),
     }
 }
 
@@ -467,7 +469,10 @@ pub(crate) fn update_item(p: &ContentPorts, call: &AdminCall) -> Result<AdminRep
     }
 
     let form = comment_form(p.helpers.as_ref(), &comment, &fields);
-    let updated = edit_comment(p, writes.as_ref(), edit_form_php(&form))?;
+    let updated = match edit_comment(p, writes.as_ref(), edit_form_php(&form)) {
+        Ok(updated) => updated,
+        Err(refusal) => return refusal.answer(),
+    };
 
     let (_, list, referer) = answer_args(call);
     let body = answer(

@@ -246,11 +246,36 @@ fn set_status_refused_500_keeps_code() {
         code: "db_update_error".to_owned(),
         message: "Could not update comment status.".to_owned(),
         status: None,
+        data: speedyspec_php_serialize::PhpValue::Null,
     });
     let error = post_status(&world, "approve", None).unwrap_err();
     assert_eq!(
         handler(error),
         parts("db_update_error", 500, "Could not update comment status.")
+    );
+}
+
+/// `$result->add_data( array( 'status' => 500 ) )` over `wp_set_comment_status()`'s `WP_Error`, whose data is the
+/// database's last error: kept as `additional_data`.
+#[test]
+fn set_status_refused_keeps_its_data_as_additional_data() {
+    let world = world("0");
+    *world.comment_writes.refuse.borrow_mut() = Some(CommentWriteError::Refused {
+        code: "db_update_error".to_owned(),
+        message: "Could not update comment status.".to_owned(),
+        status: None,
+        data: speedyspec_php_serialize::PhpValue::Str(b"Deadlock found".to_vec()),
+    });
+    let answer = post_status(&world, "approve", None).unwrap();
+    assert_eq!(answer.status, 500);
+    assert_eq!(
+        answer.body,
+        Value::map([
+            ("code", s("db_update_error")),
+            ("message", s("Could not update comment status.")),
+            ("data", Value::map([("status", Value::Int(500))])),
+            ("additional_data", Value::List(vec![s("Deadlock found")])),
+        ])
     );
 }
 
@@ -452,6 +477,9 @@ fn moderate_comment_unknown_status_400() {
         "delete",
     )
     .unwrap_err();
+    let speedyspec_admin_comments::refused::Refusal::Error(error) = error else {
+        panic!("not an error: {error:?}");
+    };
     assert_eq!(
         handler(error),
         parts("rest_invalid_param", 400, "Invalid comment status.")

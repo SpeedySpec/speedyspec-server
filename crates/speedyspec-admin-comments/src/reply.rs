@@ -21,6 +21,7 @@ use speedyspec_wp_users_contracts::UserField;
 use crate::answer::{AnswerArgs, answer, answer_args};
 use crate::args::{CommentRoute, parse};
 use crate::permissions::{cannot, get_comment};
+use crate::refused::{Refusal, add_status};
 
 /// What `wp_admin_reply_to_comment()` answers: the reply, its post (the parent's) and whether the parent was approved
 /// now (`parentApproved`).
@@ -113,7 +114,7 @@ pub fn reply_to_comment(
     user: Option<u64>,
     parent: &Comment,
     content: &str,
-) -> Result<Replied, AdminError> {
+) -> Result<Replied, Refusal> {
     let posts = require(&p.posts, "posts")?;
     let users = require(&p.users, "users")?;
     let comments = require(&p.comments, "comments")?;
@@ -121,7 +122,7 @@ pub fn reply_to_comment(
 
     let post_id = parent.post_id;
     let Some(post) = post_to_reply(p, posts.as_ref(), user, parent)? else {
-        return Err(cannot_reply(p, user));
+        return Err(cannot_reply(p, user).into());
     };
 
     // `empty( $post->post_status )`: `''` and `'0'` are empty.
@@ -134,7 +135,8 @@ pub fn reply_to_comment(
             p.helpers
                 .translate("You cannot reply to a comment on a draft post."),
             400,
-        ));
+        )
+        .into());
     }
 
     let current = match user {
@@ -149,7 +151,8 @@ pub fn reply_to_comment(
             p.helpers
                 .translate("Sorry, you must be logged in to reply to a comment."),
             401,
-        ));
+        )
+        .into());
     };
 
     let content = php_trim(content);
@@ -158,7 +161,8 @@ pub fn reply_to_comment(
             "rest_comment_content_invalid",
             p.helpers.translate("Please type your comment text."),
             400,
-        ));
+        )
+        .into());
     }
 
     let mut parent_approved = false;
@@ -170,13 +174,14 @@ pub fn reply_to_comment(
                 user,
                 "rest_cannot_edit",
                 "Sorry, you are not allowed to edit this comment.",
-            ));
+            )
+            .into());
         }
         parent_approved = match writes.set_status(parent.id, SetStatus::Approve, false) {
             Ok(approved) => approved,
             // Without `$wp_error`, `wp_set_comment_status()` gives `false`, never a `WP_Error`.
             Err(CommentWriteError::Refused { .. }) => false,
-            Err(_) => return port_failed(p),
+            Err(_) => return Ok(port_failed(p)?),
         };
     }
 
@@ -195,11 +200,16 @@ pub fn reply_to_comment(
 
     let reply_id = match writes.insert_new(data) {
         Ok(id) => id,
-        // `$comment_id->add_data( array( 'status' => 400 ) )`: the error's own status is replaced.
-        Err(CommentWriteError::Refused { code, message, .. }) => {
-            return Err(error(&code, message, 400));
+        // `$comment_id->add_data( array( 'status' => 400 ) )`: the error's own data becomes `additional_data`.
+        Err(CommentWriteError::Refused {
+            code,
+            message,
+            data,
+            ..
+        }) => {
+            return Err(add_status(&code, message, &data, 400));
         }
-        Err(_) => return port_failed(p),
+        Err(_) => return Ok(port_failed(p)?),
     };
     let found = if reply_id > 0 {
         comments.get(reply_id).or_else(|_| port_failed(p))?
@@ -211,7 +221,8 @@ pub fn reply_to_comment(
             "rest_comment_failed_create",
             p.helpers.translate("Creating comment failed."),
             500,
-        ));
+        )
+        .into());
     }
 
     Ok(Replied {
@@ -289,7 +300,10 @@ pub fn create_reply(p: &ContentPorts, call: &AdminCall) -> Result<AdminReply, Ad
 
     // `create_reply()` reads the comment again, as the permission callback did.
     let parent = get_comment(p, call)?;
-    let replied = reply_to_comment(p, call.user, &parent, &content)?;
+    let replied = match reply_to_comment(p, call.user, &parent, &content) {
+        Ok(replied) => replied,
+        Err(refusal) => return refusal.answer(),
+    };
 
     let (_, list, referer) = answer_args(call);
     let built = answer(

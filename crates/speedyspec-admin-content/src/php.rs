@@ -207,6 +207,44 @@ pub fn php_value(value: &Value) -> PhpValue {
     }
 }
 
+/// A stored PHP value as `json_encode()` writes it: an array with keys 0…n-1 in order a list (the empty array
+/// included), any other array or an object a map, a string as UTF-8 text (invalid bytes replaced).
+pub fn from_php_value(value: &PhpValue) -> Value {
+    match value {
+        PhpValue::Null => Value::Null,
+        PhpValue::Bool(b) => Value::Bool(*b),
+        PhpValue::Int(i) => Value::Int(*i),
+        PhpValue::Float(f) => Value::Float(*f),
+        PhpValue::Str(bytes) => Value::String(String::from_utf8_lossy(bytes).into_owned()),
+        PhpValue::Array(items)
+        | PhpValue::Object {
+            properties: items, ..
+        } => {
+            let is_list = items
+                .iter()
+                .enumerate()
+                .all(|(i, (k, _))| matches!(k, PhpKey::Int(n) if *n == i as i64));
+            if is_list && matches!(value, PhpValue::Array(_)) {
+                Value::List(items.iter().map(|(_, v)| from_php_value(v)).collect())
+            } else {
+                Value::Map(
+                    items
+                        .iter()
+                        .map(|(k, v)| {
+                            let key = match k {
+                                PhpKey::Int(n) => n.to_string(),
+                                PhpKey::Str(s) => String::from_utf8_lossy(s).into_owned(),
+                            };
+                            (key, from_php_value(v))
+                        })
+                        .collect(),
+                )
+            }
+        }
+        _ => Value::Null,
+    }
+}
+
 /// Whether `wp_trash_post()`, `wp_untrash_post()` or `wp_delete_post()` returned something truthy (the reference's
 /// `! wp_trash_post( $post_id )` is the failure).
 pub fn returned(answer: &PostReturn) -> bool {
