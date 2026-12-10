@@ -307,14 +307,17 @@ fn object_offset(class: &str) -> UserError {
     }
 }
 
-/// `time()`: the seconds of the clock's `microtime()`.
+/// `time()`: the seconds of the clock's `microtime()` (`"0.12345600 1700000000"`).
+///
+/// An answer without readable seconds is an error, never `0`: a clock at 0 would make every expired session
+/// valid, so the rules fail closed.
 fn now(ports: &AuthPorts) -> Result<i64, UserError> {
     let micro = ports.clock.microtime()?;
-    Ok(String::from_utf8_lossy(&micro)
+    String::from_utf8_lossy(&micro)
         .split(' ')
         .nth(1)
         .and_then(|s| s.trim().parse().ok())
-        .unwrap_or(0))
+        .ok_or_else(|| UserError::Hook("microtime() answered no readable seconds".into()))
 }
 
 /// The `user` meta type.

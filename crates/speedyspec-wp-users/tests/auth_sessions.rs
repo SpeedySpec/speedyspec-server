@@ -236,6 +236,15 @@ impl Microtime for Clock {
     }
 }
 
+/// A clock whose `microtime()` answer has no readable seconds.
+struct Garbage;
+
+impl Microtime for Garbage {
+    fn microtime(&self) -> Result<Vec<u8>, UserError> {
+        Ok(b"not a time".to_vec())
+    }
+}
+
 /// `$_SERVER`; the other request values are unset.
 #[derive(Default)]
 struct Server(HashMap<String, PhpValue>);
@@ -319,6 +328,7 @@ struct World {
     meta: FakeMeta,
     server: Server,
     passwords: Generator,
+    clock: &'static dyn Microtime,
     log: Log,
 }
 
@@ -338,6 +348,7 @@ impl World {
                 log: log.clone(),
                 seed: RefCell::new(7),
             },
+            clock: &Clock,
             log,
         }
     }
@@ -353,7 +364,7 @@ impl World {
         AuthPorts {
             hooks: self.hooks.as_ref(),
             meta: &self.meta,
-            clock: &Clock,
+            clock: self.clock,
             passwords: &self.passwords,
             request: &self.server,
         }
@@ -836,5 +847,39 @@ fn empty_set_deletes_meta() {
             PhpKey::Int(42),
             arr(vec![("expiration", PhpValue::Int(NOW + 1))])
         )]))
+    );
+}
+
+#[test]
+fn unreadable_clock_fails_closed() {
+    // A clock answer without readable seconds must never read as time() = 0, which would keep expired sessions.
+    let mut world = World::new();
+    world.clock = &Garbage;
+    world.meta.put(
+        5,
+        SESSION_TOKENS,
+        arr(vec![(
+            "aa",
+            arr(vec![("expiration", PhpValue::Int(NOW - 1))]),
+        )]),
+    );
+    match sessions::read(&world.ports(), SESSION_TOKENS, &user()) {
+        Err(UserError::Hook(message)) => {
+            assert_eq!(message, "microtime() answered no readable seconds");
+        }
+        Err(other) => panic!("unexpected error kind: {other}"),
+        Ok(all) => panic!(
+            "read answered {} session(s) on an unreadable clock",
+            all.len()
+        ),
+    }
+
+    // new_session() fails too, before it generates a token.
+    let mut world = World::new();
+    world.clock = &Garbage;
+    assert!(new_session(&world.ports(), &user(), &PhpValue::Int(NOW)).is_err());
+    assert!(
+        world.log().iter().all(|line| !line.starts_with("generate")),
+        "no token is generated"
     );
 }
