@@ -215,10 +215,16 @@ pub trait ContentHelpers: TextHelpers {
     /// `wp_trim_words( $text, $words )` (its filter inside, `&hellip;` as the more text).
     fn trim_words(&self, text: &str, words: i64) -> String;
     /// `wp_admin_load_classic_menu()` for `context`: the classic menu built once per request (`_admin_menu`, then
-    /// `admin_menu`, or `network_admin_menu`/`user_admin_menu` in their contexts), then `admin_init` once, inside its
-    /// guard (a plugin's redirect and exit there ends the request with the `admin_init_redirect` answer). `Err` when
-    /// a callback died or threw: the reference's exception ends the request.
+    /// `admin_menu`), then `admin_init` once, inside its guard (a plugin's redirect and exit there ends the request
+    /// with the `admin_init_redirect` answer). `Err` when a callback died or threw: the reference's exception ends the
+    /// request. Gap (carried to the menu lane): phase 2's classic menu builds the site admin's menu only, so the
+    /// network and user contexts get it too, with `admin_menu`, not `network_admin_menu`/`user_admin_menu` and their
+    /// menus' access checks.
     fn load_classic_menu(&self, context: AdminContext) -> Result<(), ShellFailure>;
+    /// `wp_parse_str( $query, $result )`: PHP's `parse_str()`, then the `wp_parse_str` filter; the result as PHP gives
+    /// it (a map, nested keys as nested maps or lists). A filter that dies or throws makes it answer `{}`, the failure
+    /// kept for `take_failure`.
+    fn wp_parse_str(&self, query: &str) -> Value;
     /// `_wp_admin_hook_has_other_callbacks( $hook, $core )`: whether `hook` has a callback besides those `core` names
     /// (`function` or `Class::method`, as `_wp_admin_callback_name()` names them).
     fn has_other_callbacks(&self, hook: &str, core: &[&str]) -> bool;

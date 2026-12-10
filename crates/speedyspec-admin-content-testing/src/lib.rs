@@ -182,6 +182,79 @@ impl FakeHelpers {
     }
 }
 
+/// `urldecode()`: `+` a space, `%XX` a byte, read as UTF-8 lossily.
+fn url_decode(s: &str) -> String {
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        let hex = |b: u8| (b as char).to_digit(16);
+        match bytes[i] {
+            b'+' => out.push(b' '),
+            b'%' if i + 2 < bytes.len() => match (hex(bytes[i + 1]), hex(bytes[i + 2])) {
+                (Some(h), Some(l)) => {
+                    out.push((h * 16 + l) as u8);
+                    i += 3;
+                    continue;
+                }
+                _ => out.push(b'%'),
+            },
+            b => out.push(b),
+        }
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// PHP's `parse_str()`, enough for the tests: `.` and space in a top-level name as `_`, `a[b]` and `a[]` nested
+/// (`a[]` appends), a later key replacing an earlier one in its place. Lists come back as maps keyed `0`, `1`, ...
+fn parse_str(query: &str) -> Value {
+    let mut root = Value::map(Vec::<(String, Value)>::new());
+    for segment in query.split('&').filter(|s| !s.is_empty()) {
+        let (key, value) = segment.split_once('=').unwrap_or((segment, ""));
+        let key = url_decode(key);
+        let value = Value::from(url_decode(value));
+        let (base, rest) = match key.find('[') {
+            Some(i) => (&key[..i], &key[i..]),
+            None => (key.as_str(), ""),
+        };
+        if base.is_empty() {
+            continue;
+        }
+        let base: String = base
+            .chars()
+            .map(|c| if c == '.' || c == ' ' { '_' } else { c })
+            .collect();
+        let mut path = vec![Some(base)];
+        let mut rest = rest;
+        while let Some(stripped) = rest.strip_prefix('[') {
+            let Some(end) = stripped.find(']') else { break };
+            let sub = &stripped[..end];
+            path.push((!sub.is_empty()).then(|| sub.to_owned()));
+            rest = &stripped[end + 1..];
+        }
+        let mut node = &mut root;
+        let last = path.len() - 1;
+        for (n, step) in path.into_iter().enumerate() {
+            if !matches!(node, Value::Map(_)) {
+                *node = Value::map(Vec::<(String, Value)>::new());
+            }
+            let Value::Map(map) = node else {
+                unreachable!()
+            };
+            let name = step.unwrap_or_else(|| map.len().to_string());
+            if n == last {
+                map.insert(name, value.clone());
+                break;
+            }
+            node = map
+                .entry(name)
+                .or_insert_with(|| Value::map(Vec::<(String, Value)>::new()));
+        }
+    }
+    root
+}
+
 /// `number_format_i18n()` in English: thousands separated by commas.
 fn number_format(n: u64) -> String {
     let digits = n.to_string();
@@ -618,6 +691,13 @@ impl ContentHelpers for FakeHelpers {
             Some(failure) => Err(failure),
             None => Ok(()),
         }
+    }
+    fn wp_parse_str(&self, query: &str) -> Value {
+        self.calls
+            .borrow_mut()
+            .push(format!("helpers.wp_parse_str:{query}"));
+        self.journal.borrow_mut().push("wp_parse_str".to_owned());
+        parse_str(query)
     }
     fn has_other_callbacks(&self, hook: &str, core: &[&str]) -> bool {
         if self.hooked.borrow().iter().any(|h| h == hook) {

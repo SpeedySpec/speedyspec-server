@@ -456,12 +456,15 @@ fn case_dashboard_globals_restored(php: &Php, env: &Env) -> Result<(), String> {
         headers: BTreeMap::new(),
         raw_body: Vec::new(),
     };
-    let query = BTreeMap::from([("welcome".to_owned(), "1".to_owned())]);
+    let query = speedyspec_operation_contracts::Value::map([(
+        "welcome",
+        speedyspec_operation_contracts::Value::from("1"),
+    )]);
     let got = speedyspec_admin_dashboard::dashboard::get_dashboard(
         &ports,
         &call,
         speedyspec_admin_contracts::AdminContext::Site,
-        query,
+        &query,
     )
     .map_err(|e| format!("{e:?}"))?;
 

@@ -12,7 +12,9 @@ use speedyspec_admin::{MemoryPageRegistry, MemoryRouteRegistry};
 use speedyspec_admin_contracts::{
     AdminError, AdminReply, PageRegistry, RouteHandler, RouteRegistry,
 };
-use speedyspec_admin_dashboard::dashboard::{collect_widgets, dashboard_query, order_contexts};
+use speedyspec_admin_dashboard::dashboard::{
+    collect_widgets, order_contexts, path_query, query_flag, screen_query,
+};
 use speedyspec_admin_dashboard::widgets::WidgetOutcome;
 use speedyspec_admin_dashboard::{DASHBOARD, dashboard_operations, dashboard_registrar};
 use speedyspec_admin_shell::ShellFailure;
@@ -53,6 +55,11 @@ fn run(world: &Rc<World>, query: &[(&str, Value)]) -> Result<AdminReply, AdminEr
         .expect("the dashboard route");
     assert_eq!(route.methods, [RestMethod::Get]);
     assert!(matches!(route.handler, RouteHandler::Operation(_)));
+    // The controller's `wp_parse_str()` fires first, after the permission check.
+    assert_eq!(
+        route.hooks.first().map(String::as_str),
+        Some("wp_parse_str")
+    );
     let handler = dashboard_operations(world.factory())
         .into_iter()
         .find(|o| o.spec.name.as_str() == DASHBOARD)
@@ -189,6 +196,7 @@ fn call_order() {
     assert_eq!(
         calls(&world),
         [
+            "helpers.wp_parse_str:",
             "helpers.load_classic_menu:site",
             "setup.preserve",
             "classic.enter_screen:dashboard",
@@ -212,7 +220,10 @@ fn call_order() {
     assert_eq!(entered[0].hook_suffix.as_deref(), Some("index.php"));
 }
 
-/// The classic screen is entered with the query of `path`, without `edit`; a nested `welcome` is read by its name.
+/// The query of `path` is parsed by WordPress's `wp_parse_str()` (its filter fires, right after the permission
+/// check); the classic screen is entered with it, without `edit`, a nested value kept under its bracketed key (the
+/// screen's `$_GET` nests it again); a nested route key is read with PHP's truthiness (`welcome[x]=0` is a non-empty
+/// array, so set).
 #[test]
 fn screen_entered_with_path_query() {
     let world = world();
@@ -220,19 +231,37 @@ fn screen_entered_with_path_query() {
         &world,
         &[(
             "path",
-            s("index.php?welcome[x]=1&edit=acme_widget&a=b%20c&n[]=1#top"),
+            s("index.php?welcome[x]=0&edit=acme_widget&a=b%20c&n[]=1&n[]=2#top"),
         )],
     );
+    assert_eq!(
+        calls(&world)[0],
+        "helpers.wp_parse_str:welcome[x]=0&edit=acme_widget&a=b%20c&n[]=1&n[]=2"
+    );
+    assert!(world.fired().contains(&"wp_parse_str".to_owned()));
     let entered = world.classic.entered.borrow();
     assert_eq!(
         entered[0].query,
         BTreeMap::from([
             ("a".to_owned(), "b c".to_owned()),
-            ("welcome".to_owned(), "1".to_owned()),
+            ("n[0]".to_owned(), "1".to_owned()),
+            ("n[1]".to_owned(), "2".to_owned()),
+            ("welcome[x]".to_owned(), "0".to_owned()),
         ])
     );
-    assert!(dashboard_query("index.php").is_empty());
-    assert!(dashboard_query("index.php#x?welcome=1").is_empty());
+    assert_eq!(path_query("index.php"), "");
+    assert_eq!(path_query("index.php#x?welcome=1"), "");
+    assert_eq!(path_query("index.php?a=1#x"), "a=1");
+    let nested = Value::map([("welcome", Value::map([("x", s("0"))]))]);
+    assert_eq!(query_flag(&nested, "welcome"), Some(true));
+    let zero = Value::map([("welcome", s("0")), ("admin_email_remind_later", s(""))]);
+    assert_eq!(query_flag(&zero, "welcome"), Some(false));
+    assert_eq!(query_flag(&zero, "admin_email_remind_later"), Some(false));
+    assert_eq!(query_flag(&zero, "edit"), None);
+    assert_eq!(
+        screen_query(&Value::map([("edit", s("x")), ("p", Value::Int(3))])),
+        BTreeMap::from([("p".to_owned(), "3".to_owned())])
+    );
 }
 
 /// The network and user Dashboards are their own screens, set up for their context.
@@ -543,7 +572,9 @@ fn dashboard_unbound_defaults_unavailable() {
     want.push("unavailable");
     assert_eq!(keys(&got), want);
     assert_eq!(got.get("unavailable"), Some(&list(&["dashboard"])));
-    assert!(calls(&world).is_empty(), "{:?}", calls(&world));
+    // `wp_parse_str()` still runs: the controller parses `path` before the Dashboard's data.
+    assert_eq!(calls(&world), ["helpers.wp_parse_str:"]);
+    assert!(world.fired().contains(&"wp_parse_str".to_owned()));
     assert!(world.classic.entered.borrow().is_empty());
 }
 
@@ -561,7 +592,10 @@ fn menu_failure_answers_it() {
         }
         other => panic!("expected the die, got {other:?}"),
     }
-    assert_eq!(calls(&world), ["helpers.load_classic_menu:site"]);
+    assert_eq!(
+        calls(&world),
+        ["helpers.wp_parse_str:", "helpers.load_classic_menu:site"]
+    );
 }
 
 /// R4: the Events and News widget names the `ss-admin-api/v1` routes.
@@ -584,4 +618,19 @@ fn primary_widget_names_ss_admin_routes() {
         ]))
     );
     assert!(got.get("unavailable").is_none());
+}
+
+/// A `wp_parse_str` filter that died ends the request, as in WordPress: nothing after it runs.
+#[test]
+fn parse_str_failure_answers_it() {
+    let world = world();
+    *world.helpers.failure.borrow_mut() = Some(ShellFailure::Died {
+        message: "parse".into(),
+        status: 500,
+    });
+    match run(&world, &[("path", s("index.php?a=1"))]) {
+        Err(AdminError::Handler { code, .. }) => assert_eq!(code, "wp_die"),
+        other => panic!("expected the die, got {other:?}"),
+    }
+    assert_eq!(calls(&world), ["helpers.wp_parse_str:a=1"]);
 }

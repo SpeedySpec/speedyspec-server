@@ -39,7 +39,7 @@ pub mod widgets;
 
 use std::rc::Rc;
 
-use speedyspec_admin_content::errors::require;
+use speedyspec_admin_content::errors::{checked, require};
 use speedyspec_admin_content::{
     ArgSpec, Args, ContentOperation, ContentPorts, ContentPortsFactory, operation, parse_args,
     route_name,
@@ -64,9 +64,11 @@ pub const QUICK_DRAFT: &str = "ss-admin-api/dashboard-quick-draft";
 /// `GET dashboard/news`: the WordPress News feeds (an operation).
 pub const NEWS: &str = "ss-admin-api/dashboard-news";
 
-/// What `GET dashboard` fires, in order: the menu (`admin_menu`, or `network_admin_menu`/`user_admin_menu` in their
-/// contexts) and `admin_init`, the screen, the meta boxes, then the core widgets' hooks and the screen options'.
+/// What `GET dashboard` fires, in order: `wp_parse_str` (the controller parses `path`), the menu (`admin_menu`, or
+/// `network_admin_menu`/`user_admin_menu` in their contexts) and `admin_init`, the screen, the setup and the meta
+/// boxes, then the core widgets' hooks and the screen options'.
 const DASHBOARD_HOOKS: &[&str] = &[
+    "wp_parse_str",
     "_admin_menu",
     "admin_menu",
     "network_admin_menu",
@@ -212,9 +214,14 @@ impl PlainRouteHandler for GetDashboard {
         };
         let context = args::context_of(&args);
         check_dashboard(&p, call.user, context)?;
-        let query = dashboard::dashboard_query(args.str("path").unwrap_or_default());
+        // The controller's `wp_parse_str( wp_parse_url( $path, PHP_URL_QUERY ), $query )`: its filter fires here, on
+        // every request, before the Dashboard's data; a callback that died or threw ends the request.
+        let query = p
+            .helpers
+            .wp_parse_str(dashboard::path_query(args.str("path").unwrap_or_default()));
+        let query = checked(&p, Ok(query))?;
         Ok(AdminReply::ok(dashboard::get_dashboard(
-            &p, call, context, query,
+            &p, call, context, &query,
         )?))
     }
 }

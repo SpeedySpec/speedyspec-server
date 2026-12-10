@@ -174,6 +174,13 @@ const IS_MEMBER_OF_CURRENT_BLOG: &str =
 $user_blogs = get_blogs_of_user( $in );
 return isset( $user_blogs[ get_current_blog_id() ] );";
 
+/// `wp_parse_str( $query, $result )` (its filter inside), the query as the input; the parsed array.
+const WP_PARSE_STR: &str =
+    "$in = $GLOBALS['_ss_admin_form_hook']; unset( $GLOBALS['_ss_admin_form_hook'] );
+$result = array();
+wp_parse_str( (string) $in, $result );
+return $result;";
+
 /// `$GLOBALS['post_ID'] = (int) $post_id`, the id as the input.
 const SET_POST_ID_GLOBAL: &str =
     "$GLOBALS['post_ID'] = (int) $GLOBALS['_ss_admin_form_hook']; unset( $GLOBALS['_ss_admin_form_hook'] );
@@ -710,10 +717,21 @@ impl ContentHelpers for PhpContentHelpers {
             .text("wp_trim_words", &[s(text), Php::Int(words)])
     }
 
+    fn wp_parse_str(&self, query: &str) -> Value {
+        // A PHP array with keys 0..n is a list here; the route reads both shapes.
+        self.code("wp-parse-str", s(query), WP_PARSE_STR)
+            .map_or_else(
+                || Value::map(Vec::<(String, Value)>::new()),
+                |v| from_php(&v),
+            )
+    }
+
     fn load_classic_menu(&self, _context: AdminContext) -> Result<(), ShellFailure> {
-        // The admin context was defined first (`define_admin_context`); the menu is the request's, built once and
-        // shared with the router's, `admin_init` fired after it inside its guard. An exit there ends the request with
-        // the guard's answer, whatever is answered here.
+        // The menu is the request's, built once and shared with the router's, `admin_init` fired after it inside its
+        // guard. An exit there ends the request with the guard's answer, whatever is answered here. The context is not
+        // read: phase 2's `ClassicMenu` builds the site admin's menu only (`admin_menu`); the network and user menus
+        // (`network_admin_menu`, `user_admin_menu`, their access checks, "built" keyed on user and context) are a
+        // carried menu-lane item.
         let Some(menu) = &self.menu else {
             return Ok(());
         };

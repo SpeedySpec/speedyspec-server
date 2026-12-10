@@ -157,19 +157,69 @@ pub(crate) fn wp_slash(value: &Value) -> Value {
     }
 }
 
-/// A query as the PHP array `$_GET` holds it, unslashed.
+/// A query as the PHP array `$_GET` holds it, unslashed. A bracketed key (`n[0]`, `welcome[x]`, as a nested value
+/// of a parsed query is carried in a string-only query) is nested again, as `parse_str()` nests it.
 fn query_array(query: &BTreeMap<String, String>) -> Vec<(Key, Value)> {
-    query
-        .iter()
-        .map(|(k, v)| (key_of_str(k), Value::Str(v.clone())))
-        .collect()
+    let mut out: Vec<(Key, Value)> = Vec::new();
+    for (k, v) in query {
+        let (base, path) = bracket_path(k);
+        nest(&mut out, key_of_str(base), &path, Value::Str(v.clone()));
+    }
+    out
 }
 
-/// `build_query( urlencode_deep( $query ) )`: values encoded, keys as given, in the order given.
+/// `a[b][c]` as `a` and `[b, c]`; a key with no complete bracket (or an empty name before it) is itself.
+fn bracket_path(key: &str) -> (&str, Vec<&str>) {
+    let Some(open) = key.find('[').filter(|&i| i > 0) else {
+        return (key, Vec::new());
+    };
+    let mut path = Vec::new();
+    let mut rest = &key[open..];
+    while let Some(inner) = rest.strip_prefix('[') {
+        let Some(end) = inner.find(']') else {
+            return (key, Vec::new());
+        };
+        path.push(&inner[..end]);
+        rest = &inner[end + 1..];
+    }
+    if !rest.is_empty() {
+        return (key, Vec::new());
+    }
+    (&key[..open], path)
+}
+
+/// Sets `items[key][path...] = value`, making arrays on the way (`[]` appends).
+fn nest(items: &mut Vec<(Key, Value)>, key: Key, path: &[&str], value: Value) {
+    let Some((first, rest)) = path.split_first() else {
+        set(items, key, value);
+        return;
+    };
+    let mut inner = match get(items, &key) {
+        Some(Value::Array(inner)) => inner.clone(),
+        _ => Vec::new(),
+    };
+    let sub = if first.is_empty() {
+        Key::Int(i64::try_from(inner.len()).unwrap_or(i64::MAX))
+    } else {
+        key_of_str(first)
+    };
+    nest(&mut inner, sub, rest, value);
+    set(items, key, Value::Array(inner));
+}
+
+/// `build_query( urlencode_deep( $query ) )`: values encoded, keys as given, in the order given; a bracketed key of a
+/// nested value (`n[0]`) as `_http_build_query()` writes it (`n%5B0%5D`).
 fn build_query<'a>(query: impl IntoIterator<Item = (&'a String, &'a String)>) -> String {
     query
         .into_iter()
-        .map(|(k, v)| format!("{k}={}", urlencode(v)))
+        .map(|(k, v)| {
+            let key = if bracket_path(k).1.is_empty() {
+                k.clone()
+            } else {
+                k.replace('[', "%5B").replace(']', "%5D")
+            };
+            format!("{key}={}", urlencode(v))
+        })
         .collect::<Vec<_>>()
         .join("&")
 }
@@ -719,5 +769,41 @@ mod tests {
             ("x".to_owned(), "é".to_owned()),
         ]);
         assert_eq!(build_query(&query), "page=a+b%2Fc&x=%C3%A9");
+        let nested = BTreeMap::from([
+            ("n[0]".to_owned(), "1".to_owned()),
+            ("w[x]".to_owned(), "0".to_owned()),
+        ]);
+        assert_eq!(build_query(&nested), "n%5B0%5D=1&w%5Bx%5D=0");
+    }
+
+    #[test]
+    fn bracketed_keys_nested_in_get() {
+        let query = BTreeMap::from([
+            ("a".to_owned(), "b".to_owned()),
+            ("n[0]".to_owned(), "1".to_owned()),
+            ("n[1]".to_owned(), "2".to_owned()),
+            ("w[x][y]".to_owned(), "0".to_owned()),
+            ("[z]".to_owned(), "kept".to_owned()),
+            ("open[".to_owned(), "kept".to_owned()),
+        ]);
+        let got = query_array(&query);
+        let s = |v: &str| Value::Str(v.to_owned());
+        assert_eq!(get(&got, &Key::Str("a".into())), Some(&s("b")));
+        assert_eq!(
+            get(&got, &Key::Str("n".into())),
+            Some(&Value::Array(vec![
+                (Key::Int(0), s("1")),
+                (Key::Int(1), s("2"))
+            ]))
+        );
+        assert_eq!(
+            get(&got, &Key::Str("w".into())),
+            Some(&Value::Array(vec![(
+                Key::Str("x".into()),
+                Value::Array(vec![(Key::Str("y".into()), s("0"))])
+            )]))
+        );
+        assert_eq!(get(&got, &Key::Str("[z]".into())), Some(&s("kept")));
+        assert_eq!(get(&got, &Key::Str("open[".into())), Some(&s("kept")));
     }
 }
