@@ -406,6 +406,16 @@ pub fn create(
     Ok(token)
 }
 
+/// `WP_Session_Tokens::get_instance( $user )->destroy( $token )`: `update_session( $this->hash_token( $token ), null )`
+/// on the [`SessionManager`] port.
+pub fn destroy(ports: &AuthPorts, user: &PhpValue, token: &PhpValue) -> Result<(), UserError> {
+    instance(ports)?;
+    let token = Redacted::new(to_php_string(token));
+    ports
+        .manager
+        .update_session(user_id(user), &verifier(&token), None)
+}
+
 /// `WP_User_Meta_Session_Tokens` (class-wp-user-meta-session-tokens.php L17-L130): the sessions in the
 /// `session_tokens` user meta row, as the [`SessionManager`] port. Its storage methods go through [`read`](Self::read)
 /// and [`write`](Self::write), so the user meta hooks fire as in WordPress.

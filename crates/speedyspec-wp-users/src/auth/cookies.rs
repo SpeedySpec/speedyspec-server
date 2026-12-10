@@ -199,7 +199,7 @@ pub fn validate(
 }
 
 /// `$cookie_elements[ $name ]`; `null` when it is missing or the answer isn't an array.
-fn element(elements: &PhpValue, name: &[u8]) -> PhpValue {
+pub(crate) fn element(elements: &PhpValue, name: &[u8]) -> PhpValue {
     match elements {
         PhpValue::Array(items) => items
             .iter()
@@ -310,7 +310,7 @@ fn joined(parts: &[&[u8]]) -> Zeroizing<Vec<u8>> {
 }
 
 /// A hook value holding key material, wiped when dropped.
-struct Wiped(HookValue);
+pub(crate) struct Wiped(pub(crate) HookValue);
 
 impl Drop for Wiped {
     fn drop(&mut self) {
@@ -322,14 +322,22 @@ impl Drop for Wiped {
     }
 }
 
-/// A [`PhpValue`] whose string bytes are zeroed when it is dropped, as [`Wiped`] is for a [`HookValue`].
-struct WipedValue(PhpValue);
+/// A [`PhpValue`] whose string bytes (an array's too) are zeroed when it is dropped, as [`Wiped`] is for a
+/// [`HookValue`].
+pub(crate) struct WipedValue(pub(crate) PhpValue);
 
 impl Drop for WipedValue {
     fn drop(&mut self) {
-        if let PhpValue::Str(bytes) = std::mem::replace(&mut self.0, PhpValue::Null) {
-            drop(Zeroizing::new(bytes));
-        }
+        wipe(std::mem::replace(&mut self.0, PhpValue::Null));
+    }
+}
+
+/// Zeroes a value's string bytes, an array's values included, as it drops them.
+fn wipe(value: PhpValue) {
+    match value {
+        PhpValue::Str(bytes) => drop(Zeroizing::new(bytes)),
+        PhpValue::Array(items) => items.into_iter().for_each(|(_, v)| wipe(v)),
+        _ => {}
     }
 }
 
@@ -773,7 +781,7 @@ pub fn clear(ports: &AuthPorts) -> Result<(), UserError> {
 }
 
 /// `get_current_user_id()`: `isset( $user->ID ) ? (int) $user->ID : 0` on `wp_get_current_user()`.
-fn current_user_id(ports: &AuthPorts) -> Result<i64, UserError> {
+pub(crate) fn current_user_id(ports: &AuthPorts) -> Result<i64, UserError> {
     let user = ports.current.wp_get_current_user()?;
     Ok(match ports.props.prop(&user, "ID")? {
         PhpValue::Null => 0,
@@ -796,7 +804,7 @@ pub(crate) fn constant(ports: &AuthPorts, name: &str) -> Result<PhpValue, UserEr
 }
 
 /// `do_action( $hook, ...$args )`.
-fn action(ports: &AuthPorts, hook: &str, args: Vec<HookValue>) -> Result<(), UserError> {
+pub(crate) fn action(ports: &AuthPorts, hook: &str, args: Vec<HookValue>) -> Result<(), UserError> {
     ports
         .hooks
         .do_action(&HookName::from(hook), args)
@@ -804,7 +812,7 @@ fn action(ports: &AuthPorts, hook: &str, args: Vec<HookValue>) -> Result<(), Use
 }
 
 /// `apply_filters( $hook, $value, ...$args )`.
-fn filter(
+pub(crate) fn filter(
     ports: &AuthPorts,
     hook: &str,
     value: HookValue,
@@ -818,7 +826,7 @@ fn filter(
 
 /// A hook or port answer as a PHP value. A live PHP object can't be read here; the error names where it came from,
 /// never the value.
-fn readable(value: &HookValue, from: &str) -> Result<PhpValue, UserError> {
+pub(crate) fn readable(value: &HookValue, from: &str) -> Result<PhpValue, UserError> {
     pv(value).ok_or_else(|| {
         UserError::Hook(format!(
             "{from} is a live object, which the Rust cookie rules can't read"

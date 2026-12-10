@@ -9,18 +9,28 @@
 //! validation edge with its hook, the `setcookie()` calls of setting and clearing, the constants of a single site and
 //! a network, and the `Set-Cookie` line.
 //!
-//! No assertion message, and nothing a failure prints, holds a token, a cookie value or an HMAC: they are compared
-//! with `assert!` and a plain message. The keys are fixed test values (`test_salt()`), never real ones.
+//! Then sign-in, sign-out and `auth_redirect()` (user.php L41-L358 and L555-L599, pluggable.php L690-L766 and
+//! L1286-L1356), with the `authenticate` callbacks registered as default-filters.php registers them, so they reach
+//! each other only through the Hook API: every Review Focus 4 input, `wp_login_failed`, `wp_signon()`'s order, the
+//! rehash, `wp_logout()`'s order and the `auth_redirect()` paths Task 2 recorded.
+//!
+//! No assertion message, and nothing a failure prints, holds a token, a cookie value, an HMAC or a password: they
+//! are compared with `assert!` and a plain message. The keys are fixed test values (`test_salt()`), never real ones,
+//! and the one password is the recordings' public fixture.
 
 mod support;
 
+use std::any::Any;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::{Rc, Weak};
 
 use speedyspec_php_serialize::{PhpKey, PhpValue, from_hook_value, serialize, to_hook_value};
+use speedyspec_wp_db_contracts::{Field, QueryOutcome, WpDbError, WpValue, Wpdb};
 use speedyspec_wp_hooks::{IgnoreDeprecations, WpHookApi};
-use speedyspec_wp_hooks_contracts::{Callback, HookName, HookValue};
+use speedyspec_wp_hooks_contracts::{
+    ArrayKey, Callback, CallbackId, HasFilterResult, HookError, HookName, HookValue,
+};
 use speedyspec_wp_hooks_memory::MemoryHookStore;
 use speedyspec_wp_meta_contracts::{
     MetaId, MetaKey, MetaType, Metadata, MetadataError, ObjectId, UpdateOutcome,
@@ -30,12 +40,15 @@ use speedyspec_wp_users::sessions::{
     self, SESSION_TOKENS, Session, Sessions, is_still_valid, new_session, prepare, verifier,
 };
 use speedyspec_wp_users::{
-    AuthPorts, PlainProperties, StandIns, UserMetaSessions, cookies, hmac_hex, set_cookie_line,
+    AuthPorts, PlainProperties, SignInSteps, StandIns, UserMetaSessions, cookies, hmac_hex,
+    redirect, set_cookie_line, sign_in,
 };
 use speedyspec_wp_users_contracts::{
-    AuthCookieGenerator, AuthCookieParser, Constants, CurrentUserGetter, Die, KeyedHasher,
-    Microtime, Network, Notices, Passwords, Redacted, RequestValues, ResponseCookies,
-    SessionManager, SetCookie, Sites, UserByField, UserById, UserError, UserId,
+    AuthCookieClearer, AuthCookieGenerator, AuthCookieParser, AuthCookieSetter,
+    AuthCookieValidator, Authenticator, Constants, CurrentUserGetter, CurrentUserSetter, Die,
+    ErrorObjects, Formatting, KeyedHasher, Microtime, Network, Notices, PasswordSetter, Passwords,
+    Redacted, Redirects, RequestValues, ResponseCookies, SessionManager, SetCookie, Sites, Stop,
+    Translator, Urls, UserByField, UserById, UserError, UserId,
 };
 
 const NOW: i64 = 1_767_225_600;
@@ -270,18 +283,19 @@ impl Microtime for Garbage {
     }
 }
 
-/// `$_SERVER`, `$_COOKIE`, `is_ssl()` and `$GLOBALS`; `$_POST` is unset.
+/// `$_SERVER`, `$_COOKIE`, `$_POST`, `is_ssl()` and `$GLOBALS`.
 #[derive(Default)]
 struct Server {
     server: RefCell<HashMap<String, PhpValue>>,
+    posts: RefCell<HashMap<String, PhpValue>>,
     cookies: RefCell<HashMap<String, PhpValue>>,
     globals: RefCell<HashMap<String, HookValue>>,
     ssl: Cell<bool>,
 }
 
 impl RequestValues for Server {
-    fn post(&self, _: &str) -> Result<Option<PhpValue>, UserError> {
-        Ok(None)
+    fn post(&self, key: &str) -> Result<Option<PhpValue>, UserError> {
+        Ok(self.posts.borrow().get(key).cloned())
     }
     fn set_post(&self, _: &str, _: &PhpValue) -> Result<(), UserError> {
         Ok(())
@@ -361,6 +375,34 @@ impl Passwords for Generator {
     fn rand(&self) -> Result<PhpValue, UserError> {
         Ok(PhpValue::Int(4))
     }
+    /// A permissive `wp_check_password()`, as a plugin might rebind it: the fixture password matches any hash, a
+    /// phpass or raw MD5 one included, so the rules' own refusal is what a test sees. Logged by user id only.
+    fn check(
+        &self,
+        password: &PhpValue,
+        _: &PhpValue,
+        user_id: &PhpValue,
+    ) -> Result<bool, UserError> {
+        self.log
+            .borrow_mut()
+            .push(format!("wp_check_password {}", id_text(user_id)));
+        Ok(*password == s(PASSWORD))
+    }
+    /// `wp_password_needs_rehash()`: a bcrypt hash at cost 4, or a legacy hash.
+    fn needs_rehash(&self, hash: &PhpValue, user_id: &PhpValue) -> Result<bool, UserError> {
+        self.log
+            .borrow_mut()
+            .push(format!("wp_password_needs_rehash {}", id_text(user_id)));
+        let PhpValue::Str(hash) = hash else {
+            return Ok(false);
+        };
+        Ok(hash.starts_with(b"$2y$04$") || hash.starts_with(b"$P$") || hash.len() <= 32)
+    }
+}
+
+/// A user id as a log entry prints it.
+fn id_text(id: &PhpValue) -> String {
+    speedyspec_php_serialize::semantics::to_php_int(id).to_string()
 }
 
 /// The constants, by name; `define()` adds one only when it isn't defined.
@@ -539,6 +581,17 @@ fn field<'v>(user: &'v PhpValue, name: &str) -> &'v PhpValue {
     }
 }
 
+/// A `WP_User` property, `None` when the object lacks it.
+fn at_prop<'v>(user: &'v PhpValue, name: &str) -> Option<&'v PhpValue> {
+    match user {
+        PhpValue::Object { properties, .. } => properties
+            .iter()
+            .find(|(key, _)| *key == k(name))
+            .map(|(_, v)| v),
+        _ => None,
+    }
+}
+
 impl Users {
     fn set_pass(&self, id: i64, pass: &str) {
         for user in self.0.borrow_mut().iter_mut() {
@@ -561,20 +614,20 @@ impl UserByField for Users {
         field_name: &HookValue,
         value: &HookValue,
     ) -> Result<HookValue, UserError> {
-        assert_eq!(
-            *field_name,
-            HookValue::Str("login".into()),
-            "get_user_by( 'login', … )"
-        );
+        let column = match field_name {
+            HookValue::Str(name) if name == "login" => "user_login",
+            HookValue::Str(name) if name == "email" => "user_email",
+            _ => panic!("get_user_by( 'login' | 'email', … )"),
+        };
         let value = from_hook_value(value).expect("a plain value");
-        let PhpValue::Str(login) = value else {
+        let PhpValue::Str(wanted) = value else {
             return Ok(HookValue::Bool(false));
         };
         Ok(self
             .0
             .borrow()
             .iter()
-            .find(|u| matches!(field(u, "user_login"), PhpValue::Str(l) if l.eq_ignore_ascii_case(&login)))
+            .find(|u| matches!(at_prop(u, column), Some(PhpValue::Str(l)) if l.eq_ignore_ascii_case(&wanted)))
             .map_or(HookValue::Bool(false), to_hook_value))
     }
 }
@@ -705,6 +758,75 @@ impl AuthCookieGenerator for Pluggables {
     }
 }
 
+impl Authenticator for Pluggables {
+    fn authenticate(
+        &self,
+        username: &HookValue,
+        password: &HookValue,
+    ) -> Result<HookValue, UserError> {
+        self.log.borrow_mut().push("wp_authenticate".into());
+        let world = self.world.upgrade().expect("the world");
+        sign_in::authenticate(&world.ports(), username, password)
+    }
+}
+
+impl AuthCookieValidator for Pluggables {
+    fn validate(&self, cookie: &HookValue, scheme: &HookValue) -> Result<PhpValue, UserError> {
+        self.log.borrow_mut().push("wp_validate_auth_cookie".into());
+        let world = self.world.upgrade().expect("the world");
+        cookies::validate(&world.ports(), cookie, scheme)
+    }
+}
+
+impl AuthCookieSetter for Pluggables {
+    fn set(
+        &self,
+        user_id: &HookValue,
+        remember: &HookValue,
+        secure: &HookValue,
+        token: &HookValue,
+    ) -> Result<(), UserError> {
+        self.log.borrow_mut().push("wp_set_auth_cookie".into());
+        let world = self.world.upgrade().expect("the world");
+        cookies::set(&world.ports(), user_id, remember, secure, token)
+    }
+}
+
+impl AuthCookieClearer for Pluggables {
+    fn clear(&self) -> Result<(), UserError> {
+        self.log.borrow_mut().push("wp_clear_auth_cookie".into());
+        let world = self.world.upgrade().expect("the world");
+        cookies::clear(&world.ports())
+    }
+}
+
+impl CurrentUserSetter for Pluggables {
+    fn wp_set_current_user(&self, id: &HookValue, _: &HookValue) -> Result<HookValue, UserError> {
+        let id =
+            speedyspec_php_serialize::semantics::to_php_int(&from_hook_value(id).expect("plain"));
+        self.log
+            .borrow_mut()
+            .push(format!("wp_set_current_user {id}"));
+        let world = self.world.upgrade().expect("the world");
+        world.current.0.set(id);
+        world.current.wp_get_current_user()
+    }
+}
+
+impl PasswordSetter for Pluggables {
+    fn set_password(&self, _: &PhpValue, user_id: &PhpValue) -> Result<(), UserError> {
+        self.log
+            .borrow_mut()
+            .push(format!("wp_set_password {}", id_text(user_id)));
+        let world = self.world.upgrade().expect("the world");
+        world.users.set_pass(
+            speedyspec_php_serialize::semantics::to_php_int(user_id),
+            REHASHED,
+        );
+        Ok(())
+    }
+}
+
 /// The hooks a [`World::trace`] saw, by name with their arguments, in firing order.
 type Trace = Rc<RefCell<Vec<(String, Vec<HookValue>)>>>;
 
@@ -728,6 +850,12 @@ struct World {
     jar: Jar,
     pluggables: Pluggables,
     store: Store,
+    format: Format,
+    tr: Tr,
+    links: Links,
+    redirector: Redirector,
+    db: Db,
+    steps: Steps,
     log: Log,
 }
 
@@ -739,6 +867,7 @@ impl World {
                 Rc::new(MemoryHookStore::new()),
                 Rc::new(IgnoreDeprecations),
             ));
+            let hooks_for_format = hooks.clone();
             World {
                 hooks: hooks.clone(),
                 meta: FakeMeta::new(log.clone()),
@@ -765,6 +894,32 @@ impl World {
                     log: log.clone(),
                 },
                 store: Store { world: me.clone() },
+                format: Format {
+                    hooks: hooks_for_format.clone(),
+                },
+                tr: Tr {
+                    log: log.clone(),
+                    overrides: RefCell::new(HashMap::new()),
+                },
+                links: Links {
+                    world: me.clone(),
+                    log: log.clone(),
+                },
+                redirector: Redirector {
+                    world: me.clone(),
+                    log: log.clone(),
+                    stops: Cell::new(true),
+                    force_ssl: Cell::new(false),
+                },
+                db: Db { log: log.clone() },
+                steps: Steps {
+                    world: me.clone(),
+                    log: log.clone(),
+                    rename: RefCell::new(None),
+                    blog_admin: Cell::new(false),
+                    network_admin: Cell::new(false),
+                    use_ssl: RefCell::new(s("0")),
+                },
                 log,
             }
         })
@@ -803,6 +958,19 @@ impl World {
             generator: &self.pluggables,
             cookies: &self.jar,
             manager: &self.store,
+            formatting: &self.format,
+            translator: &self.tr,
+            errors: &Errors,
+            urls: &self.links,
+            redirects: &self.redirector,
+            authenticator: &self.pluggables,
+            validator: &self.pluggables,
+            setter: &self.pluggables,
+            clearer: &self.pluggables,
+            current_setter: &self.pluggables,
+            password_setter: &self.pluggables,
+            wpdb: &self.db,
+            steps: &self.steps,
         }
     }
 
@@ -3361,4 +3529,1681 @@ fn rules_reach_the_store_through_the_port() {
 /// The token as the PHP string a caller passes.
 fn hstr_value(token: &Redacted) -> PhpValue {
     PhpValue::Str(token.expose().to_vec())
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Sign-in, sign-out and auth_redirect(): the fixtures and fakes.
+
+/// The recordings' public fixture password (`setup.php`), never a real one.
+const PASSWORD: &str = "compat-password";
+/// A bcrypt hash at cost 4, which `wp_password_needs_rehash()` flags.
+const LOWCOST_PASS: &str = "$2y$04$abcdefghijklmnopqrstuuABCDEFGHIJKLMNOPQRSTUVWXYZ01234";
+/// A raw MD5 hash (of a public word): 32 characters.
+const MD5_PASS: &str = "5f4dcc3b5aa765d61d8327deb882cf99";
+/// What the fake `wp_set_password()` stores.
+const REHASHED: &str = "$wp$2y$12$rehashedrehashedrehasheduREHASHEDREHASHEDREHASHEDabcd";
+/// `wp_lostpassword_url()` on the recordings' site.
+const LOST: &str = "http://example.org/wp-login.php?action=lostpassword";
+
+const EMPTY_USERNAME: &str = "<strong>Error:</strong> The username field is empty.";
+const EMPTY_PASSWORD: &str = "<strong>Error:</strong> The password field is empty.";
+const EMPTY_EMAIL: &str = "<strong>Error:</strong> The email field is empty.";
+const INVALID_USERNAME: &str = "<strong>Error:</strong> The username <strong>%s</strong> is not registered on this site. If you are unsure of your username, try your email address instead.";
+const INCORRECT_USERNAME: &str =
+    "<strong>Error:</strong> The password you entered for the username %s is incorrect.";
+const INCORRECT_EMAIL: &str =
+    "<strong>Error:</strong> The password you entered for the email address %s is incorrect.";
+const LOST_TEXT: &str = "Lost your password?";
+const INVALID_EMAIL: &str = "Unknown email address. Check again or try your username.";
+const EXPIRED_SESSION: &str = "Please log in again.";
+const SPAMMER: &str = "<strong>Error:</strong> Your account has been marked as a spammer.";
+const AUTHENTICATION_FAILED: &str =
+    "<strong>Error:</strong> Invalid username, email address or incorrect password.";
+
+/// RC2's `incorrect_password` message for `who`, with `format` and the link text as given.
+fn incorrect(format: &str, who: &str, lost_text: &str) -> String {
+    format!(
+        "{} <a href=\"{LOST}\">{lost_text}</a>",
+        format.replace("%s", &format!("<strong>{who}</strong>"))
+    )
+}
+
+/// A `WP_Error`, held by the rules only as a handle (as a live PHP object is): its codes and messages, in order.
+#[derive(Default)]
+struct FakeError(RefCell<Vec<(String, Vec<String>)>>);
+
+fn error_of(value: &HookValue) -> Option<&FakeError> {
+    match value {
+        HookValue::Opaque(any) => any.as_ref().downcast_ref::<FakeError>(),
+        _ => None,
+    }
+}
+
+/// A `WP_Error`'s codes and messages.
+fn errors(value: &HookValue) -> Vec<(String, Vec<String>)> {
+    error_of(value).expect("a WP_Error").0.borrow().clone()
+}
+
+/// A `WP_Error`'s codes.
+fn codes(value: &HookValue) -> Vec<String> {
+    errors(value).into_iter().map(|(code, _)| code).collect()
+}
+
+/// `new WP_Error()`, `$error->add()` (with the `''` data RC2's calls pass) and `is_wp_error()`.
+struct Errors;
+
+impl ErrorObjects for Errors {
+    fn new_error(&self) -> Result<HookValue, UserError> {
+        Ok(HookValue::Opaque(
+            Rc::new(FakeError::default()) as Rc<dyn Any>
+        ))
+    }
+    fn add(
+        &self,
+        error: &HookValue,
+        code: &str,
+        message: &PhpValue,
+        data: &PhpValue,
+    ) -> Result<(), UserError> {
+        assert_eq!(*data, s(""), "RC2's WP_Error calls pass the default data");
+        let PhpValue::Str(message) = message else {
+            panic!("a string message");
+        };
+        let error = error_of(error).expect("a WP_Error");
+        let mut all = error.0.borrow_mut();
+        let text = String::from_utf8_lossy(message).into_owned();
+        match all.iter_mut().find(|(c, _)| c == code) {
+            Some((_, messages)) => messages.push(text),
+            None => all.push((code.to_owned(), vec![text])),
+        }
+        Ok(())
+    }
+    fn has_errors(&self, error: &HookValue) -> Result<bool, UserError> {
+        Ok(!errors(error).is_empty())
+    }
+    fn is_error(&self, value: &HookValue) -> Result<bool, UserError> {
+        Ok(error_of(value).is_some())
+    }
+}
+
+/// `sanitize_user()` (tags and entities stripped, trimmed, then the `sanitize_user` filter with RC2's three
+/// arguments), `esc_html()` and `is_email()`, close enough to formatting.php for these inputs.
+struct Format {
+    hooks: Rc<WpHookApi>,
+}
+
+impl Formatting for Format {
+    fn sanitize_user(&self, name: &PhpValue, strict: bool) -> Result<PhpValue, UserError> {
+        let raw = match name {
+            PhpValue::Str(b) => String::from_utf8_lossy(b).into_owned(),
+            PhpValue::Int(i) => i.to_string(),
+            _ => String::new(),
+        };
+        let mut text = raw.clone();
+        while let Some(start) = text.find("<script") {
+            let end = text[start..]
+                .find("</script>")
+                .map_or(text.len(), |e| start + e + "</script>".len());
+            text.replace_range(start..end, "");
+        }
+        let mut out = String::new();
+        let mut in_tag = false;
+        for c in text.chars() {
+            match c {
+                '<' => in_tag = true,
+                '>' if in_tag => in_tag = false,
+                _ if !in_tag => out.push(c),
+                _ => {}
+            }
+        }
+        let out = out.trim().to_owned();
+        let answer = self
+            .hooks
+            .apply_filters(
+                &HookName::from("sanitize_user"),
+                HookValue::Str(out),
+                vec![to_hook_value(name), HookValue::Bool(strict)],
+            )
+            .map_err(|e| UserError::Hook(e.to_string()))?;
+        Ok(from_hook_value(&answer).expect("plain"))
+    }
+    fn esc_html(&self, text: &PhpValue) -> Result<PhpValue, UserError> {
+        let PhpValue::Str(b) = text else {
+            panic!("esc_html() of a string");
+        };
+        let escaped = String::from_utf8_lossy(b)
+            .replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;")
+            .replace('"', "&quot;")
+            .replace('\'', "&#039;");
+        Ok(s(&escaped))
+    }
+    fn esc_attr(&self, _: &PhpValue) -> Result<PhpValue, UserError> {
+        unreachable!("sign-in escapes no attribute")
+    }
+    fn esc_url(&self, _: &PhpValue) -> Result<PhpValue, UserError> {
+        unreachable!("sign-in escapes no URL")
+    }
+    fn esc_js(&self, _: &PhpValue) -> Result<PhpValue, UserError> {
+        unreachable!("sign-in escapes no JS")
+    }
+    fn sanitize_title(&self, _: &PhpValue) -> Result<PhpValue, UserError> {
+        unreachable!("sign-in sanitizes no title")
+    }
+    fn is_email(&self, email: &PhpValue) -> Result<PhpValue, UserError> {
+        let PhpValue::Str(b) = email else {
+            return Ok(PhpValue::Bool(false));
+        };
+        let text = String::from_utf8_lossy(b);
+        let valid = text.matches('@').count() == 1
+            && !text.starts_with('@')
+            && text.split('@').nth(1).is_some_and(|d| d.contains('.'))
+            && !text.contains(['<', '>', ' ']);
+        Ok(if valid {
+            email.clone()
+        } else {
+            PhpValue::Bool(false)
+        })
+    }
+    fn specialchars_decode(&self, _: &PhpValue) -> Result<PhpValue, UserError> {
+        unreachable!("sign-in decodes nothing")
+    }
+    fn sanitize_text_field(&self, _: &PhpValue) -> Result<PhpValue, UserError> {
+        unreachable!("sign-in sanitizes no text field")
+    }
+}
+
+/// `__()`: each msgid logged as `__ <text>`, answered from the overrides or unchanged.
+struct Tr {
+    log: Log,
+    overrides: RefCell<HashMap<String, String>>,
+}
+
+impl Translator for Tr {
+    fn translate(&self, text: &str, context: Option<&str>) -> Result<String, UserError> {
+        assert!(context.is_none(), "the sign-in strings take no context");
+        self.log.borrow_mut().push(format!("__ {text}"));
+        Ok(self
+            .overrides
+            .borrow()
+            .get(text)
+            .cloned()
+            .unwrap_or_else(|| text.to_owned()))
+    }
+}
+
+/// PHP's `urlencode()`.
+fn urlencode(text: &str) -> String {
+    text.bytes()
+        .map(|b| match b {
+            b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'-' | b'_' | b'.' => (b as char).to_string(),
+            b' ' => "+".into(),
+            other => format!("%{other:02X}"),
+        })
+        .collect()
+}
+
+/// `wp_lostpassword_url()` and `wp_login_url( $redirect, $force_reauth )` on `example.org`, over `is_ssl()`.
+struct Links {
+    world: Weak<World>,
+    log: Log,
+}
+
+impl Urls for Links {
+    fn home_url(&self) -> Result<PhpValue, UserError> {
+        unreachable!("sign-in prints no home URL")
+    }
+    fn self_admin_url(&self, _: &[u8]) -> Result<PhpValue, UserError> {
+        unreachable!("sign-in prints no admin URL")
+    }
+    fn login_url(&self) -> Result<PhpValue, UserError> {
+        unreachable!("auth_redirect() passes its arguments")
+    }
+    fn nonce_url(&self, _: &PhpValue, _: &[u8]) -> Result<PhpValue, UserError> {
+        unreachable!("sign-in signs no URL")
+    }
+    fn lostpassword_url(&self) -> Result<PhpValue, UserError> {
+        self.log.borrow_mut().push("wp_lostpassword_url".into());
+        Ok(s(LOST))
+    }
+    fn login_url_for(
+        &self,
+        redirect: &PhpValue,
+        force_reauth: bool,
+    ) -> Result<PhpValue, UserError> {
+        let PhpValue::Str(redirect) = redirect else {
+            panic!("a string redirect");
+        };
+        let redirect = String::from_utf8_lossy(redirect).into_owned();
+        self.log
+            .borrow_mut()
+            .push(format!("wp_login_url {redirect} {force_reauth}"));
+        let world = self.world.upgrade().expect("the world");
+        let scheme = if world.server.ssl.get() {
+            "https"
+        } else {
+            "http"
+        };
+        let mut url = format!(
+            "{scheme}://example.org/wp-login.php?redirect_to={}",
+            urlencode(&redirect)
+        );
+        if force_reauth {
+            url.push_str("&reauth=1");
+        }
+        Ok(s(&url))
+    }
+}
+
+/// `wp_redirect()` then `exit` (a [`Stop`], unless the test turns that off), `set_url_scheme()`,
+/// `nocache_headers()`, `wp_get_referer()` (`$_SERVER['HTTP_REFERER']`) and `force_ssl_admin()`, each logged.
+struct Redirector {
+    world: Weak<World>,
+    log: Log,
+    stops: Cell<bool>,
+    force_ssl: Cell<bool>,
+}
+
+impl Redirects for Redirector {
+    fn admin_url(&self) -> Result<PhpValue, UserError> {
+        unreachable!("auth_redirect() reads no admin URL")
+    }
+    fn referer(&self) -> Result<PhpValue, UserError> {
+        self.log.borrow_mut().push("wp_get_referer".into());
+        let world = self.world.upgrade().expect("the world");
+        Ok(world
+            .server
+            .server
+            .borrow()
+            .get("HTTP_REFERER")
+            .cloned()
+            .unwrap_or(PhpValue::Bool(false)))
+    }
+    fn redirect(&self, location: &PhpValue) -> Result<Option<Stop>, UserError> {
+        let PhpValue::Str(location) = location else {
+            panic!("a string location");
+        };
+        self.log
+            .borrow_mut()
+            .push(format!("wp_redirect {}", String::from_utf8_lossy(location)));
+        Ok(self.stops.get().then_some(Stop))
+    }
+    fn set_url_scheme(&self, url: &PhpValue, scheme: &PhpValue) -> Result<PhpValue, UserError> {
+        let PhpValue::Str(url) = url else {
+            panic!("a string URL");
+        };
+        let url = String::from_utf8_lossy(url).into_owned();
+        let world = self.world.upgrade().expect("the world");
+        let scheme = match scheme {
+            PhpValue::Null => {
+                if world.server.ssl.get() {
+                    "https".to_owned()
+                } else {
+                    "http".to_owned()
+                }
+            }
+            PhpValue::Str(b) => String::from_utf8_lossy(b).into_owned(),
+            _ => panic!("a scheme or null"),
+        };
+        self.log
+            .borrow_mut()
+            .push(format!("set_url_scheme {url} {scheme}"));
+        let rest = url.split_once("://").map_or(url.as_str(), |(_, rest)| rest);
+        Ok(s(&format!("{scheme}://{rest}")))
+    }
+    fn nocache_headers(&self) -> Result<(), UserError> {
+        self.log.borrow_mut().push("nocache_headers".into());
+        Ok(())
+    }
+    fn force_ssl_admin(&self) -> Result<bool, UserError> {
+        Ok(self.force_ssl.get())
+    }
+}
+
+/// `$wpdb`: only `$wpdb->users` and `update()`, logged as `wpdb update <table> <data> where <conditions>`.
+struct Db {
+    log: Log,
+}
+
+fn wp_text(value: &WpValue) -> String {
+    match value {
+        WpValue::Str(text) => format!("'{text}'"),
+        WpValue::Int(i) => i.to_string(),
+        other => format!("{other:?}"),
+    }
+}
+
+impl Wpdb for Db {
+    fn table_name(&self, logical: &str) -> String {
+        format!("wp_{logical}")
+    }
+    fn query_statement(&self, _: speedyspec_data::Statement) -> Result<QueryOutcome, WpDbError> {
+        unreachable!("sign-in sends no statement")
+    }
+    fn query_bytes(&self, _: &[u8]) -> Result<QueryOutcome, WpDbError> {
+        unreachable!("sign-in sends no query")
+    }
+    fn prepare(&self, _: Option<&[u8]>, _: &[WpValue]) -> Option<Vec<u8>> {
+        unreachable!("sign-in prepares nothing")
+    }
+    fn process_fields(
+        &self,
+        _: &str,
+        _: &[(String, WpValue)],
+        _: Option<&[String]>,
+    ) -> Result<Vec<Field>, WpDbError> {
+        unreachable!("sign-in processes no fields")
+    }
+    fn insert(
+        &self,
+        _: &str,
+        _: &[(String, WpValue)],
+        _: Option<&[String]>,
+    ) -> Result<u64, WpDbError> {
+        unreachable!("sign-in inserts nothing")
+    }
+    fn update(
+        &self,
+        table: &str,
+        data: &[(String, WpValue)],
+        conditions: &[(String, WpValue)],
+        format: Option<&[String]>,
+        where_format: Option<&[String]>,
+    ) -> Result<u64, WpDbError> {
+        assert!(
+            format.is_none() && where_format.is_none(),
+            "RC2 passes no formats"
+        );
+        let pairs = |items: &[(String, WpValue)]| {
+            items
+                .iter()
+                .map(|(c, v)| format!("{c}={}", wp_text(v)))
+                .collect::<Vec<_>>()
+                .join(",")
+        };
+        self.log.borrow_mut().push(format!(
+            "wpdb update {table} {} where {}",
+            pairs(data),
+            pairs(conditions)
+        ));
+        Ok(1)
+    }
+    fn delete(
+        &self,
+        _: &str,
+        _: &[(String, WpValue)],
+        _: Option<&[String]>,
+    ) -> Result<u64, WpDbError> {
+        unreachable!("sign-in deletes nothing")
+    }
+    fn insert_id(&self) -> u64 {
+        0
+    }
+    fn suppress_errors(&self, _: bool) -> bool {
+        false
+    }
+    fn charset(&self) -> String {
+        "utf8mb4".into()
+    }
+}
+
+/// One of the rules as a hook callback, by WordPress's function name.
+type Rule = fn(&AuthPorts, &[HookValue]) -> Result<HookValue, UserError>;
+
+fn arg(args: &[HookValue], i: usize) -> HookValue {
+    args.get(i).cloned().unwrap_or(HookValue::Null)
+}
+
+fn rule_callback(world: Weak<World>, name: &str, rule: Rule) -> Callback {
+    Callback::rust(name, move |args: &[HookValue]| {
+        let world = world.upgrade().expect("the world");
+        rule(&world.ports(), args).map_err(|e| HookError::message(e.to_string()))
+    })
+}
+
+fn username_password_rule(ports: &AuthPorts, args: &[HookValue]) -> Result<HookValue, UserError> {
+    sign_in::username_password(ports, &arg(args, 0), &arg(args, 1), &arg(args, 2))
+}
+
+fn email_password_rule(ports: &AuthPorts, args: &[HookValue]) -> Result<HookValue, UserError> {
+    sign_in::email_password(ports, &arg(args, 0), &arg(args, 1), &arg(args, 2))
+}
+
+fn cookie_rule(ports: &AuthPorts, args: &[HookValue]) -> Result<HookValue, UserError> {
+    sign_in::cookie(ports, &arg(args, 0), &arg(args, 1), &arg(args, 2))
+}
+
+fn spam_check_rule(ports: &AuthPorts, args: &[HookValue]) -> Result<HookValue, UserError> {
+    sign_in::spam_check(ports, &arg(args, 0))
+}
+
+/// The steps on live values, over plain `WP_User`s and [`FakeError`]s. `wp_authenticate` fires as a plain action
+/// (logged as `do_action_ref_array wp_authenticate`), and `rename` stands for a listener changing the login by
+/// reference.
+struct Steps {
+    world: Weak<World>,
+    log: Log,
+    rename: RefCell<Option<String>>,
+    blog_admin: Cell<bool>,
+    network_admin: Cell<bool>,
+    use_ssl: RefCell<PhpValue>,
+}
+
+impl SignInSteps for Steps {
+    fn authenticate_action(
+        &self,
+        login: &PhpValue,
+        password: &PhpValue,
+    ) -> Result<(PhpValue, PhpValue), UserError> {
+        self.log
+            .borrow_mut()
+            .push("do_action_ref_array wp_authenticate".into());
+        let world = self.world.upgrade().expect("the world");
+        world
+            .hooks
+            .do_action(
+                &HookName::from("wp_authenticate"),
+                vec![to_hook_value(login), to_hook_value(password)],
+            )
+            .map_err(|e| UserError::Hook(e.to_string()))?;
+        let login = self.rename.borrow().as_deref().map_or(login.clone(), s);
+        Ok((login, password.clone()))
+    }
+    fn callback(&self, function: &str) -> Callback {
+        assert_eq!(
+            function, "wp_authenticate_cookie",
+            "the one callback wp_signon() adds"
+        );
+        rule_callback(self.world.clone(), function, cookie_rule)
+    }
+    fn is_user(&self, value: &HookValue) -> Result<bool, UserError> {
+        Ok(matches!(
+            from_hook_value(value),
+            Ok(PhpValue::Object { ref class, .. }) if class == "WP_User"
+        ))
+    }
+    fn new_user(&self, id: &HookValue) -> Result<HookValue, UserError> {
+        self.log.borrow_mut().push("new WP_User".into());
+        let world = self.world.upgrade().expect("the world");
+        let user = world.users.get_userdata(id)?;
+        Ok(if user == HookValue::Bool(false) {
+            to_hook_value(&wp_user(0, "", ""))
+        } else {
+            user
+        })
+    }
+    fn set_prop(
+        &self,
+        user: &HookValue,
+        name: &str,
+        value: &PhpValue,
+    ) -> Result<HookValue, UserError> {
+        self.log.borrow_mut().push(format!("set_prop {name}"));
+        let mut user = from_hook_value(user).expect("a plain WP_User");
+        let PhpValue::Object { properties, .. } = &mut user else {
+            panic!("a WP_User");
+        };
+        match properties.iter_mut().find(|(key, _)| *key == k(name)) {
+            Some((_, slot)) => *slot = value.clone(),
+            None => properties.push((k(name), value.clone())),
+        }
+        Ok(to_hook_value(&user))
+    }
+    fn error_code(&self, error: &HookValue) -> Result<PhpValue, UserError> {
+        Ok(codes(error).first().map_or(s(""), |c| s(c)))
+    }
+    fn is_user_spammy(&self, user: &HookValue) -> Result<bool, UserError> {
+        self.log.borrow_mut().push("is_user_spammy".into());
+        let user = from_hook_value(user).expect("a plain WP_User");
+        Ok(at_prop(&user, "spam") == Some(&s("1")))
+    }
+    fn is_blog_admin(&self) -> Result<bool, UserError> {
+        Ok(self.blog_admin.get())
+    }
+    fn is_network_admin(&self) -> Result<bool, UserError> {
+        Ok(self.network_admin.get())
+    }
+    fn user_option(&self, option: &str, user_id: &PhpValue) -> Result<PhpValue, UserError> {
+        self.log
+            .borrow_mut()
+            .push(format!("get_user_option {option} {}", id_text(user_id)));
+        let world = self.world.upgrade().expect("the world");
+        let user = world.users.get_userdata(&to_hook_value(user_id))?;
+        let answer = world
+            .hooks
+            .apply_filters(
+                &HookName::from(format!("get_user_option_{option}").as_str()),
+                to_hook_value(&self.use_ssl.borrow()),
+                vec![HookValue::Str(option.to_owned()), user],
+            )
+            .map_err(|e| UserError::Hook(e.to_string()))?;
+        Ok(from_hook_value(&answer).expect("plain"))
+    }
+}
+
+/// A sign-in fixture user: `wp_user()` with an email and more properties.
+fn person(id: i64, login: &str, pass: &str, email: &str, more: Vec<(&str, PhpValue)>) -> PhpValue {
+    let mut user = wp_user(id, login, pass);
+    if let PhpValue::Object { properties, .. } = &mut user {
+        properties.push((k("user_email"), s(email)));
+        properties.push((k("user_activation_key"), s("")));
+        properties.extend(more.into_iter().map(|(n, v)| (k(n), v)));
+    }
+    user
+}
+
+impl World {
+    /// The sign-in fixture users and the `authenticate` callbacks default-filters.php registers (the username and
+    /// email callbacks at 20, the spam check at 99), each a Rust rule reached only through the Hook API.
+    fn with_sign_in(self: Rc<Self>) -> Rc<World> {
+        self.users.0.borrow_mut().extend([
+            person(1, "admin", ADMIN_PASS, "admin@example.org", vec![]),
+            person(3, "phpass", PHPASS_PASS, "phpass@example.org", vec![]),
+            person(4, "md5user", MD5_PASS, "md5user@example.org", vec![]),
+            person(6, "lowcost", LOWCOST_PASS, "lowcost@example.org", vec![]),
+            person(7, "oneil", ADMIN_PASS, "o'neil@example.org", vec![]),
+            person(
+                8,
+                "spammer",
+                ADMIN_PASS,
+                "spammer@example.org",
+                vec![("spam", s("1"))],
+            ),
+        ]);
+        let me = Rc::downgrade(&self);
+        for (name, rule, priority, accepted) in [
+            (
+                "wp_authenticate_username_password",
+                username_password_rule as Rule,
+                20,
+                3,
+            ),
+            ("wp_authenticate_email_password", email_password_rule, 20, 3),
+            ("wp_authenticate_spam_check", spam_check_rule, 99, 1),
+        ] {
+            self.hooks
+                .add_filter(
+                    &HookName::from("authenticate"),
+                    rule_callback(me.clone(), name, rule),
+                    &HookValue::Int(priority),
+                    accepted,
+                )
+                .expect("add_filter");
+        }
+        self
+    }
+
+    /// Logs each firing of `hooks` into the shared log as `hook <name>`, so the hooks and the port calls read in one
+    /// order.
+    fn log_hooks(&self, hooks: &[&str]) {
+        for hook in hooks {
+            let log = self.log.clone();
+            let name = (*hook).to_owned();
+            self.hooks
+                .add_filter(
+                    &HookName::from(*hook),
+                    Callback::rust("log", move |args: &[HookValue]| {
+                        log.borrow_mut().push(format!("hook {name}"));
+                        Ok(args.first().cloned().unwrap_or(HookValue::Null))
+                    }),
+                    &HookValue::Int(10),
+                    99,
+                )
+                .expect("add_filter");
+        }
+    }
+
+    /// The shared log, only the entries starting with one of `prefixes`.
+    fn log_of(&self, prefixes: &[&str]) -> Vec<String> {
+        self.log()
+            .into_iter()
+            .filter(|entry| prefixes.iter().any(|p| entry.starts_with(p)))
+            .collect()
+    }
+
+    fn post(self: Rc<Self>, pairs: Vec<(&str, PhpValue)>) -> Rc<World> {
+        for (name, value) in pairs {
+            self.server
+                .posts
+                .borrow_mut()
+                .insert(name.to_owned(), value);
+        }
+        self
+    }
+
+    fn cookie(&self, name: &str, value: &str) {
+        self.server
+            .cookies
+            .borrow_mut()
+            .insert(name.to_owned(), s(value));
+    }
+
+    fn server_set(&self, name: &str, value: &str) {
+        self.server
+            .server
+            .borrow_mut()
+            .insert(name.to_owned(), s(value));
+    }
+}
+
+/// `wp_signon()`'s `$credentials`.
+fn creds(login: &str, password: &str, remember: bool) -> HookValue {
+    to_hook_value(&arr(vec![
+        ("user_login", s(login)),
+        ("user_password", s(password)),
+        ("remember", PhpValue::Bool(remember)),
+    ]))
+}
+
+/// The `ID` of a returned `WP_User`.
+fn user_id(user: &HookValue) -> i64 {
+    match from_hook_value(user) {
+        Ok(user) => match at_prop(&user, "ID") {
+            Some(PhpValue::Int(id)) => *id,
+            _ => panic!("a WP_User with an int ID"),
+        },
+        Err(_) => panic!("a WP_User, not {:?}", errors(user)),
+    }
+}
+
+fn signon(world: &World, credentials: &HookValue) -> HookValue {
+    sign_in::signon(&world.ports(), credentials, &hstr("")).expect("wp_signon()")
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Sign-in, sign-out and auth_redirect(): the tests.
+
+#[test]
+fn sign_in_inputs() {
+    // Review Focus 4, as Task 2 recorded each input (signon_*, authenticate_callbacks): the codes and messages,
+    // byte for byte, each through __().
+
+    // Empty username and/or password: the codes, and no wp_login_failed.
+    for (login, password, expected) in [
+        (
+            "",
+            "",
+            vec![
+                ("empty_username", EMPTY_USERNAME),
+                ("empty_password", EMPTY_PASSWORD),
+            ],
+        ),
+        ("", PASSWORD, vec![("empty_username", EMPTY_USERNAME)]),
+        ("admin", "", vec![("empty_password", EMPTY_PASSWORD)]),
+    ] {
+        let world = World::new().site().with_sign_in();
+        let failed = world.watch("wp_login_failed", None);
+        let answer = signon(&world, &creds(login, password, false));
+        let expected: Vec<(String, Vec<String>)> = expected
+            .into_iter()
+            .map(|(c, m)| (c.to_owned(), vec![m.to_owned()]))
+            .collect();
+        assert_eq!(errors(&answer), expected);
+        assert!(
+            failed.borrow().is_empty(),
+            "no wp_login_failed for an empty field"
+        );
+        assert!(world.cookies().is_empty(), "no cookie");
+        let log = world.log();
+        for (_, messages) in &expected {
+            assert!(log.contains(&format!("__ {}", messages[0])), "through __()");
+        }
+    }
+    // The email callback's empty field keeps the empty_username code.
+    let world = World::new().site().with_sign_in();
+    let answer =
+        sign_in::email_password(&world.ports(), &HookValue::Null, &hstr(""), &hstr(PASSWORD))
+            .expect("email callback");
+    assert_eq!(
+        errors(&answer),
+        vec![("empty_username".to_owned(), vec![EMPTY_EMAIL.to_owned()])]
+    );
+
+    // An array $_POST['log'] or 'pwd' is ignored, never fatal.
+    let world = World::new().site().with_sign_in().post(vec![
+        ("log", arr(vec![("0", s("admin"))])),
+        ("pwd", s(PASSWORD)),
+    ]);
+    let answer = signon(&world, &to_hook_value(&PhpValue::Array(Vec::new())));
+    assert_eq!(codes(&answer), ["empty_username"]);
+    let world = World::new().site().with_sign_in().post(vec![
+        ("log", s("admin")),
+        ("pwd", arr(vec![("0", s(PASSWORD))])),
+    ]);
+    let answer = signon(&world, &to_hook_value(&PhpValue::Array(Vec::new())));
+    assert_eq!(codes(&answer), ["empty_password"]);
+    // wp_authenticate() itself: an array username sanitizes to '', an array password is trim()'s TypeError.
+    let world = World::new().site().with_sign_in();
+    let answer = sign_in::authenticate(
+        &world.ports(),
+        &to_hook_value(&arr(vec![("0", s("admin"))])),
+        &hstr(PASSWORD),
+    )
+    .expect("authenticate");
+    assert_eq!(codes(&answer), ["empty_username"]);
+    match sign_in::authenticate(
+        &world.ports(),
+        &hstr("admin"),
+        &to_hook_value(&arr(vec![("0", s(PASSWORD))])),
+    ) {
+        Err(UserError::Type(message)) => assert_eq!(
+            message,
+            "trim(): Argument #1 ($string) must be of type string, array given"
+        ),
+        other => panic!("trim()'s TypeError, not {}", other.is_ok()),
+    }
+
+    // An email with an apostrophe, slashed in $_POST, is unslashed and signs in.
+    let world = World::new().site().with_sign_in().post(vec![
+        ("log", s("o\\'neil@example.org")),
+        ("pwd", s(PASSWORD)),
+    ]);
+    let seen = world.watch("wp_authenticate", None);
+    let answer = signon(&world, &to_hook_value(&PhpValue::Array(Vec::new())));
+    assert_eq!(user_id(&answer), 7);
+    assert_eq!(seen.borrow()[0][0], hstr("o'neil@example.org"));
+
+    // A username needing esc_html(): sanitize_user() empties it in wp_authenticate(); the callback escapes it.
+    let world = World::new().site().with_sign_in();
+    let answer = signon(&world, &creds("<script>alert(1)</script>", PASSWORD, false));
+    assert_eq!(codes(&answer), ["empty_username"]);
+    for (raw, escaped) in [
+        (
+            "<script>alert(1)</script>",
+            "&lt;script&gt;alert(1)&lt;/script&gt;",
+        ),
+        ("a&b\"c", "a&amp;b&quot;c"),
+    ] {
+        let answer = sign_in::username_password(
+            &world.ports(),
+            &HookValue::Null,
+            &hstr(raw),
+            &hstr(PASSWORD),
+        )
+        .expect("username callback");
+        assert_eq!(
+            errors(&answer),
+            vec![(
+                "invalid_username".to_owned(),
+                vec![INVALID_USERNAME.replace("%s", escaped)]
+            )]
+        );
+    }
+    // An email that isn't one passes the user through.
+    let answer = sign_in::email_password(
+        &world.ports(),
+        &HookValue::Null,
+        &hstr("<b>x</b>@example.org"),
+        &hstr(PASSWORD),
+    )
+    .expect("email callback");
+    assert_eq!(answer, HookValue::Null);
+    // Unknown users, by username and by email.
+    let answer = signon(&world, &creds("nobody", PASSWORD, false));
+    assert_eq!(
+        errors(&answer),
+        vec![(
+            "invalid_username".to_owned(),
+            vec![INVALID_USERNAME.replace("%s", "nobody")]
+        )]
+    );
+    let answer = signon(&world, &creds("nobody@example.org", PASSWORD, false));
+    assert_eq!(
+        errors(&answer),
+        vec![("invalid_email".to_owned(), vec![INVALID_EMAIL.to_owned()])]
+    );
+
+    // A wrong password, by username and by email, with the lost-password link, translated through __().
+    let world = World::new().site().with_sign_in();
+    world
+        .tr
+        .overrides
+        .borrow_mut()
+        .insert(LOST_TEXT.into(), "Mot de passe oublié ?".into());
+    let failed = world.watch("wp_login_failed", None);
+    let answer = signon(&world, &creds("admin", "wrong", false));
+    assert_eq!(
+        errors(&answer),
+        vec![(
+            "incorrect_password".to_owned(),
+            vec![incorrect(
+                INCORRECT_USERNAME,
+                "admin",
+                "Mot de passe oublié ?"
+            )]
+        )]
+    );
+    let answer = signon(&world, &creds("admin@example.org", "wrong", false));
+    assert_eq!(
+        errors(&answer),
+        vec![(
+            "incorrect_password".to_owned(),
+            vec![incorrect(
+                INCORRECT_EMAIL,
+                "admin@example.org",
+                "Mot de passe oublié ?"
+            )]
+        )]
+    );
+    assert_eq!(failed.borrow().len(), 2, "wp_login_failed for each");
+    for msgid in [INCORRECT_USERNAME, INCORRECT_EMAIL, LOST_TEXT] {
+        assert!(world.log().contains(&format!("__ {msgid}")), "through __()");
+    }
+
+    // A spam-flagged user on multisite is refused after the password check; on a single site the flag is not read.
+    let world = World::new().site().with_sign_in();
+    world.sites.multisite.set(true);
+    let failed = world.watch("wp_login_failed", None);
+    let spammed = world.watch("check_is_user_spammed", None);
+    let answer = signon(&world, &creds("spammer", PASSWORD, false));
+    assert_eq!(
+        errors(&answer),
+        vec![("spammer_account".to_owned(), vec![SPAMMER.to_owned()])]
+    );
+    assert_eq!(failed.borrow().len(), 1);
+    assert_eq!(spammed.borrow()[0][0], HookValue::Bool(true));
+    assert!(world.cookies().is_empty(), "no cookie for a spammer");
+    let world = World::new().site().with_sign_in();
+    world.sites.multisite.set(true);
+    world.watch("check_is_user_spammed", Some(PhpValue::Bool(false)));
+    assert_eq!(
+        user_id(&signon(&world, &creds("spammer", PASSWORD, false))),
+        8
+    );
+    let world = World::new().site().with_sign_in();
+    assert_eq!(
+        user_id(&signon(&world, &creds("spammer", PASSWORD, false))),
+        8
+    );
+    assert!(
+        !world.log().contains(&"is_user_spammy".to_owned()),
+        "single site"
+    );
+    // The spam check passes anything but a WP_User through.
+    let world = World::new().site().with_sign_in();
+    world.sites.multisite.set(true);
+    assert_eq!(
+        sign_in::spam_check(&world.ports(), &HookValue::Null).expect("spam check"),
+        HookValue::Null
+    );
+
+    // A phpass or raw MD5 hash never matches, even when wp_check_password() says it does, and isn't rehashed
+    // (documented break, [[no-phpass]]).
+    for (login, format, who) in [
+        ("phpass", INCORRECT_USERNAME, "phpass"),
+        ("md5user", INCORRECT_USERNAME, "md5user"),
+        ("phpass@example.org", INCORRECT_EMAIL, "phpass@example.org"),
+        (
+            "md5user@example.org",
+            INCORRECT_EMAIL,
+            "md5user@example.org",
+        ),
+    ] {
+        let world = World::new().site().with_sign_in();
+        let failed = world.watch("wp_login_failed", None);
+        let answer = signon(&world, &creds(login, PASSWORD, false));
+        assert_eq!(
+            errors(&answer),
+            vec![(
+                "incorrect_password".to_owned(),
+                vec![incorrect(format, who, LOST_TEXT)]
+            )]
+        );
+        assert_eq!(failed.borrow().len(), 1);
+        let log = world.log();
+        assert!(
+            !log.iter()
+                .any(|e| e.starts_with("wp_password_needs_rehash")
+                    || e.starts_with("wp_set_password")),
+            "a legacy hash is never rehashed"
+        );
+        assert!(world.cookies().is_empty(), "no cookie");
+    }
+
+    // A bcrypt hash at the wrong cost signs in and is rehashed.
+    let world = World::new().site().with_sign_in();
+    assert_eq!(
+        user_id(&signon(&world, &creds("lowcost", PASSWORD, false))),
+        6
+    );
+    assert!(world.log().contains(&"wp_set_password 6".to_owned()));
+}
+
+#[test]
+fn authenticate_failed_hooks() {
+    // wp_authenticate(): sanitize_user(), trim(), the authenticate filter, authentication_failed for null or false,
+    // and wp_login_failed( $username, $error ) for every WP_Error but empty_username and empty_password.
+    let error_with = |list: &[&str]| {
+        let error = FakeError::default();
+        for code in list {
+            error
+                .0
+                .borrow_mut()
+                .push(((*code).to_owned(), vec!["m".to_owned()]));
+        }
+        HookValue::Opaque(Rc::new(error) as Rc<dyn Any>)
+    };
+    let cases: Vec<(&str, HookValue, Option<Vec<&str>>, bool)> = vec![
+        (
+            "null",
+            HookValue::Null,
+            Some(vec!["authentication_failed"]),
+            true,
+        ),
+        (
+            "false",
+            HookValue::Bool(false),
+            Some(vec!["authentication_failed"]),
+            true,
+        ),
+        (
+            "empty_username",
+            error_with(&["empty_username"]),
+            Some(vec!["empty_username"]),
+            false,
+        ),
+        (
+            "empty_password",
+            error_with(&["empty_password"]),
+            Some(vec!["empty_password"]),
+            false,
+        ),
+        (
+            "both empty",
+            error_with(&["empty_username", "empty_password"]),
+            Some(vec!["empty_username", "empty_password"]),
+            false,
+        ),
+        (
+            "incorrect_password",
+            error_with(&["incorrect_password"]),
+            Some(vec!["incorrect_password"]),
+            true,
+        ),
+        (
+            "first code counts",
+            error_with(&["invalid_email", "empty_username"]),
+            Some(vec!["invalid_email", "empty_username"]),
+            true,
+        ),
+        (
+            "expired_session",
+            error_with(&["expired_session"]),
+            Some(vec!["expired_session"]),
+            true,
+        ),
+        ("no code", error_with(&[]), Some(vec![]), true),
+        (
+            "a user",
+            to_hook_value(&wp_user(1, "admin", ADMIN_PASS)),
+            None,
+            false,
+        ),
+    ];
+    for (name, answer, expected, fires) in cases {
+        let world = World::new().site();
+        let seen = world.watch("authenticate", Some(PhpValue::Null));
+        let answer_for_filter = answer.clone();
+        world
+            .hooks
+            .add_filter(
+                &HookName::from("authenticate"),
+                Callback::rust("answer", move |_: &[HookValue]| {
+                    Ok(answer_for_filter.clone())
+                }),
+                &HookValue::Int(20),
+                3,
+            )
+            .expect("add_filter");
+        let failed = world.watch("wp_login_failed", None);
+        let result = sign_in::authenticate(
+            &world.ports(),
+            &hstr(" admin "),
+            &hstr(" compat-password\n"),
+        )
+        .expect("authenticate");
+        // The filter saw null, the sanitized username and the trimmed password.
+        let args = seen.borrow()[0].clone();
+        assert_eq!(args[0], HookValue::Null, "{name}");
+        assert_eq!(args[1], hstr("admin"), "{name}");
+        assert!(args[2] == hstr(PASSWORD), "{name}: the password is trimmed");
+        match expected {
+            Some(list) => assert_eq!(codes(&result), list, "{name}"),
+            None => assert_eq!(user_id(&result), 1, "{name}"),
+        }
+        if name == "null" || name == "false" {
+            assert_eq!(
+                errors(&result),
+                vec![(
+                    "authentication_failed".to_owned(),
+                    vec![AUTHENTICATION_FAILED.to_owned()]
+                )]
+            );
+            assert!(world.log().contains(&format!("__ {AUTHENTICATION_FAILED}")));
+        }
+        let failed = failed.borrow();
+        assert_eq!(failed.len(), usize::from(fires), "{name}");
+        if fires {
+            assert_eq!(
+                failed[0][0],
+                hstr("admin"),
+                "{name}: the sanitized username"
+            );
+            assert!(
+                error_of(&failed[0][1]).is_some(),
+                "{name}: the WP_Error itself"
+            );
+        }
+    }
+}
+
+#[test]
+fn signon_order() {
+    // wp_signon() in RC2's order: the by-reference wp_authenticate action, secure_signon_cookie,
+    // $auth_secure_cookie, wp_authenticate_cookie at 30, wp_authenticate(), wp_set_auth_cookie(), the raw
+    // user_activation_key update (no cache clean, no profile_update), then wp_login.
+    let world = World::new().site().with_sign_in();
+    world
+        .users
+        .0
+        .borrow_mut()
+        .retain(|u| *field(u, "ID") != PhpValue::Int(1));
+    world
+        .users
+        .0
+        .borrow_mut()
+        .push(person(1, "admin", ADMIN_PASS, "admin@example.org", vec![]));
+    {
+        let mut users = world.users.0.borrow_mut();
+        let admin = users
+            .iter_mut()
+            .find(|u| *field(u, "ID") == PhpValue::Int(1))
+            .expect("admin");
+        if let PhpValue::Object { properties, .. } = admin {
+            for (key, value) in properties.iter_mut() {
+                if *key == k("user_activation_key") {
+                    *value = s("1767225600:$generic$fixture-activation-key");
+                }
+            }
+        }
+    }
+    world.log_hooks(&[
+        "wp_authenticate",
+        "secure_signon_cookie",
+        "authenticate",
+        "wp_authenticate_user",
+        "set_auth_cookie",
+        "set_logged_in_cookie",
+        "send_auth_cookies",
+        "wp_login",
+        "profile_update",
+        "clean_user_cache",
+        "wp_login_failed",
+    ]);
+    *world.steps.rename.borrow_mut() = Some("admin".into());
+    let secure = world.watch("secure_signon_cookie", None);
+    let login = world.watch("wp_login", None);
+    let answer = signon(&world, &creds("ADMINX", PASSWORD, false));
+    assert_eq!(user_id(&answer), 1);
+    assert_eq!(
+        world.log_of(&[
+            "hook ",
+            "do_action_ref_array",
+            "wp_authenticate",
+            "wp_check_password",
+            "wp_password_needs_rehash",
+            "wp_set_auth_cookie",
+            "wpdb ",
+            "set_prop",
+        ]),
+        [
+            "do_action_ref_array wp_authenticate",
+            "hook wp_authenticate",
+            "hook secure_signon_cookie",
+            "wp_authenticate",
+            "hook authenticate",
+            "hook wp_authenticate_user",
+            "wp_check_password 1",
+            "wp_password_needs_rehash 1",
+            "wp_set_auth_cookie",
+            "hook set_auth_cookie",
+            "hook set_logged_in_cookie",
+            "hook send_auth_cookies",
+            "wpdb update wp_users user_activation_key='' where ID=1",
+            "set_prop user_activation_key",
+            "hook wp_login",
+        ]
+    );
+    // secure_signon_cookie( is_ssl(), $credentials ) saw the login the action renamed, and remember normalised.
+    let args = secure.borrow()[0].clone();
+    assert_eq!(args[0], HookValue::Bool(false));
+    let credentials = from_hook_value(&args[1]).expect("plain");
+    assert_eq!(
+        keys(&credentials),
+        ["user_login", "user_password", "remember"]
+    );
+    assert_eq!(at(&credentials, "user_login"), Some(&s("admin")));
+    assert_eq!(at(&credentials, "remember"), Some(&PhpValue::Bool(false)));
+    assert_eq!(
+        world.server.global("auth_secure_cookie").expect("global"),
+        HookValue::Bool(false)
+    );
+    assert_eq!(
+        world
+            .hooks
+            .has_filter(
+                &HookName::from("authenticate"),
+                Some(&CallbackId(Some("wp_authenticate_cookie".into()))),
+                None,
+            )
+            .expect("has_filter"),
+        HasFilterResult::At(ArrayKey::Int(30))
+    );
+    // wp_login( $user->user_login, $user ), the user's key cleared on the object; three cookies.
+    let args = login.borrow()[0].clone();
+    assert_eq!(args[0], hstr("admin"));
+    let returned = from_hook_value(&answer).expect("plain");
+    assert_eq!(at_prop(&returned, "user_activation_key"), Some(&s("")));
+    assert_eq!(world.cookies().len(), 3);
+
+    // An https request with $secure_cookie '' asks is_ssl(); the filter has the last word, and the global follows it.
+    let world = World::new().site().with_sign_in();
+    world.server.ssl.set(true);
+    let secure = world.watch("secure_signon_cookie", Some(PhpValue::Bool(false)));
+    let set = world.watch("set_auth_cookie", None);
+    assert_eq!(
+        user_id(&signon(&world, &creds("admin", PASSWORD, false))),
+        1
+    );
+    assert_eq!(secure.borrow()[0][0], HookValue::Bool(true));
+    assert_eq!(
+        world.server.global("auth_secure_cookie").expect("global"),
+        HookValue::Bool(false)
+    );
+    assert_eq!(set.borrow()[0][4], hstr("auth"));
+    assert!(
+        !world.log().iter().any(|e| e.starts_with("wpdb")),
+        "no key to clear"
+    );
+
+    // $_POST's rememberme, with no credentials: remember is true.
+    let world = World::new().site().with_sign_in().post(vec![
+        ("log", s("admin")),
+        ("pwd", s(PASSWORD)),
+        ("rememberme", s("forever")),
+    ]);
+    let expiration = world.watch("auth_cookie_expiration", None);
+    assert_eq!(
+        user_id(&signon(
+            &world,
+            &to_hook_value(&PhpValue::Array(Vec::new()))
+        )),
+        1
+    );
+    assert_eq!(expiration.borrow()[0][2], HookValue::Bool(true));
+
+    // No credentials and a valid auth cookie: wp_authenticate_cookie signs in, and new cookies are issued.
+    let world = World::new().site().with_sign_in();
+    store_session(&world, 1, TOKEN);
+    world.cookie(
+        &format!("wordpress_{HASH}"),
+        &cookie_for("admin", "admin", ADMIN_PASS, EXP, TOKEN, "auth"),
+    );
+    let login = world.watch("wp_login", None);
+    let answer = signon(&world, &to_hook_value(&PhpValue::Array(Vec::new())));
+    assert_eq!(user_id(&answer), 1);
+    assert!(world.log().contains(&"new WP_User".to_owned()));
+    assert_eq!(world.cookies().len(), 3);
+    assert_eq!(login.borrow().len(), 1);
+    // ... and an expired one is expired_session, which wp_login_failed reports.
+    let world = World::new().site().with_sign_in();
+    store_session(&world, 1, TOKEN);
+    world.cookie(
+        &format!("wordpress_{HASH}"),
+        &cookie_for("admin", "admin", ADMIN_PASS, NOW - 3_601, TOKEN, "auth"),
+    );
+    world.server_set("REQUEST_METHOD", "POST");
+    let failed = world.watch("wp_login_failed", None);
+    let answer = signon(&world, &to_hook_value(&PhpValue::Array(Vec::new())));
+    assert_eq!(
+        errors(&answer),
+        vec![(
+            "expired_session".to_owned(),
+            vec![EXPIRED_SESSION.to_owned()]
+        )]
+    );
+    assert_eq!(failed.borrow()[0][0], hstr(""));
+    assert!(world.cookies().is_empty());
+}
+
+#[test]
+fn rehash_on_sign_in() {
+    // When wp_password_needs_rehash() is true after a good password, the callbacks call wp_set_password(), and
+    // answer the WP_User loaded before it.
+    for login in ["lowcost", "lowcost@example.org"] {
+        let world = World::new().site().with_sign_in();
+        let answer = sign_in::authenticate(&world.ports(), &hstr(login), &hstr(PASSWORD))
+            .expect("authenticate");
+        assert_eq!(user_id(&answer), 6);
+        assert_eq!(
+            world.log_of(&[
+                "wp_check_password",
+                "wp_password_needs_rehash",
+                "wp_set_password"
+            ]),
+            [
+                "wp_check_password 6",
+                "wp_password_needs_rehash 6",
+                "wp_set_password 6"
+            ],
+            "{login}"
+        );
+        let returned = from_hook_value(&answer).expect("plain");
+        assert!(
+            at_prop(&returned, "user_pass") == Some(&s(LOWCOST_PASS)),
+            "the user before the rehash"
+        );
+        let stored = world.users.get_userdata(&HookValue::Int(6)).expect("user");
+        assert!(
+            at_prop(&from_hook_value(&stored).expect("plain"), "user_pass") == Some(&s(REHASHED)),
+            "rehashed"
+        );
+    }
+    // A current hash isn't rehashed; a wrong password never asks.
+    let world = World::new().site().with_sign_in();
+    sign_in::authenticate(&world.ports(), &hstr("admin"), &hstr(PASSWORD)).expect("authenticate");
+    assert!(!world.log().iter().any(|e| e.starts_with("wp_set_password")));
+    let world = World::new().site().with_sign_in();
+    sign_in::authenticate(&world.ports(), &hstr("lowcost"), &hstr("wrong")).expect("authenticate");
+    assert_eq!(
+        world.log_of(&[
+            "wp_check_password",
+            "wp_password_needs_rehash",
+            "wp_set_password"
+        ]),
+        ["wp_check_password 6"]
+    );
+}
+
+#[test]
+fn logout_order() {
+    // wp_logout(): get_current_user_id(), the request cookie's session destroyed, wp_clear_auth_cookie(),
+    // wp_set_current_user( 0 ), then wp_logout( $user_id ).
+    let world = World::new().site().with_sign_in();
+    store_session(&world, 1, TOKEN);
+    store_session(&world, 1, OTHER_TOKEN);
+    world.cookie(
+        &format!("wordpress_logged_in_{HASH}"),
+        &cookie_for("admin", "admin", ADMIN_PASS, EXP, TOKEN, "logged_in"),
+    );
+    world.current.0.set(1);
+    world.log_hooks(&["session_token_manager", "clear_auth_cookie", "wp_logout"]);
+    let out = world.watch("wp_logout", None);
+    sign_in::logout(&world.ports()).expect("wp_logout()");
+    assert_eq!(
+        world.log_of(&[
+            "hook ",
+            "update user",
+            "wp_clear_auth_cookie",
+            "wp_set_current_user"
+        ]),
+        [
+            "hook session_token_manager",
+            "update user 1 session_tokens",
+            "wp_clear_auth_cookie",
+            "hook clear_auth_cookie",
+            "wp_set_current_user 0",
+            "hook wp_logout",
+        ]
+    );
+    assert_eq!(out.borrow()[0], vec![HookValue::Int(1)]);
+    let left = read(&world, &PhpValue::Int(1)).expect("sessions");
+    assert_eq!(left.len(), 1);
+    assert!(
+        left.get(&verifier(&Redacted::new(OTHER_TOKEN.as_bytes().to_vec())))
+            .is_some(),
+        "the other session stays"
+    );
+    assert_eq!(world.cookies().len(), 17);
+    assert_eq!(world.current.0.get(), 0);
+
+    // No logged_in cookie: no session to destroy.
+    let world = World::new().site().with_sign_in();
+    world.current.0.set(1);
+    world.log_hooks(&["session_token_manager"]);
+    let out = world.watch("wp_logout", None);
+    sign_in::logout(&world.ports()).expect("wp_logout()");
+    assert!(
+        !world
+            .log()
+            .contains(&"hook session_token_manager".to_owned())
+    );
+    assert_eq!(out.borrow()[0], vec![HookValue::Int(1)]);
+    // Nobody signed in: wp_logout( 0 ).
+    let world = World::new().site().with_sign_in();
+    let out = world.watch("wp_logout", None);
+    sign_in::logout(&world.ports()).expect("wp_logout()");
+    assert_eq!(out.borrow()[0], vec![HookValue::Int(0)]);
+}
+
+#[test]
+fn cookie_and_logged_in_callbacks() {
+    // wp_authenticate_cookie() (authenticate_cookie) and wp_validate_logged_in_cookie().
+    let auth = format!("wordpress_{HASH}");
+    let sec = format!("wordpress_sec_{HASH}");
+    let logged = format!("wordpress_logged_in_{HASH}");
+    let cookie = |world: &World, user: &HookValue, login: &str, password: &str| {
+        sign_in::cookie(&world.ports(), user, &hstr(login), &hstr(password))
+            .expect("cookie callback")
+    };
+    // No cookie: silent, whatever $auth_secure_cookie says.
+    for secure in [false, true] {
+        let world = World::new().site().with_sign_in();
+        world
+            .server
+            .set_global("auth_secure_cookie", &HookValue::Bool(secure))
+            .expect("global");
+        assert_eq!(cookie(&world, &HookValue::Null, "", ""), HookValue::Null);
+    }
+    // A valid auth cookie: new WP_User( $id ).
+    let world = World::new().site().with_sign_in();
+    store_session(&world, 1, TOKEN);
+    world.cookie(
+        &auth,
+        &cookie_for("admin", "admin", ADMIN_PASS, EXP, TOKEN, "auth"),
+    );
+    assert_eq!(user_id(&cookie(&world, &HookValue::Null, "", "")), 1);
+    // An expired one: expired_session when the cookie $auth_secure_cookie names is set, else silent.
+    for (secure, name, scheme, expected) in [
+        (false, &auth, "auth", Some("expired_session")),
+        (true, &auth, "auth", None),
+        (true, &sec, "secure_auth", Some("expired_session")),
+        (false, &sec, "secure_auth", None),
+    ] {
+        let world = World::new().site().with_sign_in();
+        world.server.ssl.set(scheme == "secure_auth");
+        store_session(&world, 1, TOKEN);
+        world.cookie(
+            name,
+            &cookie_for("admin", "admin", ADMIN_PASS, NOW - 1, TOKEN, scheme),
+        );
+        world
+            .server
+            .set_global("auth_secure_cookie", &HookValue::Bool(secure))
+            .expect("global");
+        let answer = cookie(&world, &HookValue::Null, "", "");
+        match expected {
+            Some(code) => assert_eq!(
+                errors(&answer),
+                vec![(code.to_owned(), vec![EXPIRED_SESSION.to_owned()])]
+            ),
+            None => assert_eq!(answer, HookValue::Null),
+        }
+    }
+    // A username or a password given: the cookie isn't read; a WP_User passes through.
+    let world = World::new().site().with_sign_in();
+    world.cookie(
+        &auth,
+        &cookie_for("admin", "admin", ADMIN_PASS, NOW - 1, TOKEN, "auth"),
+    );
+    assert_eq!(
+        cookie(&world, &HookValue::Null, "admin", ""),
+        HookValue::Null
+    );
+    assert!(!world.log().contains(&"wp_validate_auth_cookie".to_owned()));
+    let sub = to_hook_value(&wp_user(2, "sub", ADMIN_PASS));
+    assert_eq!(cookie(&world, &sub, "", ""), sub);
+
+    // wp_validate_logged_in_cookie(): an earlier user id wins; then the logged_in cookie, as validated.
+    let world = World::new().site().with_sign_in();
+    store_session(&world, 1, TOKEN);
+    let validate = |world: &World, id: &HookValue| {
+        sign_in::validate_logged_in_cookie(&world.ports(), id).expect("logged-in callback")
+    };
+    assert_eq!(validate(&world, &HookValue::Int(5)), HookValue::Int(5));
+    assert_eq!(
+        validate(&world, &HookValue::Bool(false)),
+        HookValue::Bool(false)
+    );
+    world.cookie(
+        &logged,
+        &cookie_for("admin", "admin", ADMIN_PASS, EXP, TOKEN, "logged_in"),
+    );
+    assert_eq!(validate(&world, &HookValue::Bool(false)), HookValue::Int(1));
+    // A login that differs only in case still validates, as RC2's get_user_by() matches it (recorded).
+    world.cookie(
+        &logged,
+        &cookie_for("ADMIN", "ADMIN", ADMIN_PASS, EXP, TOKEN, "logged_in"),
+    );
+    assert_eq!(validate(&world, &HookValue::Bool(false)), HookValue::Int(1));
+    // Never in the blog or network admin.
+    world.steps.blog_admin.set(true);
+    assert_eq!(
+        validate(&world, &HookValue::Bool(false)),
+        HookValue::Bool(false)
+    );
+    world.steps.blog_admin.set(false);
+    world.steps.network_admin.set(true);
+    assert_eq!(
+        validate(&world, &HookValue::Bool(false)),
+        HookValue::Bool(false)
+    );
+}
+
+/// `auth_redirect()` on `example.org`: the answer and the log of redirects, URLs and options.
+fn redirect_world(uri: &str, ssl: bool) -> Rc<World> {
+    let world = World::new().site().with_sign_in();
+    store_session(&world, 1, TOKEN);
+    world.server_set("REQUEST_METHOD", "GET");
+    world.server_set("REQUEST_URI", uri);
+    world.server_set("HTTP_HOST", "example.org");
+    world.server.ssl.set(ssl);
+    world
+}
+
+fn redirect_log(world: &World) -> Vec<String> {
+    world.log_of(&[
+        "wp_redirect",
+        "wp_login_url",
+        "set_url_scheme",
+        "nocache_headers",
+        "wp_get_referer",
+        "get_user_option",
+        "hook ",
+    ])
+}
+
+#[test]
+fn auth_redirect_paths() {
+    // The cases Task 2 recorded (auth_redirect_*): the redirect target, and the Stop that ends the request.
+    let auth = format!("wordpress_{HASH}");
+    let sec = format!("wordpress_sec_{HASH}");
+    let logged = format!("wordpress_logged_in_{HASH}");
+    let good = |scheme: &str| cookie_for("admin", "admin", ADMIN_PASS, EXP, TOKEN, scheme);
+
+    // Signed in: auth_redirect( $user_id ), get_user_option( 'use_ssl' ), and return.
+    let world = redirect_world("/wp-admin/", false);
+    world.cookie(&auth, &good("auth"));
+    world.log_hooks(&[
+        "secure_auth_redirect",
+        "auth_redirect_scheme",
+        "auth_redirect",
+    ]);
+    let seen = world.watch("auth_redirect", None);
+    assert_eq!(
+        redirect::auth_redirect(&world.ports()).expect("auth_redirect()"),
+        None
+    );
+    assert_eq!(
+        redirect_log(&world),
+        [
+            "hook secure_auth_redirect",
+            "hook auth_redirect_scheme",
+            "hook auth_redirect",
+            "get_user_option use_ssl 1",
+        ]
+    );
+    assert_eq!(seen.borrow()[0], vec![HookValue::Int(1)]);
+    // Signed in over https: the secure cookie, and use_ssl isn't asked.
+    let world = redirect_world("/wp-admin/", true);
+    world.cookie(&sec, &good("secure_auth"));
+    assert_eq!(
+        redirect::auth_redirect(&world.ports()).expect("auth_redirect()"),
+        None
+    );
+    assert!(!world.log().iter().any(|e| e.starts_with("get_user_option")));
+
+    // Signed out: nocache_headers(), then the login URL with the request as redirect_to, and the Stop.
+    let world = redirect_world("/wp-admin/edit.php?post_type=page", false);
+    world.log_hooks(&["auth_cookie_malformed"]);
+    assert_eq!(
+        redirect::auth_redirect(&world.ports()).expect("auth_redirect()"),
+        Some(Stop)
+    );
+    assert_eq!(
+        redirect_log(&world),
+        [
+            "hook auth_cookie_malformed",
+            "nocache_headers",
+            "set_url_scheme http://example.org/wp-admin/edit.php?post_type=page http",
+            "wp_login_url http://example.org/wp-admin/edit.php?post_type=page true",
+            "wp_redirect http://example.org/wp-login.php?redirect_to=http%3A%2F%2Fexample.org%2Fwp-admin%2Fedit.php%3Fpost_type%3Dpage&reauth=1",
+        ]
+    );
+    // On options.php with a referer: the referer is the redirect_to (wp_get_referer() asked twice, as RC2 does).
+    let world = redirect_world("/wp-admin/options.php", false);
+    world.server_set(
+        "HTTP_REFERER",
+        "http://example.org/wp-admin/options-general.php",
+    );
+    assert_eq!(
+        redirect::auth_redirect(&world.ports()).expect("auth_redirect()"),
+        Some(Stop)
+    );
+    assert_eq!(
+        redirect_log(&world),
+        [
+            "nocache_headers",
+            "wp_get_referer",
+            "wp_get_referer",
+            "wp_login_url http://example.org/wp-admin/options-general.php true",
+            "wp_redirect http://example.org/wp-login.php?redirect_to=http%3A%2F%2Fexample.org%2Fwp-admin%2Foptions-general.php&reauth=1",
+        ]
+    );
+    // ... and without one, the request itself.
+    let world = redirect_world("/wp-admin/options.php", false);
+    redirect::auth_redirect(&world.ports()).expect("auth_redirect()");
+    assert!(world.log().contains(
+        &"wp_redirect http://example.org/wp-login.php?redirect_to=http%3A%2F%2Fexample.org%2Fwp-admin%2Foptions.php&reauth=1"
+            .to_owned()
+    ));
+    // An expired cookie over https: the https login URL.
+    let world = redirect_world("/wp-admin/", true);
+    world.cookie(
+        &sec,
+        &cookie_for("admin", "admin", ADMIN_PASS, NOW - 1, TOKEN, "secure_auth"),
+    );
+    assert_eq!(
+        redirect::auth_redirect(&world.ports()).expect("auth_redirect()"),
+        Some(Stop)
+    );
+    assert!(world.log().contains(
+        &"wp_redirect https://example.org/wp-login.php?redirect_to=https%3A%2F%2Fexample.org%2Fwp-admin%2F&reauth=1"
+            .to_owned()
+    ));
+
+    // The HTTPS upgrade: secure_auth_redirect true on http, in wp-admin, before any cookie is read.
+    for (uri, logged_scheme) in [
+        ("/wp-admin/", None),
+        (
+            "http://example.org/wp-admin/",
+            Some("set_url_scheme http://example.org/wp-admin/ https"),
+        ),
+    ] {
+        let world = redirect_world(uri, false);
+        world.watch("secure_auth_redirect", Some(PhpValue::Bool(true)));
+        world.log_hooks(&["auth_redirect_scheme"]);
+        assert_eq!(
+            redirect::auth_redirect(&world.ports()).expect("auth_redirect()"),
+            Some(Stop)
+        );
+        let mut expected: Vec<String> = logged_scheme.into_iter().map(str::to_owned).collect();
+        expected.push("wp_redirect https://example.org/wp-admin/".into());
+        assert_eq!(redirect_log(&world), expected, "{uri}");
+        assert!(!world.log().contains(&"wp_validate_auth_cookie".to_owned()));
+    }
+    // ... outside wp-admin it goes on to the cookie, and signs in to the login page.
+    let world = redirect_world("/index.php", false);
+    world.watch("secure_auth_redirect", Some(PhpValue::Bool(true)));
+    assert_eq!(
+        redirect::auth_redirect(&world.ports()).expect("auth_redirect()"),
+        Some(Stop)
+    );
+    assert!(world.log().contains(
+        &"wp_redirect http://example.org/wp-login.php?redirect_to=http%3A%2F%2Fexample.org%2Findex.php&reauth=1"
+            .to_owned()
+    ));
+    // force_ssl_admin() makes it secure too.
+    let world = redirect_world("/wp-admin/", false);
+    world.redirector.force_ssl.set(true);
+    world.cookie(&auth, &good("auth"));
+    assert_eq!(
+        redirect::auth_redirect(&world.ports()).expect("auth_redirect()"),
+        Some(Stop)
+    );
+    assert!(
+        world
+            .log()
+            .contains(&"wp_redirect https://example.org/wp-admin/".to_owned())
+    );
+
+    // use_ssl: a signed-in user who wants https is sent there from wp-admin, not elsewhere.
+    for (uri, location) in [
+        (
+            "/wp-admin/",
+            Some("wp_redirect https://example.org/wp-admin/"),
+        ),
+        (
+            "http://example.org/wp-admin/",
+            Some("wp_redirect https://example.org/wp-admin/"),
+        ),
+        ("/index.php", None),
+    ] {
+        let world = redirect_world(uri, false);
+        world.cookie(&auth, &good("auth"));
+        *world.steps.use_ssl.borrow_mut() = s("1");
+        let answer = redirect::auth_redirect(&world.ports()).expect("auth_redirect()");
+        assert_eq!(answer, location.map(|_| Stop), "{uri}");
+        let redirects: Vec<String> = world
+            .log()
+            .into_iter()
+            .filter(|e| e.starts_with("wp_redirect"))
+            .collect();
+        assert_eq!(
+            redirects,
+            location.into_iter().map(str::to_owned).collect::<Vec<_>>(),
+            "{uri}"
+        );
+    }
+
+    // auth_redirect_scheme: the logged_in cookie counts only when the filter names its scheme.
+    let world = redirect_world("/wp-admin/", false);
+    world.cookie(&logged, &good("logged_in"));
+    world.watch("auth_redirect_scheme", Some(s("logged_in")));
+    assert_eq!(
+        redirect::auth_redirect(&world.ports()).expect("auth_redirect()"),
+        None
+    );
+    let world = redirect_world("/wp-admin/", false);
+    world.cookie(&logged, &good("logged_in"));
+    assert_eq!(
+        redirect::auth_redirect(&world.ports()).expect("auth_redirect()"),
+        Some(Stop)
+    );
+
+    // Fail closed: a redirect that didn't end the request is an error, never a signed-in answer.
+    let world = redirect_world("/wp-admin/", false);
+    world.redirector.stops.set(false);
+    assert!(redirect::auth_redirect(&world.ports()).is_err());
 }

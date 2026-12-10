@@ -11,6 +11,11 @@
 //! - [`constants`]: `ms_cookie_constants()` and `wp_cookie_constants()`, as the values still to define.
 //! - [`set_cookie_line`]: the `Set-Cookie` line PHP's `setcookie()` writes, for a caller that keeps the lines
 //!   instead of sending them.
+//! - [`sign_in`]: `wp_signon()`, `wp_authenticate()`, `wp_logout()` and the `authenticate` and
+//!   `determine_current_user` callbacks (`wp_authenticate_username_password()`, `wp_authenticate_email_password()`,
+//!   `wp_authenticate_cookie()`, `wp_authenticate_spam_check()` and `wp_validate_logged_in_cookie()`).
+//! - [`redirect`]: `auth_redirect()`, which ends the request through
+//!   [`Redirects::redirect`](speedyspec_wp_users_contracts::Redirects::redirect).
 //!
 //! The rules hold no state. Like the keys' [`KeyPorts`](crate::KeyPorts), every port a rule reaches comes in one
 //! [`AuthPorts`] per call, and a pluggable function is reached through its port, so a PHP rebinding is honoured.
@@ -19,20 +24,28 @@
 //! [`Sessions`](sessions::Sessions)), Composed Method (`create()` as [`sessions::new_session`]'s named steps, and each
 //! cookie function), Strategy (the session store as a [`SessionManager`])
 //! and Observer (`attach_session_information`, `random_password` and the `auth_cookie_*` hooks through the Hook
-//! API).
+//! API, and the `authenticate` callbacks, which reach each other only through the `authenticate` filter, as a Chain of
+//! Responsibility), Template Method ([`SignInSteps`], the calls on live PHP objects the PHP side fills) and Gateway
+//! (the redirects, URLs and `$wpdb` reached through their ports).
 
 pub mod constants;
 pub mod cookies;
+pub mod redirect;
 pub mod sessions;
 pub mod set_cookie_line;
+pub mod sign_in;
 
-use speedyspec_wp_hooks_contracts::HookApi;
+use speedyspec_php_serialize::PhpValue;
+use speedyspec_wp_db_contracts::Wpdb;
+use speedyspec_wp_hooks_contracts::{Callback, HookApi, HookValue};
 use speedyspec_wp_meta_contracts::Metadata;
 use speedyspec_wp_options_contracts::{NetworkOptions, Options};
 use speedyspec_wp_users_contracts::{
-    AuthCookieGenerator, AuthCookieParser, Constants, CurrentUserGetter, Die, KeyedHasher,
-    Microtime, Notices, Passwords, RequestValues, ResponseCookies, SessionManager, Sites,
-    UserByField, UserById,
+    AuthCookieClearer, AuthCookieGenerator, AuthCookieParser, AuthCookieSetter,
+    AuthCookieValidator, Authenticator, Constants, CurrentUserGetter, CurrentUserSetter, Die,
+    ErrorObjects, Formatting, KeyedHasher, Microtime, Notices, PasswordSetter, Passwords,
+    Redirects, RequestValues, ResponseCookies, SessionManager, Sites, Translator, Urls,
+    UserByField, UserById, UserError,
 };
 
 use crate::keys::{PropertyReader, SaltCache};
@@ -49,6 +62,43 @@ impl StandIns for SaltCache {
     fn is_stand_in(&self, scheme: &[u8]) -> bool {
         self.stand_in(scheme) == Some(true)
     }
+}
+
+/// The calls the sign-in rules make on live PHP values and on WordPress functions the users port doesn't own yet
+/// (Template Method), filled by the PHP side so a `WP_User` subclass, a `WP_Error` subclass and a plugin's callbacks
+/// run as in WordPress. Each method is the RC2 call it stands for.
+pub trait SignInSteps {
+    /// `do_action_ref_array( 'wp_authenticate', array( &$login, &$password ) )` (user.php L80-L91): both values as
+    /// the callbacks left them.
+    fn authenticate_action(
+        &self,
+        login: &PhpValue,
+        password: &PhpValue,
+    ) -> Result<(PhpValue, PhpValue), UserError>;
+    /// The named WordPress function as a hook callback, as `add_filter( $hook, 'wp_authenticate_cookie', … )` names
+    /// it, so `remove_filter()` and `has_filter()` find it by name.
+    fn callback(&self, function: &str) -> Callback;
+    /// `$value instanceof WP_User`.
+    fn is_user(&self, value: &HookValue) -> Result<bool, UserError>;
+    /// `new WP_User( $id )`.
+    fn new_user(&self, id: &HookValue) -> Result<HookValue, UserError>;
+    /// `$user->$name = $value`: the object after the write (the same object, for a live one).
+    fn set_prop(
+        &self,
+        user: &HookValue,
+        name: &str,
+        value: &PhpValue,
+    ) -> Result<HookValue, UserError>;
+    /// `$error->get_error_code()` on a `WP_Error`.
+    fn error_code(&self, error: &HookValue) -> Result<PhpValue, UserError>;
+    /// `is_user_spammy( $user )` (ms-functions.php L2371-L2381), given a `WP_User`.
+    fn is_user_spammy(&self, user: &HookValue) -> Result<bool, UserError>;
+    /// `is_blog_admin()` (load.php).
+    fn is_blog_admin(&self) -> Result<bool, UserError>;
+    /// `is_network_admin()` (load.php).
+    fn is_network_admin(&self) -> Result<bool, UserError>;
+    /// `get_user_option( $option, $user_id )` (user.php), its `get_user_option_{$option}` filter included.
+    fn user_option(&self, option: &str, user_id: &PhpValue) -> Result<PhpValue, UserError>;
 }
 
 /// Everything the session and sign-in rules reach, for one call.
@@ -94,6 +144,34 @@ pub struct AuthPorts<'a> {
     /// PHP's `setcookie()`.
     pub cookies: &'a dyn ResponseCookies,
     /// The session store `WP_Session_Tokens`' storage methods reach ([`UserMetaSessions`](sessions::UserMetaSessions)
-    /// by default).
+    /// by default). Bind it to the same clock as [`clock`](Self::clock), so a session and its cookie agree on
+    /// `time()`.
     pub manager: &'a dyn SessionManager,
+    /// `sanitize_user()`, `esc_html()` and `is_email()`.
+    pub formatting: &'a dyn Formatting,
+    /// `__()`, for the sign-in errors.
+    pub translator: &'a dyn Translator,
+    /// `new WP_Error()`, `$error->add()` and `is_wp_error()`.
+    pub errors: &'a dyn ErrorObjects,
+    /// `wp_lostpassword_url()` and `wp_login_url( $redirect, $force_reauth )`.
+    pub urls: &'a dyn Urls,
+    /// `wp_redirect()` and `exit`, `set_url_scheme()`, `nocache_headers()`, `wp_get_referer()` and
+    /// `force_ssl_admin()`.
+    pub redirects: &'a dyn Redirects,
+    /// `wp_authenticate()`, which `wp_signon()` calls.
+    pub authenticator: &'a dyn Authenticator,
+    /// `wp_validate_auth_cookie()`, which the cookie callbacks and `auth_redirect()` call.
+    pub validator: &'a dyn AuthCookieValidator,
+    /// `wp_set_auth_cookie()`, which `wp_signon()` calls.
+    pub setter: &'a dyn AuthCookieSetter,
+    /// `wp_clear_auth_cookie()`, which `wp_logout()` calls.
+    pub clearer: &'a dyn AuthCookieClearer,
+    /// `wp_set_current_user()`, which `wp_logout()` calls.
+    pub current_setter: &'a dyn CurrentUserSetter,
+    /// `wp_set_password()`, which the callbacks call to rehash.
+    pub password_setter: &'a dyn PasswordSetter,
+    /// `$wpdb`, for `wp_signon()`'s `user_activation_key` update.
+    pub wpdb: &'a dyn Wpdb,
+    /// The calls on live PHP values and on functions the users port doesn't own.
+    pub steps: &'a dyn SignInSteps,
 }
