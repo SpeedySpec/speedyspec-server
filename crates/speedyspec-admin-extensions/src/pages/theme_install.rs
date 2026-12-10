@@ -40,7 +40,8 @@ pub fn theme_install_page(
         .filter(|(key, _)| OWN.contains(&key.as_str()))
         .cloned()
         .collect();
-    let own_value = Value::Map(
+    // `array_intersect_key()`'s plain array: `[]` when the page has no own argument.
+    let own_value = speedyspec_admin_shell::php_array(
         own.iter()
             .map(|(key, value)| (key.clone(), Value::from(value.as_str())))
             .collect(),
