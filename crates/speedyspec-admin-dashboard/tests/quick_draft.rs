@@ -413,7 +413,7 @@ fn drafts_three_of_four_view_all() {
         ("isoDate", s("c@11")),
         (
             "excerpt",
-            s("one two three four five six seven eight nine ten&hellip;"),
+            s("one two three four five six seven eight nine ten\u{2026}"),
         ),
     ]);
     let items = match drafts.get("items") {
@@ -521,7 +521,7 @@ fn drafts_filter_args_used() {
                 _ => None,
             })
             .and_then(|item| item.get("excerpt").cloned()),
-        Some(s("one two&hellip;"))
+        Some(s("one two\u{2026}"))
     );
 }
 

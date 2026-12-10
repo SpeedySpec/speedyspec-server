@@ -151,11 +151,11 @@ fn row(id: i64, status: &str) -> PhpValue {
 fn activity_future_and_published_lists() {
     let world = activity_world();
     world
-        .post_query
-        .by_status
+        .helpers
+        .loop_posts
         .borrow_mut()
         .insert("future".to_owned(), vec![row(11, "future")]);
-    world.post_query.by_status.borrow_mut().insert(
+    world.helpers.loop_posts.borrow_mut().insert(
         "publish".to_owned(),
         vec![
             row(12, "publish"),
@@ -230,7 +230,7 @@ fn activity_future_and_published_lists() {
     assert_eq!(got.get("empty"), Some(&Value::Bool(false)));
 
     // The two queries, as the reference builds them.
-    let queries = world.post_query.queries.borrow();
+    let queries = world.helpers.loops.borrow();
     assert_eq!(queries.len(), 2);
     assert_eq!(
         php_keys(&queries[0]),
@@ -294,7 +294,7 @@ fn activity_excludes_on_this_day() {
     h.password_required.borrow_mut().push(23);
 
     let got = widget(&answer(&world), "dashboard_activity");
-    let queries = world.post_query.queries.borrow();
+    let queries = world.helpers.loops.borrow();
     assert_eq!(php_get(&queries[0], "post__not_in"), None);
     assert_eq!(
         php_get(&queries[1], "post__not_in"),
@@ -321,14 +321,14 @@ fn activity_excludes_on_this_day() {
                 (
                     "title",
                     s(
-                        "(no title) one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen&hellip;"
+                        "(no title) one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen\u{2026}"
                     )
                 ),
                 ("url", s("post.php?post=22&action=edit")),
                 (
                     "ariaLabel",
                     s(
-                        "Edit \u{201c}(no title) one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen&hellip;\u{201d}"
+                        "Edit \u{201c}(no title) one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen\u{2026}\u{201d}"
                     )
                 ),
                 // The user's own post: no "by".
@@ -353,8 +353,8 @@ fn activity_excludes_on_this_day() {
 fn activity_query_args_filter() {
     let world = activity_world();
     world
-        .post_query
-        .by_status
+        .helpers
+        .loop_posts
         .borrow_mut()
         .insert("private".to_owned(), vec![row(31, "private")]);
     *world.hooks.respond.borrow_mut() = Some(Rc::new(|hook: &str, args: &[Value]| {
@@ -383,7 +383,7 @@ fn activity_query_args_filter() {
         Some(&Value::Bool(true))
     );
     // The query is the filtered one.
-    let queries = world.post_query.queries.borrow();
+    let queries = world.helpers.loops.borrow();
     assert_eq!(
         php_get(&queries[1], "post_status"),
         Some(PhpValue::Str(b"private".to_vec()))
@@ -588,8 +588,11 @@ fn recent_comments_row_shape_and_order() {
         ]))
     );
     assert_eq!(views[0].get("label"), Some(&s("All (2)")));
-    // `comment_row` is the widget's row.
-    assert_eq!(comment_row(&world.ports(), 1, 7).unwrap(), rows[0]);
+    // `comment_row` is the widget's row, built with every area it needs.
+    assert_eq!(
+        comment_row(&world.ports(), 1, 7).unwrap(),
+        (rows[0].clone(), Vec::new())
+    );
     // Each row's filters fire before the views'.
     let fired = world.fired();
     let at = |h: &str| fired.iter().position(|x| x == h).unwrap();
@@ -712,6 +715,7 @@ fn recent_comments_nonces_unbound_actions_null() {
     let world = comments_world();
     world.comments.insert(comment(7, 3, "1"));
     world.nonces_unbound.set(true);
+    world.helpers.hook(&["comment_row_actions"]);
     let got = answer(&world);
     let rows = items(
         widget(&got, "dashboard_recent_comments")
@@ -719,7 +723,11 @@ fn recent_comments_nonces_unbound_actions_null() {
             .unwrap(),
     );
     assert_eq!(rows[0].get("actions"), Some(&Value::Null));
+    // The classic row's HTML carries nonces too: not built either.
+    assert_eq!(rows[0].get("actionsHtml"), Some(&Value::Null));
     assert_eq!(got.get("unavailable"), Some(&list(&["nonces"])));
+    // `comment_row` names the area it was built without.
+    assert_eq!(comment_row(&world.ports(), 1, 7).unwrap().1, ["nonces"]);
 
     // Avatars on and unbound too: the avatar is null, `avatars` listed after `nonces`.
     let world = comments_world();
@@ -794,4 +802,54 @@ fn recent_comments_quicktags() {
             .is_some()
     );
     assert_eq!(got.get("unavailable"), Some(&list(&["comments"])));
+}
+
+#[test]
+fn activity_runs_in_a_wordpress_loop() {
+    let world = activity_world();
+    world.helpers.loop_posts.borrow_mut().insert(
+        "future".to_owned(),
+        vec![row(11, "future"), row(12, "future")],
+    );
+    world
+        .helpers
+        .timestamps
+        .borrow_mut()
+        .insert(11, at(2026, 12, 9, 8));
+    widget(&answer(&world), "dashboard_activity");
+
+    // Each row is built with its post as the loop's global post, and the main query's is put back after.
+    assert_eq!(
+        *world.helpers.title_reads.borrow(),
+        [(11, Some(11)), (12, Some(12))]
+    );
+    assert_eq!(world.helpers.loop_post.get(), None);
+    // The loop's hooks, as WP_Query fires them: the first query's rows, its end and reset; the second, no results and
+    // no reset (the reference returns before `wp_reset_postdata()`). The site's day is read inside the loop.
+    let fired: Vec<String> = world
+        .fired()
+        .into_iter()
+        .filter(|h| {
+            h.starts_with("loop_")
+                || h == "the_post"
+                || h == "wp_reset_postdata"
+                || h.starts_with("current_time")
+                || h == "dashboard_recent_posts_query_args"
+        })
+        .collect();
+    assert_eq!(
+        fired,
+        [
+            "dashboard_recent_posts_query_args",
+            "loop_start",
+            "the_post",
+            "current_time:Y-m-d",
+            "current_time:Y",
+            "the_post",
+            "loop_end",
+            "wp_reset_postdata",
+            "dashboard_recent_posts_query_args",
+            "loop_no_results",
+        ]
+    );
 }

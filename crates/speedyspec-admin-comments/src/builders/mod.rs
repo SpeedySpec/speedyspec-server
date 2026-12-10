@@ -12,7 +12,7 @@ pub mod edit;
 pub mod list;
 pub mod moderate;
 
-pub use dashboard::{listed_row, moderation_answer};
+pub use dashboard::{listed_row, listed_row_areas, moderation_answer};
 pub use edit::edit_answer;
 pub use list::list_answer;
 pub use moderate::moderate_answer;

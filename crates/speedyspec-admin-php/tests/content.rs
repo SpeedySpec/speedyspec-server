@@ -153,7 +153,41 @@ function get_the_time($format = '', $post = null) {
     return 5 === $post ? ('U' === $format ? 1700000000 : "$format:5") : false;
 }
 /* The Activity widget's helpers. */
-function get_the_title($post = 0) { return 5 === $post ? 'Post &amp; 5' : ''; }
+function get_the_title($post = 0) { return apply_filters('the_title', 5 === $post ? 'Post &amp; 5' : '', $post); }
+/* As WP_Query's loop: `have_posts()` fires `loop_end` after the last post (or `loop_no_results` without one),
+   `the_post()` fires `loop_start` first, sets the global post and fires `the_post`. The posts by `post_status`. */
+class WP_Query {
+    public $posts = [];
+    public $post_count = 0;
+    public $current_post = -1;
+    public function __construct($query = []) {
+        $ids = $GLOBALS['test_loop_posts'][$query['post_status'] ?? ''] ?? [];
+        $this->posts = array_map('get_post', $ids);
+        $this->post_count = count($this->posts);
+    }
+    public function have_posts() {
+        if ($this->current_post + 1 < $this->post_count) { return true; }
+        if ($this->post_count > 0 && $this->current_post + 1 === $this->post_count) {
+            do_action('loop_end', $this);
+            $this->current_post = -1;
+        } elseif (0 === $this->post_count) {
+            do_action('loop_no_results', $this);
+        }
+        return false;
+    }
+    public function the_post() {
+        if (-1 === $this->current_post) { do_action('loop_start', $this); }
+        $GLOBALS['post'] = $this->posts[++$this->current_post];
+        do_action('the_post', $GLOBALS['post'], $this);
+    }
+}
+function get_the_ID() { return isset($GLOBALS['post']->ID) ? $GLOBALS['post']->ID : false; }
+function wp_reset_postdata() { $GLOBALS['post'] = $GLOBALS['test_main_post'] ?? null; }
+function test_title_id($title) { $GLOBALS['test_title_ids'][] = get_the_ID(); return $title; }
+function test_loop_start() { $GLOBALS['test_loop_hooks'][] = 'loop_start'; }
+function test_the_post() { $GLOBALS['test_loop_hooks'][] = 'the_post'; }
+function test_loop_end() { $GLOBALS['test_loop_hooks'][] = 'loop_end'; }
+function test_loop_no_results() { $GLOBALS['test_loop_hooks'][] = 'loop_no_results'; }
 function get_the_date($format = '', $post = null) { return 5 === $post ? "$format:5" : false; }
 function get_the_excerpt($post = null) { return 5 === $post ? 'An excerpt' : null; }
 function get_the_author_meta($field = '', $user_id = false) { return 'display_name' === $field && 2 === $user_id ? 'Ann' : ''; }
@@ -1089,6 +1123,84 @@ fn case_content_helpers_activity(php: &Php, _env: &Env) -> Result<(), String> {
     restored(php, &before)
 }
 
+/// `_wp_admin_dashboard_recent_posts()`'s loop (I1): each row is built with its post as `$GLOBALS['post']`, so a
+/// `the_title` callback's `get_the_ID()` sees it; the loop's actions fire in order; `wp_reset_postdata()` puts the
+/// main query's post back, after a failing row too; no post fires `loop_no_results` and resets nothing.
+fn case_content_helpers_post_loop(php: &Php, _env: &Env) -> Result<(), String> {
+    let before = reset(php)?;
+    run(
+        php,
+        "$GLOBALS['test_main_post'] = get_post(99);
+        $GLOBALS['post'] = $GLOBALS['test_main_post'];
+        $GLOBALS['test_loop_posts'] = ['future' => [5, 6]];
+        add_filter('the_title', 'test_title_id');
+        add_action('loop_start', 'test_loop_start');
+        add_action('the_post', 'test_the_post');
+        add_action('loop_end', 'test_loop_end');
+        add_action('loop_no_results', 'test_loop_no_results');",
+    )?;
+    let helpers = PhpContentHelpers::new(PhpShellHelpers::new(AdminHosting::default()));
+    let args = |status: &str| Neutral::map([("post_status", Neutral::from(status))]);
+    let rows = helpers
+        .post_loop(&args("future"), &mut |id| {
+            Ok(Neutral::from(format!("{id}:{}", helpers.post_title(id))))
+        })
+        .map_err(|e| format!("{e:?}"))?;
+    check(
+        rows == [Neutral::from("5:Post &amp; 5"), Neutral::from("6:")],
+        || format!("{rows:?}"),
+    )?;
+    let seen = run(
+        php,
+        "return [$GLOBALS['test_title_ids'], $GLOBALS['test_loop_hooks'], $GLOBALS['post']->ID, isset($GLOBALS['_ss_admin_post_loops'])];",
+    )?;
+    let expected = run(
+        php,
+        "return [[5, 6], ['loop_start', 'the_post', 'the_post', 'loop_end'], 99, false];",
+    )?;
+    check(seen == expected, || format!("{seen:?}"))?;
+
+    // A row that fails: its error is answered, the main query's post is put back all the same.
+    let failed = helpers.post_loop(&args("future"), &mut |_| Err(handler("acme", "row", 500)));
+    check(failed == Err(handler("acme", "row", 500)), || {
+        format!("{failed:?}")
+    })?;
+    let after = run(
+        php,
+        "return [$GLOBALS['post']->ID, isset($GLOBALS['_ss_admin_post_loops'])];",
+    )?;
+    let expected = run(php, "return [99, false];")?;
+    check(after == expected, || format!("{after:?}"))?;
+
+    // No post: `loop_no_results`, no row, nothing reset.
+    run(
+        php,
+        "$GLOBALS['test_loop_hooks'] = []; $GLOBALS['post'] = get_post(7);",
+    )?;
+    let none = helpers
+        .post_loop(&args("draft"), &mut |_| Ok(Neutral::Null))
+        .map_err(|e| format!("{e:?}"))?;
+    check(none.is_empty(), || format!("{none:?}"))?;
+    let after = run(
+        php,
+        "return [$GLOBALS['test_loop_hooks'], $GLOBALS['post']->ID];",
+    )?;
+    let expected = run(php, "return [['loop_no_results'], 7];")?;
+    check(after == expected, || format!("{after:?}"))?;
+    check(helpers.take_failure().is_none(), || "a failure".into())?;
+
+    run(
+        php,
+        "remove_filter('the_title', 'test_title_id');
+        remove_action('loop_start', 'test_loop_start');
+        remove_action('the_post', 'test_the_post');
+        remove_action('loop_end', 'test_loop_end');
+        remove_action('loop_no_results', 'test_loop_no_results');
+        unset($GLOBALS['test_main_post'], $GLOBALS['post'], $GLOBALS['test_loop_posts'], $GLOBALS['test_title_ids'], $GLOBALS['test_loop_hooks']);",
+    )?;
+    restored(php, &before)
+}
+
 /// `enter_title_here` as the Quick Draft widget fires it (D6): the title, then the auto-draft loaded as a post
 /// object (`get_post()`), which the callback reads.
 fn case_apply_filters_with_post_object(php: &Php, _env: &Env) -> Result<(), String> {
@@ -1624,6 +1736,7 @@ const CASES: &[(&str, Case)] = &[
         case_content_helpers_quick_draft,
     ),
     ("content_helpers_activity", case_content_helpers_activity),
+    ("content_helpers_post_loop", case_content_helpers_post_loop),
     (
         "content_helpers_quick_edit_reads",
         case_content_helpers_quick_edit_reads,

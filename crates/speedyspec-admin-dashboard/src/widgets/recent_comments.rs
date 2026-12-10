@@ -7,8 +7,8 @@
 
 use speedyspec_admin_content::ContentPorts;
 use speedyspec_admin_content::comments::{
-    dashboard_comment_list_views, dashboard_comment_row, dashboard_comment_row_areas,
-    row_avatars_unavailable, user_sees_comment, views_html_unavailable,
+    dashboard_comment_list_views, dashboard_comment_row_areas, row_avatars_unavailable,
+    user_sees_comment, views_html_unavailable,
 };
 use speedyspec_admin_content::errors::{checked, internal, port_failed, require};
 use speedyspec_admin_contracts::AdminError;
@@ -121,12 +121,17 @@ fn build(p: &ContentPorts, user: u64) -> Result<(Value, Vec<&'static str>), Admi
     checked(p, Ok((data, areas)))
 }
 
-/// `wp_admin_dashboard_comment_row( get_comment( $id ) )` for the signed-in `user`: the comment's Recent Comments row.
-/// `comments` unbound answers its 501.
-pub fn comment_row(p: &ContentPorts, user: u64, id: u64) -> Result<Value, AdminError> {
+/// `wp_admin_dashboard_comment_row( get_comment( $id ) )` for the signed-in `user`: the comment's Recent Comments row,
+/// and the areas it was built without (`nonces`), which the caller names in `unavailable` (R5). `comments` unbound
+/// answers its 501.
+pub fn comment_row(
+    p: &ContentPorts,
+    user: u64,
+    id: u64,
+) -> Result<(Value, Vec<&'static str>), AdminError> {
     let comments = require(&p.comments, "comments")?;
     match comments.get(id).or_else(|_| port_failed(p))? {
-        Some(comment) => dashboard_comment_row(p, Some(user), &comment),
+        Some(comment) => dashboard_comment_row_areas(p, Some(user), &comment),
         // The reference's parameter is a `WP_Comment`: called without one, PHP's TypeError is a 500.
         None => Err(internal(p)),
     }

@@ -2,23 +2,22 @@
 //! `_wp_admin_dashboard_recent_posts()` (Publishing Soon and Recently Published, [`recent_posts`]) and
 //! `_wp_admin_dashboard_on_this_day()` (Published On This Day, [`on_this_day`]).
 //!
-//! The posts come through the ports (`DashboardSetup::on_this_day_posts`, `PostQuery::query` for the reference's
-//! `new WP_Query()`, `Posts` for a post's author); the template tags each row reads through `ContentHelpers`.
+//! The posts come through the ports (`DashboardSetup::on_this_day_posts`, `Posts` for a post's author) and the
+//! reference's `new WP_Query()` loop through `ContentHelpers::post_loop` (the `posts` area's `PostQuery` gating it);
+//! the template tags each row reads through `ContentHelpers`.
 //! Every format a gettext filter can supply (`_x( '%1$s, %2$s', 'dashboard' )`, "Edit “%s”", "View “%s”", "by %s") is
 //! formatted by PHP's `sprintf` (`ContentHelpers::sprintf`); the dates by WordPress (`get_the_date()`, `date_i18n()`).
 //!
 //! Pattern: Transaction Script (one function per reference function).
 
 use chrono::{DateTime, NaiveDate};
+use speedyspec_admin_content::ContentPorts;
 use speedyspec_admin_content::errors::{checked, failed, port_failed, require};
-use speedyspec_admin_content::{ContentPorts, php_value};
 use speedyspec_admin_contracts::AdminError;
 use speedyspec_operation_contracts::Value;
-use speedyspec_php_serialize::PhpValue;
-use speedyspec_wp_posts_contracts::{Filter, PostId, PostQuery, PostRef, Posts};
+use speedyspec_wp_posts_contracts::{Filter, PostId, PostRef, Posts};
 
 use super::{WidgetOutcome, outcome_of, widget_failed};
-use crate::quick_draft::row_id;
 use crate::text::{dashboard_path, dashboard_text};
 
 /// An id as a JSON integer (ids beyond `PHP_INT_MAX` do not exist).
@@ -48,21 +47,14 @@ pub fn activity(p: &ContentPorts, user: u64) -> WidgetOutcome {
 }
 
 fn build(p: &ContentPorts, user: u64) -> Result<Value, AdminError> {
-    let query = require(&p.post_query, "posts")?;
+    // The post query is the `posts` area's gate: the loop itself runs in PHP (`ContentHelpers::post_loop`).
+    require(&p.post_query, "posts")?;
     let posts = require(&p.posts, "posts")?;
     let dashboard = require(&p.dashboard, "dashboard")?;
 
     let on_this_day_posts = dashboard.on_this_day_posts().map_err(|_| widget_failed())?;
-    let future = recent_posts(p, query.as_ref(), user, 5, "future", "ASC", &[])?;
-    let published = recent_posts(
-        p,
-        query.as_ref(),
-        user,
-        5,
-        "publish",
-        "DESC",
-        &on_this_day_posts,
-    )?;
+    let future = recent_posts(p, user, 5, "future", "ASC", &[])?;
+    let published = recent_posts(p, user, 5, "publish", "DESC", &on_this_day_posts)?;
     let on_this_day = on_this_day(p, posts.as_ref(), user, &on_this_day_posts)?;
     let empty = future.is_empty() && published.is_empty() && on_this_day.is_empty();
     checked(
@@ -78,12 +70,12 @@ fn build(p: &ContentPorts, user: u64) -> Result<Value, AdminError> {
 
 /// `_wp_admin_dashboard_recent_posts( array( 'max', 'status', 'order', 'exclude' ) )`: the reference's query (`perm`
 /// `editable` for `future`, else `readable`; `post__not_in` only when there is something to exclude), through
-/// `dashboard_recent_posts_query_args`, run as `new WP_Query()`; each post `{id, date, title, url, ariaLabel}`. The
+/// `dashboard_recent_posts_query_args`, run as a `new WP_Query()` loop (`ContentHelpers::post_loop`: `the_post()` per
+/// row, then `wp_reset_postdata()`); each post `{id, date, title, url, ariaLabel}`. The
 /// date is "Today" or "Tomorrow" against the site's day, else the day (with the year when it is another year), then
 /// the time (`get_the_time()`); the URL the editor's for a user who may edit the post, else the permalink.
 pub fn recent_posts(
     p: &ContentPorts,
-    query: &dyn PostQuery,
     user: u64,
     max: i64,
     status: &str,
@@ -116,34 +108,26 @@ pub fn recent_posts(
         .hooks
         .apply_filters("dashboard_recent_posts_query_args", &[Value::map(args)])
         .map_err(|failure| failed(p, failure))?;
-    let found = query.query(php_value(&args)).or_else(|_| port_failed(p))?;
-    checked(p, Ok(()))?;
-    let ids: Vec<u64> = match found {
-        PhpValue::Array(items) => items
-            .iter()
-            .map(|(_, post)| u64::try_from(row_id(post)).unwrap_or(0))
-            .collect(),
-        _ => Vec::new(),
-    };
-    if ids.is_empty() {
-        return Ok(Vec::new());
-    }
 
-    let today = h.current_time("Y-m-d");
-    // `current_datetime()->modify( '+1 day' )`: the site's day after today.
-    let tomorrow = NaiveDate::parse_from_str(&today, "%Y-%m-%d")
-        .ok()
-        .and_then(|day| day.succ_opt())
-        .map_or_else(String::new, |day| day.format("%Y-%m-%d").to_string());
-    let year = h.current_time("Y");
-
-    let mut rows = Vec::with_capacity(ids.len());
-    for id in ids {
+    // The site's day, read once the query has posts, as the reference reads it after `have_posts()`.
+    let mut days: Option<(String, String, String)> = None;
+    let rows = h.post_loop(&args, &mut |id| {
+        let (today, tomorrow, year) = days.get_or_insert_with(|| {
+            let today = h.current_time("Y-m-d");
+            // `current_datetime()->modify( '+1 day' )`: the site's day after today.
+            let tomorrow = NaiveDate::parse_from_str(&today, "%Y-%m-%d")
+                .ok()
+                .and_then(|day| day.succ_opt())
+                .map_or_else(String::new, |day| day.format("%Y-%m-%d").to_string());
+            let year = h.current_time("Y");
+            (today, tomorrow, year)
+        });
+        // Each tag reads the loop's post, which `the_post()` made the global one.
         let date = match h.post_timestamp(id) {
             None => h.post_date(id, &h.translate("M jS Y")),
-            Some(time) if gmdate(time, "%Y-%m-%d") == today => h.translate("Today"),
-            Some(time) if gmdate(time, "%Y-%m-%d") == tomorrow => h.translate("Tomorrow"),
-            Some(time) if gmdate(time, "%Y") != year => h.date_i18n(&h.translate("M jS Y"), time),
+            Some(time) if gmdate(time, "%Y-%m-%d") == *today => h.translate("Today"),
+            Some(time) if gmdate(time, "%Y-%m-%d") == *tomorrow => h.translate("Tomorrow"),
+            Some(time) if gmdate(time, "%Y") != *year => h.date_i18n(&h.translate("M jS Y"), time),
             Some(time) => h.date_i18n(&h.translate("M jS"), time),
         };
         let link = if p.identity.can(Some(user), "edit_post", &[int(id)]) {
@@ -160,7 +144,7 @@ pub fn recent_posts(
             &h.translate("Edit &#8220;%s&#8221;"),
             &[Value::from(title.as_str())],
         );
-        rows.push(Value::map([
+        Ok(Value::map([
             ("id", int(id)),
             ("date", Value::from(date)),
             ("title", Value::from(dashboard_text(h, &title))),
@@ -169,8 +153,8 @@ pub fn recent_posts(
                 Value::from(dashboard_path(h, p.multisite, &dashboard_text(h, &link))),
             ),
             ("ariaLabel", Value::from(dashboard_text(h, &aria_label))),
-        ]));
-    }
+        ]))
+    })?;
     checked(p, Ok(rows))
 }
 

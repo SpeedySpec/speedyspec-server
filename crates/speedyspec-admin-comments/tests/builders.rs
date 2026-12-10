@@ -674,3 +674,18 @@ fn core_builder_runs_for_its_screen() {
     let got = answer(&world.ports(), &c, args(5, "spam")).unwrap();
     assert!(keys(&got).contains(&"glance".to_owned()));
 }
+
+#[test]
+fn dashboard_answer_names_unbound_nonces() {
+    let world = world("1");
+    world
+        .identity
+        .allow(&["edit_posts", "read_post", "edit_comment"]);
+    world.helpers.hook(&["comment_row_actions"]);
+    world.nonces_unbound.set(true);
+    let got = moderation_answer(&world.ports(), Some(1), &args(5, "approve")).unwrap();
+    // Without nonces the row's actions (and their classic HTML, whose links carry nonces) are not built.
+    assert_eq!(get(&got, "row").get("actions"), Some(&Value::Null));
+    assert_eq!(get(&got, "row").get("actionsHtml"), Some(&Value::Null));
+    assert_eq!(get(&got, "unavailable"), &Value::List(vec![s("nonces")]));
+}

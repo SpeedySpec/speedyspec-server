@@ -91,6 +91,36 @@ if ( $comment ) {
 }
 return $previous;";
 
+/// `_wp_admin_dashboard_recent_posts()`'s `new WP_Query( $args )` and first `have_posts()` (`loop_no_results` fires
+/// when there is no post): `false` without posts; otherwise the query is kept, on a stack, for the steps below.
+const POST_LOOP_START: &str =
+    "$in = $GLOBALS['_ss_admin_form_hook']; unset( $GLOBALS['_ss_admin_form_hook'] );
+$query = new WP_Query( $in );
+if ( ! $query->have_posts() ) {
+	return false;
+}
+$GLOBALS['_ss_admin_post_loops'][] = $query;
+return true;";
+
+/// One step of the kept loop: `have_posts()` (the last fires `loop_end`), then `the_post()` (`loop_start` before the
+/// first, `the_post`, the postdata globals set) and `get_the_ID()`; `null` once there are no more posts.
+const POST_LOOP_NEXT: &str = "unset( $GLOBALS['_ss_admin_form_hook'] );
+$query = end( $GLOBALS['_ss_admin_post_loops'] );
+if ( ! $query->have_posts() ) {
+	return null;
+}
+$query->the_post();
+return get_the_ID();";
+
+/// The loop's end: the kept query dropped, then `wp_reset_postdata()` (the main query's post put back).
+const POST_LOOP_END: &str = "unset( $GLOBALS['_ss_admin_form_hook'] );
+array_pop( $GLOBALS['_ss_admin_post_loops'] );
+if ( ! $GLOBALS['_ss_admin_post_loops'] ) {
+	unset( $GLOBALS['_ss_admin_post_loops'] );
+}
+wp_reset_postdata();
+return null;";
+
 /// `wp_admin_dashboard_comment_row()`'s last line: `$GLOBALS['comment'] = $previous`, the input.
 const RESTORE_GLOBAL_COMMENT: &str = "$GLOBALS['comment'] = $GLOBALS['_ss_admin_form_hook']; unset( $GLOBALS['_ss_admin_form_hook'] );
 return null;";
@@ -627,6 +657,44 @@ impl ContentHelpers for PhpContentHelpers {
             self.code("global-comment-restore", previous, RESTORE_GLOBAL_COMMENT);
         }
         built
+    }
+
+    fn post_loop(
+        &self,
+        args: &Value,
+        row: &mut dyn FnMut(u64) -> Result<Value, AdminError>,
+    ) -> Result<Vec<Value>, AdminError> {
+        // A query that failed (kept for the answer) or found nothing kept no loop: nothing to put back.
+        let started = self.code("post-loop-start", to_php(args), POST_LOOP_START);
+        if !started.is_some_and(|started| truthy(&started)) {
+            return Ok(Vec::new());
+        }
+        let mut rows = Vec::new();
+        let mut failed = None;
+        loop {
+            // A step that died or threw (kept for the answer) ends the loop, as its exception would.
+            let Some(id) = self.code("post-loop-next", Php::Null, POST_LOOP_NEXT) else {
+                break;
+            };
+            let id = match &*id.read() {
+                Php::Null => break,
+                Php::Int(id) => u64::try_from(*id).unwrap_or(0),
+                // `get_the_ID()`'s `false`: no global post.
+                _ => 0,
+            };
+            match row(id) {
+                Ok(value) => rows.push(value),
+                Err(error) => {
+                    failed = Some(error);
+                    break;
+                }
+            }
+        }
+        self.code("post-loop-end", Php::Null, POST_LOOP_END);
+        match failed {
+            Some(error) => Err(error),
+            None => Ok(rows),
+        }
     }
 
     fn dashboard_comment_actions_html(&self, comment_id: u64) -> Option<String> {

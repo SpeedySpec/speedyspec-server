@@ -194,6 +194,14 @@ pub struct FakeHelpers {
     pub now: RefCell<Option<String>>,
     /// Every `current_time()` format, in order.
     pub current_times: RefCell<Vec<String>>,
+    /// The posts `post_loop` runs over, by the query's `post_status`, less those in its `post__not_in`.
+    pub loop_posts: RefCell<BTreeMap<String, Vec<PhpValue>>>,
+    /// Every `post_loop` query's arguments, as PHP gets them.
+    pub loops: RefCell<Vec<PhpValue>>,
+    /// The loop's global post (`$GLOBALS['post']`) while `post_loop` runs a row; `None` outside.
+    pub loop_post: Cell<Option<u64>>,
+    /// Every `_draft_or_post_title()` read: the post, and the loop's global post at the time.
+    pub title_reads: RefCell<Vec<(u64, Option<u64>)>>,
 }
 
 impl FakeHelpers {
@@ -451,6 +459,7 @@ impl TextHelpers for FakeHelpers {
             .replace("&#8217;", "\u{2019}")
             .replace("&#8220;", "\u{201c}")
             .replace("&#8221;", "\u{201d}")
+            .replace("&hellip;", "\u{2026}")
             .replace("&#038;", "&")
             .replace("&amp;", "&")
     }
@@ -625,6 +634,9 @@ impl ContentHelpers for FakeHelpers {
         "2026-12-09 12:00:00".to_owned()
     }
     fn draft_or_post_title(&self, post_id: u64) -> String {
+        self.title_reads
+            .borrow_mut()
+            .push((post_id, self.loop_post.get()));
         self.titles
             .borrow()
             .get(&post_id)
@@ -670,6 +682,85 @@ impl ContentHelpers for FakeHelpers {
             .borrow_mut()
             .push(format!("exit_screen:{screen_id}"));
         built
+    }
+    /// The posts of [`FakeHelpers::loop_posts`] under the query's `post_status`, less its `post__not_in`; the loop's
+    /// hooks written to the journal (`loop_no_results`, `loop_start`, `the_post`, `loop_end`, `wp_reset_postdata`),
+    /// each row's post kept in [`FakeHelpers::loop_post`] while its row is built.
+    fn post_loop(
+        &self,
+        args: &Value,
+        row: &mut dyn FnMut(u64) -> Result<Value, AdminError>,
+    ) -> Result<Vec<Value>, AdminError> {
+        let args = speedyspec_admin_content::php_value(args);
+        let arg = |name: &str| match &args {
+            PhpValue::Array(items) => {
+                speedyspec_php_serialize::semantics::get(items, name).cloned()
+            }
+            _ => None,
+        };
+        let status = match arg("post_status") {
+            Some(PhpValue::Str(status)) => String::from_utf8_lossy(&status).into_owned(),
+            _ => String::new(),
+        };
+        let excluded: Vec<i64> = match arg("post__not_in") {
+            Some(PhpValue::Array(ids)) => ids
+                .iter()
+                .map(|(_, id)| speedyspec_php_serialize::semantics::to_php_int(id))
+                .collect(),
+            _ => Vec::new(),
+        };
+        self.loops.borrow_mut().push(args);
+        let id_of = |post: &PhpValue| match post {
+            PhpValue::Object { properties, .. } => {
+                match speedyspec_php_serialize::semantics::get(properties, "ID") {
+                    Some(PhpValue::Int(id)) => *id,
+                    _ => 0,
+                }
+            }
+            _ => 0,
+        };
+        let ids: Vec<i64> = self
+            .loop_posts
+            .borrow()
+            .get(&status)
+            .cloned()
+            .unwrap_or_default()
+            .iter()
+            .map(id_of)
+            .filter(|id| !excluded.contains(id))
+            .collect();
+        let journal = |hook: &str| self.journal.borrow_mut().push(hook.to_owned());
+        if ids.is_empty() {
+            journal("loop_no_results");
+            return Ok(Vec::new());
+        }
+        let previous = self.loop_post.get();
+        let mut rows = Vec::with_capacity(ids.len());
+        let mut failed = None;
+        for (n, id) in ids.into_iter().enumerate() {
+            if n == 0 {
+                journal("loop_start");
+            }
+            let id = u64::try_from(id).unwrap_or(0);
+            self.loop_post.set(Some(id));
+            journal("the_post");
+            match row(id) {
+                Ok(value) => rows.push(value),
+                Err(error) => {
+                    failed = Some(error);
+                    break;
+                }
+            }
+        }
+        if failed.is_none() {
+            journal("loop_end");
+        }
+        self.loop_post.set(previous);
+        journal("wp_reset_postdata");
+        match failed {
+            Some(error) => Err(error),
+            None => Ok(rows),
+        }
     }
     fn with_global_comment(
         &self,
@@ -870,9 +961,13 @@ impl ContentHelpers for FakeHelpers {
             .cloned()
             .unwrap_or_default()
     }
-    /// `Y-m-d` and `Y` of [`FakeHelpers::now`], each call recorded.
+    /// `Y-m-d` and `Y` of [`FakeHelpers::now`], each call recorded (and written to the journal as
+    /// `current_time:{format}`).
     fn current_time(&self, format: &str) -> String {
         self.current_times.borrow_mut().push(format.to_owned());
+        self.journal
+            .borrow_mut()
+            .push(format!("current_time:{format}"));
         let now = self
             .now
             .borrow()
@@ -1978,17 +2073,11 @@ impl Nonces for FakeNonces {
     }
 }
 
-/// `get_posts()`: answers `rows` whatever the arguments, and records each call's arguments. `WP_Query::query()`
-/// answers the rows of `by_status` under the query's `post_status`, less those in its `post__not_in`, and records
-/// each call's arguments in `queries`.
+/// `get_posts()`: answers `rows` whatever the arguments, and records each call's arguments.
 #[derive(Default)]
 pub struct FakePostQuery {
     pub rows: RefCell<Vec<PhpValue>>,
     pub calls: RefCell<Vec<PhpValue>>,
-    /// The posts `query` answers, by `post_status`.
-    pub by_status: RefCell<BTreeMap<String, Vec<PhpValue>>>,
-    /// Every `query` call's arguments.
-    pub queries: RefCell<Vec<PhpValue>>,
 }
 
 impl FakePostQuery {
@@ -2004,46 +2093,8 @@ impl FakePostQuery {
 }
 
 impl PostQuery for FakePostQuery {
-    fn query(&self, args: PhpValue) -> Result<PhpValue, PostError> {
-        let arg = |name: &str| match &args {
-            PhpValue::Array(items) => {
-                speedyspec_php_serialize::semantics::get(items, name).cloned()
-            }
-            _ => None,
-        };
-        let status = match arg("post_status") {
-            Some(PhpValue::Str(status)) => String::from_utf8_lossy(&status).into_owned(),
-            _ => String::new(),
-        };
-        let excluded: Vec<i64> = match arg("post__not_in") {
-            Some(PhpValue::Array(ids)) => ids
-                .iter()
-                .map(|(_, id)| speedyspec_php_serialize::semantics::to_php_int(id))
-                .collect(),
-            _ => Vec::new(),
-        };
-        self.queries.borrow_mut().push(args);
-        let id_of = |post: &PhpValue| match post {
-            PhpValue::Object { properties, .. } => {
-                match speedyspec_php_serialize::semantics::get(properties, "ID") {
-                    Some(PhpValue::Int(id)) => *id,
-                    _ => 0,
-                }
-            }
-            _ => 0,
-        };
-        Ok(PhpValue::Array(
-            self.by_status
-                .borrow()
-                .get(&status)
-                .cloned()
-                .unwrap_or_default()
-                .into_iter()
-                .filter(|post| !excluded.contains(&id_of(post)))
-                .enumerate()
-                .map(|(i, row)| (PhpKey::Int(i as i64), row))
-                .collect(),
-        ))
+    fn query(&self, _: PhpValue) -> Result<PhpValue, PostError> {
+        unimplemented!()
     }
     fn get_posts(&self, args: PhpValue) -> Result<PhpValue, PostError> {
         self.calls.borrow_mut().push(args);

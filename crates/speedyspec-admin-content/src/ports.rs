@@ -156,6 +156,18 @@ pub trait ContentHelpers: TextHelpers {
         screen_id: &str,
         build: &mut dyn FnMut() -> Result<Value, AdminError>,
     ) -> Result<Value, AdminError>;
+    /// `_wp_admin_dashboard_recent_posts()`'s loop: `$query = new WP_Query( $args )`; when `! $query->have_posts()`
+    /// (`loop_no_results` fires) nothing more, `[]`. Otherwise, while `$query->have_posts()`, `$query->the_post()`
+    /// (`loop_start` before the first, `the_post` each time; the row's post becomes `$GLOBALS['post']` and the other
+    /// postdata globals) and `row( get_the_ID() )`, its value kept; the last `have_posts()` fires `loop_end`; then
+    /// `wp_reset_postdata()`. The globals are put back even when `row` fails, whose error is answered. A loop step that
+    /// dies or throws ends the loop (the globals put back) and is kept for `take_failure`; the rows built so far are
+    /// answered.
+    fn post_loop(
+        &self,
+        args: &Value,
+        row: &mut dyn FnMut(u64) -> Result<Value, AdminError>,
+    ) -> Result<Vec<Value>, AdminError>;
     /// `wp_admin_dashboard_comment_row()`'s bracket: `build` runs with the comment `comment_id` (a clone) as
     /// `$GLOBALS['comment']`, and the value it had before is put back after, whatever `build` returns and whatever it
     /// left there.

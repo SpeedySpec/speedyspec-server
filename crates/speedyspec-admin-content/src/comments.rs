@@ -145,8 +145,8 @@ fn avatar_email(ports: &ContentPorts, comment: &Comment) -> Result<Option<String
 /// excerpt, actions, actionsHtml`.
 ///
 /// `avatar` is `null` when avatars are on but the `avatars` area is unbound; [`row_avatars_unavailable`] tells the
-/// caller to name it in `unavailable`. `actions` is `null` when the user may edit the comment but the `nonces` area is
-/// unbound; [`dashboard_comment_row_areas`] names it.
+/// caller to name it in `unavailable`. `actions` and `actionsHtml` are `null` when the user may edit the comment but
+/// the `nonces` area is unbound; [`dashboard_comment_row_areas`] names it.
 pub fn dashboard_comment_row(
     ports: &ContentPorts,
     user: Option<u64>,
@@ -156,7 +156,8 @@ pub fn dashboard_comment_row(
 }
 
 /// [`dashboard_comment_row`], and the areas the row was built without: `nonces` when the user may edit the comment
-/// but nothing is bound for nonces, so its `actions` (whose links carry `wp_create_nonce()`'s nonces) are `null`.
+/// but nothing is bound for nonces, so its `actions` and `actionsHtml` (whose links carry `wp_create_nonce()`'s
+/// nonces) are `null`.
 pub fn dashboard_comment_row_areas(
     ports: &ContentPorts,
     user: Option<u64>,
@@ -209,16 +210,18 @@ fn comment_row(
     let mut actions = Value::Null;
     let mut actions_html = Value::Null;
     if ports.identity.can(user, "edit_comment", &[int(id)]) {
-        // Unbound area = call nothing: without nonces the action links cannot be made.
+        // Unbound area = call nothing: without nonces neither the action links nor the classic row's HTML (whose
+        // links carry `wp_create_nonce()`'s nonces) can be made.
         match &ports.nonces {
             Some(nonces) => {
                 actions =
                     dashboard_comment_actions(ports, nonces.as_ref(), templates.as_ref(), comment)?;
+                if h.hook_has_other_callbacks("comment_row_actions") {
+                    actions_html =
+                        Value::from(h.dashboard_comment_actions_html(id).unwrap_or_default());
+                }
             }
             None => nonces_missing.set(true),
-        }
-        if h.hook_has_other_callbacks("comment_row_actions") {
-            actions_html = Value::from(h.dashboard_comment_actions_html(id).unwrap_or_default());
         }
     }
 
