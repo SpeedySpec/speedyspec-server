@@ -4,6 +4,9 @@
 //!
 //! - [`comments_registrar`] registers the five comment routes, each an operation; [`comments_operations`] gives their
 //!   contracts and handlers for the runtime to bind.
+//! - [`list`] is `comments` GET: `get_items()` and `wp_admin_get_comments_list()`, with the list-page pieces the
+//!   `edit-comments` builder shares (`_wp_admin_comments_transient_args()`, `_wp_admin_comments_list_path()`,
+//!   `_wp_admin_comments_list_title()`).
 //! - [`args`] holds the routes' arguments, as the controller registers them ([`args::specs`], [`args::parse`]), and
 //!   the request's own reads (`$request['id']`, `$request['screen']`).
 //! - [`permissions`] holds the controller's checks (`get_comment`, `check_moderation`, `check_edit`, `check_list`,
@@ -36,6 +39,7 @@ pub mod bulk;
 pub mod delete;
 pub mod edit;
 mod item;
+pub mod list;
 mod operations;
 pub mod permissions;
 pub mod redirect;

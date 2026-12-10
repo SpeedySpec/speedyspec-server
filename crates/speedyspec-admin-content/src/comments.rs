@@ -472,7 +472,7 @@ pub fn views_html_unavailable(ports: &ContentPorts) -> bool {
 /// `_wp_admin_dashboard_path( $url )` for the URLs built here, all under `admin_url()`: the path relative to
 /// `wp-admin/`, else the URL. (The network and user admin bases a multisite checks first never prefix a URL built
 /// from `admin_url( 'edit-comments.php' )`.)
-fn dashboard_path(ports: &ContentPorts, url: &str) -> String {
+pub fn dashboard_path(ports: &ContentPorts, url: &str) -> String {
     let base = ports.helpers.admin_url("");
     url.strip_prefix(base.as_str()).unwrap_or(url).to_owned()
 }

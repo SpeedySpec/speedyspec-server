@@ -56,7 +56,9 @@ use speedyspec_wp_taxonomy_contracts::{
     FieldRow, Taxonomies, TaxonomyError, TaxonomyName, TaxonomyObject, TaxonomyState, TermWrites,
     Terms,
 };
-use speedyspec_wp_users_contracts::{Avatars, User, UserError, UserField, UserId, Users};
+use speedyspec_wp_users_contracts::{
+    Avatars, User, UserError, UserField, UserId, UserProfiles, Users,
+};
 
 pub const ADMIN: &str = "https://example.test/wp-admin/";
 
@@ -165,6 +167,7 @@ impl TextHelpers for FakeHelpers {
             .replace("&#8217;", "\u{2019}")
             .replace("&#8220;", "\u{201c}")
             .replace("&#8221;", "\u{201d}")
+            .replace("&#038;", "&")
             .replace("&amp;", "&")
     }
     fn admin_url(&self, path: &str) -> String {
@@ -1268,6 +1271,49 @@ impl Users for FakeUsers {
     }
 }
 
+/// Each user's settings (`get_user_setting()`), by name, whoever the user; every `set_user_setting()` recorded as
+/// `(user, name, value)` and written to the journal (`set_user_setting:{name}={value}`).
+#[derive(Default)]
+pub struct FakeProfiles {
+    pub settings: RefCell<BTreeMap<String, String>>,
+    pub sets: RefCell<Vec<(i64, String, Option<String>)>>,
+    pub journal: Journal,
+}
+
+impl UserProfiles for FakeProfiles {
+    fn user_locale(&self, _: UserId) -> Result<String, UserError> {
+        unimplemented!()
+    }
+    fn avatar_url(&self, _: UserId) -> Result<String, UserError> {
+        unimplemented!()
+    }
+    fn user_setting(&self, _: UserId, name: &str) -> Result<Option<String>, UserError> {
+        Ok(self.settings.borrow().get(name).cloned())
+    }
+    fn set_user_setting(
+        &self,
+        user: UserId,
+        name: &str,
+        value: Option<&str>,
+    ) -> Result<bool, UserError> {
+        self.sets
+            .borrow_mut()
+            .push((user.0, name.to_owned(), value.map(str::to_owned)));
+        self.journal.borrow_mut().push(format!(
+            "set_user_setting:{name}={}",
+            value.unwrap_or_default()
+        ));
+        match value {
+            Some(value) => self
+                .settings
+                .borrow_mut()
+                .insert(name.to_owned(), value.to_owned()),
+            None => self.settings.borrow_mut().remove(name),
+        };
+        Ok(true)
+    }
+}
+
 /// Avatar URLs, `https://avatars.test/{email}?s={size}`; each call recorded as `(email, size)`.
 #[derive(Default)]
 pub struct FakeAvatars {
@@ -1681,6 +1727,8 @@ pub struct World {
     /// Bound with `terms`.
     pub term_writes: Rc<FakeTermWrites>,
     pub users: Rc<FakeUsers>,
+    /// Bound with `users`.
+    pub profiles: Rc<FakeProfiles>,
     pub list_tables: Rc<FakeListTables>,
     /// Bound with `avatars`.
     pub avatars: Rc<FakeAvatars>,
@@ -1750,6 +1798,10 @@ impl Default for World {
                 ..FakeTermWrites::default()
             }),
             users: Rc::default(),
+            profiles: Rc::new(FakeProfiles {
+                journal: journal.clone(),
+                ..FakeProfiles::default()
+            }),
             list_tables: Rc::default(),
             avatars: Rc::default(),
             post_query: Rc::default(),
@@ -1833,7 +1885,9 @@ impl World {
             classic_admin: unused,
             multisite: false,
             nonces: None,
-            profiles: None,
+            profiles: self
+                .is_bound("users")
+                .then(|| self.profiles.clone() as Rc<dyn UserProfiles>),
             users: self
                 .is_bound("users")
                 .then(|| self.users.clone() as Rc<dyn Users>),
@@ -1886,6 +1940,7 @@ pub fn post_type(name: &str, edit_cap: &str) -> PostTypeInfo {
         name: name.to_owned(),
         label: name.to_owned(),
         singular_name: name.to_owned(),
+        view_item: format!("View {name}"),
         public: true,
         show_ui: true,
         hierarchical: name == "page",

@@ -14,7 +14,7 @@ pub mod moderate;
 
 pub use dashboard::{listed_row, moderation_answer};
 pub use edit::edit_answer;
-pub use list::{list_answer, list_path, list_title};
+pub use list::list_answer;
 pub use moderate::moderate_answer;
 
 use speedyspec_admin::redirect_target;

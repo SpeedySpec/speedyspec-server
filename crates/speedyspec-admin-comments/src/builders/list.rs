@@ -1,6 +1,5 @@
-//! The `edit-comments` builder: `wp_admin_comments_list_answer()`, with the pieces of the Comments list it shares
-//! with `GET comments`: the transient arguments (`_wp_admin_comments_transient_args()`), the list's path
-//! (`_wp_admin_comments_list_path()`) and its title (`_wp_admin_comments_list_title()`).
+//! The `edit-comments` builder: `wp_admin_comments_list_answer()`. The pieces of the Comments list it shares with
+//! `GET comments` (the transient arguments, the list's path and its title) live in [`crate::list`].
 //!
 //! The `ListPart::Extra` names the list answer asks the `edit-comments` table for, beside 7C's documented `caption`,
 //! `classes`, `bulkActions`, `filters`, `search`, `screenOptions`, `extra`, `bubble`, `commentStatus` and `mode`:
@@ -11,7 +10,7 @@
 //! Both are built inside the entered screen, as the reference's table callback builds them, so
 //! `get_comment_author_link`, `comment_author_link_rel`, `the_title` and `wp_count_comments` fire there.
 
-use speedyspec_admin::text::{list_table_text, sprintf, urlencode};
+use speedyspec_admin::text::list_table_text;
 use speedyspec_admin_content::errors::{checked, port_failed, require};
 use speedyspec_admin_content::{ContentPorts, ScalarQuery, absint_ids, php_string};
 use speedyspec_admin_contracts::{AdminError, with_unavailable};
@@ -21,71 +20,7 @@ use speedyspec_wp_list_tables_contracts::{ListPart, ListRequest, ListTable};
 
 use super::{comment, int, status_text, undo};
 use crate::answer::AnswerArgs;
-
-/// `_wp_admin_comments_transient_args()`: the message arguments of the last action
-/// (`_wp_admin_comments_message_args()`), the classic nonces and the hotkeys flags.
-pub const TRANSIENT_ARGS: &[&str] = &[
-    "trashed",
-    "untrashed",
-    "deleted",
-    "spammed",
-    "unspammed",
-    "approved",
-    "unapproved",
-    "ids",
-    "error",
-    "same",
-    "_wpnonce",
-    "_wp_http_referer",
-    "hotkeys_highlight_first",
-    "hotkeys_highlight_last",
-];
-
-/// `_wp_admin_comments_list_path( $query )`: `edit-comments.php`, with the query (`build_query( urlencode_deep() )`:
-/// the values encoded, the keys as they are) when there is one.
-pub fn list_path(query: &ScalarQuery) -> String {
-    if query.is_empty() {
-        return "edit-comments.php".to_owned();
-    }
-    let pairs: Vec<String> = query
-        .0
-        .iter()
-        .map(|(key, value)| format!("{key}={}", urlencode(value)))
-        .collect();
-    format!("edit-comments.php?{}", pairs.join("&"))
-}
-
-/// `_wp_admin_comments_list_title( $post_id )`: "Comments (N)" or "Comments", and with a post "Comments (N) on
-/// “X”" or "Comments on “X”", made text (`_wp_admin_list_table_text()`). `None` when the `comments` area is unbound.
-pub fn list_title(p: &ContentPorts, post_id: u64) -> Result<Option<String>, AdminError> {
-    let Some(comments) = &p.comments else {
-        return Ok(None);
-    };
-    let h = p.helpers.as_ref();
-    let title = if post_id > 0 {
-        let counts = comments.counts(Some(post_id)).or_else(|_| port_failed(p))?;
-        let post_title = h.html_excerpt(&h.draft_or_post_title(post_id), 50, "&hellip;");
-        if counts.moderated > 0 {
-            sprintf(
-                &h.translate("Comments (%1$s) on &#8220;%2$s&#8221;"),
-                &[&h.number_format_i18n(counts.moderated), &post_title],
-            )
-        } else {
-            sprintf(&h.translate("Comments on &#8220;%s&#8221;"), &[&post_title])
-        }
-    } else {
-        let counts = comments.counts(None).or_else(|_| port_failed(p))?;
-        if counts.moderated > 0 {
-            sprintf(
-                &h.translate("Comments (%s)"),
-                &[&h.number_format_i18n(counts.moderated)],
-            )
-        } else {
-            h.translate("Comments")
-        }
-    };
-    Ok(Some(list_table_text(h, &title)))
-}
+use crate::list::{TRANSIENT_ARGS, list_path, list_title};
 
 /// The comment's author as the list's undo notice names it: `_wp_admin_list_table_text( wp_strip_all_tags(
 /// get_comment_author_link( $comment ) ) )`, or `""` without a comment.

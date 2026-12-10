@@ -69,7 +69,7 @@ function test_post_type($name, $label, $hierarchical) {
     return (object) [
         'name' => $name,
         'label' => $label,
-        'labels' => (object) ['name' => $label, 'singular_name' => rtrim($label, 's')],
+        'labels' => (object) ['name' => $label, 'singular_name' => rtrim($label, 's'), 'view_item' => 'View ' . rtrim($label, 's')],
         'public' => true,
         'show_ui' => true,
         'hierarchical' => $hierarchical,
@@ -862,6 +862,7 @@ fn case_content_helpers_post_types(php: &Php, _env: &Env) -> Result<(), String> 
         name: "page".into(),
         label: "Pages".into(),
         singular_name: "Page".into(),
+        view_item: "View Page".into(),
         public: true,
         show_ui: true,
         hierarchical: true,

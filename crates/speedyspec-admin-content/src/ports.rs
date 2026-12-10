@@ -48,6 +48,8 @@ pub struct PostTypeInfo {
     pub label: String,
     /// `$labels->singular_name`.
     pub singular_name: String,
+    /// `$labels->view_item`.
+    pub view_item: String,
     pub public: bool,
     pub show_ui: bool,
     pub hierarchical: bool,

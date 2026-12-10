@@ -58,7 +58,7 @@ pub(crate) fn float_string(f: f64) -> String {
 }
 
 /// `(int) $value`.
-pub(crate) fn int(value: &Value) -> i64 {
+pub fn int(value: &Value) -> i64 {
     match value {
         Value::Bool(b) => i64::from(*b),
         Value::Int(i) => *i,
@@ -138,7 +138,7 @@ pub(crate) fn numeric(value: &Value) -> Option<f64> {
 }
 
 /// Whether PHP stores `key` as an integer array key: `"0"`, or a decimal without a leading zero, in range.
-pub(crate) fn integer_key(key: &str) -> Option<i64> {
+pub fn integer_key(key: &str) -> Option<i64> {
     let digits = key.strip_prefix('-').unwrap_or(key);
     let canonical = !digits.is_empty()
         && digits.chars().all(|c| c.is_ascii_digit())

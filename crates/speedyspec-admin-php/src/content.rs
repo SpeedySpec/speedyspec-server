@@ -196,6 +196,7 @@ impl PhpContentHelpers {
         Some(PostTypeInfo {
             label: text_of(&prop(&labels, "name")),
             singular_name: text_of(&prop(&labels, "singular_name")),
+            view_item: text_of(&prop(&labels, "view_item")),
             public: truthy(&prop(&vars, "public")),
             show_ui: truthy(&prop(&vars, "show_ui")),
             hierarchical: truthy(&prop(&vars, "hierarchical")),

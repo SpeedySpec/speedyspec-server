@@ -318,25 +318,9 @@ fn invalid_screen_400_lists_core_builders() {
 }
 
 #[test]
-fn routes_501_after_permission_until_their_task() {
+fn routes_check_arguments_before_permission() {
     let world = Rc::new(comment_world());
     world.identity.allow(&["edit_comment", "edit_posts"]);
-    // `comments/bulk` has its own handler and tests (`tests/bulk.rs`).
-    let cases = [(COMMENTS_LIST, RestMethod::Get, Value::Null)];
-    for (name, method, body) in cases {
-        let mut c = on("7", body.clone(), None);
-        c.method = method;
-        let error = route(&world, name).handle(&c).unwrap_err();
-        assert_eq!(handler(error).1, 401, "{name} {method:?}");
-        c.user = Some(1);
-        assert_eq!(
-            route(&world, name).handle(&c),
-            Err(AdminError::Unavailable {
-                area: "comments".into()
-            }),
-            "{name} {method:?}"
-        );
-    }
     // A missing required argument is the REST server's 400, signed out too.
     let mut c = on("7", Value::Null, None);
     c.method = RestMethod::Put;

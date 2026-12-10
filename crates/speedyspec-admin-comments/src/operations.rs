@@ -1,24 +1,20 @@
 //! The comment routes as `WP_REST_Admin_Comments_Controller::register_routes()` registers them: five routes, each one
 //! operation (`comments/{id}` serves DELETE, POST, PUT and PATCH and dispatches on the call's method), and their
-//! handlers. Each handler checks its arguments, then its permission, as the REST server and the controller do; a
-//! route whose task has not landed then answers 501 area `comments`.
+//! handlers. Each handler checks its arguments, then its permission, as the REST server and the controller do.
 
 use std::rc::Rc;
 
-use speedyspec_admin_content::errors::{internal, unavailable};
-use speedyspec_admin_content::{
-    ContentOperation, ContentPorts, ContentPortsFactory, operation, route_name,
-};
+use speedyspec_admin_content::errors::internal;
+use speedyspec_admin_content::{ContentOperation, ContentPortsFactory, operation, route_name};
 use speedyspec_admin_contracts::{
     AdminCall, AdminError, AdminReply, AdminRoute, PlainRouteHandler, Registrar, RouteHandler,
 };
 use speedyspec_operation_contracts::Kind;
 use speedyspec_rest_contracts::RestMethod;
 
-use crate::args::{CommentRoute, parse};
 use crate::bulk::BulkComments;
 use crate::item::ItemRoute;
-use crate::permissions::check_list;
+use crate::list::ListComments;
 use crate::reply::CreateReply;
 use crate::status::UpdateStatus;
 use crate::{COMMENTS_BULK, COMMENTS_ITEM, COMMENTS_LIST, COMMENTS_REPLY, COMMENTS_STATUS};
@@ -47,8 +43,8 @@ const DASHBOARD_ANSWER: &[&str] = &[
 ];
 
 /// What the `edit-comments` builder (`wp_admin_comments_list_answer()`) fires, in order: the base answer's counts, the
-/// table's screen and query, the row (row actions, avatar, email, Quick Edit's content), the views, the title, the
-/// author's link.
+/// table's screen and query, the row (row actions, avatar, email, Quick Edit's content, the In response to's title),
+/// the views, the author's link.
 const LIST_ANSWER: &[&str] = &[
     "wp_count_comments",
     "current_screen",
@@ -58,9 +54,9 @@ const LIST_ANSWER: &[&str] = &[
     "get_avatar",
     "comment_email",
     "comment_edit_pre",
+    "the_title",
     "comment_status_links",
     "views_edit-comments",
-    "the_title",
     "comment_author_link_rel",
     "get_comment_author_link",
 ];
@@ -68,21 +64,31 @@ const LIST_ANSWER: &[&str] = &[
 /// What the `comment` builder (`_wp_admin_comment_edit_answer()`) fires after a save (`edit`) only.
 const EDIT_ANSWER: &[&str] = &["comment_edit_redirect"];
 
-/// `GET comments` (`wp_admin_get_comments_list()`): the table's screen and query, the rows, the views, the title and
-/// counts, the type filter.
+/// `GET comments` (`wp_admin_get_comments_list()`), each where it first fires: the screen, `prepare_items()`'s query,
+/// the columns read once after it (`_wp_admin_list_table_prime_columns()`); each row (`wp_admin_comments_list_row()`:
+/// the row actions, then the author's avatar, name and email, the text, Quick Edit's content, the In response to's
+/// title, the plugin columns' cells); `_wp_admin_comments_list_parts()` (the views and their counts); then the
+/// filters (`_wp_admin_comments_list_filters()`: the type dropdown, `restrict_manage_comments`, the navigation).
 const LIST_HOOKS: &[&str] = &[
     "current_screen",
     "comments_list_table_query_args",
+    "manage_edit-comments_columns",
+    "manage_edit-comments_sortable_columns",
     "comment_row_actions",
     "get_avatar_comment_types",
     "get_avatar",
+    "comment_author",
     "comment_email",
+    "comment_text",
     "comment_edit_pre",
+    "the_title",
+    "manage_comments_custom_column",
+    "wp_count_comments",
     "comment_status_links",
     "views_edit-comments",
-    "the_title",
-    "wp_count_comments",
     "admin_comment_types_dropdown",
+    "restrict_manage_comments",
+    "manage_comments_nav",
 ];
 
 /// `POST comments/bulk`: the screen entered, then the plugin handlers of an action that is not core.
@@ -221,57 +227,23 @@ pub fn comments_operations(ports: ContentPortsFactory) -> Vec<ContentOperation> 
 fn handler(name: &str, ports: &ContentPortsFactory) -> Rc<dyn PlainRouteHandler> {
     let ports = ports.clone();
     match name {
+        COMMENTS_LIST => Rc::new(ListComments { ports }),
         COMMENTS_STATUS => Rc::new(UpdateStatus { ports }),
         COMMENTS_ITEM => Rc::new(ItemRoute { ports }),
         COMMENTS_REPLY => Rc::new(CreateReply { ports }),
         COMMENTS_BULK => Rc::new(BulkComments { ports }),
-        _ => Rc::new(Pending {
-            ports,
-            route: name.to_owned(),
-        }),
+        // `routes()` names only the five above.
+        _ => Rc::new(Unrouted { ports }),
     }
 }
 
-/// A route of the controller, checked as it checks it, before its work lands.
-struct Pending {
+/// A route `routes()` does not name: unreachable, it answers a failure WordPress would not show.
+struct Unrouted {
     ports: ContentPortsFactory,
-    route: String,
 }
 
-/// The controller's callback for `name`, `None` for a route with its own handler.
-fn callback(name: &str) -> Option<CommentRoute> {
-    Some(match name {
-        COMMENTS_LIST => CommentRoute::List,
-        _ => return None,
-    })
-}
-
-impl PlainRouteHandler for Pending {
-    fn handle(&self, call: &AdminCall) -> Result<AdminReply, AdminError> {
-        let p = (self.ports)();
-        // `comments/bulk`, `comments/{id}/status`, `comments/{id}` and `comments/{id}/reply` have their own handlers.
-        let Some(route) = callback(&self.route) else {
-            return Err(internal(&p));
-        };
-        pending(&p, call, route)
+impl PlainRouteHandler for Unrouted {
+    fn handle(&self, _: &AdminCall) -> Result<AdminReply, AdminError> {
+        Err(internal(&(self.ports)()))
     }
-}
-
-/// The endpoint `route` before its work lands: its arguments, its permission check, then 501 area `comments`.
-pub(crate) fn pending(
-    p: &ContentPorts,
-    call: &AdminCall,
-    route: CommentRoute,
-) -> Result<AdminReply, AdminError> {
-    if let Err(reply) = parse(p, call, route) {
-        return Ok(reply);
-    }
-    match route {
-        CommentRoute::List | CommentRoute::Bulk => check_list(p, call)?,
-        // Their own handlers (`crate::status`, `crate::delete`, `crate::edit`, `crate::reply`).
-        CommentRoute::Status | CommentRoute::Delete | CommentRoute::Edit | CommentRoute::Reply => {
-            return Err(internal(p));
-        }
-    }
-    Err(unavailable("comments"))
 }
