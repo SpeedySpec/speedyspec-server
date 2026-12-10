@@ -34,10 +34,12 @@ use speedyspec_wp_hooks_contracts::{HookName, HookValue};
 use speedyspec_wp_users_contracts::UserError;
 
 use super::AuthPorts;
-use super::cookies::{WipedValue, action, constant, current_user_id, element, filter, readable};
+use super::cookies::{
+    Wiped, WipedValue, action, constant, current_user_id, element, filter, readable,
+};
 use super::sessions;
 use crate::php::{hook_error, hs, hv, pv, skey, sprintf, trim, truthy};
-use crate::values::set;
+use crate::values::slot_mut;
 use crate::wp_unslash;
 
 /// `wp_authenticate()`'s codes that fire no `wp_login_failed`, compared strictly (`in_array( …, true )`).
@@ -76,41 +78,43 @@ pub fn signon(
         if let Some(log @ PhpValue::Str(_)) = ports.request.post("log")?
             && !is_empty(&log)
         {
-            set(&mut credentials.0, skey(b"user_login"), wp_unslash(&log));
+            put(
+                &mut credentials.0,
+                b"user_login",
+                wp_unslash(&WipedValue(log).0),
+            );
         }
         if let Some(pwd @ PhpValue::Str(_)) = ports.request.post("pwd")?
             && !is_empty(&pwd)
         {
-            set(&mut credentials.0, skey(b"user_password"), pwd);
+            put(&mut credentials.0, b"user_password", pwd);
         }
         if let Some(remember) = ports.request.post("rememberme")?
             && !is_empty(&remember)
         {
-            set(&mut credentials.0, skey(b"remember"), remember);
+            put(&mut credentials.0, b"remember", remember);
         }
     }
     writable(&credentials.0)?;
 
     let remember = !is_empty(&element(&credentials.0, b"remember"));
-    set(
-        &mut credentials.0,
-        skey(b"remember"),
-        PhpValue::Bool(remember),
-    );
+    put(&mut credentials.0, b"remember", PhpValue::Bool(remember));
 
     // Taking a reference creates a missing key, as PHP's `&$credentials['user_login']` does.
-    let (login, password) = ports.steps.authenticate_action(
-        &element(&credentials.0, b"user_login"),
-        &element(&credentials.0, b"user_password"),
-    )?;
-    set(&mut credentials.0, skey(b"user_login"), login);
-    set(&mut credentials.0, skey(b"user_password"), password);
+    let (login, password) = {
+        let login = WipedValue(element(&credentials.0, b"user_login"));
+        let password = WipedValue(element(&credentials.0, b"user_password"));
+        ports.steps.authenticate_action(&login.0, &password.0)?
+    };
+    put(&mut credentials.0, b"user_login", login);
+    put(&mut credentials.0, b"user_password", password);
 
     let secure_cookie = if pv(secure_cookie) == Some(PhpValue::Str(Vec::new())) {
         HookValue::Bool(ports.request.is_ssl()?)
     } else {
         secure_cookie.clone()
     };
+    // The Hook API owns the copy it is handed, as RC2's callbacks receive `$credentials`.
     let secure_cookie = filter(
         ports,
         "secure_signon_cookie",
@@ -133,11 +137,11 @@ pub fn signon(
         )
         .map_err(hook_error)?;
 
-    let password = WipedValue(element(&credentials.0, b"user_password"));
-    let user = ports.authenticator.authenticate(
-        &hv(&element(&credentials.0, b"user_login")),
-        &hv(&password.0),
-    )?;
+    let user = {
+        let login = Wiped(hv(&element(&credentials.0, b"user_login")));
+        let password = Wiped(hv(&element(&credentials.0, b"user_password")));
+        ports.authenticator.authenticate(&login.0, &password.0)?
+    };
     if ports.errors.is_error(&user)? {
         return Ok(user);
     }
@@ -213,6 +217,7 @@ pub fn authenticate(
     let password = WipedValue(readable(password, "wp_authenticate()'s $password")?);
     let password = WipedValue(PhpValue::Str(trim(&password.0)?));
 
+    // The Hook API owns the copy it is handed, as RC2's callbacks receive `$password`.
     let user = filter(
         ports,
         "authenticate",
@@ -233,7 +238,7 @@ pub fn authenticate(
     };
 
     if ports.errors.is_error(&user)? {
-        let code = ports.steps.error_code(&user)?;
+        let code = ports.errors.error_code(&user)?;
         let ignored =
             matches!(&code, PhpValue::Str(code) if IGNORE_CODES.contains(&code.as_slice()));
         if !ignored {
@@ -355,6 +360,7 @@ fn password_callback(
         };
     }
 
+    // The Hook API owns the copy it is handed, as RC2's callbacks receive `$password`.
     let user = filter(ports, "wp_authenticate_user", found, vec![password.clone()])?;
     if ports.errors.is_error(&user)? {
         return Ok(user);
@@ -444,7 +450,7 @@ pub fn cookie(
 /// `check_is_user_spammed( is_user_spammy( $user ), $user )` flags is `spammer_account`; anything else passes.
 pub fn spam_check(ports: &AuthPorts, user: &HookValue) -> Result<HookValue, UserError> {
     if ports.steps.is_user(user)? && ports.sites.is_multisite()? {
-        let spammy = ports.steps.is_user_spammy(user)?;
+        let spammy = ports.sites.is_user_spammy(user)?;
         let spammed = filter(
             ports,
             "check_is_user_spammed",
@@ -475,7 +481,7 @@ pub fn validate_logged_in_cookie(
         return Ok(user_id.clone());
     }
 
-    if ports.steps.is_blog_admin()? || ports.steps.is_network_admin()? {
+    if ports.request.is_blog_admin()? || ports.request.is_network_admin()? {
         return Ok(HookValue::Bool(false));
     }
     let name = constant(ports, "LOGGED_IN_COOKIE")?;
@@ -486,7 +492,7 @@ pub fn validate_logged_in_cookie(
 
     let answer = ports
         .validator
-        .validate(&hv(&cookie.0), &HookValue::Str("logged_in".into()))?;
+        .validate(&Wiped(hv(&cookie.0)).0, &HookValue::Str("logged_in".into()))?;
     Ok(hv(&answer))
 }
 
@@ -520,6 +526,14 @@ pub fn logout(ports: &AuthPorts) -> Result<(), UserError> {
 
 // -------------------------------------------------------------------------------------------------------------------
 // Shared steps.
+
+/// `$array[ $key ] = $value`, the old value wiped.
+fn put(array: &mut PhpValue, key: &[u8], value: PhpValue) {
+    drop(WipedValue(std::mem::replace(
+        slot_mut(array, skey(key)),
+        value,
+    )));
+}
 
 /// `__( $text )`.
 fn tr(ports: &AuthPorts, text: &str) -> Result<Vec<u8>, UserError> {

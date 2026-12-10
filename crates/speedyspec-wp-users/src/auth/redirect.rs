@@ -57,7 +57,7 @@ pub fn auth_redirect(ports: &AuthPorts) -> Result<Option<Stop>, UserError> {
 
         // If the user wants ssl but the session is not ssl, redirect.
         if !secure
-            && !is_empty(&ports.steps.user_option("use_ssl", &user_id)?)
+            && !is_empty(&ports.profiles.user_option("use_ssl", &user_id)?)
             && contains(&uri, b"wp-admin")
         {
             return to_https(ports, &uri).map(Some);

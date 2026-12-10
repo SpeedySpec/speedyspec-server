@@ -314,11 +314,17 @@ pub(crate) struct Wiped(pub(crate) HookValue);
 
 impl Drop for Wiped {
     fn drop(&mut self) {
-        match std::mem::replace(&mut self.0, HookValue::Null) {
-            HookValue::Str(text) => drop(Zeroizing::new(text)),
-            HookValue::Bytes(bytes) => drop(Zeroizing::new(bytes)),
-            _ => {}
-        }
+        wipe_hook(std::mem::replace(&mut self.0, HookValue::Null));
+    }
+}
+
+/// Zeroes a hook value's string bytes, an array's values included, as it drops them.
+fn wipe_hook(value: HookValue) {
+    match value {
+        HookValue::Str(text) => drop(Zeroizing::new(text)),
+        HookValue::Bytes(bytes) => drop(Zeroizing::new(bytes)),
+        HookValue::Array(items) => items.into_iter().for_each(|(_, v)| wipe_hook(v)),
+        _ => {}
     }
 }
 

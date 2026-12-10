@@ -48,7 +48,7 @@ use speedyspec_wp_users_contracts::{
     AuthCookieValidator, Authenticator, Constants, CurrentUserGetter, CurrentUserSetter, Die,
     ErrorObjects, Formatting, KeyedHasher, Microtime, Network, Notices, PasswordSetter, Passwords,
     Redacted, Redirects, RequestValues, ResponseCookies, SessionManager, SetCookie, Sites, Stop,
-    Translator, Urls, UserByField, UserById, UserError, UserId,
+    Translator, Urls, UserByField, UserById, UserError, UserId, UserProfiles,
 };
 
 const NOW: i64 = 1_767_225_600;
@@ -291,9 +291,17 @@ struct Server {
     cookies: RefCell<HashMap<String, PhpValue>>,
     globals: RefCell<HashMap<String, HookValue>>,
     ssl: Cell<bool>,
+    blog_admin: Cell<bool>,
+    network_admin: Cell<bool>,
 }
 
 impl RequestValues for Server {
+    fn is_blog_admin(&self) -> Result<bool, UserError> {
+        Ok(self.blog_admin.get())
+    }
+    fn is_network_admin(&self) -> Result<bool, UserError> {
+        Ok(self.network_admin.get())
+    }
     fn post(&self, key: &str) -> Result<Option<PhpValue>, UserError> {
         Ok(self.posts.borrow().get(key).cloned())
     }
@@ -438,9 +446,16 @@ struct NetSites {
     multisite: Cell<bool>,
     subdomain: Cell<bool>,
     network: RefCell<Option<Network>>,
+    /// How many times `is_user_spammy()` was asked.
+    spammy_asked: Cell<u32>,
 }
 
 impl Sites for NetSites {
+    fn is_user_spammy(&self, user: &HookValue) -> Result<bool, UserError> {
+        self.spammy_asked.set(self.spammy_asked.get() + 1);
+        let user = from_hook_value(user).expect("a plain WP_User");
+        Ok(at_prop(&user, "spam") == Some(&s("1")))
+    }
     fn is_multisite(&self) -> Result<bool, UserError> {
         Ok(self.multisite.get())
     }
@@ -856,6 +871,7 @@ struct World {
     redirector: Redirector,
     db: Db,
     steps: Steps,
+    profiles: Profiles,
     log: Log,
 }
 
@@ -916,8 +932,10 @@ impl World {
                     world: me.clone(),
                     log: log.clone(),
                     rename: RefCell::new(None),
-                    blog_admin: Cell::new(false),
-                    network_admin: Cell::new(false),
+                },
+                profiles: Profiles {
+                    world: me.clone(),
+                    log: log.clone(),
                     use_ssl: RefCell::new(s("0")),
                 },
                 log,
@@ -970,6 +988,7 @@ impl World {
             current_setter: &self.pluggables,
             password_setter: &self.pluggables,
             wpdb: &self.db,
+            profiles: &self.profiles,
             steps: &self.steps,
         }
     }
@@ -3624,6 +3643,9 @@ impl ErrorObjects for Errors {
     fn is_error(&self, value: &HookValue) -> Result<bool, UserError> {
         Ok(error_of(value).is_some())
     }
+    fn error_code(&self, error: &HookValue) -> Result<PhpValue, UserError> {
+        Ok(codes(error).first().map_or(s(""), |c| s(c)))
+    }
 }
 
 /// `sanitize_user()` (tags and entities stripped, trimmed, then the `sanitize_user` filter with RC2's three
@@ -3985,9 +4007,44 @@ struct Steps {
     world: Weak<World>,
     log: Log,
     rename: RefCell<Option<String>>,
-    blog_admin: Cell<bool>,
-    network_admin: Cell<bool>,
+}
+
+/// `get_user_option()`: `use_ssl` answers `use_ssl`, through its `get_user_option_{$option}` filter, logged.
+struct Profiles {
+    world: Weak<World>,
+    log: Log,
     use_ssl: RefCell<PhpValue>,
+}
+
+impl UserProfiles for Profiles {
+    fn user_locale(&self, _: UserId) -> Result<String, UserError> {
+        unreachable!("sign-in reads no locale")
+    }
+    fn avatar_url(&self, _: UserId) -> Result<String, UserError> {
+        unreachable!("sign-in reads no avatar")
+    }
+    fn user_setting(&self, _: UserId, _: &str) -> Result<Option<String>, UserError> {
+        unreachable!("sign-in reads no user setting")
+    }
+    fn set_user_setting(&self, _: UserId, _: &str, _: Option<&str>) -> Result<bool, UserError> {
+        unreachable!("sign-in saves no user setting")
+    }
+    fn user_option(&self, option: &str, user_id: &PhpValue) -> Result<PhpValue, UserError> {
+        self.log
+            .borrow_mut()
+            .push(format!("get_user_option {option} {}", id_text(user_id)));
+        let world = self.world.upgrade().expect("the world");
+        let user = world.users.get_userdata(&to_hook_value(user_id))?;
+        let answer = world
+            .hooks
+            .apply_filters(
+                &HookName::from(format!("get_user_option_{option}").as_str()),
+                to_hook_value(&self.use_ssl.borrow()),
+                vec![HookValue::Str(option.to_owned()), user],
+            )
+            .map_err(|e| UserError::Hook(e.to_string()))?;
+        Ok(from_hook_value(&answer).expect("plain"))
+    }
 }
 
 impl SignInSteps for Steps {
@@ -4049,36 +4106,6 @@ impl SignInSteps for Steps {
             None => properties.push((k(name), value.clone())),
         }
         Ok(to_hook_value(&user))
-    }
-    fn error_code(&self, error: &HookValue) -> Result<PhpValue, UserError> {
-        Ok(codes(error).first().map_or(s(""), |c| s(c)))
-    }
-    fn is_user_spammy(&self, user: &HookValue) -> Result<bool, UserError> {
-        self.log.borrow_mut().push("is_user_spammy".into());
-        let user = from_hook_value(user).expect("a plain WP_User");
-        Ok(at_prop(&user, "spam") == Some(&s("1")))
-    }
-    fn is_blog_admin(&self) -> Result<bool, UserError> {
-        Ok(self.blog_admin.get())
-    }
-    fn is_network_admin(&self) -> Result<bool, UserError> {
-        Ok(self.network_admin.get())
-    }
-    fn user_option(&self, option: &str, user_id: &PhpValue) -> Result<PhpValue, UserError> {
-        self.log
-            .borrow_mut()
-            .push(format!("get_user_option {option} {}", id_text(user_id)));
-        let world = self.world.upgrade().expect("the world");
-        let user = world.users.get_userdata(&to_hook_value(user_id))?;
-        let answer = world
-            .hooks
-            .apply_filters(
-                &HookName::from(format!("get_user_option_{option}").as_str()),
-                to_hook_value(&self.use_ssl.borrow()),
-                vec![HookValue::Str(option.to_owned()), user],
-            )
-            .map_err(|e| UserError::Hook(e.to_string()))?;
-        Ok(from_hook_value(&answer).expect("plain"))
     }
 }
 
@@ -4403,6 +4430,7 @@ fn sign_in_inputs() {
     );
     assert_eq!(failed.borrow().len(), 1);
     assert_eq!(spammed.borrow()[0][0], HookValue::Bool(true));
+    assert_eq!(world.sites.spammy_asked.get(), 1, "through the Sites port");
     assert!(world.cookies().is_empty(), "no cookie for a spammer");
     let world = World::new().site().with_sign_in();
     world.sites.multisite.set(true);
@@ -4416,10 +4444,7 @@ fn sign_in_inputs() {
         user_id(&signon(&world, &creds("spammer", PASSWORD, false))),
         8
     );
-    assert!(
-        !world.log().contains(&"is_user_spammy".to_owned()),
-        "single site"
-    );
+    assert_eq!(world.sites.spammy_asked.get(), 0, "single site");
     // The spam check passes anything but a WP_User through.
     let world = World::new().site().with_sign_in();
     world.sites.multisite.set(true);
@@ -4978,13 +5003,13 @@ fn cookie_and_logged_in_callbacks() {
     );
     assert_eq!(validate(&world, &HookValue::Bool(false)), HookValue::Int(1));
     // Never in the blog or network admin.
-    world.steps.blog_admin.set(true);
+    world.server.blog_admin.set(true);
     assert_eq!(
         validate(&world, &HookValue::Bool(false)),
         HookValue::Bool(false)
     );
-    world.steps.blog_admin.set(false);
-    world.steps.network_admin.set(true);
+    world.server.blog_admin.set(false);
+    world.server.network_admin.set(true);
     assert_eq!(
         validate(&world, &HookValue::Bool(false)),
         HookValue::Bool(false)
@@ -5172,7 +5197,7 @@ fn auth_redirect_paths() {
     ] {
         let world = redirect_world(uri, false);
         world.cookie(&auth, &good("auth"));
-        *world.steps.use_ssl.borrow_mut() = s("1");
+        *world.profiles.use_ssl.borrow_mut() = s("1");
         let answer = redirect::auth_redirect(&world.ports()).expect("auth_redirect()");
         assert_eq!(answer, location.map(|_| Stop), "{uri}");
         let redirects: Vec<String> = world

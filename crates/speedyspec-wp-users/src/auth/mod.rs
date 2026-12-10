@@ -25,8 +25,8 @@
 //! cookie function), Strategy (the session store as a [`SessionManager`])
 //! and Observer (`attach_session_information`, `random_password` and the `auth_cookie_*` hooks through the Hook
 //! API, and the `authenticate` callbacks, which reach each other only through the `authenticate` filter, as a Chain of
-//! Responsibility), Template Method ([`SignInSteps`], the calls on live PHP objects the PHP side fills) and Gateway
-//! (the redirects, URLs and `$wpdb` reached through their ports).
+//! Responsibility) and Gateway ([`SignInSteps`], the PHP object model's calls the contracts have no port for, and the
+//! redirects, URLs, `$wpdb` and the other areas' functions reached through their contracts ports).
 
 pub mod constants;
 pub mod cookies;
@@ -45,7 +45,7 @@ use speedyspec_wp_users_contracts::{
     AuthCookieValidator, Authenticator, Constants, CurrentUserGetter, CurrentUserSetter, Die,
     ErrorObjects, Formatting, KeyedHasher, Microtime, Notices, PasswordSetter, Passwords,
     Redirects, RequestValues, ResponseCookies, SessionManager, Sites, Translator, Urls,
-    UserByField, UserById, UserError,
+    UserByField, UserById, UserError, UserProfiles,
 };
 
 use crate::keys::{PropertyReader, SaltCache};
@@ -64,9 +64,12 @@ impl StandIns for SaltCache {
     }
 }
 
-/// The calls the sign-in rules make on live PHP values and on WordPress functions the users port doesn't own yet
-/// (Template Method), filled by the PHP side so a `WP_User` subclass, a `WP_Error` subclass and a plugin's callbacks
-/// run as in WordPress. Each method is the RC2 call it stands for.
+/// The PHP object model's calls the sign-in rules make and no contracts port covers: a by-reference action, a named
+/// function as a callback, `instanceof WP_User`, `new WP_User` and a property write (Gateway). The rules use it; the
+/// PHP side implements it, as it does [`UserWriteSteps`](crate::UserWriteSteps), so a `WP_User` subclass and a
+/// plugin's callbacks run as in WordPress. Each method is the RC2 call it stands for. Other areas' functions
+/// (`get_error_code()`, `is_user_spammy()`, `is_blog_admin()`, `is_network_admin()` and `get_user_option()`) come
+/// through their contracts ports in [`AuthPorts`].
 pub trait SignInSteps {
     /// `do_action_ref_array( 'wp_authenticate', array( &$login, &$password ) )` (user.php L80-L91): both values as
     /// the callbacks left them.
@@ -89,16 +92,6 @@ pub trait SignInSteps {
         name: &str,
         value: &PhpValue,
     ) -> Result<HookValue, UserError>;
-    /// `$error->get_error_code()` on a `WP_Error`.
-    fn error_code(&self, error: &HookValue) -> Result<PhpValue, UserError>;
-    /// `is_user_spammy( $user )` (ms-functions.php L2371-L2381), given a `WP_User`.
-    fn is_user_spammy(&self, user: &HookValue) -> Result<bool, UserError>;
-    /// `is_blog_admin()` (load.php).
-    fn is_blog_admin(&self) -> Result<bool, UserError>;
-    /// `is_network_admin()` (load.php).
-    fn is_network_admin(&self) -> Result<bool, UserError>;
-    /// `get_user_option( $option, $user_id )` (user.php), its `get_user_option_{$option}` filter included.
-    fn user_option(&self, option: &str, user_id: &PhpValue) -> Result<PhpValue, UserError>;
 }
 
 /// Everything the session and sign-in rules reach, for one call.
@@ -111,11 +104,11 @@ pub struct AuthPorts<'a> {
     pub clock: &'a dyn Microtime,
     /// `wp_generate_password()`, which fires `random_password`.
     pub passwords: &'a dyn Passwords,
-    /// `$_SERVER`, `$_COOKIE`, `is_ssl()` and `$GLOBALS['login_grace_period']`.
+    /// `$_SERVER`, `$_COOKIE`, `$_POST`, `is_ssl()`, `is_blog_admin()`, `is_network_admin()` and the globals.
     pub request: &'a dyn RequestValues,
     /// The cookie constants (`AUTH_COOKIE`, `COOKIEPATH`, ...), read with `constant()`.
     pub constants: &'a dyn Constants,
-    /// `is_multisite()`, `get_network()` and `is_subdomain_install()`.
+    /// `is_multisite()`, `get_network()`, `is_subdomain_install()` and `is_user_spammy()`.
     pub sites: &'a dyn Sites,
     /// `get_option( 'home' )` and `get_option( 'siteurl' )`.
     pub options: &'a dyn Options,
@@ -151,7 +144,7 @@ pub struct AuthPorts<'a> {
     pub formatting: &'a dyn Formatting,
     /// `__()`, for the sign-in errors.
     pub translator: &'a dyn Translator,
-    /// `new WP_Error()`, `$error->add()` and `is_wp_error()`.
+    /// `new WP_Error()`, `$error->add()`, `$error->get_error_code()` and `is_wp_error()`.
     pub errors: &'a dyn ErrorObjects,
     /// `wp_lostpassword_url()` and `wp_login_url( $redirect, $force_reauth )`.
     pub urls: &'a dyn Urls,
@@ -172,6 +165,8 @@ pub struct AuthPorts<'a> {
     pub password_setter: &'a dyn PasswordSetter,
     /// `$wpdb`, for `wp_signon()`'s `user_activation_key` update.
     pub wpdb: &'a dyn Wpdb,
-    /// The calls on live PHP values and on functions the users port doesn't own.
+    /// `get_user_option()`, for `auth_redirect()`'s `use_ssl`.
+    pub profiles: &'a dyn UserProfiles,
+    /// The PHP object model's calls no contracts port covers.
     pub steps: &'a dyn SignInSteps,
 }
