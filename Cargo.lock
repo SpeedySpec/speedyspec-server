@@ -5283,9 +5283,9 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-compat"
-version = "0.12.1"
+version = "0.12.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ed2157202279c9cf100ae38c2b4635208f801b9004d56e2a3ad78ef94fff2b5f"
+checksum = "4dce1e9d30eb6044c09b8c6a21620246180c70c1f4d9b828b8d22c9ba07e9190"
 dependencies = [
  "flate2",
  "serde",
@@ -5310,9 +5310,9 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-container-php"
-version = "0.2.5"
+version = "0.2.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fe936dcb3ec6987526cc244c645482ae4c37323f6b5d91172621ebc25373fe18"
+checksum = "7a0dd5b1d5c7115195e09af3cd91d0cbc92ffc856b209f3c4ba7c9fa4e92b1b3"
 dependencies = [
  "speedyspec-container",
  "speedyspec-php",
@@ -5724,9 +5724,9 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-php"
-version = "0.9.0"
+version = "0.9.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bbeae8e87c46672b72a4dc8c2dbaafe627dfcf8d0cfc34115ccae03e93fe5d8b"
+checksum = "9b948b0566d28435144de6508ec53e91d662fd017471ddf605b527f1ac22cb7e"
 dependencies = [
  "ext-php-rs",
  "speedyspec-hooks",
@@ -5734,9 +5734,9 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-php-ext"
-version = "0.2.5"
+version = "0.2.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "743d23225f6ec9088d036c89d6c3d841d2a28c01b2f29b24229528f6165f09b9"
+checksum = "9476b9eaf071962d4c8f970df1dc10ef457321ee600b97916e0277965c2494da"
 dependencies = [
  "inventory",
  "speedyspec-hooks",
@@ -6644,9 +6644,9 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-wp-hooks-php"
-version = "0.2.9"
+version = "0.2.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "beb3de48039ed763fa71bb9e7fa93f4e7e7038f2b8b258f4eb36444d05b24f9d"
+checksum = "39deca73109dd91f719ff74db4a93d24fc8bf6b9e36c40bf2f54b9f9ab280a7a"
 dependencies = [
  "speedyspec-container",
  "speedyspec-cqrs",
