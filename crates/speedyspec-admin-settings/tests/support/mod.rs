@@ -302,6 +302,7 @@ impl World {
             runtime_version: "0.0.0-test",
             database: Rc::new(Unused),
             members: None,
+            token_scopes: None,
             read_only: Rc::new(|| false),
         };
         SettingsPorts {

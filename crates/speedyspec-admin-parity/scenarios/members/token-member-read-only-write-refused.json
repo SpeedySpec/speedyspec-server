@@ -1,0 +1,30 @@
+{
+  "name": "token-member-read-only-write-refused",
+  "enabled": false,
+  "note": "Replay drives a hub with no members and signs no one in: this needs replay that drives a front with a token member (and signs the user in). A write to a token member through a read-only grant is refused at the hub: 403 ss_admin_read_only, and the remote admin API is never called (a read still goes). Source: speedyspec-admin-members/tests/tokens_routes.rs a_read_only_grant_refuses_a_write_and_the_remote_is_never_called (the admit route, site 12).",
+  "origin": "design",
+  "mount": "rest",
+  "route": "/sites/(?P<site>[1-9][0-9]*)/(?P<rest>.*)",
+  "method": "POST",
+  "path_params": {
+    "site": "12",
+    "rest": "settings/general"
+  },
+  "body": {
+    "title": "New"
+  },
+  "user": "administrator",
+  "expect": {
+    "status": 403,
+    "body": {
+      "code": "ss_admin_read_only",
+      "message": "This site is read-only for you.",
+      "data": {
+        "status": 403
+      }
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}

@@ -5003,6 +5003,7 @@ dependencies = [
  "speedyspec-rest-contracts",
  "speedyspec-secrets-contracts",
  "speedyspec-wp-sites-contracts",
+ "speedyspec-wp-tokens-contracts",
  "speedyspec-wp-users-contracts",
  "zeroize",
 ]
@@ -5016,6 +5017,20 @@ dependencies = [
  "serde",
  "speedyspec-secrets-contracts",
  "uuid",
+]
+
+[[package]]
+name = "speedyspec-admin-members-http"
+version = "0.1.0"
+dependencies = [
+ "speedyspec-admin-contracts",
+ "speedyspec-admin-members",
+ "speedyspec-admin-members-contracts",
+ "speedyspec-operation-contracts",
+ "speedyspec-secrets-contracts",
+ "ureq",
+ "url",
+ "zeroize",
 ]
 
 [[package]]
@@ -5063,6 +5078,7 @@ dependencies = [
  "speedyspec-admin-journal-contracts",
  "speedyspec-admin-members",
  "speedyspec-admin-members-contracts",
+ "speedyspec-admin-members-http",
  "speedyspec-admin-members-sql",
  "speedyspec-admin-privacy",
  "speedyspec-admin-rest",
@@ -5120,6 +5136,7 @@ dependencies = [
  "speedyspec-wp-sites-contracts",
  "speedyspec-wp-taxonomy-contracts",
  "speedyspec-wp-themes-contracts",
+ "speedyspec-wp-tokens-contracts",
  "speedyspec-wp-updates-contracts",
  "speedyspec-wp-upgrader-contracts",
  "speedyspec-wp-users-contracts",
@@ -5164,6 +5181,7 @@ dependencies = [
  "speedyspec-rest-contracts",
  "speedyspec-transport",
  "speedyspec-transport-contracts",
+ "speedyspec-wp-tokens-contracts",
 ]
 
 [[package]]
@@ -5218,6 +5236,7 @@ dependencies = [
  "speedyspec-wp-scripts-contracts",
  "speedyspec-wp-settings-contracts",
  "speedyspec-wp-sites-contracts",
+ "speedyspec-wp-tokens-contracts",
  "speedyspec-wp-users-contracts",
 ]
 
@@ -8024,6 +8043,17 @@ dependencies = [
  "speedyspec-wp-hooks-php",
  "speedyspec-wp-token-map",
  "ureq",
+]
+
+[[package]]
+name = "speedyspec-wp-tokens-contracts"
+version = "0.1.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f3d94ddaff91b149826c48cd555464a437d7dce0ce98c60d475124ca012ffa73"
+dependencies = [
+ "serde",
+ "speedyspec-wp-users-contracts",
+ "zeroize",
 ]
 
 [[package]]

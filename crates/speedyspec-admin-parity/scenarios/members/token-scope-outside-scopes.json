@@ -1,0 +1,26 @@
+{
+  "name": "token-scope-outside-scopes",
+  "enabled": false,
+  "note": "Replay signs in no one and sends no bearer (no secret is kept in a scenario): this needs replay that signs in with an API token the scenario's own setup issued. A token whose scopes do not cover the route, write-ness or current blog gets 403 ss_admin_token_scope before the permission check; any other path in the namespace answers the same to a token. Example: a read-only settings token writing settings/general. Source: speedyspec-admin-rest/tests/token_scope.rs (a_read_scope_reads_its_routes_and_nothing_else, the_current_blog_must_be_in_scope, no_scopes_allow_nothing); speedyspec-admin-rest/src/lib.rs token_scope_refused.",
+  "origin": "design",
+  "mount": "rest",
+  "route": "/settings/general",
+  "method": "PUT",
+  "body": {
+    "blogname": "Changed"
+  },
+  "user": "token",
+  "expect": {
+    "status": 403,
+    "body": {
+      "code": "ss_admin_token_scope",
+      "message": "Sorry, this API token does not allow that.",
+      "data": {
+        "status": 403
+      }
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}

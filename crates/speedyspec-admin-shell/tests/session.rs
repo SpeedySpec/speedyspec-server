@@ -746,6 +746,7 @@ impl World {
             runtime_version: "0.0.0-test",
             database: Rc::new(DatabaseUp),
             members: None,
+            token_scopes: None,
             read_only: Rc::new(|| false),
         }
     }

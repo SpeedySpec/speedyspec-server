@@ -23,9 +23,10 @@ zeroize = "1.8"
 speedyspec-operation-contracts.workspace = true
 speedyspec-php-serialize.workspace = true
 speedyspec-rest-contracts.workspace = true
+speedyspec-secrets-contracts = "0.2.0"
 speedyspec-wp-sites-contracts.workspace = true
+speedyspec-wp-tokens-contracts.workspace = true
 speedyspec-wp-users-contracts.workspace = true
 
 [dev-dependencies]
-speedyspec-secrets-contracts = "0.2.0"
 speedyspec-admin = { path = "../speedyspec-admin" }

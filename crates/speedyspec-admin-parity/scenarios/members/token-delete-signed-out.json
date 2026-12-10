@@ -1,0 +1,24 @@
+{
+  "name": "token-delete-signed-out",
+  "origin": "design",
+  "mount": "rest",
+  "route": "/tokens/(?P<id>[0-9a-f-]{36})",
+  "method": "DELETE",
+  "path_params": {
+    "id": "0b8f2f0e-6c1d-4b1e-9a51-6f7e8d9c0a1b"
+  },
+  "user": null,
+  "expect": {
+    "status": 401,
+    "body": {
+      "code": "rest_not_logged_in",
+      "message": "You are not currently logged in.",
+      "data": {
+        "status": 401
+      }
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}

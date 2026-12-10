@@ -30,6 +30,7 @@ speedyspec-admin-contracts.workspace = true
 # The admin clock the shell tells the time by (the journal's as-of time while an entry replays).
 speedyspec-admin-journal-contracts.workspace = true
 speedyspec-admin-members = { path = "../speedyspec-admin-members" }
+speedyspec-admin-members-http = { path = "../speedyspec-admin-members-http" }
 speedyspec-admin-members-contracts.workspace = true
 speedyspec-admin-members-sql = { path = "../speedyspec-admin-members-sql" }
 speedyspec-admin-rest = { path = "../speedyspec-admin-rest" }
@@ -60,6 +61,7 @@ speedyspec-wp-options-contracts.workspace = true
 speedyspec-wp-settings-contracts.workspace = true
 speedyspec-wp-sites-contracts.workspace = true
 speedyspec-wp-taxonomy-contracts.workspace = true
+speedyspec-wp-tokens-contracts.workspace = true
 speedyspec-wp-users-contracts.workspace = true
 zeroize = "1.8"
 speedyspec-wp-extension-directory-contracts.workspace = true
@@ -114,6 +116,10 @@ harness = false
 
 [[test]]
 name = "members"
+harness = false
+
+[[test]]
+name = "token_auth"
 harness = false
 
 [[test]]

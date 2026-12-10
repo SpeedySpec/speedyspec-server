@@ -673,6 +673,7 @@ impl World {
             runtime_version: "0.0.0-test",
             database: Rc::new(Unused),
             members: None,
+            token_scopes: None,
             read_only: {
                 let read_only = self.read_only.clone();
                 Rc::new(move || read_only.get())

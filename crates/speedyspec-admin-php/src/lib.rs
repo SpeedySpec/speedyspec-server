@@ -2,8 +2,9 @@
 //! functions (`add_menu_page()` and friends), native over the Rust admin registries in `speedyspec-admin`.
 //!
 //! The bearer authenticator (`auth`) makes an API request's `Authorization: Bearer` session token, verified through
-//! the users contracts' `SessionTokens` port, the current user. A connected installation's worker (`member`) installs
-//! no bearer: only the runtime front's assertion signs anyone in there.
+//! the users contracts' `SessionTokens` port, the current user; on an admin API request, an API token (`sst_…`),
+//! verified through the tokens contracts' `ApiTokens` port, whose scopes [`request_token_scopes`] answers. A connected
+//! installation's worker (`member`) installs no bearer: only the runtime front's assertion signs anyone in there.
 //!
 //! PHP registrations belong to one request: the registries are emptied as each request ends, and Rust
 //! [`Registrar`]s fill them again as the next one starts.
@@ -52,6 +53,7 @@ mod settings;
 mod settings_ports;
 mod shell;
 mod stubs;
+mod tokens;
 mod wordpress_files;
 mod wp;
 mod write_scope;
@@ -70,6 +72,7 @@ use speedyspec_php::native::{self, NativeError};
 use speedyspec_php_stubs::StubFunction;
 
 pub use admit::{FrontKey, front_key_from_env, seal_launch_secret, verify_proof};
+pub use auth::request_token_scopes;
 pub use bulk_actions::PhpBulkActions;
 pub use callables::RequestObject;
 pub use classic::PhpClassicEnvironment;
@@ -279,7 +282,8 @@ impl AdminArea {
     /// Connected installations. In the hub's workers with a database, a deleted hub user's grants and links are
     /// removed (`deleted_user`, `wpmu_delete_user`; nothing while the members tables do not exist). Only when `env`
     /// names the admin API app (`SPEEDYSPEC_APP_ROLE=admin-api`) are the members ports bound over `services` (none
-    /// without a database, so every route answers 501 area `members`) and the management routes registered. The hub's
+    /// without a database, so every route answers 501 area `members`) and the management routes registered, with the
+    /// `tokens` routes (over `ApiTokens`; 501 area `tokens` while it is unbound). The hub's
     /// installation id is read from [`INSTALLATION_ID_ENV`] there; without it the routes still work, and admitting a
     /// viewer to a member cannot (501 area `members`). The front's routes (admit, launch, link) register there too;
     /// they answer only requests carrying a proof signed with [`FRONT_KEY_ENV`](speedyspec_front_wire::FRONT_KEY_ENV),
@@ -326,6 +330,7 @@ impl AdminArea {
             }
         }
         if serves {
+            self.add_registrar(tokens::registrar(self.state.container.clone()));
             self.add_registrar(members::registrar(self.state.container.clone()));
             self.add_registrar(admit::registrar(
                 self.state.container.clone(),
@@ -474,6 +479,7 @@ impl AdminArea {
             runtime_version,
             database,
             members: members::member_sites(&self.state.container),
+            token_scopes: auth::request_token_scopes(),
             read_only: self.read_only_when(),
         }
     }

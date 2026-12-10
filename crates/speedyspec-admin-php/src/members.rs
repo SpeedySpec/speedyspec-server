@@ -336,7 +336,7 @@ impl MemberSites for HubMemberSites {
 }
 
 /// WordPress's `is_super_admin( $user )`.
-fn is_super_admin(user: u64) -> bool {
+pub(crate) fn is_super_admin(user: u64) -> bool {
     let Ok(user) = i64::try_from(user) else {
         return false;
     };

@@ -28,6 +28,7 @@ use speedyspec_wp_i18n_contracts::{
 use speedyspec_wp_options_contracts::{Options, OptionsError};
 use speedyspec_wp_scripts_contracts::{Dependencies, Dependency, DependencyKind};
 use speedyspec_wp_sites_contracts::{MySites, UserSite};
+use speedyspec_wp_tokens_contracts::TokenScope;
 use speedyspec_wp_users_contracts::{Capabilities, Sites, UserError, UserId};
 
 pub const LANG: &str = "/wp/lang";
@@ -594,6 +595,8 @@ pub struct World {
     pub helpers: Rc<FakeHelpers>,
     pub multisite: bool,
     pub blogname: String,
+    /// The request's API token scopes; `None`: not a token request.
+    pub token_scopes: Option<Vec<TokenScope>>,
 }
 
 impl World {
@@ -609,6 +612,7 @@ impl World {
             helpers: Rc::new(FakeHelpers::default()),
             multisite: false,
             blogname: "My Site".into(),
+            token_scopes: None,
         }
     }
 
@@ -697,6 +701,7 @@ impl World {
             runtime_version: "0.0.0-test",
             database: Rc::new(Unused),
             members: self.members.clone().map(|m| m as Rc<dyn MemberSites>),
+            token_scopes: self.token_scopes.clone(),
             read_only: Rc::new(|| false),
         }
     }

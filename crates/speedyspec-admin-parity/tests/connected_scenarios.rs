@@ -114,3 +114,25 @@ fn routes_unbound_is_enabled_signed_out_and_replays_against_the_unbound_answer()
         "GET /wp-json/ss-admin-api/v1/sites/12/posts HTTP/1.0"
     );
 }
+
+#[test]
+fn token_scenarios_never_carry_a_secret_and_say_where_they_come_from() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let files = load_dir(&root.join("scenarios/members")).unwrap();
+    let tokens: Vec<_> = files
+        .iter()
+        .filter(|f| f.scenario.name.starts_with("token"))
+        .collect();
+    assert!(tokens.len() >= 10, "{}", tokens.len());
+    for file in tokens {
+        let s = &file.scenario;
+        let text = serde_json::to_string(s).unwrap();
+        assert!(!text.contains("sst_"), "{}: holds a token secret", s.name);
+        assert!(!s.enabled || s.user.is_none(), "{}", s.name);
+        assert!(
+            s.user.is_none() || s.note.as_deref().is_some_and(|n| n.contains("Source:")),
+            "{}: no source in the note",
+            s.name
+        );
+    }
+}
