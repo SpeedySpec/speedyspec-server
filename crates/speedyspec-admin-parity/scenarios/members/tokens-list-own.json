@@ -1,0 +1,17 @@
+{
+  "name": "tokens-list-own",
+  "enabled": false,
+  "note": "Authentication is not bound: the admin API signs no one in until the users lane binds it, so the replay cannot sign in as this user. A user with no tokens lists an empty array; another user's tokens are never listed. Source: speedyspec-admin-members/tests/tokens_routes.rs creating_a_token_answers_its_secret_once_and_listing_never_shows_it.",
+  "origin": "design",
+  "mount": "rest",
+  "route": "/tokens",
+  "method": "GET",
+  "user": "administrator",
+  "expect": {
+    "status": 200,
+    "body": [],
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}
