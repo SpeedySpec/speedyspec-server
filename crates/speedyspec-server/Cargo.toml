@@ -44,7 +44,7 @@ speedyspec-server-domain = { path = "../speedyspec-server-domain" }
 speedyspec-runtime-contract.workspace = true
 speedyspec-server-gate = { path = "../speedyspec-server-gate" }
 thiserror = "2"
-toml = "0.9"
+toml = "1.2"
 salvo = { version = "1.2", default-features = false, features = ["server", "server-handle", "http1", "http2", "http2-cleartext", "quinn", "rustls", "ring"] }
 tokio = { version = "1", features = ["full"] }
 tokio-util = "0.7"
@@ -54,6 +54,8 @@ ring = "0.17"
 # For `HashedConnectionIdGenerator`, which quinn does not re-export.
 quinn-proto = { version = "0.11", default-features = false }
 quinn = { version = "0.11", default-features = false, features = ["runtime-tokio", "rustls-ring"] }
+# For `ResolvesServerCert`, which salvo does not re-export: certificate reloads swap a resolver we own.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
 
 speedyspec-fastcgi.workspace = true
 http-body-util = "0.1"
@@ -73,7 +75,6 @@ http = "1"
 rcgen = "0.14"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "http2", "blocking"] }
 tokio = { version = "1", features = ["full", "test-util"] }
-rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
 tempfile = "3"
 # The live-mount tests' clients: WebSocket over HTTP/1.1, and over HTTP/2 extended CONNECT.
 tokio-tungstenite = "0.30"

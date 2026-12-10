@@ -8,6 +8,12 @@ updates:
     groups:
       speedyspec:
         patterns: ["speedyspec-*"]
+    ignore:
+      # ext-php-rs is pinned to the version speedyspec-php links; it moves when speedyspec-php does.
+      - dependency-name: ext-php-rs
+      # ureq 3.6 made aws-lc-rs its rustls provider, beside kube's ring; the workspace pins ureq below 3.6.
+      - dependency-name: ureq
+        versions: [">=3.6"]
   # The fuzz workspaces have their own lock files.
   - package-ecosystem: cargo
     directories: ["/fuzz", "/fuzz-media"]

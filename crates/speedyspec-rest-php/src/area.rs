@@ -33,6 +33,21 @@ fn service() -> Result<Rc<crate::RestService>, NativeError> {
     })
 }
 
+/// The current site's REST server, as `rest_do_request()` reaches it, for in-process callers that stand for a REST
+/// request (the admin journal sends each replayed route through its `dispatch_batched` pipeline). An error while no
+/// [`RestArea`] has a service, or when the server cannot be built.
+pub fn rest_server()
+-> Result<Rc<speedyspec_rest::RestServer>, speedyspec_operation_contracts::OperationError> {
+    let service = SERVICE.with(|s| s.borrow().clone()).ok_or_else(|| {
+        speedyspec_operation_contracts::OperationError::new(
+            "rest_unavailable",
+            speedyspec_operation_contracts::Category::Unavailable,
+            "the REST service is not available",
+        )
+    })?;
+    service.server()
+}
+
 /// Hooks `rest_api_init` into `wp_operations_init` (through WordPress's `rest_get_server()`), once per request, so
 /// legacy routes register while the operation registries are open.
 pub(crate) fn ensure_legacy_hook() {

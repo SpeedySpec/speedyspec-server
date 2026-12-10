@@ -2,7 +2,9 @@
 //! functions (`add_menu_page()` and friends), native over the Rust admin registries in `speedyspec-admin`.
 //!
 //! The bearer authenticator (`auth`) makes an API request's `Authorization: Bearer` session token, verified through
-//! the users contracts' `SessionTokens` port, the current user.
+//! the users contracts' `SessionTokens` port, the current user; on an admin API request, an API token (`sst_…`),
+//! verified through the tokens contracts' `ApiTokens` port, whose scopes [`request_token_scopes`] answers. A connected
+//! installation's worker (`member`) installs no bearer: only the runtime front's assertion signs anyone in there.
 //!
 //! PHP registrations belong to one request: the registries are emptied as each request ends, and Rust
 //! [`Registrar`]s fill them again as the next one starts.
@@ -19,8 +21,10 @@
 
 mod admin_init_guard;
 mod admin_request;
+mod admit;
 mod answers;
 mod auth;
+mod blog;
 mod bulk_actions;
 mod callables;
 mod classic;
@@ -34,8 +38,10 @@ mod exit_answer;
 mod extensions;
 mod gate_dispatch;
 mod hosting;
+mod journal;
 mod keys;
 mod live;
+mod member;
 mod members;
 mod menu_functions;
 mod metadata;
@@ -51,6 +57,7 @@ mod settings;
 mod settings_ports;
 mod shell;
 mod stubs;
+mod tokens;
 mod wordpress_files;
 mod wp;
 mod write_scope;
@@ -68,7 +75,9 @@ use speedyspec_php::ext_php_rs::builders::FunctionBuilder;
 use speedyspec_php::native::{self, NativeError};
 use speedyspec_php_stubs::StubFunction;
 
+pub use admit::{FrontKey, front_key_from_env, seal_launch_secret, verify_proof};
 pub use answers::PhpContentAnswerBuilders;
+pub use auth::request_token_scopes;
 pub use bulk_actions::PhpBulkActions;
 pub use callables::RequestObject;
 pub use classic::PhpClassicEnvironment;
@@ -85,8 +94,10 @@ pub use extensions::{
     PhpLoopbackCookies, PhpRequestFiles, PhpWriteRunner, thrown_error,
 };
 pub use hosting::{AdminHosting, SITE_ENDPOINTS, request_admin_origin};
+pub use journal::{flush_runtime_cache, journal_error_log};
 pub use keys::{PAGE_REGISTRY, ROUTE_REGISTRY};
 pub use live::{AdminHandshake, SessionLiveGuard, wordpress_max_batch};
+pub use member::connection_read_only;
 pub use members::{
     BlogSequence, INSTALLATION_ID_ENV, MembersDatabase, MembersServices, MultisiteSource,
     installation_from_env,
@@ -140,6 +151,8 @@ struct State {
     members_cleanup: RefCell<Option<Rc<members::Cleanup>>>,
     /// The hub's own installation id, when the worker's environment names one.
     hub_installation: Cell<Option<speedyspec_admin_members_contracts::InstallationId>>,
+    /// In a connected installation's worker: how it verifies the front's assertion.
+    member: RefCell<Option<Rc<member::MemberAuth>>>,
 }
 
 /// The admin area: PHP functions over the page and route registries it binds in the container.
@@ -177,6 +190,12 @@ impl AdminArea {
         "_ss_admin_allowed_redirect_hosts",
         "_ss_admin_bearer_determine_current_user",
         "_ss_admin_bearer_authentication_errors",
+        "_ss_admin_member_determine_current_user",
+        "_ss_admin_member_authentication_errors",
+        "_ss_admin_member_route_guard",
+        "_ss_admin_member_request_guard",
+        "_ss_admin_blog_guard",
+        "_ss_admin_restore_blog",
         "_ss_admin_no_batch",
         "_ss_admin_forced_locale",
         "_ss_admin_privacy_export_page",
@@ -239,6 +258,7 @@ impl AdminArea {
                 extensions: Cell::new(false),
                 members_cleanup: RefCell::new(None),
                 hub_installation: Cell::new(None),
+                member: RefCell::new(None),
             }),
         }
     }
@@ -267,26 +287,43 @@ impl AdminArea {
         self.state.extensions.set(true);
     }
 
-    /// Connected installations. In every worker with a database, a deleted hub user's grants and links are removed
-    /// (`deleted_user`, `wpmu_delete_user`; nothing while the members tables do not exist). Only when `env` names the
-    /// admin API app (`SPEEDYSPEC_APP_ROLE=admin-api`) are the members ports bound over `services` (none without a
-    /// database, so every route answers 501 area `members`) and the management routes registered. The hub's
+    /// Connected installations. In the hub's workers with a database, a deleted hub user's grants and links are
+    /// removed (`deleted_user`, `wpmu_delete_user`; nothing while the members tables do not exist). Only when `env`
+    /// names the admin API app (`SPEEDYSPEC_APP_ROLE=admin-api`) are the members ports bound over `services` (none
+    /// without a database, so every route answers 501 area `members`) and the management routes registered, with the
+    /// `tokens` routes (over `ApiTokens`; 501 area `tokens` while it is unbound). The hub's
     /// installation id is read from [`INSTALLATION_ID_ENV`] there; without it the routes still work, and admitting a
-    /// viewer to a member cannot.
+    /// viewer to a member cannot (501 area `members`). The front's routes (admit, launch, link) register there too;
+    /// they answer only requests carrying a proof signed with [`FRONT_KEY_ENV`](speedyspec_front_wire::FRONT_KEY_ENV),
+    /// and without that key (no front started this worker) they answer 404 with `members` unavailable.
+    ///
+    /// In a connected installation's worker (`admin-api-member`) none of that: the worker reads how it verifies the
+    /// front's assertion (`SPEEDYSPEC_INSTALLATION_ID`, `SPEEDYSPEC_HUB_INSTALLATION_ID`,
+    /// `SPEEDYSPEC_MEMBER_ASSERTION_KEY`, `SPEEDYSPEC_MEMBER_ACCESS`), binds the member's `MemberRoles` (and the
+    /// members crate's `MemberGrantRoles`, the same object), and from then on signs in only the user an assertion
+    /// names and serves only the admin API; the bearer authenticator is not installed.
     ///
     /// # Errors
     ///
-    /// A message naming [`INSTALLATION_ID_ENV`] when it is set but not a lowercase hyphenated UUID.
+    /// A message naming [`INSTALLATION_ID_ENV`] when it is set but not a lowercase hyphenated UUID, or naming
+    /// [`FRONT_KEY_ENV`](speedyspec_front_wire::FRONT_KEY_ENV) when it is set but not 64 hex characters; in a member
+    /// worker, a message naming whichever of its variables is missing or malformed.
     pub fn serve_members(
         &self,
         env: &[(String, String)],
         services: MembersServices,
     ) -> Result<(), String> {
+        if speedyspec_admin_rest::is_member(env) {
+            let auth = member::auth_from_env(env)?;
+            member::bind_roles(&self.state.container, auth.read_only());
+            *self.state.member.borrow_mut() = Some(Rc::new(auth));
+            return Ok(());
+        }
         let serves = speedyspec_admin_rest::serves_admin(env);
-        let installation = if serves {
-            installation_from_env(env)?
+        let (installation, front_key) = if serves {
+            (installation_from_env(env)?, front_key_from_env(env)?)
         } else {
-            None
+            (None, None)
         };
         if let Some(database) = services.database {
             *self.state.members_cleanup.borrow_mut() =
@@ -301,7 +338,13 @@ impl AdminArea {
             }
         }
         if serves {
+            self.add_registrar(tokens::registrar(self.state.container.clone()));
             self.add_registrar(members::registrar(self.state.container.clone()));
+            self.add_registrar(admit::registrar(
+                self.state.container.clone(),
+                front_key.map(Rc::new),
+                installation,
+            ));
             self.state.hub_installation.set(installation);
         }
         Ok(())
@@ -311,6 +354,20 @@ impl AdminArea {
     /// environment names one.
     pub fn hub_installation(&self) -> Option<speedyspec_admin_members_contracts::InstallationId> {
         self.state.hub_installation.get()
+    }
+
+    /// Whether the request being served may only read, for the admin routes' read-only decorator
+    /// (`AdminRestRoutes::with_read_only`): in a member worker, while its connection or the request's assertion is
+    /// read-only (or nobody is signed in), by the same answer as its REST guard; never elsewhere.
+    pub fn read_only_when(&self) -> speedyspec_admin_rest::ReadOnlyWhen {
+        let state = Rc::downgrade(&self.state);
+        Rc::new(move || {
+            let Some(state) = state.upgrade() else {
+                return true;
+            };
+            let auth = state.member.borrow().clone();
+            auth.is_some_and(|auth| member::read_only(&state.container, &auth))
+        })
     }
 
     pub fn pages(&self) -> Rc<dyn PageRegistry> {
@@ -378,11 +435,16 @@ impl AdminArea {
         let styles = port!(dyn Dependencies, STYLES);
         let hosting = self.state.hosting.borrow().clone();
         // One helpers instance: the guarded settings port keeps a die where `take_failure()` reads it.
-        let helpers = Rc::new(
-            PhpShellHelpers::new(hosting)
-                .with_classic_admin(self.classic_admin())
-                .with_dependencies(scripts.clone(), styles.clone()),
-        );
+        let mut helpers = PhpShellHelpers::new(hosting)
+            .with_classic_admin(self.classic_admin())
+            .with_dependencies(scripts.clone(), styles.clone());
+        if let Some(clock) = port!(
+            dyn speedyspec_admin_journal_contracts::AdminClock,
+            speedyspec_admin_journal_contracts::ADMIN_CLOCK
+        ) {
+            helpers = helpers.with_clock(clock);
+        }
+        let helpers = Rc::new(helpers);
         let settings_allowed = port!(dyn AllowedOptions, ALLOWED_OPTIONS).map(|inner| {
             Rc::new(GuardedAllowedOptions {
                 inner,
@@ -425,6 +487,8 @@ impl AdminArea {
             runtime_version,
             database,
             members: members::member_sites(&self.state.container),
+            token_scopes: auth::request_token_scopes(),
+            read_only: self.read_only_when(),
         }
     }
 
@@ -602,6 +666,46 @@ impl AdminArea {
             (auth::AUTHENTICATION_ERRORS, |_, a| {
                 auth::authentication_errors(a)
             }),
+            (member::DETERMINE_CURRENT_USER, |s, _| {
+                let auth = s.member.borrow().clone();
+                match auth {
+                    Some(auth) => member::determine_current_user(&s.container, &auth),
+                    None => Ok(Value::Bool(false)),
+                }
+            }),
+            (member::AUTHENTICATION_ERRORS, |s, a| {
+                let auth = s.member.borrow().clone();
+                match auth {
+                    Some(auth) => member::authentication_errors(&s.container, &auth, a),
+                    None => Ok(a.first().cloned().unwrap_or(Value::Null)),
+                }
+            }),
+            (member::ROUTE_GUARD, |s, a| {
+                if s.member.borrow().is_some() {
+                    member::route_guard(a)
+                } else {
+                    Ok(Value::Null)
+                }
+            }),
+            (member::REQUEST_GUARD, |s, a| {
+                let auth = s.member.borrow().clone();
+                match auth {
+                    Some(auth) => member::request_guard(&s.container, &auth, a),
+                    None => Ok(a.first().cloned().unwrap_or(Value::Null)),
+                }
+            }),
+            (blog::BLOG_GUARD, |s, a| {
+                let auth = s.member.borrow().clone();
+                let entrant = match auth {
+                    Some(auth) => blog::Entrant::Member(member::signed_in(&s.container, &auth)),
+                    None => blog::Entrant::Hub(wp::current_user_id().unwrap_or(0)),
+                };
+                blog::guard(&s.container, entrant, a)
+            }),
+            (blog::RESTORE_BLOG, |_, _| {
+                blog::restore();
+                Ok(Value::Null)
+            }),
             (shell::NO_BATCH_FILTER, |_, a| shell::no_batch(a)),
             (shell::FORCED_LOCALE_FILTER, |_, a| shell::forced_locale(a)),
             (people_form::TEXT_FILTER, |_, a| people_form::filter_text(a)),
@@ -724,7 +828,15 @@ impl NativeArea for AdminArea {
         // resets its status on both ends).
         self.forget_request();
         hosting::request_start(&self.state.hosting.borrow());
-        auth::request_start();
+        // A member worker trusts only the front's assertion: no bearer.
+        let is_member = self.state.member.borrow().is_some();
+        if is_member {
+            member::request_start();
+        } else {
+            auth::request_start();
+        }
+        // The addressed blog, entered once the user is known (after the member's own guards).
+        blog::request_start(is_member);
         shell::request_start();
         privacy::request_start(&self.state.container);
         if self.state.gate.borrow().is_some() {
@@ -763,14 +875,17 @@ impl AdminArea {
     }
 }
 
-/// Every per-request thread-local of the area, reset.
+/// Every per-request thread-local of the area, reset. A blog the request entered is restored through the port it was
+/// entered with (the only call out of this function).
 fn forget_request_locals() {
+    blog::request_end();
     admin_init_guard::request_end();
     classic_menu::request_end();
     classic::die::request_end();
     exit_answer::request_end();
     hosting::request_end();
     auth::request_end();
+    member::request_end();
     gate_dispatch::request_end();
     shell::request_end();
     write_scope::request_end();
@@ -784,6 +899,8 @@ mod tests {
     fn soil(dirty: bool) -> Vec<(&'static str, bool)> {
         vec![
             ("auth", auth::soil(dirty)),
+            ("member", member::soil(dirty)),
+            ("blog", blog::soil(dirty)),
             ("hosting", hosting::soil(dirty)),
             ("exit_answer", exit_answer::soil(dirty)),
             ("admin_init_guard", admin_init_guard::soil(dirty)),

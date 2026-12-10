@@ -2,7 +2,7 @@
 name = "speedyspec-jws"
 version = "0.2.0"
 publish = false
-description = "Compact JWS with HS256 only: the signing and verification shared by the admin session tokens and the identity assertion."
+description = "Compact JWS with HS256 only (the admin session tokens, the identity assertion, the front proof), per-installation key derivation, and the sealed box the launch secret travels in."
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -12,8 +12,9 @@ seam = "auth"
 role = "platform"
 
 [dependencies]
-base64 = "0.22"
+base64 = "0.23"
 hmac = { version = "0.13", features = ["zeroize"] }
+ring = "0.17"
 serde = "1"
 serde_json = "1"
 sha2 = "0.11"

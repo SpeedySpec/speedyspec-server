@@ -7,11 +7,22 @@
 //! only when [`AdminBase::from_header`] accepts it (an http(s) URL on an allowed origin, without userinfo, query or
 //! fragment) and its path is plain (no empty or dot segment, no character outside a URL path's). A refused base
 //! leaves WordPress's URLs as they are. It is forgotten when the request ends.
+//!
+//! On a request an API token authenticated (R11), the base is trusted from any origin when it is an absolute `https`
+//! URL that is otherwise as plain: the caller is the hub's server, not a browser, and the base points the answer's
+//! admin links at the hub's admin. Such a base is kept aside as the request starts and used only once the token is
+//! verified.
+//!
+//! A connected installation's worker ([`AdminHosting::with_member_admin_base`]) takes the base from the front's
+//! [`ADMIN_BASE_PARAM`] instead, the base the hub accepted for this request, and never reads `X-SS-Admin-Base`: it
+//! has no allow list of its own, and the param is one the front strips from every client request. The param must
+//! still be a plain http(s) URL.
 
 use std::cell::RefCell;
 
 use speedyspec_admin::cors::{CorsPolicy, exact_origins};
 use speedyspec_admin_contracts::{AdminBase, AdminError, AdminOrigins};
+use speedyspec_front_wire::ADMIN_BASE_PARAM;
 use speedyspec_hooks::{Key, Value};
 use speedyspec_php::native::NativeError;
 
@@ -38,12 +49,24 @@ pub const SITE_ENDPOINTS: [&str; 5] = [
     "load-styles.php",
 ];
 
+/// Where a request's admin base comes from.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum BaseSource {
+    /// Nowhere: WordPress's admin URLs stay as they are.
+    #[default]
+    None,
+    /// The client's `X-SS-Admin-Base`, on the allow list (the admin API app).
+    Header,
+    /// The front's [`ADMIN_BASE_PARAM`] (a connected installation's worker).
+    FrontParam,
+}
+
 /// The origins the detached admin may be served from.
 #[derive(Clone, Debug, Default)]
 pub struct AdminHosting {
     origins: AdminOrigins,
     exact: Vec<String>,
-    admin_base: bool,
+    admin_base: BaseSource,
 }
 
 impl AdminHosting {
@@ -53,15 +76,27 @@ impl AdminHosting {
         Ok(AdminHosting {
             origins: CorsPolicy::from_env(env)?.origins,
             exact: exact_origins(env)?,
-            admin_base: false,
+            admin_base: BaseSource::None,
         })
     }
 
     /// This hosting, honouring a request's `X-SS-Admin-Base` (only the admin API app does: elsewhere any client could
     /// move a public page's admin links, and a cache could keep them).
     pub fn with_admin_base(mut self) -> Self {
-        self.admin_base = true;
+        self.admin_base = BaseSource::Header;
         self
+    }
+
+    /// This hosting, honouring the admin base the front sends a connected installation's worker
+    /// ([`ADMIN_BASE_PARAM`]) and never a client's `X-SS-Admin-Base`.
+    pub fn with_member_admin_base(mut self) -> Self {
+        self.admin_base = BaseSource::FrontParam;
+        self
+    }
+
+    /// Whether this is a connected installation's worker's hosting ([`AdminHosting::with_member_admin_base`]).
+    pub(crate) fn is_member(&self) -> bool {
+        matches!(self.admin_base, BaseSource::FrontParam)
     }
 
     /// Whether `origin` is on the allow list.
@@ -80,11 +115,27 @@ impl AdminHosting {
 thread_local! {
     /// The current request's admin base, `scheme://host[:port]/path/` normalised.
     static BASE: RefCell<Option<String>> = const { RefCell::new(None) };
+    /// The current request's admin base off the allow list, honoured only if an API token authenticates it.
+    static TOKEN_BASE: RefCell<Option<String>> = const { RefCell::new(None) };
+}
+
+/// The current request's admin base: the allow list's, else, on an API token request, the token caller's.
+fn current_base() -> Option<String> {
+    BASE.with(|b| b.borrow().clone()).or_else(|| {
+        crate::auth::token_authenticated()
+            .then(|| TOKEN_BASE.with(|b| b.borrow().clone()))
+            .flatten()
+    })
 }
 
 /// The current request's admin origin (`scheme://host[:port]`), from an accepted `X-SS-Admin-Base`.
 pub fn request_admin_origin() -> Option<String> {
-    BASE.with(|b| b.borrow().as_deref().map(|base| split(base).0.to_owned()))
+    current_base().map(|base| split(&base).0.to_owned())
+}
+
+/// The current request's accepted admin base (`scheme://host[:port]/path/`), from `X-SS-Admin-Base`.
+pub(crate) fn request_admin_base() -> Option<String> {
+    BASE.with(|b| b.borrow().clone())
 }
 
 /// `url` (`scheme://authority/path…`) as its origin and the rest from the path's `/`.
@@ -120,6 +171,47 @@ pub(crate) fn admin_base(header: &str, origins: &AdminOrigins) -> Option<String>
     // `%2e` is a dot to a URL parser: refused as `.` and `..` are.
     (plain_path(path) && !path.to_ascii_lowercase().contains("%2e"))
         .then(|| format!("{}{path}", base.origin()))
+}
+
+/// The admin base `header` names on an API token request (R11): any origin, when it is an absolute `https` URL
+/// [`admin_base`] would accept on that origin.
+pub(crate) fn token_admin_base(header: &str) -> Option<String> {
+    let scheme = "https://";
+    if !header
+        .get(..scheme.len())
+        .is_some_and(|head| head.eq_ignore_ascii_case(scheme))
+    {
+        return None;
+    }
+    let end = header[scheme.len()..]
+        .find(['/', '?', '#'])
+        .map_or(header.len(), |at| scheme.len() + at);
+    // Its own origin as the only allowed one: every other check is `admin_base`'s (a userinfo, wildcard or bad
+    // host fails it).
+    let origins = AdminOrigins::parse_list(&header[..end]).ok()?;
+    admin_base(header, &origins)
+}
+
+/// The admin base the front sent a member worker (`scheme://host[:port]/path/`), when it is a plain http(s) URL with
+/// no userinfo, query or fragment and a plain path; normalised to end with `/`.
+pub(crate) fn member_admin_base(value: &str) -> Option<String> {
+    let lower = value.to_ascii_lowercase();
+    if !(lower.starts_with("https://") || lower.starts_with("http://")) {
+        return None;
+    }
+    let (origin, path) = split(value);
+    let authority = &origin[origin.find("://")? + 3..];
+    let host_safe = |c: char| c.is_ascii_alphanumeric() || "-.:[]".contains(c);
+    if authority.is_empty() || !authority.chars().all(host_safe) {
+        return None;
+    }
+    let path = match path {
+        "" => "/".to_owned(),
+        p if p.ends_with('/') => p.to_owned(),
+        p => format!("{p}/"),
+    };
+    (plain_path(&path) && !path.to_ascii_lowercase().contains("%2e"))
+        .then(|| format!("{}{path}", origin.to_ascii_lowercase()))
 }
 
 /// `url` with its `/wp-admin/{section}` prefix (the first in its path) replaced by `base` + `section`; unchanged when
@@ -158,7 +250,7 @@ fn add_filter(hook: &str, callback: &str, priority: i64) {
 }
 
 /// A `$_SERVER` entry, read through the compiler so the JIT `$_SERVER` is filled.
-fn server_var(name: &str) -> Option<String> {
+pub(crate) fn server_var(name: &str) -> Option<String> {
     let code = format!("return $_SERVER['{name}'] ?? null;");
     match speedyspec_php::eval("speedyspec://admin/server", &code) {
         Ok(Value::Str(value)) => Some(value),
@@ -175,15 +267,29 @@ pub(crate) fn request_start(hosting: &AdminHosting) {
     }
     add_filter("allowed_http_origins", ALLOWED_ORIGINS_FILTER, 10);
     add_filter("allowed_redirect_hosts", REDIRECT_HOSTS_FILTER, 20);
-    if !hosting.admin_base {
-        return;
+    match hosting.admin_base {
+        BaseSource::None => return,
+        BaseSource::Header => {
+            let Some(header) = server_var("HTTP_X_SS_ADMIN_BASE") else {
+                return;
+            };
+            if let Some(base) = admin_base(&header, &hosting.origins) {
+                BASE.with(|b| *b.borrow_mut() = Some(base));
+            } else if let Some(base) = token_admin_base(&header) {
+                TOKEN_BASE.with(|b| *b.borrow_mut() = Some(base));
+            } else {
+                return;
+            }
+        }
+        BaseSource::FrontParam => {
+            let Some(base) =
+                server_var(ADMIN_BASE_PARAM).and_then(|param| member_admin_base(&param))
+            else {
+                return;
+            };
+            BASE.with(|b| *b.borrow_mut() = Some(base));
+        }
     }
-    let Some(base) =
-        server_var("HTTP_X_SS_ADMIN_BASE").and_then(|header| admin_base(&header, &hosting.origins))
-    else {
-        return;
-    };
-    BASE.with(|b| *b.borrow_mut() = Some(base));
     for (hook, callback) in [
         ("admin_url", ADMIN_URL_FILTER),
         ("network_admin_url", NETWORK_ADMIN_URL_FILTER),
@@ -196,6 +302,7 @@ pub(crate) fn request_start(hosting: &AdminHosting) {
 /// The request ended: its admin base is forgotten (its filters went with it).
 pub(crate) fn request_end() {
     BASE.with(|b| *b.borrow_mut() = None);
+    TOKEN_BASE.with(|b| *b.borrow_mut() = None);
 }
 
 /// `_ss_admin_base_*( $url )`: `$url` on the request's admin base.
@@ -204,10 +311,10 @@ pub(crate) fn base_url(section: &str, args: &[Value]) -> Result<Value, NativeErr
     let Value::Str(text) = &*url.read() else {
         return Ok(url.clone());
     };
-    Ok(BASE.with(|b| match b.borrow().as_deref() {
-        Some(base) => Value::Str(rebase(text, base, section)),
+    Ok(match current_base() {
+        Some(base) => Value::Str(rebase(text, &base, section)),
         None => Value::Str(text.clone()),
-    }))
+    })
 }
 
 /// `_ss_admin_allowed_http_origins( $origins )`: the allow list's exact origins added, and the request's `Origin`
@@ -281,13 +388,14 @@ pub(crate) fn allowed_redirect_hosts(
 pub(crate) fn soil(dirty: bool) -> bool {
     if dirty {
         BASE.with(|b| *b.borrow_mut() = Some("https://admin.example.com/app/".into()));
+        TOKEN_BASE.with(|b| *b.borrow_mut() = Some("https://hub.example.com/app/".into()));
     }
-    request_admin_origin().is_none()
+    BASE.with(|b| b.borrow().is_none()) && TOKEN_BASE.with(|b| b.borrow().is_none())
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{admin_base, rebase};
+    use super::{admin_base, member_admin_base, rebase, token_admin_base};
     use speedyspec_admin_contracts::AdminOrigins;
 
     #[test]
@@ -326,6 +434,38 @@ mod tests {
     }
 
     #[test]
+    fn a_member_admin_base_is_a_plain_http_url() {
+        assert_eq!(
+            member_admin_base("https://Admin.example.com/app/").as_deref(),
+            Some("https://admin.example.com/app/")
+        );
+        assert_eq!(
+            member_admin_base("http://admin.example.com:8080").as_deref(),
+            Some("http://admin.example.com:8080/")
+        );
+        assert_eq!(
+            member_admin_base("https://admin.example.com/a/b").as_deref(),
+            Some("https://admin.example.com/a/b/")
+        );
+        for bad in [
+            "",
+            "javascript:alert(1)//",
+            "ftp://admin.example.com/",
+            "https://",
+            "https://user@admin.example.com/",
+            "https://admin.example.com/a?x=1",
+            "https://admin.example.com/a#x",
+            "https://admin.example.com/a/../",
+            "https://admin.example.com//",
+            "https://admin.example.com/%2e/",
+            "https://admin.example.com/a'b/",
+            "https://admin example.com/",
+        ] {
+            assert_eq!(member_admin_base(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
     fn admin_base_is_normalised_and_plain() {
         let origins = AdminOrigins::parse_list("https://admin.example.com").unwrap();
         assert_eq!(
@@ -344,6 +484,35 @@ mod tests {
             "https://admin.example.com/%2E%2e/",
         ] {
             assert_eq!(admin_base(bad, &origins), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn token_admin_base_is_any_plain_https_origin() {
+        assert_eq!(
+            token_admin_base("HTTPS://Hub.Example:443/wp-json/ss-admin-api/v1/sites/12").as_deref(),
+            Some("https://hub.example/wp-json/ss-admin-api/v1/sites/12/")
+        );
+        assert_eq!(
+            token_admin_base("https://hub.example:8443").as_deref(),
+            Some("https://hub.example:8443/")
+        );
+        for bad in [
+            "http://hub.example/",
+            "https://user@hub.example/",
+            "https://user:pw@hub.example/",
+            "https://hub.example/?x=1",
+            "https://hub.example/#x",
+            "https://*.hub.example/",
+            "https://hub.example,evil.example/",
+            "https://hub.example evil.example/",
+            "https://hub.example/a/../",
+            "https:/hub.example/",
+            "https://",
+            "/relative/",
+            "",
+        ] {
+            assert_eq!(token_admin_base(bad), None, "{bad}");
         }
     }
 }

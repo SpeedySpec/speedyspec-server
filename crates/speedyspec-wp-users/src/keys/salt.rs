@@ -6,10 +6,14 @@
 //! secret. An unknown scheme has one key and salts it with `hash_hmac( 'md5', $scheme, $key )`. The `salt` filter
 //! runs on every call.
 //!
-//! Where RC2 calls `get_site_option()`, `wp_generate_password()` and `update_site_option()`, the chain reads the
+//! Where RC2 calls `get_site_option()`, `wp_generate_password()` and `update_site_option()`, the lookup reads the
 //! secret `speedyspec.salt.{scheme}_{type}` instead; with none, it imports WordPress's truthy option row once, or
 //! generates a key, through `get_or_create`. It never writes the row, and it doesn't run
 //! `wp_prime_site_option_caches()` (documented breaks).
+//!
+//! Patterns: a Composed Method over a fixed lookup order (constants, secret, one-time import, generate):
+//! `compute` for the constants, `from_secrets` and `read_or_create` for the rest. RC2 fixes the order, so no
+//! link is inserted or reordered.
 
 use speedyspec_php_serialize::semantics::{is_empty, to_php_string};
 use speedyspec_php_serialize::{PhpKey, PhpValue};
@@ -45,17 +49,7 @@ pub fn salt(
     cache: &SaltCache,
     ports: &KeyPorts,
 ) -> Result<(PhpValue, bool), UserError> {
-    // isset( $cached_salts[ $scheme ] )
-    let slot = cache_slot(scheme)?;
-    let cached = cache.salts.borrow().get(&slot).cloned();
-    let answer = match cached {
-        Some(answer) => answer,
-        None => {
-            let answer = compute(scheme, cache, ports)?;
-            cache.salts.borrow_mut().insert(slot, answer.clone());
-            answer
-        }
-    };
+    let answer = ensure(scheme, cache, ports)?;
     // apply_filters( 'salt', $cached_salts[ $scheme ], $scheme )
     let filtered = ports
         .hooks
@@ -69,6 +63,27 @@ pub fn salt(
         UserError::Hook("the salt filter answered a value PHP can't pass here".into())
     })?;
     Ok((value, answer.stand_in))
+}
+
+/// `$cached_salts[ $scheme ]`, computed and cached when the request hasn't yet: `wp_salt( $scheme )` up to, and
+/// without, the `salt` filter. [`salt`] runs the filter after it; a caller that only needs to know whether the key is
+/// a stand-in (`Keys::available()`) runs this alone, so the request's hook trace gains no `salt` call RC2 never makes.
+pub fn ensure(
+    scheme: &PhpValue,
+    cache: &SaltCache,
+    ports: &KeyPorts,
+) -> Result<SaltAnswer, UserError> {
+    // isset( $cached_salts[ $scheme ] )
+    let slot = cache_slot(scheme)?;
+    let cached = cache.salts.borrow().get(&slot).cloned();
+    Ok(match cached {
+        Some(answer) => answer,
+        None => {
+            let answer = compute(scheme, cache, ports)?;
+            cache.salts.borrow_mut().insert(slot, answer.clone());
+            answer
+        }
+    })
 }
 
 /// `$cached_salts[ $scheme ]`'s key, as bytes; an array or object is PHP's `TypeError`. The referer checks read

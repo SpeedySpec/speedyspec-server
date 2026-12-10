@@ -1,8 +1,9 @@
 //! The admin-api release manifest (`release/admin-api/speedyspec-release.json`, rendered by
 //! `scripts/admin-api-manifest.sh`): it parses as speedyspec-server's `ReleaseManifest` (which denies unknown fields),
-//! names the gate's endpoints as this crate serves them, keeps only `gate/changes` internal, names `/healthz` and
-//! `/readyz` as the health probes, pins the runtime of its own version, and declares the live protocol with the first
-//! server release that reads `php.live` (0.5.0) as its server requirement.
+//! names the gate's endpoints as this crate serves them, migrates at `/ss-admin-api/v1/migrate` when switched to, keeps
+//! only `gate/changes` and the migrate path internal, names `/healthz` and `/readyz` as the health probes, pins the
+//! runtime of its own version, and declares the live protocol with the first server release that reads `php.live`
+//! (0.5.0) as its server requirement.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Stdio};
@@ -13,7 +14,10 @@ use speedyspec_admin_shell::gate::{
     VERSIONZ_PATH,
 };
 use speedyspec_runtime_contract::live::SUBPROTOCOL;
-use speedyspec_server_domain::{AppId, AppKind, ReleaseManifest};
+use speedyspec_server_domain::{AppId, AppKind, MaintenanceScope, ReleaseManifest};
+
+/// The schema migrations' path, which the PHP runtime answers before PHP (`speedyspec-php-runtime`'s `MIGRATE_PATH`).
+const MIGRATE_PATH: &str = "/ss-admin-api/v1/migrate";
 
 fn repo() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -70,11 +74,23 @@ fn gate_paths_match_the_constants() {
 }
 
 #[test]
-fn changes_is_internal() {
+fn changes_and_migrate_are_internal() {
     assert_eq!(
         manifest().php_section().unwrap().internal,
-        [GATE_CHANGES_PATH]
+        [GATE_CHANGES_PATH, MIGRATE_PATH]
     );
+}
+
+#[test]
+fn switch_migrates_this_app_only() {
+    let switch = manifest()
+        .php_section()
+        .unwrap()
+        .switch_
+        .expect("a switch section");
+    assert_eq!(switch.migrate, MIGRATE_PATH);
+    // The journal is the admin API's alone: only it waits in maintenance while its table is created.
+    assert_eq!(switch.maintenance, MaintenanceScope::SelfOnly);
 }
 
 #[test]

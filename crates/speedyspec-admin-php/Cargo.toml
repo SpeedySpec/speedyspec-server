@@ -13,7 +13,8 @@ role = "php"
 
 [dependencies]
 # The native class (#[php_class]): the version speedyspec-php links.
-ext-php-rs = "=0.16.5"
+ext-php-rs = "=0.17.0"
+getrandom = "0.4"
 indexmap = "2"
 regex = "1"
 # The personal data steps' port answers JSON.
@@ -27,13 +28,18 @@ speedyspec-admin-privacy = { path = "../speedyspec-admin-privacy" }
 speedyspec-admin-users = { path = "../speedyspec-admin-users" }
 speedyspec-admin-content = { path = "../speedyspec-admin-content" }
 speedyspec-admin-contracts.workspace = true
+# The admin clock the shell tells the time by (the journal's as-of time while an entry replays).
+speedyspec-admin-journal-contracts.workspace = true
 speedyspec-admin-members = { path = "../speedyspec-admin-members" }
+speedyspec-admin-members-http = { path = "../speedyspec-admin-members-http" }
 speedyspec-admin-members-contracts.workspace = true
 speedyspec-admin-members-sql = { path = "../speedyspec-admin-members-sql" }
 speedyspec-admin-rest = { path = "../speedyspec-admin-rest" }
 speedyspec-compat.workspace = true
 speedyspec-container.workspace = true
 speedyspec-hooks.workspace = true
+speedyspec-front-wire = { path = "../speedyspec-front-wire" }
+speedyspec-jws = { path = "../speedyspec-jws" }
 speedyspec-live-contracts.workspace = true
 speedyspec-operation-contracts.workspace = true
 speedyspec-php.workspace = true
@@ -60,7 +66,9 @@ speedyspec-wp-options-contracts.workspace = true
 speedyspec-wp-settings-contracts.workspace = true
 speedyspec-wp-sites-contracts.workspace = true
 speedyspec-wp-taxonomy-contracts.workspace = true
+speedyspec-wp-tokens-contracts.workspace = true
 speedyspec-wp-users-contracts.workspace = true
+zeroize = "1.8"
 speedyspec-wp-extension-directory-contracts.workspace = true
 speedyspec-wp-filesystem-contracts.workspace = true
 speedyspec-wp-plugins-contracts.workspace = true
@@ -73,6 +81,10 @@ speedyspec-wp-upgrader-contracts.workspace = true
 speedyspec-admin-dashboard = { path = "../speedyspec-admin-dashboard" }
 speedyspec-secrets = { path = "../speedyspec-secrets" }
 serde_json = "1"
+speedyspec-http.workspace = true
+speedyspec-http-message = { path = "../speedyspec-http-message" }
+speedyspec-php-front = { path = "../speedyspec-php-front" }
+speedyspec-rest = { path = "../speedyspec-rest" }
 speedyspec-data.workspace = true
 speedyspec-data-query = { path = "../speedyspec-data-query" }
 speedyspec-data-sqlite = { path = "../speedyspec-data-sqlite" }
@@ -111,6 +123,22 @@ harness = false
 
 [[test]]
 name = "members"
+harness = false
+
+[[test]]
+name = "token_auth"
+harness = false
+
+[[test]]
+name = "admit"
+harness = false
+
+[[test]]
+name = "member"
+harness = false
+
+[[test]]
+name = "member_blog"
 harness = false
 
 [[test]]

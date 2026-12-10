@@ -1,0 +1,47 @@
+{
+  "name": "member-network-blogs-admin-roots",
+  "enabled": false,
+  "note": "Replay drives a hub with no members and signs no one in: this needs replay that drives a front with members (and signs the user in). My Sites inside the member network lists each blog's adminRoot under the hub's member root: blog 1 at sites/12/, blog 3 at sites/12/sites/3/. Source: speedyspec-admin-php/tests/member_blog.rs:637-660; speedyspec-admin-shell/tests/sites.rs:315-345.",
+  "origin": "design",
+  "mount": "rest",
+  "route": "/sites/(?P<site>[1-9][0-9]*)/(?P<rest>.*)",
+  "method": "GET",
+  "path_params": {
+    "site": "12",
+    "rest": "sites"
+  },
+  "ignore": [
+    "/body/*/name",
+    "/body/*/home",
+    "/body/*/restRoot",
+    "/body/*/kind",
+    "/body/*/access"
+  ],
+  "user": "administrator",
+  "expect": {
+    "status": 200,
+    "body": [
+      {
+        "id": 1,
+        "name": "",
+        "home": "",
+        "restRoot": "",
+        "kind": "",
+        "access": "",
+        "adminRoot": "https://hub.example/wp-json/ss-admin-api/v1/sites/12/"
+      },
+      {
+        "id": 3,
+        "name": "",
+        "home": "",
+        "restRoot": "",
+        "kind": "",
+        "access": "",
+        "adminRoot": "https://hub.example/wp-json/ss-admin-api/v1/sites/12/sites/3/"
+      }
+    ],
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}

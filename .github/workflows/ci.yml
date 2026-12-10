@@ -67,6 +67,7 @@ jobs:
           --exclude speedyspec-pcre2-link-test --exclude speedyspec-ffmpeg-sys
           --exclude speedyspec-wp-media-ffmpeg --exclude speedyspec-wp-media-isolate --exclude speedyspec-wp-media-corpus
           --exclude speedyspec-wp-media-php --exclude speedyspec-wp-settings-php
+          --exclude speedyspec-admin-live-e2e
       - run: test -z "$(cargo tree -i aws-lc-sys --target all 2>/dev/null)"
 
   # The static PHP (scripts/build-php.sh) and everything that embeds it, with PHP apps on.
@@ -95,6 +96,10 @@ jobs:
     env:
       # Which container platform scripts/linux-php.sh runs (Linux rows only).
       SPEEDYSPEC_LINUX_PLATFORM: ${{ matrix.platform }}
+      # Every PHP crate's test binary links the static PHP; with full debug info the workspace's tests outgrew the
+      # x86_64 runner's disk even after "Free disk space" ("No space left on device" in whichever test ran last). Line
+      # tables keep backtraces' file and line.
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
     steps:
       # The Linux rows build every PHP crate's tests and the runtime, and ran out of the runner's free disk ("No space
       # left on device" linking the runtime). The preinstalled SDKs the job never uses give back about 25 GB.
@@ -191,7 +196,7 @@ jobs:
         run: scripts/linux-php.sh scripts/build-php.sh
       - name: Test with MySQL
         run: |
-          scripts/linux-php.sh cargo test -p speedyspec-php-runtime --test database --test cron_run_once --test worker
+          scripts/linux-php.sh cargo test -p speedyspec-php-runtime --test database --test cron_run_once --test worker --test read_only_db --test front_members --test admin_journal --test migrations
           scripts/linux-php.sh cargo test -p speedyspec-wp-options-sql --test conditional_mysql
           scripts/linux-php.sh cargo test -p speedyspec-wp-meta-sql --test engines
           scripts/linux-php.sh cargo test -p speedyspec-wp-posts-sql --test engines

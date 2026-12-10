@@ -252,7 +252,7 @@ pub(crate) fn bind(
 }
 
 /// The store, when all four of its ports resolve; otherwise `None` (Ruling P22).
-fn store(container: &Container) -> Option<MembersStore> {
+pub(crate) fn store(container: &Container) -> Option<MembersStore> {
     macro_rules! port {
         ($t:ty, $key:expr) => {
             optional_port::<$t>(container, $key).ok().flatten()?
@@ -336,7 +336,7 @@ impl MemberSites for HubMemberSites {
 }
 
 /// WordPress's `is_super_admin( $user )`.
-fn is_super_admin(user: u64) -> bool {
+pub(crate) fn is_super_admin(user: u64) -> bool {
     let Ok(user) = i64::try_from(user) else {
         return false;
     };

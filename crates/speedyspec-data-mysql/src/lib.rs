@@ -7,8 +7,10 @@
 mod dialect;
 mod factory;
 mod introspect;
+mod session;
 mod store;
 
 pub use dialect::MySqlDialect;
 pub use factory::MySqlEngineFactory;
-pub use store::MySqlStore;
+pub use session::SessionAccess;
+pub use store::{MySqlStore, SESSION_INIT_FAILED};

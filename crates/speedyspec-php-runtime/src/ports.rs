@@ -26,7 +26,7 @@ use speedyspec_abilities_php::{AbilitiesArea, AbilitiesService};
 use speedyspec_admin::cors::CorsPolicy;
 use speedyspec_admin::optional_port;
 use speedyspec_admin_contracts::RouteRegistry;
-use speedyspec_admin_rest::{AdminRestRoutes, bind_operation_routes};
+use speedyspec_admin_rest::{AdminRestRoutes, ReadOnlyWhen, bind_operation_routes};
 use speedyspec_container::{Container, ContainerError, Lifetime};
 use speedyspec_operation_contracts::{Identity, OperationSpec};
 use speedyspec_operation_php::{OperationArea, PhpIdentity, PhpSiteKey};
@@ -78,16 +78,30 @@ fn rest_base_url() -> String {
     }
 }
 
+/// The current blog for an API token's scopes: WordPress's `get_current_blog_id()`; 0, which only an all-blogs scope
+/// reaches, when it cannot be read.
+fn current_blog_id() -> u64 {
+    match speedyspec_php::call(
+        &speedyspec_php_ext::Value::Str("get_current_blog_id".into()),
+        &[],
+    ) {
+        Ok(speedyspec_php_ext::Value::Int(id)) => u64::try_from(id).unwrap_or(0),
+        _ => 0,
+    }
+}
+
 /// Operations, and abilities, REST and XML-RPC over them. REST also serves `admin_routes` (`ss-admin-api/v1`) and
 /// the admin's own operations, `admin_operations`, when `serves_admin`: only the admin API app does. Its responses'
-/// CORS headers come from `cors` in every app. The REST service is put in `live` once built, for the live
-/// transports' dispatch.
+/// CORS headers come from `cors` in every app. While `read_only` answers `true` (a read-only member's request), the
+/// REST server refuses every write before any route runs (`ReadOnlyRoutes`). The REST service is put in `live` once
+/// built, for the live transports' dispatch.
 pub fn transport_areas(
     container: &Rc<Container>,
     admin_routes: Rc<dyn RouteRegistry>,
     admin_operations: Vec<OperationSpec>,
     serves_admin: bool,
     cors: CorsPolicy,
+    read_only: ReadOnlyWhen,
     live: &crate::live::RestSlot,
 ) -> Vec<Rc<dyn NativeArea>> {
     let identity: Rc<dyn Identity> =
@@ -113,7 +127,11 @@ pub fn transport_areas(
     )
     .with_native_routes(Rc::new(
         AdminRestRoutes::new(admin_routes.clone(), serves_admin)
-            .with_rest_url(Rc::new(rest_base_url)),
+            .with_rest_url(Rc::new(rest_base_url))
+            // A request an API token authenticated reaches only what its scopes allow.
+            .with_token_scopes(Rc::new(speedyspec_admin_php::request_token_scopes))
+            .with_current_blog(Rc::new(current_blog_id))
+            .with_read_only(read_only),
     ))
     .with_operations(if serves_admin {
         admin_operations

@@ -1,34 +1,62 @@
 //! The admin API over REST: `ss-admin-api/v1`'s plain routes answer as native REST routes (`NativeRoutes`), inside
 //! WordPress's serve order; its operation routes are REST bindings under the namespace, served by the operation
-//! route table. Both only in the admin API app (`SPEEDYSPEC_APP_ROLE=admin-api`), never in a public app.
+//! route table. Both only in the admin API app (`SPEEDYSPEC_APP_ROLE=admin-api`) and a connected installation's worker
+//! (`admin-api-member`), never in a public app.
+//!
+//! A read-only worker wraps them in [`ReadOnlyRoutes`] ([`AdminRestRoutes::with_read_only`]): the REST server asks its
+//! native routes first for every request it dispatches, so the decorator refuses a write to any route (plain,
+//! operation or legacy) before route matching, permission checks and handlers, whatever PHP filters did before it.
+//!
+//! A request authenticated by a fine-grained API token ([`AdminRestRoutes::with_token_scopes`]) reaches only what its
+//! scopes allow: after route matching and before the permission check, a plain or operation route whose name,
+//! write-ness or current blog the scopes do not cover answers 403 `ss_admin_token_scope`. The token user's
+//! capabilities still apply after that. Any other path in the namespace (a plugin's `register_rest_route()` there, or
+//! no route at all) answers the same 403 to a token, since no scope can name it; only the namespace index stays open.
+//! A token request never embeds (Ruling P53): its `_embed` is dropped, so no linked resource (`wp/v2`, which tokens
+//! never authenticate, R10) is fetched as the token's user.
 //!
 //! Patterns: Adapter (admin routes to the REST transport, [`AdminOperationRoute`] answering an operation route from the
-//! REST request; the composition root adapts it to the operation dispatcher).
+//! REST request; the composition root adapts it to the operation dispatcher), Decorator ([`ReadOnlyRoutes`]).
 
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
+mod runner;
+
+pub use runner::{AdminRouteRunner, RestRespond, path_for, with_admin_call};
+
 use speedyspec_admin::AdminRouter;
 use speedyspec_admin_contracts::{
-    AdminCall, AdminError, AdminReply, NAMESPACE, PlainRouteHandler, RouteHandler, RouteName,
-    RouteRegistry, unavailable_reply,
+    AdminCall, AdminError, AdminReply, AdminRoute, NAMESPACE, PlainRouteHandler, RouteHandler,
+    RouteName, RouteRegistry, unavailable_reply,
 };
+use speedyspec_admin_members::{is_write, read_only_refusal};
 use speedyspec_operation_contracts::{Caller, Category, OperationError, Value};
 use speedyspec_rest_contracts::{
     DispatchingRequests, NativeRoutes, REST, RestBinding, RestMethod, RestRequest, RestResponse,
     SharedRequest,
 };
 use speedyspec_transport_contracts::BindingStore;
+use speedyspec_wp_tokens_contracts::{TokenScope, scopes_allow};
 
 /// The worker environment variable that names the app's role.
 pub const APP_ROLE_ENV: &str = "SPEEDYSPEC_APP_ROLE";
-/// The role of the admin API app: the only one that serves admin routes.
+/// The role of the admin API app (the hub's): it serves admin routes.
 pub const ADMIN_API_ROLE: &str = "admin-api";
+/// The role of a connected installation's worker, which the runtime front starts: it serves admin routes too, to the
+/// hub user the front's assertion names, and nothing else.
+pub const MEMBER_ROLE: &str = "admin-api-member";
 
-/// Whether a worker with `env` serves the admin API.
+/// Whether a worker with `env` serves the admin API: the admin API app or a member worker.
 pub fn serves_admin(env: &[(String, String)]) -> bool {
     env.iter()
-        .any(|(k, v)| k == APP_ROLE_ENV && v == ADMIN_API_ROLE)
+        .any(|(k, v)| k == APP_ROLE_ENV && (v == ADMIN_API_ROLE || v == MEMBER_ROLE))
+}
+
+/// Whether a worker with `env` is a connected installation's ([`MEMBER_ROLE`]).
+pub fn is_member(env: &[(String, String)]) -> bool {
+    env.iter()
+        .any(|(k, v)| k == APP_ROLE_ENV && v == MEMBER_ROLE)
 }
 
 /// The plain admin routes as native REST routes.
@@ -37,10 +65,18 @@ pub struct AdminRestRoutes {
     routes: Rc<dyn RouteRegistry>,
     enabled: bool,
     rest_url: RestUrl,
+    token_scopes: TokenScopes,
+    current_blog: CurrentBlog,
 }
 
 /// The REST root (`https://example.com/wp-json`, no trailing slash), read when a link is written.
 pub type RestUrl = Rc<dyn Fn() -> String>;
+
+/// The scopes of the API token the current request authenticated with; `None` when it did not authenticate with one.
+pub type TokenScopes = Rc<dyn Fn() -> Option<Vec<TokenScope>>>;
+
+/// The current blog's id (WordPress's `get_current_blog_id()`).
+pub type CurrentBlog = Rc<dyn Fn() -> u64>;
 
 impl AdminRestRoutes {
     /// Routes from `routes`; when not `enabled` (not the admin API app) nothing is ever answered.
@@ -50,13 +86,44 @@ impl AdminRestRoutes {
             routes,
             enabled,
             rest_url: Rc::new(String::new),
+            token_scopes: Rc::new(|| None),
+            current_blog: Rc::new(|| 1),
         }
+    }
+
+    /// The scopes of the request's API token, asked once per matched route: a token request reaches only the routes,
+    /// access and blogs they allow. Without it (or when it answers `None`) nothing is limited.
+    pub fn with_token_scopes(mut self, token_scopes: TokenScopes) -> Self {
+        self.token_scopes = token_scopes;
+        self
+    }
+
+    /// The current blog a token's scopes are checked against; blog 1 (a single site's) without it.
+    pub fn with_current_blog(mut self, current_blog: CurrentBlog) -> Self {
+        self.current_blog = current_blog;
+        self
+    }
+
+    /// Whether a token with `scopes` may call `route` with `method` on the current blog. A write is any method but
+    /// `GET`, `HEAD` and `OPTIONS` (the method after WordPress's `_method` / `X-HTTP-Method-Override`).
+    fn token_allows(&self, scopes: &[TokenScope], route: &RouteName, method: RestMethod) -> bool {
+        let write = !matches!(
+            method,
+            RestMethod::Get | RestMethod::Head | RestMethod::Options
+        );
+        scopes_allow(scopes, route.as_str(), write, (self.current_blog)())
     }
 
     /// The REST root the namespace index links to (`up`, and its own route's `self`): WordPress's `rest_url()`.
     pub fn with_rest_url(mut self, rest_url: RestUrl) -> Self {
         self.rest_url = rest_url;
         self
+    }
+
+    /// These routes, refusing every write while `read_only` answers `true` (asked once per request): see
+    /// [`ReadOnlyRoutes`].
+    pub fn with_read_only(self, read_only: ReadOnlyWhen) -> ReadOnlyRoutes<Self> {
+        ReadOnlyRoutes::new(self, read_only)
     }
 
     /// `GET /ss-admin-api/v1`: WordPress's namespace index (`WP_REST_Server::get_namespace_index()`). The namespace's
@@ -206,7 +273,20 @@ impl AdminOperationRoute {
     /// to the handler. The REST transport's dispatcher calls this through the composition root's neutral
     /// `OperationHandler` adapter (the operation dispatcher is another seam's implementation, so it is not named here).
     /// A reply whose status is not 200, or that carries headers, is served as the reply gave it.
+    ///
+    /// Inside [`with_admin_call`] for this route, the scoped call is answered instead, and its full reply is kept in
+    /// the scope rather than served.
     pub fn answer(&self, caller: &Caller) -> Result<Value, OperationError> {
+        if let Some(call) = runner::scoped_call(&self.route) {
+            return match self.handler.handle(&call) {
+                Ok(reply) => {
+                    let body = reply.body.clone();
+                    runner::keep_reply(reply);
+                    Ok(body)
+                }
+                Err(error) => Err(operation_error(error)),
+            };
+        }
         let Some(request) = self.dispatching.current() else {
             return Err(OperationError::new(
                 "ss_admin_no_request",
@@ -291,6 +371,50 @@ fn operation_error(error: AdminError) -> OperationError {
     out
 }
 
+/// Whether `path` is in the admin namespace (`/ss-admin-api/v1` or below it), in any letter case, as WordPress
+/// matches routes.
+fn in_namespace(path: &str) -> bool {
+    let path = path.trim_start_matches('/').to_ascii_lowercase();
+    path.strip_prefix(NAMESPACE)
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+}
+
+/// The answer to a token request its scopes do not allow.
+fn token_scope_refused() -> RestResponse {
+    reply_response(AdminReply {
+        status: 403,
+        body: Value::map([
+            ("code", Value::from("ss_admin_token_scope")),
+            (
+                "message",
+                Value::from("Sorry, this API token does not allow that."),
+            ),
+            ("data", Value::map([("status", Value::Int(403))])),
+        ]),
+        headers: Vec::new(),
+    })
+}
+
+/// The error a route's capability check gives `caller`, `None` when it may run the route: `rest_forbidden` (403)
+/// signed in, `rest_not_logged_in` (401) signed out. Every in-process run checks here, at run time, as that user.
+pub(crate) fn refused(route: &AdminRoute, caller: &Caller) -> Option<AdminError> {
+    let capability = route.capability.as_ref()?;
+    if caller.user.is_none() {
+        return Some(AdminError::Handler {
+            code: "rest_not_logged_in".into(),
+            message: "You are not currently logged in.".into(),
+            status: 401,
+        });
+    }
+    (!caller.can(capability, &[])).then(|| AdminError::Handler {
+        code: "rest_forbidden".into(),
+        message: FORBIDDEN.into(),
+        status: 403,
+    })
+}
+
+const FORBIDDEN: &str = "Sorry, you are not allowed to do that.";
+
 /// WordPress's answer to a refused `permission_callback`: `rest_forbidden` with `rest_authorization_required_code()`.
 fn forbidden(signed_in: bool) -> RestResponse {
     let status: u16 = if signed_in { 403 } else { 401 };
@@ -298,10 +422,7 @@ fn forbidden(signed_in: bool) -> RestResponse {
         status,
         body: Value::map([
             ("code", Value::from("rest_forbidden")),
-            (
-                "message",
-                Value::from("Sorry, you are not allowed to do that."),
-            ),
+            ("message", Value::from(FORBIDDEN)),
             (
                 "data",
                 Value::map([("status", Value::Int(i64::from(status)))]),
@@ -320,16 +441,31 @@ impl NativeRoutes for AdminRestRoutes {
             let r = request.borrow();
             (r.method, r.path.clone())
         };
+        let token = (self.token_scopes)();
         let Some(found) = self.router.find(method, &path) else {
-            return self.namespace_index(method, &path);
+            if let Some(index) = self.namespace_index(method, &path) {
+                return Some(index);
+            }
+            // Not an admin route but in its namespace: served by the operation route table (a plugin's legacy
+            // route), out of every token's reach.
+            if token.is_some() && in_namespace(&path) {
+                return Some(token_scope_refused());
+            }
+            return None;
         };
+        if let Some(scopes) = &token {
+            // Before any permission check: a plain route's capability and an operation route's own permission alike.
+            if !self.token_allows(scopes, &found.route.name, method) {
+                return Some(token_scope_refused());
+            }
+            // Ruling P53: nothing is embedded for a token.
+            request.borrow_mut().query_params.shift_remove("_embed");
+        }
         let RouteHandler::Plain(handler) = &found.route.handler else {
             // Operation routes are served by the operation route table.
             return None;
         };
-        if let Some(capability) = &found.route.capability
-            && !(caller.user.is_some() && caller.can(capability, &[]))
-        {
+        if refused(&found.route, caller).is_some() {
             return Some(forbidden(caller.user.is_some()));
         }
         let call = {
@@ -351,6 +487,37 @@ impl NativeRoutes for AdminRestRoutes {
             Ok(reply) => reply_response(reply),
             Err(error) => error_response(error),
         })
+    }
+}
+
+/// Whether the worker is read-only for the request being dispatched (a member worker: its connection or the request's
+/// assertion).
+pub type ReadOnlyWhen = Rc<dyn Fn() -> bool>;
+
+/// Native routes that refuse a write while the worker is read-only (Decorator): a request whose effective method
+/// (after WordPress's `_method` and `X-HTTP-Method-Override`) writes, by the members crate's [`is_write`], answers 403
+/// `ss_admin_read_only` ([`read_only_refusal`]) whatever route it names, before the wrapped routes, route matching,
+/// permission checks and handlers. Reads (and `OPTIONS`) pass to the wrapped routes, as does everything while the
+/// worker may write.
+pub struct ReadOnlyRoutes<R: NativeRoutes> {
+    inner: R,
+    read_only: ReadOnlyWhen,
+}
+
+impl<R: NativeRoutes> ReadOnlyRoutes<R> {
+    /// `inner`, read-only while `read_only` says so.
+    pub fn new(inner: R, read_only: ReadOnlyWhen) -> Self {
+        ReadOnlyRoutes { inner, read_only }
+    }
+}
+
+impl<R: NativeRoutes> NativeRoutes for ReadOnlyRoutes<R> {
+    fn answer(&self, request: &SharedRequest, caller: &Caller) -> Option<RestResponse> {
+        let method = request.borrow().method;
+        if is_write(method.as_str()) && (self.read_only)() {
+            return Some(error_response(read_only_refusal()));
+        }
+        self.inner.answer(request, caller)
     }
 }
 
@@ -382,5 +549,27 @@ pub fn bind_operation_routes(
         if transport == REST && admin && !bound.contains(&operation) {
             bindings.unbind(&operation, &transport);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{APP_ROLE_ENV, is_member, serves_admin};
+
+    fn role(value: &str) -> Vec<(String, String)> {
+        vec![(APP_ROLE_ENV.to_string(), value.to_string())]
+    }
+
+    #[test]
+    fn the_admin_api_app_and_member_workers_serve_the_admin() {
+        assert!(serves_admin(&role("admin-api")) && !is_member(&role("admin-api")));
+        assert!(serves_admin(&role("admin-api-member")) && is_member(&role("admin-api-member")));
+        for other in ["", "public", "Admin-API", "admin-api-members"] {
+            assert!(
+                !serves_admin(&role(other)) && !is_member(&role(other)),
+                "{other}"
+            );
+        }
+        assert!(!serves_admin(&[]));
     }
 }

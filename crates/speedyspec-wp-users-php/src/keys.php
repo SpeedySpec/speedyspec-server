@@ -2,8 +2,8 @@ declare(strict_types=1);
 
 namespace SpeedySpec\WpUsers\Php
 {
-    // The private helpers the keys' and nonces' adapters reach PHP through. Not API: the area evaluates this file at
-    // the start of every request, after user-write.php.
+    // The one private helper the keys' and nonces' adapters reach PHP through (the others are user-write.php's). Not
+    // API: the area evaluates this file at the start of every request, after user-write.php.
 
     /** PHP's `die`, as `check_admin_referer()` and `check_ajax_referer()` end a request: `0` is a bare `die()`. */
     function stop($status): void
@@ -12,18 +12,6 @@ namespace SpeedySpec\WpUsers\Php
             die();
         }
         die($status);
-    }
-
-    /** `array( isset( $_REQUEST[ $key ] ), $_REQUEST[ $key ] ?? null )`. */
-    function request_value(string $key): array
-    {
-        return array(isset($_REQUEST[$key]), $_REQUEST[$key] ?? null);
-    }
-
-    /** `array( defined( $name ), defined( $name ) ? constant( $name ) : null )`. */
-    function constant_value(string $name): array
-    {
-        return defined($name) ? array(true, constant($name)) : array(false, null);
     }
 }
 

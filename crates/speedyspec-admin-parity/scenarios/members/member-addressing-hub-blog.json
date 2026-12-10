@@ -1,0 +1,31 @@
+{
+  "name": "member-addressing-hub-blog",
+  "enabled": false,
+  "note": "Replay drives one hub worker with no front and no members, so it cannot send the front's proof or reach a member: this needs replay that drives a front with members. A hub blog (id 1, no member has it): the front's admit is a 204 whose X-SS-Admit decision says kind blog, and the blog is the hub's own. Source: speedyspec-admin-php/tests/admit.rs:712-723 (case_hub_blog_with_blog), :436 (decision header). The request is GET sites/1/posts as the super admin, with the front's admit proof and SPEEDYSPEC_ADMIT=1 params, which the scenario format cannot carry.",
+  "origin": "design",
+  "mount": "rest",
+  "route": "/sites/(?P<site>[1-9][0-9]*)/(?P<rest>.*)",
+  "method": "GET",
+  "path_params": {
+    "site": "1",
+    "rest": "posts"
+  },
+  "watch": {
+    "headers": [
+      "X-SS-Admit"
+    ]
+  },
+  "user": "administrator",
+  "expect": {
+    "status": 204,
+    "body": "",
+    "headers": [
+      [
+        "X-SS-Admit",
+        "{\"blog\":1,\"kind\":\"blog\"}"
+      ]
+    ],
+    "hooks": [],
+    "db_changes": []
+  }
+}

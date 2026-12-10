@@ -16,7 +16,8 @@
 #   - the cancel scenarios delete packages 7 and 8, which nothing else uses.
 # - Takes the project down with its volumes when it ends, failed or not (KEEP=1 leaves it up). The site dir stays.
 #
-# PARITY names the parity binary (default: `cargo run --quiet -p speedyspec-admin-parity --`).
+# PARITY names the parity binary, a path that may hold spaces (default: `cargo run --quiet -p
+# speedyspec-admin-parity --`).
 set -eu
 
 if [ $# -ne 2 ]; then
@@ -27,7 +28,16 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 CRATE=$(cd "$HERE/../../.." && pwd)
 REF=$(cd "$1" && pwd)
 SITE=$2
-PARITY=${PARITY:-cargo run --quiet -p speedyspec-admin-parity --}
+PARITY=${PARITY:-}
+
+# parity runs the parity binary, quoted so a path with spaces stays one word.
+parity() {
+	if [ -n "$PARITY" ]; then
+		"$PARITY" "$@"
+	else
+		cargo run --quiet -p speedyspec-admin-parity -- "$@"
+	fi
+}
 
 PIN=$(sed -n 's/^ *"reference_commit": "\([0-9a-f]*\)".*/\1/p' "$CRATE/inventory.json")
 
@@ -91,5 +101,5 @@ cp "$CRATE/fixtures/mu-plugins/parity-recorder.php" "$SITE/src/wp-content/mu-plu
 rm -rf "$SITE/parity-plugins/"*
 cp -R "$CRATE/fixtures/plugins/"* "$SITE/parity-plugins/"
 
-(cd "$CRATE" && PARITY_TRACE_DIR="$SITE/parity-trace" $PARITY record http://localhost:8975 "$CRATE/scenarios/extensions")
+(cd "$CRATE" && export PARITY_TRACE_DIR="$SITE/parity-trace" && parity record http://localhost:8975 "$CRATE/scenarios/extensions")
 

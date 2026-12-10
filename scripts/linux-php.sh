@@ -97,6 +97,15 @@ if [ -n "${SPEEDYSPEC_TEST_VAULT_ADDR:-}" ]; then
     mysql_flags+=(--env SPEEDYSPEC_TEST_VAULT_ADDR --env SPEEDYSPEC_TEST_VAULT_TOKEN)
 fi
 
+# The cargo profile overrides CI sets (CARGO_PROFILE_DEV_DEBUG: less debug info, so the PHP crates' test binaries fit on
+# the runner's disk), passed by name.
+profile_flags=()
+for name in CARGO_PROFILE_DEV_DEBUG CARGO_PROFILE_TEST_DEBUG; do
+    if [ -n "${!name:-}" ]; then
+        profile_flags+=(--env "$name")
+    fi
+done
+
 # --init: an init (tini) as PID 1 reaps orphans, as a host does; the keeper tests watch orphaned generations exit.
 exec docker run --rm --init ${tty_flag[@]+"${tty_flag[@]}"} \
     --platform "$platform" \
@@ -106,6 +115,7 @@ exec docker run --rm --init ${tty_flag[@]+"${tty_flag[@]}"} \
     --volume "speedyspec-server-php-registry-${platform##*/}:/usr/local/cargo/registry" \
     ${token_flags[@]+"${token_flags[@]}"} \
     ${mysql_flags[@]+"${mysql_flags[@]}"} \
+    ${profile_flags[@]+"${profile_flags[@]}"} \
     --env CARGO_BUILD_TARGET="$rust_target" \
     --env SPEEDYSPEC_ALLOW_HOST_INSTALL=1 \
     --workdir /work \

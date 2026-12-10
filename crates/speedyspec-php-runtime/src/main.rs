@@ -1,13 +1,16 @@
 //! `speedyspec-php-runtime`: the PHP runtime the server starts for every PHP app's workers.
 //!
 //! - `worker --spec <json>` serves FastCGI on the spec's socket until the server goes away.
+//! - `front --spec <json>` stands on the spec's socket instead, and proxies each request to a worker it starts.
 //! - `manifest` prints the [`RuntimeManifest`] the server reads before using this binary.
 
 mod admin_operations;
 mod content;
 mod database;
+mod journal;
 mod live;
 mod members_secrets;
+mod migrations;
 mod ports;
 mod preflight;
 mod probes;
@@ -44,6 +47,19 @@ enum Command {
         #[arg(long)]
         spec_stdin: bool,
     },
+    /// Serve FastCGI requests as an app's front: proxy them to the workers it starts (`worker --spec-stdin`).
+    Front {
+        /// The spec its workers are started from, as JSON.
+        #[arg(
+            long,
+            conflicts_with = "spec_stdin",
+            required_unless_present = "spec_stdin"
+        )]
+        spec: Option<String>,
+        /// Read the spec, as JSON, from standard input.
+        #[arg(long)]
+        spec_stdin: bool,
+    },
     /// Print this runtime's manifest as JSON.
     Manifest,
     /// Read one media file on standard input and write its description to standard output: the isolated child a
@@ -69,6 +85,35 @@ fn read_spec(spec: Option<String>, from_stdin: bool) -> Result<String, String> {
     }
 }
 
+/// Serves as the front until the server goes away, on a single-threaded runtime: the front only moves bytes.
+fn run_front(spec: WorkerSpec) -> ExitCode {
+    let settings = match speedyspec_php_front::FrontSettings::from_env(&spec.env) {
+        Ok(settings) => settings,
+        Err(err) => {
+            eprintln!("speedyspec-php-runtime front: {err}");
+            return ExitCode::from(2);
+        }
+    };
+    let served = std::env::current_exe()
+        .map_err(|err| format!("finding this runtime's executable: {err}"))
+        .and_then(|exe| {
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .map_err(|err| format!("starting the async runtime: {err}"))?;
+            runtime
+                .block_on(speedyspec_php_front::run_front(spec, settings, exe))
+                .map_err(|err| err.to_string())
+        });
+    match served {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(err) => {
+            eprintln!("speedyspec-php-runtime front: {err}");
+            ExitCode::from(1)
+        }
+    }
+}
+
 fn main() -> ExitCode {
     match Cli::parse().command {
         Command::Worker { spec, spec_stdin } => match read_spec(spec, spec_stdin).and_then(|spec| {
@@ -77,6 +122,15 @@ fn main() -> ExitCode {
             Ok(spec) => ExitCode::from(u8::try_from(worker::run_worker(spec)).unwrap_or(1)),
             Err(err) => {
                 eprintln!("speedyspec-php-runtime worker: --spec is not valid: {err}");
+                ExitCode::from(2)
+            }
+        },
+        Command::Front { spec, spec_stdin } => match read_spec(spec, spec_stdin).and_then(|spec| {
+            serde_json::from_str::<WorkerSpec>(&spec).map_err(|err| err.to_string())
+        }) {
+            Ok(spec) => run_front(spec),
+            Err(err) => {
+                eprintln!("speedyspec-php-runtime front: --spec is not valid: {err}");
                 ExitCode::from(2)
             }
         },

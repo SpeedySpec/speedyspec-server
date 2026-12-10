@@ -5,26 +5,41 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use speedyspec_admin_members_contracts::{
     AssertionClaims, AssertionRejected, AssertionSigner, InstallationId, MembersError,
 };
-use speedyspec_jws::{ASSERTION_CONTEXT, Hs256, JwsRejected};
+use speedyspec_jws::{ASSERTION_CONTEXT, Hs256, JwsRejected, member_assertion_secret};
+use zeroize::Zeroizing;
 
 /// How long an assertion lives, in seconds.
 pub const ASSERTION_TTL_SECS: i64 = 30;
 
 /// The longest token the signer accepts.
 const MAX_TOKEN_LEN: usize = 4096;
-/// The shortest front key accepted, in bytes.
+/// The shortest front key (or member secret) accepted, in bytes.
 const MIN_KEY_LEN: usize = 32;
 /// Clock skew allowed between the hub and a member, in seconds.
 const LEEWAY_SECS: i64 = 5;
 
-/// Signs and verifies assertions with HS256 under a key derived from the front key.
+/// Signs and verifies assertions with HS256, each installation's under its own key (P34): `Hs256` under
+/// [`ASSERTION_CONTEXT`] derived from [`member_assertion_secret`]`(front key, audience)`. A member's worker holds only
+/// its own secret ([`HmacAssertionSigner::member`]), never the front key, so it can verify assertions addressed to it
+/// and nothing else.
 pub struct HmacAssertionSigner {
-    key: Hs256,
+    keys: Keys,
     hub: InstallationId,
 }
 
+/// Where the signing key of an audience comes from.
+enum Keys {
+    /// The hub's: the front key, from which every installation's secret is derived.
+    Front(Zeroizing<Vec<u8>>),
+    /// A member's: its own key, good for its own installation only.
+    Member {
+        installation: InstallationId,
+        key: Hs256,
+    },
+}
+
 impl HmacAssertionSigner {
-    /// A signer for `hub` under `front_key`.
+    /// The hub's signer for `hub` under `front_key`.
     ///
     /// # Panics
     /// When `front_key` is shorter than 32 bytes (the front key is 32 random bytes): a short key makes the derived
@@ -35,15 +50,46 @@ impl HmacAssertionSigner {
             "the front key must be at least {MIN_KEY_LEN} bytes"
         );
         Self {
-            key: Hs256::derive(front_key, ASSERTION_CONTEXT),
+            keys: Keys::Front(Zeroizing::new(front_key.to_vec())),
             hub,
+        }
+    }
+
+    /// A member's signer: `installation`'s own assertion secret (from its worker's environment), for assertions
+    /// `hub` issued to it.
+    ///
+    /// # Panics
+    /// When `secret` is shorter than 32 bytes.
+    pub fn member(secret: &[u8], installation: InstallationId, hub: InstallationId) -> Self {
+        assert!(
+            secret.len() >= MIN_KEY_LEN,
+            "the member's assertion secret must be at least {MIN_KEY_LEN} bytes"
+        );
+        Self {
+            keys: Keys::Member {
+                installation,
+                key: Hs256::derive(secret, ASSERTION_CONTEXT),
+            },
+            hub,
+        }
+    }
+
+    /// `f` over the signing key of `audience`; `None` for a member asked about another installation.
+    fn with_key<R>(&self, audience: &InstallationId, f: impl FnOnce(&Hs256) -> R) -> Option<R> {
+        match &self.keys {
+            Keys::Front(front) => {
+                let secret = member_assertion_secret(front, &audience.as_str());
+                Some(f(&Hs256::derive(secret.as_slice(), ASSERTION_CONTEXT)))
+            }
+            Keys::Member { installation, key } => (installation == audience).then(|| f(key)),
         }
     }
 }
 
 impl AssertionSigner for HmacAssertionSigner {
     fn sign(&self, claims: &AssertionClaims) -> Result<String, MembersError> {
-        Ok(self.key.sign(claims))
+        self.with_key(&claims.audience, |key| key.sign(claims))
+            .ok_or_else(|| MembersError::InvalidInstallation(claims.audience.as_str()))
     }
 
     /// Checks the signature, then `aud`, then `iss`, then the times with a 5 second leeway.
@@ -56,12 +102,17 @@ impl AssertionSigner for HmacAssertionSigner {
         audience: &InstallationId,
         now: i64,
     ) -> Result<AssertionClaims, AssertionRejected> {
-        let claims: AssertionClaims =
-            self.key.verify(token, MAX_TOKEN_LEN).map_err(|e| match e {
-                JwsRejected::Malformed => AssertionRejected::Malformed,
-                JwsRejected::Algorithm => AssertionRejected::Algorithm,
-                JwsRejected::Signature => AssertionRejected::Signature,
-            })?;
+        // Another installation's assertion was signed under another key: to a member it is not even signed.
+        let verified = self
+            .with_key(audience, |key| {
+                key.verify::<AssertionClaims>(token, MAX_TOKEN_LEN)
+            })
+            .ok_or(AssertionRejected::Signature)?;
+        let claims: AssertionClaims = verified.map_err(|e| match e {
+            JwsRejected::Malformed => AssertionRejected::Malformed,
+            JwsRejected::Algorithm => AssertionRejected::Algorithm,
+            JwsRejected::Signature => AssertionRejected::Signature,
+        })?;
         // The hub never issues these; a signed one is a bug or misuse, so refuse it before trusting its times.
         if claims.expires < claims.issued || claims.expires - claims.issued > ASSERTION_TTL_SECS {
             return Err(AssertionRejected::Malformed);

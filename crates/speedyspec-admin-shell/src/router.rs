@@ -8,8 +8,9 @@
 //! with its data, help and current menu item; then an importer screen; then a classic screen the classic menu lets
 //! the user open (`core/legacy`, Ruling R1 for plugin pages); else 404.
 //!
-//! The manifest adds `features` (Ruling R15): `live` while the live transports' route is registered (the admin API
-//! app registers it), so a client knows it may open a live session; the journal arrives in a later phase.
+//! The manifest adds `features` (Ruling R15): `journal` while the journal's route is registered, and `live` while
+//! the live transports' route is registered (the admin API app registers it), so a client knows it may replay
+//! offline changes or open a live session.
 //!
 //! Patterns: Ports and Adapters (every read goes through [`ShellPorts`]); Composite (the menu tree, built by
 //! [`MenuBuilder`]).
@@ -112,6 +113,8 @@ struct Base {
     tree: MenuTree,
     replacements: Value,
     slots: Value,
+    /// The structure's fingerprint, which a read-only request's version is derived from.
+    fingerprint: String,
 }
 
 impl Base {
@@ -133,7 +136,7 @@ impl Base {
         unavailable: &mut Vec<&'static str>,
     ) -> Result<Value, AdminError> {
         let user = self.user;
-        let version = router_version(ports)?;
+        let version = router_version(ports, &self.fingerprint)?;
         let code = match &ports.profiles {
             Some(profiles) => profiles.user_locale(user).map_err(|_| internal(ports))?,
             None => String::new(),
@@ -193,19 +196,20 @@ impl Base {
     }
 }
 
-/// The manifest's `features`: `live` while the registry holds the live route.
+/// The manifest's `features`, read from the route registry: `journal` while `ss-admin-api/journal` is registered,
+/// `live` while the live route is.
 fn features(ports: &ShellPorts) -> Value {
     use speedyspec_live_contracts::routes::{LIVE_FEATURE, LIVE_ROUTE};
-    let live = ports
-        .routes
-        .routes()
-        .iter()
-        .any(|route| route.name.as_str() == LIVE_ROUTE);
-    Value::List(if live {
-        vec![Value::from(LIVE_FEATURE)]
-    } else {
-        Vec::new()
-    })
+    let routes = ports.routes.routes();
+    let registered = |name: &str| routes.iter().any(|route| route.name.as_str() == name);
+    let mut features = Vec::new();
+    if registered("ss-admin-api/journal") {
+        features.push(Value::from("journal"));
+    }
+    if registered(LIVE_ROUTE) {
+        features.push(Value::from(LIVE_FEATURE));
+    }
+    Value::List(features)
 }
 
 /// `get_item()`: the menu tree, the version refreshed, the page resolved (its plugin code runs here), then the
@@ -225,17 +229,15 @@ fn get_item(ports: &ShellPorts, call: &AdminCall) -> Result<AdminReply, AdminErr
     let replacements = winning_replacements(ports);
     let slots = slot_modules(ports);
     // `_wp_admin_current_context()`: an API request is never the network or user admin.
-    refresh_router_version(
-        ports,
-        &fingerprint(&pages, &replacements, &slots),
-        AdminContext::Site,
-    )?;
+    let fingerprint = fingerprint(&pages, &replacements, &slots);
+    refresh_router_version(ports, &fingerprint, AdminContext::Site)?;
     let base = Rc::new(Base {
         user,
         pages,
         tree,
         replacements,
         slots,
+        fingerprint,
     });
     let page = match args.path {
         None => None,

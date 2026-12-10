@@ -1,0 +1,52 @@
+{
+  "name": "tokens-create-issued",
+  "enabled": false,
+  "note": "Authentication is not bound: the admin API signs no one in until the users lane binds it, so the replay cannot sign in as this user. The secret comes back once in `token` and is never kept in a scenario, so `/token`, the generated `/id` and `/created` are ignored. A listing never shows the secret. Source: speedyspec-admin-members/tests/tokens_routes.rs creating_a_token_answers_its_secret_once_and_listing_never_shows_it.",
+  "origin": "design",
+  "mount": "rest",
+  "route": "/tokens",
+  "method": "POST",
+  "body": {
+    "name": "Hub",
+    "scopes": [
+      {
+        "routes": [
+          "ss-admin-api/settings-*"
+        ],
+        "access": "read",
+        "blogs": [
+          2
+        ]
+      }
+    ],
+    "expires": 2000000000
+  },
+  "ignore": [
+    "/token",
+    "/id",
+    "/created"
+  ],
+  "user": "administrator",
+  "expect": {
+    "status": 201,
+    "body": {
+      "name": "Hub",
+      "scopes": [
+        {
+          "routes": [
+            "ss-admin-api/settings-*"
+          ],
+          "access": "read",
+          "blogs": [
+            2
+          ]
+        }
+      ],
+      "expires": 2000000000,
+      "lastUsed": null
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}

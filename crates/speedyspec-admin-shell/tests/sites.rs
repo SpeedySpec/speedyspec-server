@@ -13,8 +13,9 @@ use std::rc::Rc;
 
 use plain::{World, header, json, member_site, s};
 use speedyspec_admin_contracts::AdminReply;
-use speedyspec_admin_shell::{MemberSitesError, SITES};
+use speedyspec_admin_shell::{MemberNetwork, MemberSitesError, SITES};
 use speedyspec_operation_contracts::Value;
+use speedyspec_wp_tokens_contracts::{BlogScope, TokenAccess, TokenScope};
 
 fn get(world: &Rc<World>, user: Option<u64>, query: &[(&str, Value)]) -> AdminReply {
     world.get(SITES, user, query, &[])
@@ -309,6 +310,126 @@ fn members_unbound_is_the_reference_answer_with_the_header() {
     assert_eq!(reply.status, 200);
     assert_eq!(header(&reply, "X-SS-Admin-Unavailable"), Some("members"));
     assert_eq!(json(&reply.body), serde_json::json!([site(1, "My Site")]));
+}
+
+fn token(blogs: BlogScope) -> Option<Vec<TokenScope>> {
+    Some(vec![
+        TokenScope::new(vec!["ss-admin-api/sites".into()], TokenAccess::Read, blogs).unwrap(),
+    ])
+}
+
+fn ids(reply: &AdminReply) -> Vec<u64> {
+    json(&reply.body)
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| entry["id"].as_u64().unwrap())
+        .collect()
+}
+
+#[test]
+fn a_token_lists_the_users_blogs_its_scopes_reach() {
+    let mut world = World::new();
+    world.multisite = true;
+    world.token_scopes = token(BlogScope::Only(vec![2, 5]));
+    let world = Rc::new(world);
+    let sites = world.my_sites.as_ref().unwrap();
+    sites.add(1, "Main");
+    sites.add(2, "Blog");
+    sites.add(3, "Shop");
+    sites.add(5, "Archive");
+    sites.members.borrow_mut().insert(7, vec![1, 2, 3]);
+    let reply = get(&world, Some(7), &[]);
+    assert_eq!(reply.status, 200);
+    // Blog 5 is in scope but not the user's: the intersection, not the scope.
+    assert_eq!(ids(&reply), [2]);
+}
+
+#[test]
+fn a_token_scope_reaches_members_by_their_ids_too() {
+    let mut world = World::new();
+    world.token_scopes = token(BlogScope::Only(vec![25]));
+    world.members.as_ref().unwrap().all.borrow_mut().extend([
+        member_site(20, "installation", "read-only"),
+        member_site(25, "network", "read-write"),
+    ]);
+    world
+        .capabilities
+        .as_ref()
+        .unwrap()
+        .super_admins
+        .borrow_mut()
+        .push(7);
+    let reply = get(&Rc::new(world), Some(7), &[]);
+    assert_eq!(ids(&reply), [25]);
+}
+
+#[test]
+fn a_token_for_all_blogs_lists_what_the_user_has() {
+    let mut world = World::new();
+    world.multisite = true;
+    world.token_scopes = token(BlogScope::All);
+    let world = Rc::new(world);
+    let sites = world.my_sites.as_ref().unwrap();
+    sites.add(1, "Main");
+    sites.add(3, "Shop");
+    sites.members.borrow_mut().insert(7, vec![1, 3]);
+    assert_eq!(ids(&get(&world, Some(7), &[])), [1, 3]);
+    // No scopes reach nothing.
+    let mut none = World::new();
+    none.token_scopes = Some(Vec::new());
+    assert!(ids(&get(&Rc::new(none), Some(7), &[])).is_empty());
+}
+
+#[test]
+fn a_member_network_lists_its_blogs_under_the_hubs_member_root() {
+    let world = network();
+    let root = "https://hub.example/wp-json/ss-admin-api/v1/sites/12/";
+    *world.helpers.network.borrow_mut() =
+        MemberNetwork::Rooted(speedyspec_admin_shell::MemberNetworkRoot {
+            root: root.into(),
+            main_blog: 1,
+        });
+    let reply = get(&world, Some(7), &[]);
+    assert_eq!(reply.status, 200);
+    let roots: Vec<(u64, String)> = json(&reply.body)
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|site| {
+            (
+                site["id"].as_u64().unwrap(),
+                site["adminRoot"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        roots,
+        [(1, root.to_owned()), (3, format!("{root}sites/3/")),]
+    );
+    // Everything else is phase 2's.
+    assert_eq!(
+        json(&reply.body)[1]["restRoot"],
+        "https://site3.test/wp-json/"
+    );
+}
+
+#[test]
+fn a_member_network_without_the_hubs_origin_lists_its_blogs_without_admin_roots() {
+    let world = network();
+    *world.helpers.network.borrow_mut() = MemberNetwork::Unrooted;
+    let reply = get(&world, Some(7), &[]);
+    assert_eq!(reply.status, 200);
+    let body = json(&reply.body);
+    let sites = body.as_array().unwrap();
+    assert_eq!(sites.len(), 2, "{body}");
+    for site in sites {
+        // Omitted, not guessed: no phase 2 root that bypasses the hub.
+        assert!(site.get("adminRoot").is_none(), "{site}");
+        assert!(site["restRoot"].is_string(), "{site}");
+    }
+    // Asked once for the whole list.
+    assert_eq!(world.helpers.network_asks.get(), 1);
 }
 
 #[test]

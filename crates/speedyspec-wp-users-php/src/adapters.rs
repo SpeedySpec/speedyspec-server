@@ -656,11 +656,7 @@ impl Notices for PhpNotices {
             } else {
                 format!("{function}(): {message}")
             };
-            call_php(
-                &format!("{}engine_error", crate::NATIVE),
-                &[Value::Int(level), Value::Str(message)],
-            )?;
-            return Ok(());
+            return crate::keys_native::raise_engine_error(level, message);
         }
         if exists("wp_trigger_error") {
             call_php(
@@ -1145,6 +1141,11 @@ impl<P: ?Sized + 'static> Resolved<P> {
             .upgrade()
             .and_then(|c| c.make_port::<P>(self.key).ok())
             .unwrap_or_else(|| self.fallback.clone())
+    }
+
+    /// Whether the port bound at `key` is `fallback` itself, the default nothing has rebound.
+    pub(crate) fn is_fallback(&self) -> bool {
+        std::ptr::addr_eq(Rc::as_ptr(&self.port()), Rc::as_ptr(&self.fallback))
     }
 }
 

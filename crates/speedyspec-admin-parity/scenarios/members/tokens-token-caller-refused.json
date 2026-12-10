@@ -1,0 +1,24 @@
+{
+  "name": "tokens-token-caller-refused",
+  "enabled": false,
+  "note": "Replay signs in no one and sends no bearer (no secret is kept in a scenario): this needs replay that signs in with an API token the scenario's own setup issued. A request an API token authenticated manages no tokens (a token could mint a wider one): 403 ss_admin_token_scope on list, create and delete. Source: speedyspec-admin-members/tests/tokens_routes.rs signed_out_callers_and_token_requests_manage_no_tokens; routes/tokens.rs caller().",
+  "origin": "design",
+  "mount": "rest",
+  "route": "/tokens",
+  "method": "POST",
+  "body": {},
+  "user": "token",
+  "expect": {
+    "status": 403,
+    "body": {
+      "code": "ss_admin_token_scope",
+      "message": "Sorry, this API token does not allow that.",
+      "data": {
+        "status": 403
+      }
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}

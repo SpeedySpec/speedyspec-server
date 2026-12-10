@@ -4,9 +4,11 @@ use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::PathBuf;
 use std::rc::Rc;
 
+use speedyspec_admin_members_contracts::NetworkFacts;
 use speedyspec_container::Container;
 use speedyspec_container_php::ContainerArea;
 use speedyspec_fastcgi::Responder;
+use speedyspec_front_wire::MEMBER_NETWORK_ENV;
 use speedyspec_hooks::Value;
 use speedyspec_php::{BootOptions, NativeArea, Php, WebRequest};
 use speedyspec_runtime_contract::{WorkerReport, WorkerSpec};
@@ -114,17 +116,48 @@ fn quote(value: &str) -> String {
 
 /// PHP run at the start of every request, before the script: `WP_CONTENT_DIR` is the site directory's
 /// `wp-content`. `WP_CONTENT_URL` is left to WordPress, which derives it from `siteurl` (building it from the request's
-/// Host would let any client choose it). The release's INI settings are applied at boot ([`run_worker`]).
-fn preload(spec: &WorkerSpec) -> String {
+/// Host would let any client choose it). A connected network's member worker (`network`) defines what its
+/// `wp-config.php` would: `MULTISITE`, `SUBDOMAIN_INSTALL`, `DOMAIN_CURRENT_SITE`, `PATH_CURRENT_SITE`,
+/// `SITE_ID_CURRENT_SITE` and `BLOG_ID_CURRENT_SITE`. The release's INI settings are applied at boot ([`run_worker`]).
+fn preload(site_dir: Option<&std::path::Path>, network: Option<&NetworkFacts>) -> String {
     let mut code = String::from("<?php\n");
-    if let Some(site) = &spec.site_dir {
-        let content = site.join("wp-content");
+    let mut define = |name: &str, value: String| {
         code.push_str(&format!(
-            "if (!defined('WP_CONTENT_DIR')) {{ define('WP_CONTENT_DIR', {}); }}\n",
-            quote(&content.display().to_string())
+            "if (!defined('{name}')) {{ define('{name}', {value}); }}\n"
         ));
+    };
+    if let Some(site) = site_dir {
+        let content = site.join("wp-content");
+        define("WP_CONTENT_DIR", quote(&content.display().to_string()));
+    }
+    if let Some(network) = network {
+        define("MULTISITE", "true".into());
+        define("SUBDOMAIN_INSTALL", network.subdomain_install.to_string());
+        define("DOMAIN_CURRENT_SITE", quote(&network.domain));
+        define("PATH_CURRENT_SITE", quote(&network.path));
+        define("SITE_ID_CURRENT_SITE", network.site_id.to_string());
+        define("BLOG_ID_CURRENT_SITE", network.blog_id.to_string());
     }
     code
+}
+
+/// The network a member worker serves ([`MEMBER_NETWORK_ENV`], the JSON of its `NetworkFacts`); `None` when it is not
+/// a network, and in every worker that is not a connected installation's (`admin-api-member`).
+///
+/// # Errors
+///
+/// A message naming the variable when it is set but is not that JSON: such a worker must not serve the network as a
+/// single site.
+fn member_network(env: &[(String, String)]) -> Result<Option<NetworkFacts>, String> {
+    if !speedyspec_admin_rest::is_member(env) {
+        return Ok(None);
+    }
+    let Some((_, json)) = env.iter().rev().find(|(key, _)| key == MEMBER_NETWORK_ENV) else {
+        return Ok(None);
+    };
+    serde_json::from_str(json)
+        .map(Some)
+        .map_err(|_| format!("{MEMBER_NETWORK_ENV} is not a network's facts"))
 }
 
 /// The CLI's plugin registry (`SpeedySpec\Hooks\Hook`), which the runtime always registers, emptied at the end of
@@ -267,6 +300,20 @@ fn param(params: &[(String, String)], name: &str) -> Option<String> {
         .map(|(_, v)| v.clone())
 }
 
+/// The environment variables a worker keeps from PHP: the front's key (a hub worker) and a member's assertion secret.
+/// They are read from the spec's environment at boot and never set in the process environment, so PHP's `getenv()`
+/// and `$_ENV` never see them.
+const HIDDEN_ENV: [&str; 2] = [
+    speedyspec_front_wire::FRONT_KEY_ENV,
+    speedyspec_front_wire::MEMBER_ASSERTION_KEY_ENV,
+];
+
+/// The spec's environment as the process gets it: without [`HIDDEN_ENV`].
+fn process_env(env: &[(String, String)]) -> impl Iterator<Item = &(String, String)> {
+    env.iter()
+        .filter(|(key, _)| !HIDDEN_ENV.contains(&key.as_str()))
+}
+
 /// This runtime's version, as `/versionz` and the shell report it.
 const RUNTIME_VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -276,7 +323,7 @@ pub fn run_worker(spec: WorkerSpec) -> i32 {
         log("php_worker_contract_refused", &spec, &err);
         return 2;
     }
-    for (key, value) in &spec.env {
+    for (key, value) in process_env(&spec.env) {
         // SAFETY: the worker is single-threaded at this point, before PHP starts.
         unsafe { std::env::set_var(key, value) };
     }
@@ -337,11 +384,13 @@ pub fn run_worker(spec: WorkerSpec) -> i32 {
     // With database credentials: the database, object cache and options areas, for the worker's life.
     let database = match database_config {
         Some(config) => {
+            let read_only = crate::database::database_read_only(&spec.env);
             let (app, socket) = (spec.app.clone(), spec.socket.clone());
             let users_log =
                 move |event: &str, message: &str| log_line(event, &app, &socket, message);
             match crate::database::boot_database(
                 config,
+                read_only,
                 &container,
                 &hook_api,
                 next_wake.clone(),
@@ -405,6 +454,8 @@ pub fn run_worker(spec: WorkerSpec) -> i32 {
         Rc::new(speedyspec_rest_php::rest_request_object),
     );
     let serves_admin = speedyspec_admin_rest::serves_admin(&spec.env);
+    // A connected installation's worker serves the admin API to the user the front's assertion names, and nothing else.
+    let member = speedyspec_admin_rest::is_member(&spec.env);
     // The admin's origin allow list (Ruling R4): a bad pattern refuses to boot rather than allow nothing silently.
     let (cors, hosting) =
         match speedyspec_admin::cors::CorsPolicy::from_env(&spec.env).and_then(|cors| {
@@ -421,7 +472,10 @@ pub fn run_worker(spec: WorkerSpec) -> i32 {
             }
         };
     // The admin base only where the admin API is served: elsewhere any client could move a public page's admin links.
-    admin.set_hosting(if serves_admin {
+    // A member worker takes it from the front, never from the client.
+    admin.set_hosting(if member {
+        hosting.with_member_admin_base()
+    } else if serves_admin {
         hosting.with_admin_base()
     } else {
         hosting
@@ -506,6 +560,15 @@ pub fn run_worker(spec: WorkerSpec) -> i32 {
     admin.add_registrar(speedyspec_admin_privacy::privacy_registrar(
         privacy_ports.clone(),
     ));
+    // The offline journal (phase 5), on the admin API with a database alone: its ports bound in the container, its
+    // routes registered (without a store it is not served, so the router does not list it).
+    if serves_admin && let Some(database) = database.as_ref() {
+        admin.add_registrar(crate::journal::journal(
+            &container,
+            admin.routes(),
+            database,
+        ));
+    }
     // Connected installations: the members routes and ports, in the admin API app only.
     if let Err(err) = crate::ports::serve_members(&admin, &spec.env, database.as_ref(), secrets_api)
     {
@@ -606,7 +669,12 @@ pub fn run_worker(spec: WorkerSpec) -> i32 {
     // serves the gate's endpoints and the probes at its root, from `parse_request`.
     let mut before_php: Vec<Box<dyn crate::probes::BeforePhp>> = Vec::new();
     let rest_slot = crate::live::RestSlot::default();
-    if serves_admin {
+    if member {
+        // Preflights and probes are the hub's: the front sends a member only admin API requests.
+        before_php.push(Box::new(crate::probes::MemberOnlyAdmin::from_env(
+            &spec.env,
+        )));
+    } else if serves_admin {
         admin.add_registrar(crate::live::live_registrar(
             &container,
             admin.routes(),
@@ -614,6 +682,20 @@ pub fn run_worker(spec: WorkerSpec) -> i32 {
             rest_slot.clone(),
             cors.origins.clone(),
         ));
+        // The schema migrations a release switch runs (`POST /ss-admin-api/v1/migrate`, the server's own calls only).
+        let migrations = Rc::new(crate::migrations::SchemaMigrations::default());
+        if let Some(database) = &database {
+            migrations.add(Rc::new(crate::migrations::JournalMigration::new(
+                database.wpdb.clone(),
+            )));
+        }
+        let (app, socket) = (spec.app.clone(), spec.socket.clone());
+        before_php.push(Box::new(crate::migrations::MigrateEndpoint::new(
+            migrations,
+            Box::new(move |message| {
+                log_line("php_worker_migration_failed", &app, &socket, message);
+            }),
+        )));
         admin.serve_gate(shell_ports.clone());
         before_php.push(Box::new(crate::preflight::PreflightChain::new(
             cors.clone(),
@@ -632,6 +714,7 @@ pub fn run_worker(spec: WorkerSpec) -> i32 {
         admin_operations,
         serves_admin,
         cors,
+        admin.read_only_when(),
         &rest_slot,
     ));
     // The admin's session tokens, bound per request only while something binds `Authentication` (nothing does yet,
@@ -650,7 +733,14 @@ pub fn run_worker(spec: WorkerSpec) -> i32 {
         speedyspec_wp_settings_php::SettingsArea::new(hook_api.clone(), container.clone());
     settings.bind_defaults();
     areas.push(Rc::new(settings));
-    let preload = preload(&spec);
+    let network = match member_network(&spec.env) {
+        Ok(network) => network,
+        Err(err) => {
+            log("php_worker_boot_failed", &spec, &err);
+            return 1;
+        }
+    };
+    let preload = preload(spec.site_dir.as_deref(), network.as_ref());
     let php = match Php::boot(BootOptions {
         hooks: legacy,
         preload: &[("speedyspec://worker", preload.as_str())],
@@ -847,7 +937,114 @@ mod tests {
 
     use speedyspec_wp_text_diff_contracts::{TEXT_DIFFER, TextDiffer};
 
-    use super::{password_area, sodium_problem, text_diff_area};
+    use speedyspec_admin_members_contracts::NetworkFacts;
+    use speedyspec_front_wire::MEMBER_NETWORK_ENV;
+
+    use super::{
+        member_network, password_area, preload, process_env, sodium_problem, text_diff_area,
+    };
+
+    fn network(domain: &str) -> NetworkFacts {
+        NetworkFacts {
+            subdomain_install: false,
+            domain: domain.into(),
+            path: "/".into(),
+            site_id: 1,
+            blog_id: 1,
+        }
+    }
+
+    fn env(pairs: &[(&str, &str)]) -> Vec<(String, String)> {
+        pairs
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect()
+    }
+
+    #[test]
+    fn a_member_network_defines_its_multisite_constants_before_any_script() {
+        let json = serde_json::to_string(&NetworkFacts {
+            subdomain_install: true,
+            domain: "net.example".into(),
+            path: "/blogs/".into(),
+            site_id: 2,
+            blog_id: 5,
+        })
+        .unwrap();
+        let facts = member_network(&env(&[MEMBER, (MEMBER_NETWORK_ENV, &json)]))
+            .unwrap()
+            .unwrap();
+        let code = preload(None, Some(&facts));
+        for define in [
+            "define('MULTISITE', true);",
+            "define('SUBDOMAIN_INSTALL', true);",
+            "define('DOMAIN_CURRENT_SITE', 'net.example');",
+            "define('PATH_CURRENT_SITE', '/blogs/');",
+            "define('SITE_ID_CURRENT_SITE', 2);",
+            "define('BLOG_ID_CURRENT_SITE', 5);",
+        ] {
+            assert!(code.contains(define), "{define} missing from {code}");
+        }
+    }
+
+    #[test]
+    fn without_a_network_nothing_is_defined() {
+        assert_eq!(member_network(&env(&[MEMBER])).unwrap(), None);
+        assert!(!preload(None, None).contains("MULTISITE"));
+    }
+
+    #[test]
+    fn a_network_that_does_not_parse_refuses_to_boot() {
+        for bad in ["", "{}", "not json", r#"{"domain":"x"}"#] {
+            let err = member_network(&env(&[MEMBER, (MEMBER_NETWORK_ENV, bad)])).unwrap_err();
+            assert!(err.contains(MEMBER_NETWORK_ENV), "{err}");
+        }
+    }
+
+    /// A connected installation's worker.
+    const MEMBER: (&str, &str) = (
+        speedyspec_admin_rest::APP_ROLE_ENV,
+        speedyspec_admin_rest::MEMBER_ROLE,
+    );
+
+    #[test]
+    fn a_network_is_honoured_only_in_a_member_worker() {
+        let json = serde_json::to_string(&network("net.example")).unwrap();
+        for role in ["admin-api", "app", ""] {
+            let env = env(&[
+                (speedyspec_admin_rest::APP_ROLE_ENV, role),
+                (MEMBER_NETWORK_ENV, &json),
+            ]);
+            assert_eq!(member_network(&env).unwrap(), None, "{role:?}");
+        }
+        // Nor does one that does not parse refuse a worker that is not a member's.
+        let env = env(&[(MEMBER_NETWORK_ENV, "not json")]);
+        assert_eq!(member_network(&env).unwrap(), None);
+    }
+
+    #[test]
+    fn a_networks_text_is_quoted() {
+        let code = preload(None, Some(&network("x');phpinfo();//")));
+        assert!(
+            code.contains(r"define('DOMAIN_CURRENT_SITE', 'x\');phpinfo();//');"),
+            "{code}"
+        );
+    }
+
+    #[test]
+    fn the_front_key_and_a_member_secret_never_reach_the_process_environment() {
+        let env: Vec<(String, String)> = [
+            ("SPEEDYSPEC_FRONT_KEY", "a"),
+            ("SPEEDYSPEC_MEMBER_ASSERTION_KEY", "b"),
+            ("SPEEDYSPEC_INSTALLATION_ID", "c"),
+            ("DB_NAME", "d"),
+        ]
+        .iter()
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect();
+        let exported: Vec<&str> = process_env(&env).map(|(k, _)| k.as_str()).collect();
+        assert_eq!(exported, ["SPEEDYSPEC_INSTALLATION_ID", "DB_NAME"]);
+    }
 
     #[test]
     fn text_diff_port_is_bound() {

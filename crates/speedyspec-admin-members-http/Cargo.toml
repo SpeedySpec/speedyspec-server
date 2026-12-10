@@ -1,0 +1,24 @@
+[package]
+name = "speedyspec-admin-members-http"
+version = "0.1.0"
+publish = false
+description = "The hub's token gateway transport: another installation's admin API over https with ureq."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[package.metadata.speedyspec]
+seam = "admin"
+role = "adapter"
+
+[dependencies]
+speedyspec-admin-members = { path = "../speedyspec-admin-members" }
+speedyspec-admin-members-contracts.workspace = true
+speedyspec-secrets-contracts = "0.2.0"
+ureq.workspace = true
+url = "2"
+zeroize = "1"
+
+[dev-dependencies]
+speedyspec-admin-contracts.workspace = true
+speedyspec-operation-contracts.workspace = true
