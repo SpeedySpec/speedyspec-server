@@ -1,0 +1,76 @@
+{
+  "name": "categories-terms-501",
+  "enabled": true,
+  "note": "Design twin of categories: with Taxonomies and TermWrites unbound the add answers 501 `terms` after the permission check, before anything is written.",
+  "origin": "design",
+  "mount": "rest",
+  "route": "/links/categories",
+  "method": "POST",
+  "body": {
+    "names": "Friends, Family"
+  },
+  "user": "administrator",
+  "setup": [
+    [
+      "link_manager_enabled",
+      "1"
+    ]
+  ],
+  "watch": {
+    "hooks": [
+      "created_term",
+      "created_link_category"
+    ],
+    "rows": [
+      {
+        "table": "comments",
+        "key": "comment_ID"
+      },
+      {
+        "table": "commentmeta",
+        "key": "meta_id"
+      },
+      {
+        "table": "links",
+        "key": "link_id"
+      },
+      {
+        "table": "term_relationships",
+        "key": "object_id",
+        "where": "term_taxonomy_id IN (SELECT term_taxonomy_id FROM wp_term_taxonomy WHERE taxonomy = 'link_category')"
+      }
+    ]
+  },
+  "mask": [
+    {
+      "pattern": "(https?(://|%3A%2F%2F))?localhost((:|%3A)[0-9]+)?",
+      "replace": "{site}"
+    },
+    {
+      "pattern": "(wp-admin|ss-admin-api)(/|%2F)v1",
+      "replace": "{namespace}$2v1"
+    },
+    {
+      "pattern": "(_wpnonce|_ajax_nonce)(=|%3D)[0-9a-f]{10}",
+      "replace": "$1$2{nonce}"
+    },
+    {
+      "pattern": "pagegen_timestamp(=|%3D)[0-9%A-Za-z+:-]*",
+      "replace": "pagegen_timestamp$1{time}"
+    }
+  ],
+  "expect": {
+    "status": 501,
+    "body": {
+      "code": "ss_admin_unavailable",
+      "message": "This part of the admin is not available yet.",
+      "data": {
+        "area": "terms",
+        "status": 501
+      }
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}

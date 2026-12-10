@@ -1,15 +1,16 @@
 #!/bin/sh
-# Records the Content scenarios (posts, media and terms) against stock WordPress at a pin, from scratch.
+# Records the Content scenarios (posts, media, terms, comments and links) against stock WordPress at a pin, from
+# scratch.
 #
 # Usage: record.sh <wordpress-develop checkout, built> <pin> <new site dir>
 #
 # - Exports the pin into the site dir and overlays the checkout's built files (its git-ignored files under src/). The
-#   checkout may sit at another commit: the posts, media and terms controllers read no built file.
+#   checkout may sit at another commit: the content controllers read no built file.
 # - Starts compose project `ss-p7-content`: the site on 127.0.0.1:8975, MySQL on 127.0.0.1:8976.
 # - Seeds the database (seed.sh) and dumps it to <site dir>/seed.sql.
-# - For each of scenarios/content/posts, media and terms (or the folders `DIRS` names, e.g. `DIRS=terms`), restores
-#   the seed and records the folder's scenarios, in file-name order; a folder `EACH` names (default `terms`) has the
-#   seed restored before each scenario.
+# - For each of scenarios/content/posts, media, terms, comments and links (or the folders `DIRS` names, e.g.
+#   `DIRS=terms`), restores the seed and records the folder's scenarios, in file-name order; a folder `EACH` names
+#   (default `terms comments links`) has the seed restored before each scenario.
 # - Takes the project down with its volumes (KEEP=1 leaves it up). The site dir stays.
 #
 # PARITY names the parity binary (default: `cargo run -p speedyspec-admin-parity`).
@@ -69,10 +70,11 @@ compose exec -T mysql sh -c 'mysqldump -uroot -ppassword --skip-dump-date --data
 # The posts and media scenarios each have posts of their own in the seed (see seed.sh) and mask the auto-increment
 # ids of the rows they write, so they start from the seed once per folder, in file-name order. The terms scenarios'
 # answers carry what the scenarios before them wrote (the created terms' ids, and the list answers' rows, parent
-# options and counts), so each starts from the seed (`EACH`, default `terms`): its auto-increment ids are then the
-# same whichever scenarios run.
-for dir in ${DIRS:-posts media terms}; do
-	case " ${EACH:-terms} " in
+# options and counts), and the comments and links scenarios share the seed's comments and links, so each of theirs
+# starts from the seed (`EACH`, default `terms comments links`): its auto-increment ids and rows are then the same
+# whichever scenarios run.
+for dir in ${DIRS:-posts media terms comments links}; do
+	case " ${EACH:-terms comments links} " in
 	*" $dir "*)
 		# A folder of one: the scenario, linked, so the recording is written back to its file.
 		one=$(mktemp -d)

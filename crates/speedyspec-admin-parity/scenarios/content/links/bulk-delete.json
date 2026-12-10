@@ -1,0 +1,86 @@
+{
+  "name": "bulk-delete",
+  "enabled": false,
+  "note": "links (contracts only, phase 7C): Bookmarks and BookmarkWrites are unbound in the worker today",
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/links/bulk",
+  "method": "POST",
+  "body": {
+    "action": "delete",
+    "ids": [
+      3,
+      4
+    ],
+    "list": {
+      "orderby": "name"
+    }
+  },
+  "user": "administrator",
+  "setup": [
+    [
+      "link_manager_enabled",
+      "1"
+    ]
+  ],
+  "watch": {
+    "hooks": [
+      "current_screen",
+      "handle_bulk_actions-link-manager",
+      "delete_link"
+    ],
+    "rows": [
+      {
+        "table": "comments",
+        "key": "comment_ID"
+      },
+      {
+        "table": "commentmeta",
+        "key": "meta_id"
+      },
+      {
+        "table": "links",
+        "key": "link_id"
+      },
+      {
+        "table": "term_relationships",
+        "key": "object_id",
+        "where": "term_taxonomy_id IN (SELECT term_taxonomy_id FROM wp_term_taxonomy WHERE taxonomy = 'link_category')"
+      }
+    ]
+  },
+  "mask": [
+    {
+      "pattern": "(https?(://|%3A%2F%2F))?localhost((:|%3A)[0-9]+)?",
+      "replace": "{site}"
+    },
+    {
+      "pattern": "(wp-admin|ss-admin-api)(/|%2F)v1",
+      "replace": "{namespace}$2v1"
+    },
+    {
+      "pattern": "(_wpnonce|_ajax_nonce)(=|%3D)[0-9a-f]{10}",
+      "replace": "$1$2{nonce}"
+    },
+    {
+      "pattern": "pagegen_timestamp(=|%3D)[0-9%A-Za-z+:-]*",
+      "replace": "pagegen_timestamp$1{time}"
+    }
+  ],
+  "expect": {
+    "status": 200,
+    "body": {
+      "location": null,
+      "redirect": "link-manager.php?deleted=2"
+    },
+    "headers": [],
+    "hooks": [
+      "current_screen",
+      "delete_link"
+    ],
+    "db_changes": [
+      "row links link_id=3 deleted",
+      "row links link_id=4 deleted"
+    ]
+  }
+}

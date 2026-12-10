@@ -148,6 +148,8 @@ const DISABLED_BECAUSE: &[&str] = &[
     "uploads",
     "screen",
     "terms",
+    "comments",
+    "links",
     // No note starts with it yet: the terms list-table notes read `terms (…); then list-tables: …` until the terms
     // lane binds Terms, when they are re-headed `list-tables: …`.
     "list-tables",
@@ -164,6 +166,8 @@ const STRICT_AREAS: &[&str] = &[
     "scenarios/content/posts",
     "scenarios/content/media",
     "scenarios/content/terms",
+    "scenarios/content/comments",
+    "scenarios/content/links",
 ];
 
 /// Whether a disabled scenario's note starts with what it waits for (`users: …`, `Authentication is not bound…`).

@@ -179,3 +179,57 @@ expect "the term_taxonomy ids" \
 # relationships (`object_id = 44`) beside those of the seed's terms (2-20).
 expect "the term holder" "$(post --post_title='Term Holder' --post_status=publish --post_category=12)" "44"
 wp term meta add 12 acme_note kept
+
+# The comments and links scenarios' rows (record.sh and replay.sh restore the seed before each of their scenarios, so
+# they share them). Posts 45-47 hold the comments: 45 published, 46 in the Trash (its comments with it), 47 a draft.
+expect "the comment posts" "$(
+	post --post_title='Comment Post' --post_status=publish
+	post --post_title='Comment Trashed Post' --post_status=publish
+	post --post_title='Comment Draft Post' --post_status=draft
+)" "45
+46
+47"
+# User 5 may moderate comments and nothing more: a subscriber with `moderate_comments`.
+expect "the moderator" "$(wp user create moderator moderator@example.com --role=subscriber --user_pass=password --display_name=Moderator --porcelain)" "5"
+wp user add-cap 5 moderate_comments
+# Comments 2-8, by a visitor on post 45 unless named, each on a fixed date: 2 approved, 3 pending, 4 spam and 5 in the
+# Trash (both as the Spam and Trash links do it, keeping the status before in `_wp_trash_meta_status`), 6 on post 46
+# (trashed with it), 7 on the draft 47, and 8 the administrator's reply to 2 (a reply with its text is a duplicate).
+comment() {
+	wp comment create --porcelain --comment_author=Visitor --comment_author_email=visitor@example.com \
+		--comment_author_IP=127.0.0.1 "$@"
+}
+expect "the comments" "$(
+	comment --comment_post_ID=45 --comment_date='2026-11-20 10:00:00' --comment_approved=1 --comment_content='Approved comment.'
+	comment --comment_post_ID=45 --comment_date='2026-11-20 10:01:00' --comment_approved=0 --comment_content='Pending comment.'
+	comment --comment_post_ID=45 --comment_date='2026-11-20 10:02:00' --comment_approved=1 --comment_content='Spam comment.'
+	comment --comment_post_ID=45 --comment_date='2026-11-20 10:03:00' --comment_approved=1 --comment_content='Trashed comment.'
+	comment --comment_post_ID=46 --comment_date='2026-11-20 10:04:00' --comment_approved=1 --comment_content='Comment on a trashed post.'
+	comment --comment_post_ID=47 --comment_date='2026-11-20 10:05:00' --comment_approved=1 --comment_content='Comment on a draft.'
+	wp comment create --porcelain --comment_post_ID=45 --comment_parent=2 --user_id=1 --comment_author=admin \
+		--comment_author_email=admin@example.com --comment_author_IP=127.0.0.1 --comment_date='2026-11-20 10:06:00' \
+		--comment_approved=1 --comment_content='Duplicate reply.'
+)" "2
+3
+4
+5
+6
+7
+8"
+# The install's own comment (1, on post 1) on a fixed date too, in SQL.
+wp eval 'global $wpdb; $wpdb->query( "UPDATE $wpdb->comments SET comment_date = '"'"'2026-10-01 10:00:00'"'"', comment_date_gmt = '"'"'2026-10-01 10:00:00'"'"' WHERE comment_ID = 1" ); clean_comment_cache( 1 );'
+wp eval 'wp_spam_comment( 4 ); wp_trash_comment( 5 ); wp_trash_post( 46 );'
+expect "the comment statuses" \
+	"$(wp eval 'global $wpdb; echo implode( ",", $wpdb->get_col( "SELECT comment_approved FROM $wpdb->comments ORDER BY comment_ID" ) );')" \
+	"1,1,0,spam,trash,post-trashed,1,1"
+# Links 1-4, without categories (the default link category, 2, is not a link category, so none is set): 1 saved, 2
+# deleted, 3 and 4 deleted in bulk. The Link Manager stays off; each links scenario turns it on (or off) in `setup`.
+expect "the links" "$(
+	wp eval 'require_once ABSPATH . "wp-admin/includes/bookmark.php";
+		foreach ( array( "Save Link", "Delete Link", "Bulk Link A", "Bulk Link B" ) as $name ) {
+			echo wp_insert_link( array( "link_name" => $name, "link_url" => "https://example.com/" . sanitize_title( $name ) ) ), "\n";
+		}'
+)" "1
+2
+3
+4"
