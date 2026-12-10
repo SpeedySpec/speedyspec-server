@@ -85,6 +85,8 @@ pub struct FakeDashboardSetup {
     pub reordering: RefCell<Option<Result<bool, DashboardError>>>,
     /// What `classic_html` answers; unset, `Ok("")`.
     pub classic_html: RefCell<Option<Result<String, DashboardError>>>,
+    /// What `on_this_day_posts` answers.
+    pub on_this_day: RefCell<Vec<u64>>,
 }
 
 impl FakeDashboardSetup {
@@ -154,7 +156,7 @@ impl DashboardSetup for FakeDashboardSetup {
     }
     fn on_this_day_posts(&self) -> Result<Vec<u64>, DashboardError> {
         record(&self.calls, "setup.on_this_day_posts");
-        Ok(Vec::new())
+        Ok(self.on_this_day.borrow().clone())
     }
     fn classic_html(&self, call: ClassicCall) -> Result<String, DashboardError> {
         record(&self.calls, &format!("setup.classic_html:{call:?}"));

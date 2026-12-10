@@ -27,6 +27,7 @@ speedyspec-admin-shell = { path = "../speedyspec-admin-shell" }
 speedyspec-operation-contracts.workspace = true
 speedyspec-php-serialize.workspace = true
 speedyspec-rest-contracts.workspace = true
+speedyspec-wp-comments-contracts.workspace = true
 speedyspec-wp-dashboard-contracts.workspace = true
 speedyspec-wp-hooks-contracts.workspace = true
 speedyspec-wp-meta-contracts.workspace = true
@@ -34,4 +35,4 @@ speedyspec-wp-posts-contracts.workspace = true
 
 [dev-dependencies]
 speedyspec-admin-content-testing = { path = "../speedyspec-admin-content-testing" }
-speedyspec-wp-comments-contracts.workspace = true
+speedyspec-wp-list-tables-contracts.workspace = true

@@ -147,7 +147,18 @@ function get_current_blog_id() { return 3; }
 function get_blogs_of_user($user_id, $all = false) { return 7 === $user_id ? [3 => (object) ['userblog_id' => 3]] : [1 => (object) ['userblog_id' => 1]]; }
 function get_default_comment_status($post_type = 'post', $comment_type = 'comment') { return 'pingback' === $comment_type ? 'closed' : 'open'; }
 function use_block_editor_for_post_type($post_type) { return 'post' === $post_type; }
-function get_the_time($format = '', $post = null) { return 5 === $post ? ('U' === $format ? 1700000000 : "$format:5") : false; }
+function get_the_time($format = '', $post = null) {
+    /* 7's time is a numeric string, as a plugin's `get_the_time` filter may leave it. */
+    if (7 === $post) { return '1700000000'; }
+    return 5 === $post ? ('U' === $format ? 1700000000 : "$format:5") : false;
+}
+/* The Activity widget's helpers. */
+function get_the_title($post = 0) { return 5 === $post ? 'Post &amp; 5' : ''; }
+function get_the_date($format = '', $post = null) { return 5 === $post ? "$format:5" : false; }
+function get_the_excerpt($post = null) { return 5 === $post ? 'An excerpt' : null; }
+function get_the_author_meta($field = '', $user_id = false) { return 'display_name' === $field && 2 === $user_id ? 'Ann' : ''; }
+function current_time($type, $gmt = 0) { return 'Y' === $type ? '2026' : ('U' === $type ? 1700000000 : "now:$type"); }
+function date_i18n($format, $timestamp_with_offset = false, $gmt = false) { return "i18n:$format:$timestamp_with_offset"; }
 function wp_trim_words($text, $num_words = 55, $more = null) {
     $words = explode(' ', $text);
     return implode(' ', array_slice($words, 0, $num_words)) . (count($words) > $num_words ? '&hellip;' : '');
@@ -1031,6 +1042,53 @@ fn case_content_helpers_quick_draft(php: &Php, _env: &Env) -> Result<(), String>
     restored(php, &before)
 }
 
+/// The Activity widget's template tags (`get_the_title()`, `get_the_date()`, `get_the_excerpt()`, `get_the_time( 'U' )`
+/// read as `is_int()` does, `get_the_author_meta( 'display_name' )`, `current_time()`, `date_i18n()`), against the
+/// stand-ins.
+fn case_content_helpers_activity(php: &Php, _env: &Env) -> Result<(), String> {
+    let before = reset(php)?;
+    let helpers = PhpContentHelpers::new(PhpShellHelpers::new(AdminHosting::default()));
+    let titles = (helpers.post_title(5), helpers.post_title(6));
+    check(titles == ("Post &amp; 5".into(), String::new()), || {
+        format!("{titles:?}")
+    })?;
+    let dates = (
+        helpers.post_date(5, "M jS, Y"),
+        helpers.post_date(6, "M jS, Y"),
+    );
+    check(dates == ("M jS, Y:5".into(), String::new()), || {
+        format!("{dates:?}")
+    })?;
+    let excerpts = (helpers.post_excerpt(5), helpers.post_excerpt(6));
+    check(excerpts == ("An excerpt".into(), String::new()), || {
+        format!("{excerpts:?}")
+    })?;
+    // An integer is a time; `false` and a numeric string are not (`is_int()`).
+    let times = (
+        helpers.post_timestamp(5),
+        helpers.post_timestamp(6),
+        helpers.post_timestamp(7),
+    );
+    check(times == (Some(1_700_000_000), None, None), || {
+        format!("{times:?}")
+    })?;
+    let names = (
+        helpers.author_display_name(2),
+        helpers.author_display_name(3),
+    );
+    check(names == ("Ann".into(), String::new()), || {
+        format!("{names:?}")
+    })?;
+    let now = (helpers.current_time("Y-m-d"), helpers.current_time("Y"));
+    check(now == ("now:Y-m-d".into(), "2026".into()), || {
+        format!("{now:?}")
+    })?;
+    let date = helpers.date_i18n("M jS", 1_700_000_000);
+    check(date == "i18n:M jS:1700000000", || date.clone())?;
+    check(helpers.take_failure().is_none(), || "a failure".into())?;
+    restored(php, &before)
+}
+
 /// `enter_title_here` as the Quick Draft widget fires it (D6): the title, then the auto-draft loaded as a post
 /// object (`get_post()`), which the callback reads.
 fn case_apply_filters_with_post_object(php: &Php, _env: &Env) -> Result<(), String> {
@@ -1565,6 +1623,7 @@ const CASES: &[(&str, Case)] = &[
         "content_helpers_quick_draft",
         case_content_helpers_quick_draft,
     ),
+    ("content_helpers_activity", case_content_helpers_activity),
     (
         "content_helpers_quick_edit_reads",
         case_content_helpers_quick_edit_reads,

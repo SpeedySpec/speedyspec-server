@@ -1,14 +1,15 @@
 //! `_wp_admin_dashboard_widget_data( $id )`: each core widget's data, by id ([`widget_data`]), built in the entered
 //! Dashboard screen ([`WidgetEnv`]). The nags ([`nags`]), Site Health ([`site_health`]), At a Glance ([`right_now`]),
-//! the network Right Now ([`network_right_now`]) and the Quick Draft ([`quick_press`]) have their own modules; the
-//! Events and News widget's is here. Activity and Recent Comments are ported by Task 8 and until then answer
-//! [`WidgetOutcome::Unavailable`] (`dashboard`), which the Dashboard shows as a failed widget.
+//! the network Right Now ([`network_right_now`]), Activity ([`activity`]), Recent Comments ([`recent_comments`]) and
+//! the Quick Draft ([`quick_press`]) have their own modules; the Events and News widget's is here.
 //!
 //! Pattern: Strategy, selected by widget id (the reference's `switch`).
 
+pub mod activity;
 pub mod nags;
 pub mod network_right_now;
 pub mod quick_press;
+pub mod recent_comments;
 pub mod right_now;
 pub mod site_health;
 
@@ -58,7 +59,8 @@ pub fn widget_data(p: &ContentPorts, env: &WidgetEnv<'_>, id: &str) -> WidgetOut
         "dashboard_right_now" => right_now::right_now(p, env),
         "network_dashboard_right_now" => network_right_now::network_right_now(p, env),
         "dashboard_quick_press" => quick_press::quick_press(p, env.user),
-        "dashboard_activity" | "dashboard_recent_comments" => WidgetOutcome::Unavailable(AREA),
+        "dashboard_activity" => activity::activity(p, env.user),
+        "dashboard_recent_comments" => recent_comments::recent_comments(p, env.user),
         // The Events and News widget: its content comes from its own routes, once the page shows (R4: they are the
         // `ss-admin-api/v1` routes).
         _ => WidgetOutcome::Data(Value::map([

@@ -271,6 +271,15 @@ pub fn quick_draft_post(p: &ContentPorts, user: u64) -> Result<i64, AdminError> 
     checked(p, Ok(id))
 }
 
+/// A post's `ID`, as a query returned it: an integer, or a numeric string as a plugin may leave it; 0 without one.
+pub(crate) fn row_id(post: &PhpValue) -> i64 {
+    match property(post, "ID") {
+        Some(PhpValue::Int(id)) => *id,
+        Some(PhpValue::Str(id)) => php_int(&Value::from(String::from_utf8_lossy(id).as_ref())),
+        _ => 0,
+    }
+}
+
 /// A property of a post `get_posts()` returned (a `WP_Post`, or an array as a plugin may leave it).
 fn property<'a>(post: &'a PhpValue, name: &str) -> Option<&'a PhpValue> {
     let props = match post {
@@ -315,11 +324,7 @@ pub fn dashboard_drafts(p: &ContentPorts, user: u64) -> Result<Value, AdminError
     let draft_length = php_int(&Value::from(h.translate_with_context("10", "draft_length")));
     let mut items = Vec::with_capacity(3);
     for draft in drafts.iter().take(3) {
-        let id = match property(draft, "ID") {
-            Some(PhpValue::Int(id)) => *id,
-            Some(PhpValue::Str(id)) => php_int(&Value::from(String::from_utf8_lossy(id).as_ref())),
-            _ => 0,
-        };
+        let id = row_id(draft);
         let content = match property(draft, "post_content") {
             Some(PhpValue::Str(text)) => String::from_utf8_lossy(text).into_owned(),
             _ => String::new(),

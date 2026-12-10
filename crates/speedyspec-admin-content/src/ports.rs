@@ -214,6 +214,20 @@ pub trait ContentHelpers: TextHelpers {
     fn post_time(&self, post_id: u64, format: &str) -> String;
     /// `wp_trim_words( $text, $words )` (its filter inside, `&hellip;` as the more text).
     fn trim_words(&self, text: &str, words: i64) -> String;
+    /// `get_the_title( $post_id )` (its `the_title` filter inside).
+    fn post_title(&self, post_id: u64) -> String;
+    /// `(string) get_the_date( $format, $post_id )` (its filters inside); `''` where it answers `false`.
+    fn post_date(&self, post_id: u64, format: &str) -> String;
+    /// `get_the_excerpt( $post_id )` (its filters inside); `''` when it is not a string.
+    fn post_excerpt(&self, post_id: u64) -> String;
+    /// `get_the_time( 'U', $post_id )` when it is an integer (`is_int()`); `None` when a filter made it anything else.
+    fn post_timestamp(&self, post_id: u64) -> Option<i64>;
+    /// `(string) get_the_author_meta( 'display_name', $user_id )` (its `get_the_author_display_name` filter inside).
+    fn author_display_name(&self, user_id: u64) -> String;
+    /// `(string) current_time( $format )`: the site's local time.
+    fn current_time(&self, format: &str) -> String;
+    /// `date_i18n( $format, $timestamp )`.
+    fn date_i18n(&self, format: &str, timestamp: i64) -> String;
     /// `wp_admin_load_classic_menu()` for `context`: the classic menu built once per request (`_admin_menu`, then
     /// `admin_menu`), then `admin_init` once, inside its guard (a plugin's redirect and exit there ends the request
     /// with the `admin_init_redirect` answer). `Err` when a callback died or threw: the reference's exception ends the

@@ -12,13 +12,15 @@
 //! Patterns: Transaction Script (one function per reference function, named after it); Value Object (the row, as
 //! the reference's array).
 
+use std::cell::Cell;
+
 use speedyspec_admin::text::sprintf;
 use speedyspec_admin_contracts::AdminError;
 use speedyspec_operation_contracts::Value;
 use speedyspec_wp_comments_contracts::{Comment, CommentError, CommentTemplates, Comments};
 use speedyspec_wp_hooks_contracts::HookValue;
 use speedyspec_wp_list_tables_contracts::{ListPart, ListRequest, ListTable};
-use speedyspec_wp_users_contracts::UserField;
+use speedyspec_wp_users_contracts::{Nonces, UserField};
 
 use crate::ContentPorts;
 use crate::errors::{checked, failed, internal, port_failed, require};
@@ -143,26 +145,46 @@ fn avatar_email(ports: &ContentPorts, comment: &Comment) -> Result<Option<String
 /// excerpt, actions, actionsHtml`.
 ///
 /// `avatar` is `null` when avatars are on but the `avatars` area is unbound; [`row_avatars_unavailable`] tells the
-/// caller to name it in `unavailable`.
+/// caller to name it in `unavailable`. `actions` is `null` when the user may edit the comment but the `nonces` area is
+/// unbound; [`dashboard_comment_row_areas`] names it.
 pub fn dashboard_comment_row(
     ports: &ContentPorts,
     user: Option<u64>,
     comment: &Comment,
 ) -> Result<Value, AdminError> {
-    require(&ports.comments, "comments")?;
-    require(&ports.comment_templates, "comments")?;
-    // The reference makes the row's comment `$GLOBALS['comment']` first and puts the previous one back last, so every
-    // filter the row fires sees it, and nothing the row ran (`_wp_dashboard_recent_comments_row()` sets it) leaks.
-    ports
-        .helpers
-        .with_global_comment(comment.id, &mut || comment_row(ports, user, comment))
+    dashboard_comment_row_areas(ports, user, comment).map(|(row, _)| row)
 }
 
-/// [`dashboard_comment_row`]'s body, run with the row's comment as `$GLOBALS['comment']`.
+/// [`dashboard_comment_row`], and the areas the row was built without: `nonces` when the user may edit the comment
+/// but nothing is bound for nonces, so its `actions` (whose links carry `wp_create_nonce()`'s nonces) are `null`.
+pub fn dashboard_comment_row_areas(
+    ports: &ContentPorts,
+    user: Option<u64>,
+    comment: &Comment,
+) -> Result<(Value, Vec<&'static str>), AdminError> {
+    require(&ports.comments, "comments")?;
+    require(&ports.comment_templates, "comments")?;
+    let nonces_missing = Cell::new(false);
+    // The reference makes the row's comment `$GLOBALS['comment']` first and puts the previous one back last, so every
+    // filter the row fires sees it, and nothing the row ran (`_wp_dashboard_recent_comments_row()` sets it) leaks.
+    let row = ports.helpers.with_global_comment(comment.id, &mut || {
+        comment_row(ports, user, comment, &nonces_missing)
+    })?;
+    let areas = if nonces_missing.get() {
+        vec!["nonces"]
+    } else {
+        Vec::new()
+    };
+    Ok((row, areas))
+}
+
+/// [`dashboard_comment_row`]'s body, run with the row's comment as `$GLOBALS['comment']`; `nonces_missing` is set
+/// when the actions were left `null` because the `nonces` area is unbound.
 fn comment_row(
     ports: &ContentPorts,
     user: Option<u64>,
     comment: &Comment,
+    nonces_missing: &Cell<bool>,
 ) -> Result<Value, AdminError> {
     let comments = require(&ports.comments, "comments")?;
     let templates = require(&ports.comment_templates, "comments")?;
@@ -187,7 +209,14 @@ fn comment_row(
     let mut actions = Value::Null;
     let mut actions_html = Value::Null;
     if ports.identity.can(user, "edit_comment", &[int(id)]) {
-        actions = dashboard_comment_actions(ports, templates.as_ref(), comment)?;
+        // Unbound area = call nothing: without nonces the action links cannot be made.
+        match &ports.nonces {
+            Some(nonces) => {
+                actions =
+                    dashboard_comment_actions(ports, nonces.as_ref(), templates.as_ref(), comment)?;
+            }
+            None => nonces_missing.set(true),
+        }
         if h.hook_has_other_callbacks("comment_row_actions") {
             actions_html = Value::from(h.dashboard_comment_actions_html(id).unwrap_or_default());
         }
@@ -336,6 +365,7 @@ fn show_avatars(ports: &ContentPorts) -> Result<bool, AdminError> {
 /// separator}`.
 fn dashboard_comment_actions(
     ports: &ContentPorts,
+    nonces: &dyn Nonces,
     templates: &dyn CommentTemplates,
     comment: &Comment,
 ) -> Result<Value, AdminError> {
@@ -343,11 +373,11 @@ fn dashboard_comment_actions(
     let id = comment.id;
     let approve_nonce = format!(
         "_wpnonce={}",
-        h.create_nonce(&format!("approve-comment_{id}"))
+        nonces.create(&format!("approve-comment_{id}"))
     );
     let del_nonce = format!(
         "_wpnonce={}",
-        h.create_nonce(&format!("delete-comment_{id}"))
+        nonces.create(&format!("delete-comment_{id}"))
     );
     let action_url = |handler: &str, nonce: &str| {
         format!(

@@ -75,7 +75,7 @@ use speedyspec_wp_taxonomy_contracts::{
     Terms,
 };
 use speedyspec_wp_users_contracts::{
-    Avatars, User, UserError, UserField, UserId, UserProfiles, Users,
+    Avatars, Nonces, User, UserError, UserField, UserId, UserProfiles, Users,
 };
 
 pub const ADMIN: &str = "https://example.test/wp-admin/";
@@ -184,6 +184,16 @@ pub struct FakeHelpers {
     pub network_counts: Cell<(u64, u64)>,
     /// Whether `wp_get_theme()` was kept (`load_theme`).
     pub theme_loaded: Cell<bool>,
+    /// `get_the_excerpt( $id )` by id; `''` for any other.
+    pub excerpts: RefCell<BTreeMap<u64, String>>,
+    /// `get_the_time( 'U', $id )` by id, when it is an integer; `None` for any other.
+    pub timestamps: RefCell<BTreeMap<u64, i64>>,
+    /// `get_the_author_meta( 'display_name', $id )` by user id; `''` for any other.
+    pub display_names: RefCell<BTreeMap<u64, String>>,
+    /// The site's local time, `Y-m-d H:i:s`; unset, `2026-12-09 12:00:00`.
+    pub now: RefCell<Option<String>>,
+    /// Every `current_time()` format, in order.
+    pub current_times: RefCell<Vec<String>>,
 }
 
 impl FakeHelpers {
@@ -830,6 +840,53 @@ impl ContentHelpers for FakeHelpers {
         } else {
             all.join(" ")
         }
+    }
+    /// `_draft_or_post_title()`'s map ([`FakeHelpers::titles`]), `''` for any other.
+    fn post_title(&self, post_id: u64) -> String {
+        self.titles
+            .borrow()
+            .get(&post_id)
+            .cloned()
+            .unwrap_or_default()
+    }
+    /// `{format}#{post_id}`.
+    fn post_date(&self, post_id: u64, format: &str) -> String {
+        format!("{format}#{post_id}")
+    }
+    fn post_excerpt(&self, post_id: u64) -> String {
+        self.excerpts
+            .borrow()
+            .get(&post_id)
+            .cloned()
+            .unwrap_or_default()
+    }
+    fn post_timestamp(&self, post_id: u64) -> Option<i64> {
+        self.timestamps.borrow().get(&post_id).copied()
+    }
+    fn author_display_name(&self, user_id: u64) -> String {
+        self.display_names
+            .borrow()
+            .get(&user_id)
+            .cloned()
+            .unwrap_or_default()
+    }
+    /// `Y-m-d` and `Y` of [`FakeHelpers::now`], each call recorded.
+    fn current_time(&self, format: &str) -> String {
+        self.current_times.borrow_mut().push(format.to_owned());
+        let now = self
+            .now
+            .borrow()
+            .clone()
+            .unwrap_or_else(|| "2026-12-09 12:00:00".to_owned());
+        match format {
+            "Y-m-d" => now[..10].to_owned(),
+            "Y" => now[..4].to_owned(),
+            other => unimplemented!("current_time format {other}"),
+        }
+    }
+    /// `{format}|{timestamp}`.
+    fn date_i18n(&self, format: &str, timestamp: i64) -> String {
+        format!("{format}|{timestamp}")
     }
     fn load_classic_menu(&self, context: AdminContext) -> Result<(), ShellFailure> {
         self.calls
@@ -1909,11 +1966,29 @@ impl Avatars for FakeAvatars {
     }
 }
 
-/// `get_posts()`: answers `rows` whatever the arguments, and records each call's arguments.
+/// `wp_create_nonce( $action )` as `nonce-{action}` (as [`FakeHelpers`]' `create_nonce`); nothing verifies.
+pub struct FakeNonces;
+
+impl Nonces for FakeNonces {
+    fn create(&self, action: &str) -> String {
+        format!("nonce-{action}")
+    }
+    fn verify(&self, _: &str, _: &str) -> Option<u8> {
+        None
+    }
+}
+
+/// `get_posts()`: answers `rows` whatever the arguments, and records each call's arguments. `WP_Query::query()`
+/// answers the rows of `by_status` under the query's `post_status`, less those in its `post__not_in`, and records
+/// each call's arguments in `queries`.
 #[derive(Default)]
 pub struct FakePostQuery {
     pub rows: RefCell<Vec<PhpValue>>,
     pub calls: RefCell<Vec<PhpValue>>,
+    /// The posts `query` answers, by `post_status`.
+    pub by_status: RefCell<BTreeMap<String, Vec<PhpValue>>>,
+    /// Every `query` call's arguments.
+    pub queries: RefCell<Vec<PhpValue>>,
 }
 
 impl FakePostQuery {
@@ -1929,8 +2004,46 @@ impl FakePostQuery {
 }
 
 impl PostQuery for FakePostQuery {
-    fn query(&self, _: PhpValue) -> Result<PhpValue, PostError> {
-        unimplemented!()
+    fn query(&self, args: PhpValue) -> Result<PhpValue, PostError> {
+        let arg = |name: &str| match &args {
+            PhpValue::Array(items) => {
+                speedyspec_php_serialize::semantics::get(items, name).cloned()
+            }
+            _ => None,
+        };
+        let status = match arg("post_status") {
+            Some(PhpValue::Str(status)) => String::from_utf8_lossy(&status).into_owned(),
+            _ => String::new(),
+        };
+        let excluded: Vec<i64> = match arg("post__not_in") {
+            Some(PhpValue::Array(ids)) => ids
+                .iter()
+                .map(|(_, id)| speedyspec_php_serialize::semantics::to_php_int(id))
+                .collect(),
+            _ => Vec::new(),
+        };
+        self.queries.borrow_mut().push(args);
+        let id_of = |post: &PhpValue| match post {
+            PhpValue::Object { properties, .. } => {
+                match speedyspec_php_serialize::semantics::get(properties, "ID") {
+                    Some(PhpValue::Int(id)) => *id,
+                    _ => 0,
+                }
+            }
+            _ => 0,
+        };
+        Ok(PhpValue::Array(
+            self.by_status
+                .borrow()
+                .get(&status)
+                .cloned()
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|post| !excluded.contains(&id_of(post)))
+                .enumerate()
+                .map(|(i, row)| (PhpKey::Int(i as i64), row))
+                .collect(),
+        ))
     }
     fn get_posts(&self, args: PhpValue) -> Result<PhpValue, PostError> {
         self.calls.borrow_mut().push(args);
@@ -2003,6 +2116,12 @@ impl ListTables for FakeListTables {
             let key = part_key(part);
             if let Some(value) = self.parts.borrow().get(&key) {
                 parts.insert(key, value.clone());
+            }
+            // `Views` answers `views` and `viewsHtml`.
+            if matches!(part, ListPart::Views)
+                && let Some(value) = self.parts.borrow().get("viewsHtml")
+            {
+                parts.insert("viewsHtml".to_owned(), value.clone());
             }
         }
         Ok(ListParts(parts))
@@ -2356,6 +2475,8 @@ pub struct World {
     pub journal: Journal,
     /// Whether `posts` is bound.
     pub posts_unbound: bool,
+    /// Whether `nonces` is unbound; bound by default, as the admin API binds it ([`FakeNonces`]).
+    pub nonces_unbound: Cell<bool>,
     /// The optional areas bound besides `posts` (`post-editing`, `terms`, `taxonomies`, `users`, `avatars`,
     /// `post-query`, `list-tables`, `media`, `uploads`, `comments`, `links`, `dashboard`, `community-events`, `feeds`,
     /// `happy-checks`); none by default. `terms` binds the taxonomy registry and the
@@ -2468,6 +2589,7 @@ impl Default for World {
             dashboard_calls,
             journal,
             posts_unbound: false,
+            nonces_unbound: Cell::new(false),
             bound: RefCell::default(),
         }
     }
@@ -2524,7 +2646,7 @@ impl World {
             classic: self.classic.clone(),
             classic_admin: unused,
             multisite: self.multisite.get(),
-            nonces: None,
+            nonces: (!self.nonces_unbound.get()).then(|| Rc::new(FakeNonces) as Rc<dyn Nonces>),
             profiles: self
                 .is_bound("users")
                 .then(|| self.profiles.clone() as Rc<dyn UserProfiles>),

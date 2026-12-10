@@ -758,6 +758,56 @@ impl ContentHelpers for PhpContentHelpers {
             .text("wp_trim_words", &[s(text), Php::Int(words)])
     }
 
+    fn post_title(&self, post_id: u64) -> String {
+        self.shell
+            .text("get_the_title", &[Php::Int(id_arg(post_id))])
+    }
+
+    fn post_date(&self, post_id: u64, format: &str) -> String {
+        // `(string) false` is `''`.
+        self.shell
+            .text("get_the_date", &[s(format), Php::Int(id_arg(post_id))])
+    }
+
+    fn post_excerpt(&self, post_id: u64) -> String {
+        match self
+            .shell
+            .run("get_the_excerpt", &[Php::Int(id_arg(post_id))])
+            .map(|v| v.read().into_owned())
+        {
+            Some(Php::Str(excerpt)) => excerpt,
+            Some(Php::Bytes(excerpt)) => String::from_utf8_lossy(&excerpt).into_owned(),
+            _ => String::new(),
+        }
+    }
+
+    fn post_timestamp(&self, post_id: u64) -> Option<i64> {
+        match self
+            .shell
+            .run("get_the_time", &[s("U"), Php::Int(id_arg(post_id))])
+            .map(|v| v.read().into_owned())
+        {
+            Some(Php::Int(time)) => Some(time),
+            _ => None,
+        }
+    }
+
+    fn author_display_name(&self, user_id: u64) -> String {
+        self.shell.text(
+            "get_the_author_meta",
+            &[s("display_name"), Php::Int(id_arg(user_id))],
+        )
+    }
+
+    fn current_time(&self, format: &str) -> String {
+        self.shell.text("current_time", &[s(format)])
+    }
+
+    fn date_i18n(&self, format: &str, timestamp: i64) -> String {
+        self.shell
+            .text("date_i18n", &[s(format), Php::Int(timestamp)])
+    }
+
     fn wp_parse_str(&self, query: &str) -> Value {
         // A PHP array with keys 0..n is a list here; the route reads both shapes.
         self.code("wp-parse-str", s(query), WP_PARSE_STR)

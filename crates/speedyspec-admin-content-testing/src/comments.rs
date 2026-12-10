@@ -93,16 +93,21 @@ impl Comments for FakeComments {
         self.failing()?;
         Ok(self.counts.borrow().clone())
     }
-    /// The ids of the comments whose parent is in the query's `parent__in`, when it has one; else every id.
+    /// The ids of the comments whose parent is in the query's `parent__in`, when it has one; else every id. With
+    /// `status` `approve`, only the approved; with `offset` and `number`, that page of them, in id order.
     fn ids(&self, query: PhpValue) -> Result<Vec<u64>, CommentError> {
         self.failing()?;
-        let parents: Option<Vec<i64>> = match &query {
-            PhpValue::Array(items) => get(items, "parent__in").map(|parents| match parents {
-                PhpValue::Array(ids) => ids.iter().map(|(_, id)| to_php_int(id)).collect(),
-                other => vec![to_php_int(other)],
-            }),
+        let arg = |name: &str| match &query {
+            PhpValue::Array(items) => get(items, name).cloned(),
             _ => None,
         };
+        let parents: Option<Vec<i64>> = arg("parent__in").map(|parents| match parents {
+            PhpValue::Array(ids) => ids.iter().map(|(_, id)| to_php_int(id)).collect(),
+            other => vec![to_php_int(&other)],
+        });
+        let approved_only = arg("status").is_some_and(|s| to_php_string(&s) == b"approve");
+        let offset = arg("offset").map_or(0, |o| usize::try_from(to_php_int(&o)).unwrap_or(0));
+        let number = arg("number").map(|n| usize::try_from(to_php_int(&n)).unwrap_or(0));
         self.id_queries.borrow_mut().push(query);
         Ok(self
             .comments
@@ -112,8 +117,11 @@ impl Comments for FakeComments {
                 parents
                     .as_ref()
                     .is_none_or(|parents| parents.contains(&(c.parent as i64)))
+                    && (!approved_only || c.approved == "1")
             })
             .map(|c| c.id)
+            .skip(offset)
+            .take(number.unwrap_or(usize::MAX))
             .collect())
     }
     fn count(&self, query: PhpValue) -> Result<u64, CommentError> {
