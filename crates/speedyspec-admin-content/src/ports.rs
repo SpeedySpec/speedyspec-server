@@ -189,6 +189,16 @@ pub trait ContentHelpers: TextHelpers {
     /// `wp_date( $format, $timestamp, new DateTimeZone( $timezone ) )` (its `wp_date` filter inside): the timestamp
     /// formatted in that zone, in the site's locale.
     fn wp_date(&self, format: &str, timestamp: i64, timezone: &str) -> String;
+    /// `get_user_locale()`.
+    fn user_locale(&self) -> String;
+    /// `get_transient( $key )` (its filters inside), `None` where WordPress answers `false`.
+    fn get_transient(&self, key: &str) -> Option<Value>;
+    /// `set_transient( $key, $value, $expiration )`, in seconds; whether it was set.
+    fn set_transient(&self, key: &str, value: &Value, expiration: i64) -> bool;
+    /// PHP's `strip_tags( $text )` (not `wp_strip_all_tags()`: nothing is trimmed, scripts keep their text).
+    fn strip_tags(&self, text: &str) -> String;
+    /// `sanitize_url( $url )` (its `clean_url` filter inside).
+    fn sanitize_url(&self, url: &str) -> String;
     /// The first failure a helper met since the last call (its own answer was then empty or false): the route
     /// answers it instead of what it computed.
     fn take_failure(&self) -> Option<ShellFailure>;

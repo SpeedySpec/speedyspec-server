@@ -182,7 +182,8 @@ fn subscriber_site_passes() {
         let world = world(false, &["read"]);
         assert_passed(run_in(&world, name, method, Some("site")));
         assert_eq!(world.identity.checked(), ["read"], "{name} {method:?}");
-        if name != EVENTS {
+        // The events and the news read their ports once the check passed.
+        if name == DASHBOARD {
             assert!(world.dashboard_calls.borrow().is_empty());
         }
     }
@@ -392,7 +393,7 @@ fn quick_draft_asks_the_type_create_posts() {
 #[test]
 fn admin_context_flags_read_the_raw_context() {
     let world = world(true, &["read", "manage_network"]);
-    run_in(&world, NEWS, RestMethod::Get, Some("network")).unwrap_err();
+    run_in(&world, NEWS, RestMethod::Get, Some("network")).unwrap();
     run_in(&world, DASHBOARD, RestMethod::Get, None).unwrap_err();
     let json = Value::map([("context", s("user")), ("location", s("Paris"))]);
     run(

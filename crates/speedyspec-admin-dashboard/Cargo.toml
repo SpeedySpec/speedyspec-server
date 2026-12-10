@@ -18,6 +18,8 @@ chrono-tz = "0.10"
 icu_datetime = "2"
 icu_locale_core = "2"
 icu_time = "2"
+# A pure utility, not a seam member: `md5()` for the news cache key.
+md5 = { package = "md-5", version = "0.11.0" }
 speedyspec-admin = { path = "../speedyspec-admin" }
 speedyspec-admin-content = { path = "../speedyspec-admin-content" }
 speedyspec-admin-contracts.workspace = true

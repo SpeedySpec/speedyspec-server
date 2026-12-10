@@ -3,6 +3,7 @@
 //! Dashboard's registered page ([`dashboard_page`]).
 
 use std::cell::RefCell;
+use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use speedyspec_admin_contracts::{
@@ -182,19 +183,32 @@ impl CommunityEvents for FakeCommunityEvents {
     }
 }
 
-/// `fetch_feed()`: every feed empty.
+/// `fetch_feed()`: what a test sets for a URL (its items cut to the `max` asked, as `get_items( 0, $max )`), every
+/// other feed empty. Every call is recorded (`feeds.fetch:{url}`), and its URL and `max`.
 #[derive(Default)]
 pub struct FakeFeeds {
     pub calls: DashboardCalls,
+    /// What each feed answers, by URL.
+    pub answers: RefCell<BTreeMap<String, Result<FeedItems, FeedError>>>,
+    /// Every `fetch` call's URL and `max`.
+    pub asked: RefCell<Vec<(String, usize)>>,
 }
 
 impl Feeds for FakeFeeds {
-    fn fetch(&self, url: &str, _: usize) -> Result<FeedItems, FeedError> {
+    fn fetch(&self, url: &str, max: usize) -> Result<FeedItems, FeedError> {
         record(&self.calls, &format!("feeds.fetch:{url}"));
-        Ok(FeedItems {
-            quantity: 0,
-            items: Vec::new(),
-        })
+        self.asked.borrow_mut().push((url.to_owned(), max));
+        match self.answers.borrow().get(url).cloned() {
+            Some(Ok(mut feed)) => {
+                feed.items.truncate(max);
+                Ok(feed)
+            }
+            Some(Err(error)) => Err(error),
+            None => Ok(FeedItems {
+                quantity: 0,
+                items: Vec::new(),
+            }),
+        }
     }
 }
 

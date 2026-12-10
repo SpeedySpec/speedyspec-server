@@ -146,6 +146,12 @@ pub struct FakeHelpers {
     pub site_zone: RefCell<Option<String>>,
     /// Every `wp_date()` call: the format, the timestamp and the zone.
     pub wp_dates: RefCell<Vec<(String, i64, String)>>,
+    /// `get_user_locale()`; `en_US` when unset.
+    pub locale: RefCell<Option<String>>,
+    /// The transients, by key (`get_transient()` answers `false` for any other).
+    pub transients: RefCell<BTreeMap<String, Value>>,
+    /// Every `set_transient()` call: the key, the value and the expiration.
+    pub set_transients: RefCell<Vec<(String, Value, i64)>>,
 }
 
 impl FakeHelpers {
@@ -492,6 +498,50 @@ impl ContentHelpers for FakeHelpers {
             .borrow_mut()
             .push((format.to_owned(), timestamp, timezone.to_owned()));
         php_date(format, timestamp, timezone)
+    }
+    fn user_locale(&self) -> String {
+        self.locale
+            .borrow()
+            .clone()
+            .unwrap_or_else(|| "en_US".to_owned())
+    }
+    /// Written to the journal as `get_transient:{key}` (its `pre_transient_*` and `transient_*` filters).
+    fn get_transient(&self, key: &str) -> Option<Value> {
+        self.journal
+            .borrow_mut()
+            .push(format!("get_transient:{key}"));
+        self.transients.borrow().get(key).cloned()
+    }
+    /// Kept (`transients`), recorded (`set_transients`) and written to the journal as `set_transient:{key}`.
+    fn set_transient(&self, key: &str, value: &Value, expiration: i64) -> bool {
+        self.journal
+            .borrow_mut()
+            .push(format!("set_transient:{key}"));
+        self.set_transients
+            .borrow_mut()
+            .push((key.to_owned(), value.clone(), expiration));
+        self.transients
+            .borrow_mut()
+            .insert(key.to_owned(), value.clone());
+        true
+    }
+    /// PHP's `strip_tags()` over simple markup: every `<…>` removed, nothing trimmed.
+    fn strip_tags(&self, text: &str) -> String {
+        let mut out = String::with_capacity(text.len());
+        let mut in_tag = false;
+        for c in text.chars() {
+            match c {
+                '<' => in_tag = true,
+                '>' if in_tag => in_tag = false,
+                _ if !in_tag => out.push(c),
+                _ => {}
+            }
+        }
+        out
+    }
+    /// As `esc_url_raw()`.
+    fn sanitize_url(&self, url: &str) -> String {
+        self.esc_url_raw(url)
     }
     fn take_failure(&self) -> Option<ShellFailure> {
         self.failure.borrow_mut().take()
@@ -1961,6 +2011,7 @@ impl Default for World {
             }),
             feeds: Rc::new(FakeFeeds {
                 calls: dashboard_calls.clone(),
+                ..FakeFeeds::default()
             }),
             happy_checks: Rc::new(FakeHappyChecks {
                 calls: dashboard_calls.clone(),

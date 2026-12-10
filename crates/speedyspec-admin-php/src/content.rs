@@ -615,6 +615,33 @@ impl ContentHelpers for PhpContentHelpers {
         .unwrap_or_default()
     }
 
+    fn user_locale(&self) -> String {
+        self.shell.text("get_user_locale", &[])
+    }
+
+    fn get_transient(&self, key: &str) -> Option<Value> {
+        let value = self.shell.run("get_transient", &[s(key)])?;
+        if matches!(&*value.read(), Php::Bool(false)) {
+            return None;
+        }
+        Some(from_php(&value))
+    }
+
+    fn set_transient(&self, key: &str, value: &Value, expiration: i64) -> bool {
+        self.shell.yes(
+            "set_transient",
+            &[s(key), to_php(value), Php::Int(expiration)],
+        )
+    }
+
+    fn strip_tags(&self, text: &str) -> String {
+        self.shell.text("strip_tags", &[s(text)])
+    }
+
+    fn sanitize_url(&self, url: &str) -> String {
+        self.shell.text("sanitize_url", &[s(url)])
+    }
+
     fn take_failure(&self) -> Option<ShellFailure> {
         ShellHelpers::take_failure(&self.shell)
     }

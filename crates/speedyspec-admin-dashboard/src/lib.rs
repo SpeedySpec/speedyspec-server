@@ -12,6 +12,7 @@
 //! - [`text`] holds the reference's text helpers (`_wp_admin_dashboard_path()`, `_wp_admin_dashboard_text()`).
 //! - [`events`] is `wp_admin_get_dashboard_events()` and its view, [`event_dates`] the events' dates and time zones
 //!   (`chrono-tz` and ICU4X).
+//! - [`news`] is `wp_admin_get_dashboard_news()` and its feeds' items, kept in a transient per user locale.
 //!
 //! Every route starts as [`begin`] does: the admin context flags (`ContentHelpers::define_admin_context`), then its
 //! arguments; then its permission check. The routes' data is ported route by route; until a route's is, it answers
@@ -24,6 +25,7 @@
 pub mod args;
 pub mod event_dates;
 pub mod events;
+pub mod news;
 pub mod permissions;
 pub mod text;
 
@@ -276,7 +278,7 @@ impl PlainRouteHandler for Events {
     }
 }
 
-/// `GET dashboard/news`.
+/// `GET dashboard/news`: `get_news()` after the arguments and `check_dashboard()` ([`news::dashboard_news`]).
 struct News {
     ports: ContentPortsFactory,
 }
@@ -289,6 +291,6 @@ impl PlainRouteHandler for News {
             Err(reply) => return Ok(reply),
         };
         check_dashboard(&p, call.user, args::context_of(&args))?;
-        Err(unavailable(AREA))
+        Ok(AdminReply::ok(news::dashboard_news(&p)?))
     }
 }
