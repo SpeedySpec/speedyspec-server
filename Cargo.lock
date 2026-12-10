@@ -4922,6 +4922,47 @@ dependencies = [
 ]
 
 [[package]]
+name = "speedyspec-admin-journal"
+version = "0.1.0"
+dependencies = [
+ "speedyspec-admin",
+ "speedyspec-admin-contracts",
+ "speedyspec-admin-journal-contracts",
+ "speedyspec-operation-contracts",
+ "speedyspec-rest-contracts",
+ "speedyspec-wp-text-diff",
+ "speedyspec-wp-text-diff-contracts",
+]
+
+[[package]]
+name = "speedyspec-admin-journal-contracts"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4f62ffec386c6496e94e4b22556fb3ec081e66bd1077540d9ef1acc9edce8d50"
+dependencies = [
+ "speedyspec-admin-contracts",
+ "speedyspec-operation-contracts",
+ "speedyspec-rest-contracts",
+]
+
+[[package]]
+name = "speedyspec-admin-journal-sql"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "speedyspec-admin-contracts",
+ "speedyspec-admin-journal-contracts",
+ "speedyspec-data",
+ "speedyspec-data-query",
+ "speedyspec-data-sqlite",
+ "speedyspec-operation-contracts",
+ "speedyspec-wp-db",
+ "speedyspec-wp-db-contracts",
+ "speedyspec-wp-hooks",
+ "speedyspec-wp-hooks-memory",
+]
+
+[[package]]
 name = "speedyspec-admin-live-e2e"
 version = "0.1.0"
 dependencies = [
@@ -5019,6 +5060,7 @@ dependencies = [
  "speedyspec-admin",
  "speedyspec-admin-contracts",
  "speedyspec-admin-extensions",
+ "speedyspec-admin-journal-contracts",
  "speedyspec-admin-members",
  "speedyspec-admin-members-contracts",
  "speedyspec-admin-members-sql",
@@ -5110,6 +5152,7 @@ dependencies = [
  "serde_json",
  "speedyspec-admin",
  "speedyspec-admin-contracts",
+ "speedyspec-admin-journal-contracts",
  "speedyspec-admin-members",
  "speedyspec-container",
  "speedyspec-http",
@@ -5789,6 +5832,9 @@ dependencies = [
  "speedyspec-admin",
  "speedyspec-admin-contracts",
  "speedyspec-admin-extensions",
+ "speedyspec-admin-journal",
+ "speedyspec-admin-journal-contracts",
+ "speedyspec-admin-journal-sql",
  "speedyspec-admin-members",
  "speedyspec-admin-members-contracts",
  "speedyspec-admin-parity",
@@ -5872,6 +5918,7 @@ dependencies = [
  "speedyspec-wp-settings-php",
  "speedyspec-wp-shortcode-php",
  "speedyspec-wp-taxonomy-php",
+ "speedyspec-wp-text-diff",
  "speedyspec-wp-text-diff-contracts",
  "speedyspec-wp-text-diff-php",
  "speedyspec-wp-text-php",

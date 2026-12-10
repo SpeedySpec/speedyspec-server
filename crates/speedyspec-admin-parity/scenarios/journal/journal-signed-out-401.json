@@ -1,0 +1,22 @@
+{
+  "name": "journal-signed-out-401",
+  "enabled": true,
+  "origin": "design",
+  "mount": "rest",
+  "route": "/journal",
+  "method": "GET",
+  "user": null,
+  "expect": {
+    "status": 401,
+    "body": {
+      "code": "rest_not_logged_in",
+      "message": "You are not currently logged in.",
+      "data": {
+        "status": 401
+      }
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}

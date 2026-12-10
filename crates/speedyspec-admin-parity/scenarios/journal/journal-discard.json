@@ -1,0 +1,23 @@
+{
+  "name": "journal-discard",
+  "enabled": false,
+  "note": "Replay signs no one in and has no database-backed journal yet: the answer is the design's, replayed once a session source and a migrated site exist. The refused entry of journal-post-unknown-route-refused is held.",
+  "origin": "design",
+  "mount": "rest",
+  "route": "/journal/(?P<id>[0-9a-f-]{36})/discard",
+  "method": "POST",
+  "path_params": {
+    "id": "6f1c2b4a-8d3e-4f5a-9b6c-7d8e9f0a1b2c"
+  },
+  "user": "administrator",
+  "expect": {
+    "status": 200,
+    "body": {
+      "id": "6f1c2b4a-8d3e-4f5a-9b6c-7d8e9f0a1b2c",
+      "status": "discarded"
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}

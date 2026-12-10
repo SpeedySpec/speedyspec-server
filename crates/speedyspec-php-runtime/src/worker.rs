@@ -560,6 +560,15 @@ pub fn run_worker(spec: WorkerSpec) -> i32 {
     admin.add_registrar(speedyspec_admin_privacy::privacy_registrar(
         privacy_ports.clone(),
     ));
+    // The offline journal (phase 5), on the admin API with a database alone: its ports bound in the container, its
+    // routes registered (without a store it is not served, so the router does not list it).
+    if serves_admin && let Some(database) = database.as_ref() {
+        admin.add_registrar(crate::journal::journal(
+            &container,
+            admin.routes(),
+            database,
+        ));
+    }
     // Connected installations: the members routes and ports, in the admin API app only.
     if let Err(err) = crate::ports::serve_members(&admin, &spec.env, database.as_ref(), secrets_api)
     {
@@ -667,6 +676,20 @@ pub fn run_worker(spec: WorkerSpec) -> i32 {
             rest_slot.clone(),
             cors.origins.clone(),
         ));
+        // The schema migrations a release switch runs (`POST /ss-admin-api/v1/migrate`, the server's own calls only).
+        let migrations = Rc::new(crate::migrations::SchemaMigrations::default());
+        if let Some(database) = &database {
+            migrations.add(Rc::new(crate::migrations::JournalMigration::new(
+                database.wpdb.clone(),
+            )));
+        }
+        let (app, socket) = (spec.app.clone(), spec.socket.clone());
+        before_php.push(Box::new(crate::migrations::MigrateEndpoint::new(
+            migrations,
+            Box::new(move |message| {
+                log_line("php_worker_migration_failed", &app, &socket, message);
+            }),
+        )));
         admin.serve_gate(shell_ports.clone());
         before_php.push(Box::new(crate::preflight::PreflightChain::new(
             cors.clone(),

@@ -15,6 +15,7 @@ role = "adapter"
 indexmap = "2"
 speedyspec-admin = { path = "../speedyspec-admin" }
 speedyspec-admin-contracts.workspace = true
+speedyspec-admin-journal-contracts.workspace = true
 speedyspec-admin-members = { path = "../speedyspec-admin-members" }
 speedyspec-operation-contracts.workspace = true
 speedyspec-rest-contracts.workspace = true

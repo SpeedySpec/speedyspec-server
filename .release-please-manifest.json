@@ -137,6 +137,8 @@
   "crates/speedyspec-jws": "0.2.0",
   "crates/speedyspec-admin-extensions": "0.2.0",
   "crates/speedyspec-transport-live": "0.1.1",
+  "crates/speedyspec-admin-journal": "0.1.0",
+  "crates/speedyspec-admin-journal-sql": "0.1.0",
   "crates/speedyspec-php-front": "0.1.0",
   "crates/speedyspec-front-wire": "0.1.0",
   "crates/speedyspec-admin-privacy": "0.1.0",

@@ -19,7 +19,11 @@
       "live": "/healthz",
       "ready": "/readyz"
     },
-    "internal": ["/ss-admin-api/v1/gate/changes"],
+    "switch": {
+      "maintenance": "self",
+      "migrate": "/ss-admin-api/v1/migrate"
+    },
+    "internal": ["/ss-admin-api/v1/gate/changes", "/ss-admin-api/v1/migrate"],
     "live": {
       "protocols": ["ss-jsonrpc.v1"]
     }
