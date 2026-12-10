@@ -148,9 +148,15 @@ pub fn validate(
 
     let mut expired = to_php_int(&expiration);
     // Allow a grace period for POST and Ajax requests.
-    if ports.stops.doing_ajax()?
-        || ports.request.server("REQUEST_METHOD")? == Some(PhpValue::Str(b"POST".to_vec()))
-    {
+    let grace = ports.stops.doing_ajax()?
+        || match ports.request.server("REQUEST_METHOD")? {
+            Some(method) => method == PhpValue::Str(b"POST".to_vec()),
+            None => {
+                ports.steps.undefined_key("REQUEST_METHOD")?;
+                false
+            }
+        };
+    if grace {
         expired = expired.saturating_add(HOUR_IN_SECONDS);
     }
     // Quick check to see if an honest cookie has expired.

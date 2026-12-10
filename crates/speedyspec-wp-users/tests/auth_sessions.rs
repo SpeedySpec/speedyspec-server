@@ -40,8 +40,8 @@ use speedyspec_wp_users::sessions::{
     self, SESSION_TOKENS, Session, Sessions, is_still_valid, new_session, prepare, verifier,
 };
 use speedyspec_wp_users::{
-    AuthPorts, PlainProperties, SignInSteps, StandIns, UserMetaSessions, cookies, hmac_hex,
-    redirect, set_cookie_line, sign_in,
+    AuthPorts, NoSessionManagers, PlainProperties, SessionManagers, SignInSteps, StandIns,
+    UserMetaSessions, cookies, hmac_hex, redirect, set_cookie_line, sign_in,
 };
 use speedyspec_wp_users_contracts::{
     AuthCookieClearer, AuthCookieGenerator, AuthCookieParser, AuthCookieSetter,
@@ -976,6 +976,7 @@ impl World {
             generator: &self.pluggables,
             cookies: &self.jar,
             manager: &self.store,
+            managers: &NoSessionManagers,
             formatting: &self.format,
             translator: &self.tr,
             errors: &Errors,
@@ -3543,6 +3544,74 @@ fn rules_reach_the_store_through_the_port() {
         calls,
         "the store isn't asked"
     );
+
+    // A class the factory can make is that class's store (carry-over 4): the bound store isn't asked.
+    let named = Recorder::default();
+    let factory = Factory(&named);
+    let ports = AuthPorts {
+        manager: &recorder,
+        managers: &factory,
+        ..world.ports()
+    };
+    let token = sessions::create(&ports, &PhpValue::Int(1), &PhpValue::Int(EXP)).expect("create");
+    assert!(sessions::verify(&ports, &PhpValue::Int(1), &hstr_value(&token)).expect("verify"));
+    sessions::destroy(&ports, &PhpValue::Int(1), &hstr_value(&token)).expect("destroy");
+    assert_eq!(
+        *named.calls.borrow(),
+        ["update_session 1", "get_session 1", "update_session 1"]
+    );
+    assert_eq!(
+        recorder.calls.borrow().len(),
+        calls,
+        "the bound store isn't asked"
+    );
+    // A name the factory refuses still fails closed.
+    world.watch("session_token_manager", Some(s("Missing_Sessions")));
+    assert!(sessions::verify(&ports, &PhpValue::Int(1), &s(TOKEN)).is_err());
+}
+
+/// A session class factory that knows `Plugin_Sessions` only, answering a store over `named`.
+struct Factory<'a>(&'a Recorder);
+
+/// The factory's store: the recorder, borrowed.
+struct Borrowed<'a>(&'a Recorder);
+
+impl SessionManagers for Factory<'_> {
+    fn named(&self, class: &[u8]) -> Result<Option<Box<dyn SessionManager + '_>>, UserError> {
+        Ok((class == b"Plugin_Sessions")
+            .then(|| Box::new(Borrowed(self.0)) as Box<dyn SessionManager>))
+    }
+}
+
+impl SessionManager for Borrowed<'_> {
+    fn get_sessions(&self, user: UserId) -> Result<PhpValue, UserError> {
+        self.0.get_sessions(user)
+    }
+
+    fn get_session(&self, user: UserId, verifier: &str) -> Result<Option<PhpValue>, UserError> {
+        self.0.get_session(user, verifier)
+    }
+
+    fn update_session(
+        &self,
+        user: UserId,
+        verifier: &str,
+        session: Option<PhpValue>,
+    ) -> Result<(), UserError> {
+        self.0.update_session(user, verifier, session)
+    }
+
+    fn destroy_other_sessions(&self, user: UserId, verifier: &str) -> Result<(), UserError> {
+        self.0.destroy_other_sessions(user, verifier)
+    }
+
+    fn destroy_all_sessions(&self, user: UserId) -> Result<(), UserError> {
+        self.0.destroy_all_sessions(user)
+    }
+
+    fn drop_sessions(&self) -> Result<(), UserError> {
+        self.0.drop_sessions()
+    }
 }
 
 /// The token as the PHP string a caller passes.

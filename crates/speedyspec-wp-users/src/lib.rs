@@ -77,8 +77,8 @@ pub use auth::sessions::{
     SESSION_TOKENS, Session, Sessions, USER_META_SESSION_TOKENS, UserMetaSessions,
 };
 pub use auth::{
-    AuthPorts, SignInSteps, StandIns, constants, cookies, redirect, sessions, set_cookie_line,
-    sign_in,
+    AuthPorts, NoSessionManagers, SessionManagers, SignInSteps, StandIns, constants, cookies,
+    redirect, sessions, set_cookie_line, sign_in,
 };
 pub use caches::{
     UserCacheKeys, cache_users, clean_user_cache, non_cached_ids, set_users_last_changed,

@@ -352,13 +352,33 @@ pub fn user_id(user: &PhpValue) -> UserId {
 /// `WP_User_Meta_Session_Tokens`, the `session_token_manager` filter's default answer.
 pub const USER_META_SESSION_TOKENS: &str = "WP_User_Meta_Session_Tokens";
 
+/// The store `WP_Session_Tokens::get_instance()` answers for one call: the bound [`SessionManager`] port, or the store
+/// of the other class the `session_token_manager` filter named (Abstract Factory, through
+/// [`SessionManagers`](super::SessionManagers)).
+enum Instance<'a> {
+    /// `WP_User_Meta_Session_Tokens`: the port.
+    Bound(&'a dyn SessionManager),
+    /// Another class: its storage methods, as PHP dispatches them.
+    Named(Box<dyn SessionManager + 'a>),
+}
+
+impl Instance<'_> {
+    fn store(&self) -> &dyn SessionManager {
+        match self {
+            Instance::Bound(store) => *store,
+            Instance::Named(store) => store.as_ref(),
+        }
+    }
+}
+
 /// `WP_Session_Tokens::get_instance( $user_id )`: `apply_filters( 'session_token_manager',
-/// 'WP_User_Meta_Session_Tokens' )`, which must still name WordPress's class (PHP's class names are
-/// case-insensitive).
+/// 'WP_User_Meta_Session_Tokens' )`, then the class's store.
 ///
-/// The store is the bound [`SessionManager`] port. When the filter names another class, only PHP can construct it,
-/// so this answers an error rather than guess: the caller signs nobody in.
-fn instance(ports: &AuthPorts) -> Result<(), UserError> {
+/// WordPress's class (PHP's class names are case-insensitive) is the bound [`SessionManager`] port. Another class is
+/// what [`SessionManagers::named`](super::SessionManagers::named) makes of it (`new $manager( $user_id )`, so its
+/// storage methods run); a name nothing can be made of (no such class, not a `WP_Session_Tokens`, not a string) is an
+/// error, so the caller signs nobody in.
+fn instance<'a>(ports: &AuthPorts<'a>) -> Result<Instance<'a>, UserError> {
     let manager = ports
         .hooks
         .apply_filters(
@@ -371,48 +391,56 @@ fn instance(ports: &AuthPorts) -> Result<(), UserError> {
         Some(PhpValue::Str(name))
             if name.eq_ignore_ascii_case(USER_META_SESSION_TOKENS.as_bytes()) =>
         {
-            Ok(())
+            Ok(Instance::Bound(ports.manager))
         }
+        Some(PhpValue::Str(name)) => match ports.managers.named(&name)? {
+            Some(store) => Ok(Instance::Named(store)),
+            None => Err(UserError::Hook(
+                "session_token_manager names no WP_Session_Tokens class".into(),
+            )),
+        },
         _ => Err(UserError::Hook(
-            "session_token_manager names a class only PHP can construct".into(),
+            "session_token_manager answered no class name".into(),
         )),
     }
 }
 
 /// `WP_Session_Tokens::get_instance( $user )->verify( $token )`: `(bool) $this->get_session( $this->hash_token(
-/// $token ) )`, through the [`SessionManager`] port.
+/// $token ) )`, through the class's store.
 pub fn verify(ports: &AuthPorts, user: &PhpValue, token: &PhpValue) -> Result<bool, UserError> {
-    instance(ports)?;
+    let instance = instance(ports)?;
     let token = Redacted::new(to_php_string(token));
-    Ok(ports
-        .manager
+    Ok(instance
+        .store()
         .get_session(user_id(user), &verifier(&token))?
         .is_some_and(|session| !is_empty(&session)))
 }
 
 /// `WP_Session_Tokens::get_instance( $user )->create( $expiration )`: [`new_session`], then `update( $token,
-/// $session )`, which is `update_session( $this->hash_token( $token ), $session )` on the [`SessionManager`] port.
-/// Answers the token.
+/// $session )`, which is `update_session( $this->hash_token( $token ), $session )` on the class's store. Answers the
+/// token.
 pub fn create(
     ports: &AuthPorts,
     user: &PhpValue,
     expiration: &PhpValue,
 ) -> Result<Redacted, UserError> {
-    instance(ports)?;
+    let instance = instance(ports)?;
     let (token, session) = new_session(ports, user, expiration)?;
-    ports
-        .manager
-        .update_session(user_id(user), &verifier(&token), Some(session.into_value()))?;
+    instance.store().update_session(
+        user_id(user),
+        &verifier(&token),
+        Some(session.into_value()),
+    )?;
     Ok(token)
 }
 
 /// `WP_Session_Tokens::get_instance( $user )->destroy( $token )`: `update_session( $this->hash_token( $token ), null )`
-/// on the [`SessionManager`] port.
+/// on the class's store.
 pub fn destroy(ports: &AuthPorts, user: &PhpValue, token: &PhpValue) -> Result<(), UserError> {
-    instance(ports)?;
+    let instance = instance(ports)?;
     let token = Redacted::new(to_php_string(token));
-    ports
-        .manager
+    instance
+        .store()
         .update_session(user_id(user), &verifier(&token), None)
 }
 

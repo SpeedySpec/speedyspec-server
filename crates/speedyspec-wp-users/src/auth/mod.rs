@@ -92,6 +92,29 @@ pub trait SignInSteps {
         name: &str,
         value: &PhpValue,
     ) -> Result<HookValue, UserError>;
+    /// PHP's `E_WARNING` `Undefined array key "$key"`, as reading an unset `$_SERVER` entry directly raises it
+    /// (`$_SERVER['REQUEST_METHOD']` in `wp_validate_auth_cookie()`). Defaults to raising nothing.
+    fn undefined_key(&self, key: &str) -> Result<(), UserError> {
+        let _ = key;
+        Ok(())
+    }
+}
+
+/// The stores of the session classes a `session_token_manager` filter may name instead of WordPress's (Abstract
+/// Factory): only PHP can construct one, so the PHP side implements this.
+pub trait SessionManagers {
+    /// `new $class( $user_id )`'s storage methods as a [`SessionManager`] (each call made on an instance for that
+    /// call's user), or `None` when `class` names no `WP_Session_Tokens` subclass PHP can construct.
+    fn named(&self, class: &[u8]) -> Result<Option<Box<dyn SessionManager + '_>>, UserError>;
+}
+
+/// No other session class: every name but WordPress's fails closed.
+pub struct NoSessionManagers;
+
+impl SessionManagers for NoSessionManagers {
+    fn named(&self, _class: &[u8]) -> Result<Option<Box<dyn SessionManager + '_>>, UserError> {
+        Ok(None)
+    }
 }
 
 /// Everything the session and sign-in rules reach, for one call.
@@ -140,6 +163,8 @@ pub struct AuthPorts<'a> {
     /// by default). Bind it to the same clock as [`clock`](Self::clock), so a session and its cookie agree on
     /// `time()`.
     pub manager: &'a dyn SessionManager,
+    /// The stores of the other classes `session_token_manager` may name.
+    pub managers: &'a dyn SessionManagers,
     /// `sanitize_user()`, `esc_html()` and `is_email()`.
     pub formatting: &'a dyn Formatting,
     /// `__()`, for the sign-in errors.
