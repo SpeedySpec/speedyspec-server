@@ -121,6 +121,20 @@ function set_transient($transient, $value, $expiration = 0) {
     return true;
 }
 function wp_is_internal_link($link) { return str_starts_with($link, 'http://x.test/'); }
+/* The Quick Draft's helpers. User 7 belongs to site 3, the current one; user 8 only to site 1. */
+function update_user_option($user_id, $option_name, $newvalue, $is_global = false) {
+    $GLOBALS['test_user_options'][$user_id][$option_name] = $newvalue;
+    return true;
+}
+function get_current_blog_id() { return 3; }
+function get_blogs_of_user($user_id, $all = false) { return 7 === $user_id ? [3 => (object) ['userblog_id' => 3]] : [1 => (object) ['userblog_id' => 1]]; }
+function get_default_comment_status($post_type = 'post', $comment_type = 'comment') { return 'pingback' === $comment_type ? 'closed' : 'open'; }
+function use_block_editor_for_post_type($post_type) { return 'post' === $post_type; }
+function get_the_time($format = '', $post = null) { return 5 === $post ? ('U' === $format ? 1700000000 : "$format:5") : false; }
+function wp_trim_words($text, $num_words = 55, $more = null) {
+    $words = explode(' ', $text);
+    return implode(' ', array_slice($words, 0, $num_words)) . (count($words) > $num_words ? '&hellip;' : '');
+}
 function acme_quicktags($settings, $id) { $settings['seen'] = $id; return $settings; }
 function acme_builder($args) { echo 'printed by the builder'; return ['id' => $args['id'], 'builder' => 'acme']; }
 function acme_object_builder($args) { return (object) ['seen' => $args['id']]; }
@@ -944,6 +958,62 @@ fn case_content_helpers_transients(php: &Php, _env: &Env) -> Result<(), String> 
     restored(php, &before)
 }
 
+/// The Quick Draft's helpers: the user option written per user, membership of the current site, `$post_ID`, the
+/// default statuses, the block editor check, `get_the_time()` (`false` is `''`, an integer its digits) and
+/// `wp_trim_words()`.
+fn case_content_helpers_quick_draft(php: &Php, _env: &Env) -> Result<(), String> {
+    let before = reset(php)?;
+    let helpers = PhpContentHelpers::new(PhpShellHelpers::new(AdminHosting::default()));
+    check(
+        helpers.update_user_option(7, "dashboard_quick_press_last_post_id", &Neutral::Int(12)),
+        || "not written".into(),
+    )?;
+    let kept = run(
+        php,
+        "return $GLOBALS['test_user_options'][7]['dashboard_quick_press_last_post_id'];",
+    )?;
+    check(kept == Value::Int(12), || format!("{kept:?}"))?;
+    check(helpers.is_member_of_current_blog(7), || {
+        "7 is a member".into()
+    })?;
+    check(!helpers.is_member_of_current_blog(8), || {
+        "8 is not a member".into()
+    })?;
+    helpers.set_post_id_global(12);
+    let global = run(php, "return $GLOBALS['post_ID'];")?;
+    check(global == Value::Int(12), || format!("{global:?}"))?;
+    let statuses = (
+        helpers.default_comment_status("post", "comment"),
+        helpers.default_comment_status("post", "pingback"),
+    );
+    check(statuses == ("open".into(), "closed".into()), || {
+        format!("{statuses:?}")
+    })?;
+    check(helpers.use_block_editor_for_post_type("post"), || {
+        "post uses the block editor".into()
+    })?;
+    check(!helpers.use_block_editor_for_post_type("page"), || {
+        "page does not".into()
+    })?;
+    let times = (
+        helpers.post_time(5, "F j, Y"),
+        helpers.post_time(5, "U"),
+        helpers.post_time(6, "c"),
+    );
+    check(
+        times == ("F j, Y:5".into(), "1700000000".into(), String::new()),
+        || format!("{times:?}"),
+    )?;
+    let trimmed = helpers.trim_words("one two three", 2);
+    check(trimmed == "one two&hellip;", || trimmed.clone())?;
+    check(helpers.take_failure().is_none(), || "a failure".into())?;
+    run(
+        php,
+        "unset($GLOBALS['test_user_options'], $GLOBALS['post_ID']);",
+    )?;
+    restored(php, &before)
+}
+
 fn case_content_helpers_post_types(php: &Php, _env: &Env) -> Result<(), String> {
     let before = reset(php)?;
     let helpers = PhpContentHelpers::new(PhpShellHelpers::new(AdminHosting::default()));
@@ -1298,6 +1368,10 @@ const CASES: &[(&str, Case)] = &[
     (
         "content_helpers_transients",
         case_content_helpers_transients,
+    ),
+    (
+        "content_helpers_quick_draft",
+        case_content_helpers_quick_draft,
     ),
     (
         "content_helpers_quick_edit_reads",

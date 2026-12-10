@@ -199,6 +199,21 @@ pub trait ContentHelpers: TextHelpers {
     fn strip_tags(&self, text: &str) -> String;
     /// `sanitize_url( $url )` (its `clean_url` filter inside).
     fn sanitize_url(&self, url: &str) -> String;
+    /// `update_user_option( $user, $name, $value )` (per site, not global); whether it was written.
+    fn update_user_option(&self, user: u64, name: &str, value: &Value) -> bool;
+    /// `isset( get_blogs_of_user( $user )[ get_current_blog_id() ] )`: whether the user belongs to the current site
+    /// (a super admin may not).
+    fn is_member_of_current_blog(&self, user: u64) -> bool;
+    /// `$GLOBALS['post_ID'] = $post_id`, as `wp_dashboard_quick_press()` sets it.
+    fn set_post_id_global(&self, post_id: i64);
+    /// `get_default_comment_status( $post_type, $comment_type )` (its filter inside).
+    fn default_comment_status(&self, post_type: &str, comment_type: &str) -> String;
+    /// `use_block_editor_for_post_type( $post_type )` (its filter inside).
+    fn use_block_editor_for_post_type(&self, post_type: &str) -> bool;
+    /// `(string) get_the_time( $format, $post_id )` (its filters inside); `''` where it answers `false`.
+    fn post_time(&self, post_id: u64, format: &str) -> String;
+    /// `wp_trim_words( $text, $words )` (its filter inside, `&hellip;` as the more text).
+    fn trim_words(&self, text: &str, words: i64) -> String;
     /// The first failure a helper met since the last call (its own answer was then empty or false): the route
     /// answers it instead of what it computed.
     fn take_failure(&self) -> Option<ShellFailure>;

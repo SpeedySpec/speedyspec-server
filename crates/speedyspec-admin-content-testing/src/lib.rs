@@ -152,6 +152,17 @@ pub struct FakeHelpers {
     pub transients: RefCell<BTreeMap<String, Value>>,
     /// Every `set_transient()` call: the key, the value and the expiration.
     pub set_transients: RefCell<Vec<(String, Value, i64)>>,
+    /// Every `update_user_option()` call: the user, the name and the value (also kept in `user_option_values`).
+    pub updated_user_options: RefCell<Vec<(u64, String, Value)>>,
+    /// The users who do not belong to the current site (`get_blogs_of_user()` lacks it); everyone else does.
+    pub not_members: RefCell<Vec<u64>>,
+    /// Every `$GLOBALS['post_ID']` set, in order.
+    pub post_id_globals: RefCell<Vec<i64>>,
+    /// `get_default_comment_status( $type, $comment_type )` by comment type (`comment`, `pingback`); `open` for any
+    /// other.
+    pub comment_statuses: RefCell<BTreeMap<String, String>>,
+    /// The post types the block editor is not used for; it is for any other.
+    pub classic_editor_types: RefCell<Vec<String>>,
 }
 
 impl FakeHelpers {
@@ -542,6 +553,54 @@ impl ContentHelpers for FakeHelpers {
     /// As `esc_url_raw()`.
     fn sanitize_url(&self, url: &str) -> String {
         self.esc_url_raw(url)
+    }
+    /// Recorded (`updated_user_options`), kept for `get_user_option()`, written to the journal as
+    /// `update_user_option:{name}`.
+    fn update_user_option(&self, user: u64, name: &str, value: &Value) -> bool {
+        self.journal
+            .borrow_mut()
+            .push(format!("update_user_option:{name}"));
+        self.updated_user_options
+            .borrow_mut()
+            .push((user, name.to_owned(), value.clone()));
+        self.user_option_values
+            .borrow_mut()
+            .insert(name.to_owned(), value.clone());
+        true
+    }
+    fn is_member_of_current_blog(&self, user: u64) -> bool {
+        !self.not_members.borrow().contains(&user)
+    }
+    fn set_post_id_global(&self, post_id: i64) {
+        self.post_id_globals.borrow_mut().push(post_id);
+    }
+    fn default_comment_status(&self, _: &str, comment_type: &str) -> String {
+        self.comment_statuses
+            .borrow()
+            .get(comment_type)
+            .cloned()
+            .unwrap_or_else(|| "open".to_owned())
+    }
+    fn use_block_editor_for_post_type(&self, post_type: &str) -> bool {
+        !self
+            .classic_editor_types
+            .borrow()
+            .iter()
+            .any(|t| t == post_type)
+    }
+    /// `{format}@{post_id}`.
+    fn post_time(&self, post_id: u64, format: &str) -> String {
+        format!("{format}@{post_id}")
+    }
+    /// `wp_trim_words()` over text without markup: the first `words` words, `&hellip;` when cut.
+    fn trim_words(&self, text: &str, words: i64) -> String {
+        let all: Vec<&str> = text.split_whitespace().collect();
+        let keep = usize::try_from(words).unwrap_or(0);
+        if all.len() > keep {
+            format!("{}&hellip;", all[..keep].join(" "))
+        } else {
+            all.join(" ")
+        }
     }
     fn take_failure(&self) -> Option<ShellFailure> {
         self.failure.borrow_mut().take()
@@ -1187,6 +1246,13 @@ pub struct FakeEditing {
     pub to_empty: RefCell<Vec<u64>>,
     /// Written as `previous_status_on_untrash:{on}` for each call.
     pub journal: Journal,
+    /// Every `default_post_to_edit` call: the type and `create`.
+    pub defaults: RefCell<Vec<(String, bool)>>,
+    /// The id the next `default_post_to_edit` gives (then one more each call); 100 when unset.
+    pub next_default: Cell<Option<u64>>,
+    /// The posts the facade writes, when a test wires them: `edit_post` makes an `auto-draft` a `draft`, as it saves
+    /// one, and `default_post_to_edit` adds its new `auto-draft` (authored by user 1).
+    pub posts: RefCell<Option<Rc<FakePosts>>>,
 }
 
 impl FakeEditing {
@@ -1227,10 +1293,34 @@ impl PostEditing for FakeEditing {
             Some(PhpValue::Str(id)) => String::from_utf8_lossy(&id).parse().unwrap_or(0),
             _ => 0,
         };
+        if let Some(posts) = self.posts.borrow().as_ref()
+            && let Some(post) = posts
+                .posts
+                .borrow_mut()
+                .get_mut(&u64::try_from(id).unwrap_or(0))
+            && post.status.as_str() == "auto-draft"
+        {
+            post.status = PostStatusName::new("draft");
+        }
         Ok(id)
     }
-    fn default_post_to_edit(&self, _: &str, _: bool) -> Result<PostObject, PostError> {
-        unimplemented!()
+    fn default_post_to_edit(&self, post_type: &str, create: bool) -> Result<PostObject, PostError> {
+        self.defaults
+            .borrow_mut()
+            .push((post_type.to_owned(), create));
+        let id = self.next_default.get().unwrap_or(100);
+        self.next_default.set(Some(id + 1));
+        let post = Post {
+            id: PostId(id),
+            author: 1,
+            post_type: PostTypeName::new(post_type),
+            status: PostStatusName::new("auto-draft"),
+            ..Post::default()
+        };
+        if let Some(posts) = self.posts.borrow().as_ref() {
+            posts.insert(post.clone());
+        }
+        Ok(PostObject::new(post))
     }
     fn bulk_edit_posts(&self, data: PhpValue) -> Result<BulkEditDone, EditRefused> {
         self.bulk_edits.borrow_mut().push(data);

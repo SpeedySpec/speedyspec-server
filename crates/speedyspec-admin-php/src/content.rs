@@ -164,6 +164,18 @@ return (string) wp_date( $in[0], $in[1], new DateTimeZone( $in[2] ) );";
 const SITE_TIMEZONE: &str = "unset( $GLOBALS['_ss_admin_form_hook'] );
 return wp_timezone()->getName();";
 
+/// `_wp_admin_dashboard_quick_draft_post()`'s membership check, the user as the input: `isset( get_blogs_of_user(
+/// $user )[ get_current_blog_id() ] )`.
+const IS_MEMBER_OF_CURRENT_BLOG: &str =
+    "$in = $GLOBALS['_ss_admin_form_hook']; unset( $GLOBALS['_ss_admin_form_hook'] );
+$user_blogs = get_blogs_of_user( $in );
+return isset( $user_blogs[ get_current_blog_id() ] );";
+
+/// `$GLOBALS['post_ID'] = (int) $post_id`, the id as the input.
+const SET_POST_ID_GLOBAL: &str =
+    "$GLOBALS['post_ID'] = (int) $GLOBALS['_ss_admin_form_hook']; unset( $GLOBALS['_ss_admin_form_hook'] );
+return null;";
+
 /// The WordPress helpers the content routes call, in PHP, over the shell's helpers (whose failure they share).
 pub struct PhpContentHelpers {
     shell: PhpShellHelpers,
@@ -641,6 +653,49 @@ impl ContentHelpers for PhpContentHelpers {
 
     fn sanitize_url(&self, url: &str) -> String {
         self.shell.text("sanitize_url", &[s(url)])
+    }
+
+    fn update_user_option(&self, user: u64, name: &str, value: &Value) -> bool {
+        self.shell.yes(
+            "update_user_option",
+            &[Php::Int(id_arg(user)), s(name), to_php(value)],
+        )
+    }
+
+    fn is_member_of_current_blog(&self, user: u64) -> bool {
+        self.code(
+            "is-member-of-current-blog",
+            Php::Int(id_arg(user)),
+            IS_MEMBER_OF_CURRENT_BLOG,
+        )
+        .is_some_and(|member| truthy(&member))
+    }
+
+    fn set_post_id_global(&self, post_id: i64) {
+        self.code("set-post-id-global", Php::Int(post_id), SET_POST_ID_GLOBAL);
+    }
+
+    fn default_comment_status(&self, post_type: &str, comment_type: &str) -> String {
+        self.shell.text(
+            "get_default_comment_status",
+            &[s(post_type), s(comment_type)],
+        )
+    }
+
+    fn use_block_editor_for_post_type(&self, post_type: &str) -> bool {
+        self.shell
+            .yes("use_block_editor_for_post_type", &[s(post_type)])
+    }
+
+    fn post_time(&self, post_id: u64, format: &str) -> String {
+        // `(string) false` is `''`.
+        self.shell
+            .text("get_the_time", &[s(format), Php::Int(id_arg(post_id))])
+    }
+
+    fn trim_words(&self, text: &str, words: i64) -> String {
+        self.shell
+            .text("wp_trim_words", &[s(text), Php::Int(words)])
     }
 
     fn take_failure(&self) -> Option<ShellFailure> {

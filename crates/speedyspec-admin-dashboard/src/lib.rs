@@ -13,6 +13,8 @@
 //! - [`events`] is `wp_admin_get_dashboard_events()` and its view, [`event_dates`] the events' dates and time zones
 //!   (`chrono-tz` and ICU4X).
 //! - [`news`] is `wp_admin_get_dashboard_news()` and its feeds' items, kept in a transient per user locale.
+//! - [`quick_draft`] is `wp_admin_save_dashboard_quick_draft()`: the Quick Draft's save, the drafts list and the next
+//!   auto-draft.
 //!
 //! Every route starts as [`begin`] does: the admin context flags (`ContentHelpers::define_admin_context`), then its
 //! arguments; then its permission check. The routes' data is ported route by route; until a route's is, it answers
@@ -27,11 +29,12 @@ pub mod event_dates;
 pub mod events;
 pub mod news;
 pub mod permissions;
+pub mod quick_draft;
 pub mod text;
 
 use std::rc::Rc;
 
-use speedyspec_admin_content::errors::unavailable;
+use speedyspec_admin_content::errors::{require, unavailable};
 use speedyspec_admin_content::{
     ArgSpec, Args, ContentOperation, ContentPorts, ContentPortsFactory, operation, parse_args,
     route_name,
@@ -212,11 +215,24 @@ struct QuickDraft {
 impl PlainRouteHandler for QuickDraft {
     fn handle(&self, call: &AdminCall) -> Result<AdminReply, AdminError> {
         let p = (self.ports)();
-        if let Err(reply) = begin(&p, call, &args::quick_draft_specs()) {
-            return Ok(reply);
-        }
+        let args = match begin(&p, call, &args::quick_draft_specs()) {
+            Ok(args) => args,
+            Err(reply) => return Ok(reply),
+        };
         check_quick_draft(&p, call.user)?;
-        Err(unavailable(AREA))
+        // Every area the save calls, before it changes anything.
+        require(&p.posts, "posts")?;
+        require(&p.post_query, "posts")?;
+        require(&p.post_editing, "post-editing")?;
+        // Signed in: `check_quick_draft()` answered 401 otherwise.
+        let user = call.user.unwrap_or_default();
+        Ok(AdminReply::ok(quick_draft::save_dashboard_quick_draft(
+            &p,
+            user,
+            args.str("title").unwrap_or_default(),
+            args.str("content").unwrap_or_default(),
+            args.int("postId").unwrap_or(0),
+        )?))
     }
 }
 

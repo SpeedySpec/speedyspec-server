@@ -115,11 +115,13 @@ fn assert_error(result: Result<AdminReply, AdminError>, code: &str, message: &st
 }
 
 /// The permission check passed: `dashboard/events` answers its view; the routes whose data is not ported yet 501
-/// `dashboard`.
+/// `dashboard`, and Quick Draft 501 `posts` (the post query is not bound here).
 fn assert_passed(result: Result<AdminReply, AdminError>) {
     match result {
         Ok(reply) => assert_eq!(reply.status, 200),
-        Err(AdminError::Unavailable { area }) => assert_eq!(area, "dashboard"),
+        Err(AdminError::Unavailable { area }) => {
+            assert!(area == "dashboard" || area == "posts", "{area}")
+        }
         other => panic!("expected the check to pass, got {other:?}"),
     }
 }
