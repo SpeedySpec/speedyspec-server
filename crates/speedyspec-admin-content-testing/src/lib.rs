@@ -9,7 +9,9 @@
 
 mod comments;
 mod dashboard;
+mod dates;
 mod links;
+mod meta;
 mod terms;
 
 pub use comments::{
@@ -17,9 +19,13 @@ pub use comments::{
 };
 
 pub use dashboard::{
-    DashboardCalls, FakeCommunityEvents, FakeDashboardSetup, FakeFeeds, FakeHappyChecks,
-    dashboard_page,
+    DashboardCalls, EventsCall, FakeCommunityEvents, FakeDashboardSetup, FakeFeeds,
+    FakeHappyChecks, dashboard_page,
 };
+
+pub use dates::php_date;
+
+pub use meta::{FakeMeta, MetaUpdate};
 
 pub use links::{BookmarkWriteCall, FakeBookmarkWrites, FakeBookmarks, bookmark};
 
@@ -134,6 +140,12 @@ pub struct FakeHelpers {
     /// What a page's `capability_callback` answers (`_wp_admin_page_capability()`), for every page; unset, the
     /// page's own capability filter or capability.
     pub page_capability: RefCell<Option<String>>,
+    /// `get_user_option( $name )` as PHP gives it, by name (`false` for any other).
+    pub user_option_values: RefCell<BTreeMap<String, Value>>,
+    /// `wp_timezone()->getName()`; `+00:00` (WordPress's default, no `timezone_string`) when unset.
+    pub site_zone: RefCell<Option<String>>,
+    /// Every `wp_date()` call: the format, the timestamp and the zone.
+    pub wp_dates: RefCell<Vec<(String, i64, String)>>,
 }
 
 impl FakeHelpers {
@@ -458,6 +470,26 @@ impl ContentHelpers for FakeHelpers {
     }
     fn user_admin_url(&self) -> String {
         format!("{ADMIN}user/")
+    }
+    fn get_user_option(&self, name: &str) -> Value {
+        self.user_option_values
+            .borrow()
+            .get(name)
+            .cloned()
+            .unwrap_or(Value::Bool(false))
+    }
+    fn site_timezone(&self) -> String {
+        self.site_zone
+            .borrow()
+            .clone()
+            .unwrap_or_else(|| "+00:00".to_owned())
+    }
+    /// PHP's `date()` formats in English over `chrono-tz` ([`php_date`]), each call recorded.
+    fn wp_date(&self, format: &str, timestamp: i64, timezone: &str) -> String {
+        self.wp_dates
+            .borrow_mut()
+            .push((format.to_owned(), timestamp, timezone.to_owned()));
+        php_date(format, timestamp, timezone)
     }
     fn take_failure(&self) -> Option<ShellFailure> {
         self.failure.borrow_mut().take()
@@ -1774,6 +1806,8 @@ pub struct World {
     pub answers: Rc<FakeAnswers>,
     pub hooks: Rc<FakeHooks>,
     pub options: Rc<FakeOptions>,
+    /// The metadata API: updates recorded.
+    pub meta: Rc<FakeMeta>,
     pub write_scope: Rc<FakeWriteScope>,
     pub die_capture: Rc<FakeDieCapture>,
     pub editing: Rc<FakeEditing>,
@@ -1852,6 +1886,7 @@ impl Default for World {
                 ..FakeHooks::default()
             }),
             options: Rc::default(),
+            meta: Rc::default(),
             write_scope: Rc::new(FakeWriteScope {
                 journal: journal.clone(),
                 ..FakeWriteScope::default()
@@ -1916,6 +1951,7 @@ impl Default for World {
             }),
             community_events: Rc::new(FakeCommunityEvents {
                 calls: dashboard_calls.clone(),
+                ..FakeCommunityEvents::default()
             }),
             feeds: Rc::new(FakeFeeds {
                 calls: dashboard_calls.clone(),
@@ -1971,7 +2007,7 @@ impl World {
         ContentPorts {
             identity: self.identity.clone(),
             options: self.options.clone(),
-            meta: unused.clone(),
+            meta: self.meta.clone(),
             hooks: self.hooks.clone(),
             helpers: self.helpers.clone(),
             write_scope: self.write_scope.clone(),

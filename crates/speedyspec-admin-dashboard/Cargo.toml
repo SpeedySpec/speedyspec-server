@@ -13,6 +13,11 @@ seam = "admin"
 role = "implementation"
 
 [dependencies]
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+chrono-tz = "0.10"
+icu_datetime = "2"
+icu_locale_core = "2"
+icu_time = "2"
 speedyspec-admin = { path = "../speedyspec-admin" }
 speedyspec-admin-content = { path = "../speedyspec-admin-content" }
 speedyspec-admin-contracts.workspace = true
@@ -20,6 +25,8 @@ speedyspec-admin-shell = { path = "../speedyspec-admin-shell" }
 speedyspec-operation-contracts.workspace = true
 speedyspec-rest-contracts.workspace = true
 speedyspec-wp-dashboard-contracts.workspace = true
+speedyspec-wp-hooks-contracts.workspace = true
+speedyspec-wp-meta-contracts.workspace = true
 
 [dev-dependencies]
 speedyspec-admin-content-testing = { path = "../speedyspec-admin-content-testing" }

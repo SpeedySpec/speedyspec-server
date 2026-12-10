@@ -155,6 +155,15 @@ if ( ! WP_NETWORK_ADMIN && ! WP_USER_ADMIN && ! defined( 'WP_BLOG_ADMIN' ) ) {
 }
 return null;";
 
+/// `wp_date( $format, $timestamp, new DateTimeZone( $timezone ) )`, the input `[ $format, $timestamp, $timezone ]`.
+const WP_DATE: &str =
+    "$in = $GLOBALS['_ss_admin_form_hook']; unset( $GLOBALS['_ss_admin_form_hook'] );
+return (string) wp_date( $in[0], $in[1], new DateTimeZone( $in[2] ) );";
+
+/// `wp_timezone()->getName()`.
+const SITE_TIMEZONE: &str = "unset( $GLOBALS['_ss_admin_form_hook'] );
+return wp_timezone()->getName();";
+
 /// The WordPress helpers the content routes call, in PHP, over the shell's helpers (whose failure they share).
 pub struct PhpContentHelpers {
     shell: PhpShellHelpers,
@@ -582,6 +591,28 @@ impl ContentHelpers for PhpContentHelpers {
 
     fn user_admin_url(&self) -> String {
         self.shell.text("user_admin_url", &[])
+    }
+
+    fn get_user_option(&self, name: &str) -> Value {
+        self.shell
+            .run("get_user_option", &[s(name)])
+            .map_or(Value::Bool(false), |value| from_php(&value))
+    }
+
+    fn site_timezone(&self) -> String {
+        self.code("site-timezone", Php::Null, SITE_TIMEZONE)
+            .map(|name| text_of(&name))
+            .unwrap_or_default()
+    }
+
+    fn wp_date(&self, format: &str, timestamp: i64, timezone: &str) -> String {
+        self.code(
+            "wp-date",
+            list(vec![s(format), Php::Int(timestamp), s(timezone)]),
+            WP_DATE,
+        )
+        .map(|date| text_of(&date))
+        .unwrap_or_default()
     }
 
     fn take_failure(&self) -> Option<ShellFailure> {

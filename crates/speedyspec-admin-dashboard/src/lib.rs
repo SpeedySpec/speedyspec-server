@@ -10,6 +10,8 @@
 //! - [`permissions`] is the controller's `check_dashboard()` ([`permissions::check_dashboard`]) and Quick Draft's
 //!   check ([`permissions::check_quick_draft`]).
 //! - [`text`] holds the reference's text helpers (`_wp_admin_dashboard_path()`, `_wp_admin_dashboard_text()`).
+//! - [`events`] is `wp_admin_get_dashboard_events()` and its view, [`event_dates`] the events' dates and time zones
+//!   (`chrono-tz` and ICU4X).
 //!
 //! Every route starts as [`begin`] does: the admin context flags (`ContentHelpers::define_admin_context`), then its
 //! arguments; then its permission check. The routes' data is ported route by route; until a route's is, it answers
@@ -20,6 +22,8 @@
 //! `speedyspec_admin_content::parse_args`); Transaction Script (one per reference admin function).
 
 pub mod args;
+pub mod event_dates;
+pub mod events;
 pub mod permissions;
 pub mod text;
 
@@ -36,7 +40,10 @@ use speedyspec_admin_contracts::{
 use speedyspec_operation_contracts::Kind;
 use speedyspec_rest_contracts::RestMethod;
 
+use events::{dashboard_events, events_view};
 use permissions::{check_dashboard, check_quick_draft};
+use speedyspec_admin_shell::errors::error;
+use speedyspec_operation_contracts::Value;
 
 /// `dashboard/events`: `GET` gives the WordPress Events on load, `POST` searches a city's (a plain route).
 pub const EVENTS: &str = "ss-admin-api/dashboard-events";
@@ -217,6 +224,9 @@ struct Events {
 }
 
 impl PlainRouteHandler for Events {
+    /// `get_events()` (`GET`) and `search_events()` (`POST`), after the arguments and `check_dashboard()`. Unbound,
+    /// the load answers the view of an empty response with `"unavailable": ["community-events"]` (a read), a search
+    /// 501 `community-events`.
     fn handle(&self, call: &AdminCall) -> Result<AdminReply, AdminError> {
         let p = (self.ports)();
         // The route is registered for `GET` and `POST` only.
@@ -226,7 +236,43 @@ impl PlainRouteHandler for Events {
             Err(reply) => return Ok(reply),
         };
         check_dashboard(&p, call.user, args::context_of(&args))?;
-        Err(unavailable(AREA))
+        // Signed in: `check_dashboard()` answered 401 otherwise.
+        let user = call.user.unwrap_or_default();
+        let timezone = args.str("timezone").unwrap_or_default();
+        if !search {
+            if p.community_events.is_none() {
+                let mut view =
+                    events_view(&Value::map(Vec::<(&str, Value)>::new()), "app", Vec::new())
+                        .to_value();
+                if let Value::Map(map) = &mut view {
+                    map.insert(
+                        "unavailable".to_owned(),
+                        Value::List(vec![Value::from(events::AREA)]),
+                    );
+                }
+                return Ok(AdminReply::ok(view));
+            }
+            return Ok(AdminReply::ok(
+                dashboard_events(&p, user, timezone, "")?.to_value(),
+            ));
+        }
+        // `trim( (string) $request['location'] )`: the argument is a string.
+        let location = args
+            .str("location")
+            .unwrap_or_default()
+            .trim_matches([' ', '\t', '\n', '\r', '\0', '\x0b']);
+        // As dashboard.js: a search made only of spaces is not made.
+        if location.is_empty() {
+            return Err(error(
+                "rest_invalid_param",
+                p.helpers
+                    .translate("Enter your closest city to find nearby events."),
+                400,
+            ));
+        }
+        Ok(AdminReply::ok(
+            dashboard_events(&p, user, timezone, location)?.to_value(),
+        ))
     }
 }
 

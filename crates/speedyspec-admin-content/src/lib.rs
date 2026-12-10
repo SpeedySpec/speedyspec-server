@@ -39,7 +39,8 @@ pub use form::{FormShapeError, FormValue, FormValues, form_values};
 pub use operations::{ContentOperation, operation, route_name};
 pub use permissions::check_upload_files;
 pub use php::{
-    addslashes as wp_slash, int as php_int, integer_key, numeric_string, php_string, returned,
+    addslashes as wp_slash, float_string as php_float_string, int as php_int, integer_key,
+    numeric_string, php_string, php_value, returned,
 };
 pub use ports::{
     ContentHelpers, ContentPorts, ContentPortsFactory, HookArg, PostTypeInfo, TextRedirects,

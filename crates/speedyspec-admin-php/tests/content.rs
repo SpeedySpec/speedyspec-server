@@ -100,7 +100,17 @@ function _n($single, $plural, $number, $domain = 'default') { return 1 == $numbe
 function _nx($single, $plural, $number, $context, $domain = 'default') { return (1 == $number ? $single : $plural) . '|' . $context; }
 function number_format_i18n($number, $decimals = 0) { return number_format($number); }
 function wp_parse_args($args, $defaults = array()) { return array_merge($defaults, (array) $args); }
-function get_user_option($name) { return 'comments_list_mode' === $name ? 'excerpt' : false; }
+function get_user_option($name) {
+    if ('community-events-location' === $name) { return ['ip' => '203.0.113.0', 'description' => 'Chicago']; }
+    return 'comments_list_mode' === $name ? 'excerpt' : false;
+}
+/* As WordPress: the site's zone (an offset here, as without `timezone_string`), and `wp_date()` with its filter. */
+function wp_timezone() { return new DateTimeZone('+05:45'); }
+function wp_date($format, $timestamp = null, $timezone = null) {
+    $datetime = date_create('@' . $timestamp);
+    $datetime->setTimezone($timezone ? $timezone : wp_timezone());
+    return apply_filters('wp_date', $datetime->format($format), $format, $timestamp, $timezone);
+}
 function get_the_permalink($post = 0) { return 5 === $post ? 'http://x.test/?p=5' : false; }
 function wp_create_nonce($action = -1) { return 'n-' . $action; }
 function wp_is_internal_link($link) { return str_starts_with($link, 'http://x.test/'); }
@@ -1123,7 +1133,50 @@ fn case_content_ports_unbound(php: &Php, env: &Env) -> Result<(), String> {
     check(p.helpers.current_user_id() == 7, || "helpers".into())
 }
 
+/// `wp_date()` in the zone named, as PHP formats it (its `wp_date` filter given the zone), `wp_timezone()`'s name,
+/// and `get_user_option()` as PHP gives it (an array a map, `false` for none).
+fn case_wp_date_matches_php(php: &Php, _env: &Env) -> Result<(), String> {
+    let before = reset(php)?;
+    let helpers = PhpContentHelpers::new(PhpShellHelpers::new(AdminHosting::default()));
+    // 2031-03-04 18:00:00 UTC.
+    let at = 1_930_413_600;
+    let php_formatted = run(
+        php,
+        &format!(
+            "return ( new DateTimeImmutable( '@{at}' ) )->setTimezone( new DateTimeZone( 'Asia/Tokyo' ) )->format( 'l, M j, Y' );"
+        ),
+    )?;
+    let got = helpers.wp_date("l, M j, Y", at, "Asia/Tokyo");
+    check(Value::Str(got.clone()) == php_formatted, || {
+        format!("{got:?} vs {php_formatted:?}")
+    })?;
+    check(got == "Wednesday, Mar 5, 2031", || got.clone())?;
+    let offset = helpers.wp_date("Y-m-d H:i", at, "+05:45");
+    check(offset == "2031-03-04 23:45", || offset.clone())?;
+    run(
+        php,
+        "add_filter('wp_date', function ($date, $format, $timestamp, $zone) { return $date . '|' . $zone->getName(); }, 10, 4);",
+    )?;
+    let filtered = helpers.wp_date("Y", at, "America/Chicago");
+    check(filtered == "2031|America/Chicago", || filtered.clone())?;
+    run(php, "remove_all_filters('wp_date');")?;
+    check(helpers.site_timezone() == "+05:45", || {
+        helpers.site_timezone()
+    })?;
+    let saved = helpers.get_user_option("community-events-location");
+    let want = Neutral::map([
+        ("ip", Neutral::from("203.0.113.0")),
+        ("description", Neutral::from("Chicago")),
+    ]);
+    check(saved == want, || format!("{saved:?}"))?;
+    let none = helpers.get_user_option("acme_none");
+    check(none == Neutral::Bool(false), || format!("{none:?}"))?;
+    check(helpers.take_failure().is_none(), || "a failure".into())?;
+    restored(php, &before)
+}
+
 const CASES: &[(&str, Case)] = &[
+    ("wp_date_matches_php", case_wp_date_matches_php),
     ("answer_builders_core_kept", case_answer_builders_core_kept),
     (
         "answer_builders_plugin_screen",

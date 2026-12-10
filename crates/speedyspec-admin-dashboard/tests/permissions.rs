@@ -114,9 +114,11 @@ fn assert_error(result: Result<AdminReply, AdminError>, code: &str, message: &st
     }
 }
 
-/// The permission check passed: the route answers 501 `dashboard` until its data is ported.
+/// The permission check passed: `dashboard/events` answers its view; the routes whose data is not ported yet 501
+/// `dashboard`.
 fn assert_passed(result: Result<AdminReply, AdminError>) {
     match result {
+        Ok(reply) => assert_eq!(reply.status, 200),
         Err(AdminError::Unavailable { area }) => assert_eq!(area, "dashboard"),
         other => panic!("expected the check to pass, got {other:?}"),
     }
@@ -180,7 +182,9 @@ fn subscriber_site_passes() {
         let world = world(false, &["read"]);
         assert_passed(run_in(&world, name, method, Some("site")));
         assert_eq!(world.identity.checked(), ["read"], "{name} {method:?}");
-        assert!(world.dashboard_calls.borrow().is_empty());
+        if name != EVENTS {
+            assert!(world.dashboard_calls.borrow().is_empty());
+        }
     }
 }
 

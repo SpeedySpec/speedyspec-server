@@ -13,6 +13,8 @@ seam = "admin"
 role = "implementation"
 
 [dependencies]
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+chrono-tz = "0.10"
 speedyspec-admin = { path = "../speedyspec-admin" }
 speedyspec-admin-content = { path = "../speedyspec-admin-content" }
 speedyspec-admin-contracts.workspace = true

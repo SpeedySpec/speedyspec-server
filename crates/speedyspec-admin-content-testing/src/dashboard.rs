@@ -128,24 +128,57 @@ impl DashboardSetup for FakeDashboardSetup {
     }
 }
 
-/// `WP_Community_Events`: no address, nothing cached, no events.
+/// One `WP_Community_Events::get_events()` call: the user, the location, the search and the time zone.
+pub type EventsCall = (u64, Value, String, String);
+
+/// `WP_Community_Events`: by default no address, nothing cached and no events; a test sets what it answers. Every
+/// call is recorded (`events.client_ip`, `events.cached_events`, `events.events`), and the arguments of
+/// `cached_events` and `events`.
 #[derive(Default)]
 pub struct FakeCommunityEvents {
     pub calls: DashboardCalls,
+    /// What `get_unsafe_client_ip()` answers.
+    pub ip: RefCell<Option<String>>,
+    /// What `get_cached_events()` answers.
+    pub cached: RefCell<Option<Value>>,
+    /// What `get_events()` answers; unset, `{events: []}`.
+    pub response: RefCell<Option<Result<Value, EventsError>>>,
+    /// Every `get_cached_events()` call's user and location.
+    pub cache_asked: RefCell<Vec<(u64, Value)>>,
+    /// Every `get_events()` call.
+    pub asked: RefCell<Vec<EventsCall>>,
 }
 
 impl CommunityEvents for FakeCommunityEvents {
     fn client_ip(&self) -> Option<String> {
         record(&self.calls, "events.client_ip");
-        None
+        self.ip.borrow().clone()
     }
-    fn cached_events(&self, _: u64, _: &Value) -> Option<Value> {
+    fn cached_events(&self, user_id: u64, location: &Value) -> Option<Value> {
         record(&self.calls, "events.cached_events");
-        None
+        self.cache_asked
+            .borrow_mut()
+            .push((user_id, location.clone()));
+        self.cached.borrow().clone()
     }
-    fn events(&self, _: u64, _: &Value, _: &str, _: &str) -> Result<Value, EventsError> {
+    fn events(
+        &self,
+        user_id: u64,
+        location: &Value,
+        search: &str,
+        timezone: &str,
+    ) -> Result<Value, EventsError> {
         record(&self.calls, "events.events");
-        Ok(Value::map([("events", Value::List(Vec::new()))]))
+        self.asked.borrow_mut().push((
+            user_id,
+            location.clone(),
+            search.to_owned(),
+            timezone.to_owned(),
+        ));
+        self.response
+            .borrow()
+            .clone()
+            .unwrap_or_else(|| Ok(Value::map([("events", Value::List(Vec::new()))])))
     }
 }
 

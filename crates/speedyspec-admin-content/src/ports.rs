@@ -181,6 +181,14 @@ pub trait ContentHelpers: TextHelpers {
     fn network_admin_url(&self) -> String;
     /// `user_admin_url()`.
     fn user_admin_url(&self) -> String;
+    /// `get_user_option( $name )` for the current user, as PHP gives it (an array a map, `false` as
+    /// `Value::Bool(false)` where WordPress answers `false`).
+    fn get_user_option(&self, name: &str) -> Value;
+    /// `wp_timezone()->getName()`: the site's time zone, an identifier (`America/Chicago`) or an offset (`+05:45`).
+    fn site_timezone(&self) -> String;
+    /// `wp_date( $format, $timestamp, new DateTimeZone( $timezone ) )` (its `wp_date` filter inside): the timestamp
+    /// formatted in that zone, in the site's locale.
+    fn wp_date(&self, format: &str, timestamp: i64, timezone: &str) -> String;
     /// The first failure a helper met since the last call (its own answer was then empty or false): the route
     /// answers it instead of what it computed.
     fn take_failure(&self) -> Option<ShellFailure>;

@@ -2,6 +2,7 @@
 
 use speedyspec_operation_contracts::Value;
 use speedyspec_php_serialize::semantics::is_empty;
+use speedyspec_php_serialize::{PhpKey, PhpValue};
 use speedyspec_wp_posts_contracts::PostReturn;
 
 /// `is_scalar( $value )` then `(string) $value`, `true` as `"1"` and `false` as `""`; `None` for `null`, arrays and
@@ -18,7 +19,7 @@ pub(crate) fn scalar_string(value: &Value) -> Option<String> {
 }
 
 /// `(string) $float`: 14 significant digits (`precision`), exponent form below `1.0E-4` and from `1.0E+14`.
-pub(crate) fn float_string(f: f64) -> String {
+pub fn float_string(f: f64) -> String {
     if f.is_nan() {
         return "NAN".to_owned();
     }
@@ -171,6 +172,38 @@ pub fn php_string(value: &Value) -> String {
         Value::Null => String::new(),
         Value::List(_) | Value::Map(_) => "Array".to_owned(),
         other => speedyspec_admin_shell::area::php_strval(other).unwrap_or_default(),
+    }
+}
+
+/// A request value as PHP holds it, for a write through the metadata API (`update_user_meta()`): a list as the keys
+/// 0, 1, 2…, a map's keys as PHP stores them (a canonical decimal an integer key), a date as its text.
+pub fn php_value(value: &Value) -> PhpValue {
+    match value {
+        Value::Null => PhpValue::Null,
+        Value::Bool(b) => PhpValue::Bool(*b),
+        Value::Int(i) => PhpValue::Int(*i),
+        Value::Float(f) => PhpValue::Float(*f),
+        Value::String(s) => PhpValue::Str(s.clone().into_bytes()),
+        Value::Binary(b) => PhpValue::Str(b.clone()),
+        Value::DateTime(d) => PhpValue::Str(d.to_string().into_bytes()),
+        Value::List(items) => PhpValue::Array(
+            items
+                .iter()
+                .enumerate()
+                .map(|(i, v)| (PhpKey::Int(i as i64), php_value(v)))
+                .collect(),
+        ),
+        Value::Map(map) => PhpValue::Array(
+            map.iter()
+                .map(|(k, v)| {
+                    let key = match integer_key(k) {
+                        Some(i) => PhpKey::Int(i),
+                        None => PhpKey::Str(k.clone().into_bytes()),
+                    };
+                    (key, php_value(v))
+                })
+                .collect(),
+        ),
     }
 }
 
