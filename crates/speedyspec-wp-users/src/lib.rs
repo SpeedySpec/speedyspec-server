@@ -37,12 +37,17 @@
 //!   [`create_nonce`], [`verify_nonce`], with PHP 8's arithmetic and [`php_concat`]) and the referer checks
 //!   ([`check_admin_referer`], [`check_ajax_referer`]), each reaching the other pluggables through their ports.
 //!
+//! - The sessions ([`sessions`], class-wp-session-tokens.php and class-wp-user-meta-session-tokens.php): a new
+//!   [`Session`] in RC2's key order with its token, and one user's [`Sessions`] read from and written to the
+//!   `session_tokens` user meta row, over [`AuthPorts`].
+//!
 //! Patterns: Repository ([`OptionRoleStore`]), Data Mapper ([`RolesMapper`]), Strategy (the `map_meta_cap` table),
 //! Specification (`has_cap`), Composed Method (each rule), Observer (the hooks), Command (each role step answers the
 //! write it needs rather than doing it), Identity Map (the user caches), Data Mapper ([`UserDataMapper`]), Composed
 //! Method over a fixed lookup order (`wp_salt()`'s keys: constants, secret, one-time import, generate), and for HMAC
 //! a Rust fast path for `md5`, `sha1` and `sha256`, with the `HashHmac` port for every other algorithm.
 
+mod auth;
 mod caches;
 mod counts;
 mod current;
@@ -66,6 +71,8 @@ mod user_query;
 mod values;
 mod writes;
 
+pub use auth::sessions::{SESSION_TOKENS, Session, Sessions};
+pub use auth::{AuthPorts, sessions};
 pub use caches::{
     UserCacheKeys, cache_users, clean_user_cache, non_cached_ids, set_users_last_changed,
     update_user_caches,
