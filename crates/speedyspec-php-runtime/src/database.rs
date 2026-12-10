@@ -27,7 +27,8 @@ use crate::scheduling::CronScheduling;
 /// other areas build on (the Secrets API's options storage).
 pub struct WorkerDatabase {
     pub registry: Rc<EngineRegistry>,
-    /// The native wpdb, for the hub's members tables and the settings screens' option rows (`SqlOptionRows`).
+    /// The native wpdb: the hub's members tables, the settings screens' option rows (`SqlOptionRows`), and Rust callers
+    /// outside a request (the schema migrations).
     pub wpdb: Rc<speedyspec_wp_db::NativeWpdb>,
     pub options: Rc<speedyspec_wp_options::OptionsApi>,
     /// The metadata API, for the admin shell's user meta.

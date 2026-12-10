@@ -117,6 +117,12 @@ speedyspec-admin-php = { path = "../speedyspec-admin-php" }
 speedyspec-admin-rest = { path = "../speedyspec-admin-rest" }
 speedyspec-admin-privacy = { path = "../speedyspec-admin-privacy" }
 speedyspec-admin-shell = { path = "../speedyspec-admin-shell" }
+# The admin journal's table, created by the schema migrations at the release switch (src/migrations.rs); its store
+# and transaction, and the journal's replay and routes on the admin API worker (src/journal.rs).
+speedyspec-admin-journal-sql = { path = "../speedyspec-admin-journal-sql" }
+speedyspec-admin-journal = { path = "../speedyspec-admin-journal" }
+speedyspec-admin-journal-contracts.workspace = true
+speedyspec-wp-text-diff.workspace = true
 speedyspec-admin-settings = { path = "../speedyspec-admin-settings" }
 speedyspec-admin-users = { path = "../speedyspec-admin-users" }
 speedyspec-abilities-php = { path = "../speedyspec-abilities-php" }

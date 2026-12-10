@@ -1,0 +1,53 @@
+{
+  "name": "journal-post-duplicate",
+  "enabled": false,
+  "note": "Replay signs no one in and has no database-backed journal yet: the answer is the design's, replayed once a session source and a migrated site exist. The entry was sent once before; this is the resend.",
+  "origin": "design",
+  "mount": "rest",
+  "route": "/journal",
+  "method": "POST",
+  "body": {
+    "entries": [
+      {
+        "id": "0a9b8c7d-6e5f-4a3b-8c2d-1e0f9a8b7c6d",
+        "route": "ss-admin-api/screen-preferences",
+        "params": {
+          "method": "POST",
+          "path": {
+            "screen": "dashboard"
+          },
+          "body": {
+            "order": {
+              "side": [
+                "submitdiv"
+              ]
+            }
+          }
+        },
+        "createdAt": "2026-12-03T10:00:00+00:00",
+        "clientNow": "2026-12-03T10:00:00+00:00"
+      }
+    ]
+  },
+  "user": "administrator",
+  "ignore": [
+    "/body/results/0/asOf",
+    "/body/results/0/result"
+  ],
+  "expect": {
+    "status": 200,
+    "body": {
+      "results": [
+        {
+          "id": "0a9b8c7d-6e5f-4a3b-8c2d-1e0f9a8b7c6d",
+          "status": "duplicate",
+          "asOf": "2026-12-03T10:00:00.000Z",
+          "result": {}
+        }
+      ]
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}

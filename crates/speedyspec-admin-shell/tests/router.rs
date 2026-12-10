@@ -1808,6 +1808,39 @@ fn page_lookup_any_order_encoding_and_length() {
     assert_eq!(tabs.len(), 1, "{}", json(&reply.body));
 }
 
+/// `features` lists `journal` exactly when the journal's route is registered (phase 5), read from the route registry.
+#[test]
+fn features_list_the_journal_when_its_route_is_registered() {
+    let world = World::new();
+    let reply = world.get(Some(7), &[]);
+    assert_eq!(reply.status, 200, "{}", json(&reply.body));
+    assert_eq!(get(&reply.body, &["features"]), &Value::List(vec![]));
+    // Another of the journal's routes alone is not the feature.
+    let route = |name: &str| AdminRoute {
+        name: RouteName::new(name).unwrap(),
+        route: format!("/{}", name.trim_start_matches("ss-admin-api/")),
+        methods: vec![RestMethod::Post],
+        handler: RouteHandler::Operation(name.into()),
+        capability: Some("read".into()),
+        hooks: vec![],
+    };
+    world
+        .routes
+        .register(route("ss-admin-api/journal-discard"))
+        .unwrap();
+    let reply = world.get(Some(7), &[]);
+    assert_eq!(get(&reply.body, &["features"]), &Value::List(vec![]));
+    world
+        .routes
+        .register(route("ss-admin-api/journal"))
+        .unwrap();
+    let reply = world.get(Some(7), &[]);
+    assert_eq!(
+        get(&reply.body, &["features"]),
+        &Value::List(vec![Value::from("journal")])
+    );
+}
+
 /// Plain handler that is never called: the live route only has to be registered.
 struct NeverCalled;
 
@@ -1836,5 +1869,38 @@ fn features_name_live_while_the_live_route_is_registered() {
     assert_eq!(
         reply.body.get("features"),
         Some(&Value::List(vec![Value::from("live")]))
+    );
+}
+
+/// With both routes registered, `features` names both, the journal first.
+#[test]
+fn features_name_the_journal_and_live_together() {
+    let world = World::new();
+    world
+        .routes
+        .register(AdminRoute {
+            name: RouteName::new("ss-admin-api/journal").unwrap(),
+            route: "/journal".to_owned(),
+            methods: vec![RestMethod::Post],
+            handler: RouteHandler::Operation("ss-admin-api/journal".into()),
+            capability: Some("read".into()),
+            hooks: vec![],
+        })
+        .unwrap();
+    world
+        .routes
+        .register(AdminRoute {
+            name: RouteName::new(speedyspec_live_contracts::routes::LIVE_ROUTE).unwrap(),
+            route: "/live".to_owned(),
+            methods: vec![RestMethod::Get],
+            handler: RouteHandler::Plain(Rc::new(NeverCalled)),
+            capability: None,
+            hooks: vec![],
+        })
+        .unwrap();
+    let reply = world.get(Some(7), &[]);
+    assert_eq!(
+        get(&reply.body, &["features"]),
+        &Value::List(vec![Value::from("journal"), Value::from("live")])
     );
 }

@@ -21,10 +21,14 @@
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
+mod runner;
+
+pub use runner::{AdminRouteRunner, RestRespond, path_for, with_admin_call};
+
 use speedyspec_admin::AdminRouter;
 use speedyspec_admin_contracts::{
-    AdminCall, AdminError, AdminReply, NAMESPACE, PlainRouteHandler, RouteHandler, RouteName,
-    RouteRegistry, unavailable_reply,
+    AdminCall, AdminError, AdminReply, AdminRoute, NAMESPACE, PlainRouteHandler, RouteHandler,
+    RouteName, RouteRegistry, unavailable_reply,
 };
 use speedyspec_admin_members::{is_write, read_only_refusal};
 use speedyspec_operation_contracts::{Caller, Category, OperationError, Value};
@@ -269,7 +273,20 @@ impl AdminOperationRoute {
     /// to the handler. The REST transport's dispatcher calls this through the composition root's neutral
     /// `OperationHandler` adapter (the operation dispatcher is another seam's implementation, so it is not named here).
     /// A reply whose status is not 200, or that carries headers, is served as the reply gave it.
+    ///
+    /// Inside [`with_admin_call`] for this route, the scoped call is answered instead, and its full reply is kept in
+    /// the scope rather than served.
     pub fn answer(&self, caller: &Caller) -> Result<Value, OperationError> {
+        if let Some(call) = runner::scoped_call(&self.route) {
+            return match self.handler.handle(&call) {
+                Ok(reply) => {
+                    let body = reply.body.clone();
+                    runner::keep_reply(reply);
+                    Ok(body)
+                }
+                Err(error) => Err(operation_error(error)),
+            };
+        }
         let Some(request) = self.dispatching.current() else {
             return Err(OperationError::new(
                 "ss_admin_no_request",
@@ -378,6 +395,26 @@ fn token_scope_refused() -> RestResponse {
     })
 }
 
+/// The error a route's capability check gives `caller`, `None` when it may run the route: `rest_forbidden` (403)
+/// signed in, `rest_not_logged_in` (401) signed out. Every in-process run checks here, at run time, as that user.
+pub(crate) fn refused(route: &AdminRoute, caller: &Caller) -> Option<AdminError> {
+    let capability = route.capability.as_ref()?;
+    if caller.user.is_none() {
+        return Some(AdminError::Handler {
+            code: "rest_not_logged_in".into(),
+            message: "You are not currently logged in.".into(),
+            status: 401,
+        });
+    }
+    (!caller.can(capability, &[])).then(|| AdminError::Handler {
+        code: "rest_forbidden".into(),
+        message: FORBIDDEN.into(),
+        status: 403,
+    })
+}
+
+const FORBIDDEN: &str = "Sorry, you are not allowed to do that.";
+
 /// WordPress's answer to a refused `permission_callback`: `rest_forbidden` with `rest_authorization_required_code()`.
 fn forbidden(signed_in: bool) -> RestResponse {
     let status: u16 = if signed_in { 403 } else { 401 };
@@ -385,10 +422,7 @@ fn forbidden(signed_in: bool) -> RestResponse {
         status,
         body: Value::map([
             ("code", Value::from("rest_forbidden")),
-            (
-                "message",
-                Value::from("Sorry, you are not allowed to do that."),
-            ),
+            ("message", Value::from(FORBIDDEN)),
             (
                 "data",
                 Value::map([("status", Value::Int(i64::from(status)))]),
@@ -431,9 +465,7 @@ impl NativeRoutes for AdminRestRoutes {
             // Operation routes are served by the operation route table.
             return None;
         };
-        if let Some(capability) = &found.route.capability
-            && !(caller.user.is_some() && caller.can(capability, &[]))
-        {
+        if refused(&found.route, caller).is_some() {
             return Some(forbidden(caller.user.is_some()));
         }
         let call = {

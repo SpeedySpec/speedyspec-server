@@ -34,6 +34,7 @@ mod exit_answer;
 mod extensions;
 mod gate_dispatch;
 mod hosting;
+mod journal;
 mod keys;
 mod live;
 mod member;
@@ -86,6 +87,7 @@ pub use extensions::{
     PhpLoopbackCookies, PhpRequestFiles, PhpWriteRunner, thrown_error,
 };
 pub use hosting::{AdminHosting, SITE_ENDPOINTS, request_admin_origin};
+pub use journal::{flush_runtime_cache, journal_error_log};
 pub use keys::{PAGE_REGISTRY, ROUTE_REGISTRY};
 pub use live::{AdminHandshake, SessionLiveGuard, wordpress_max_batch};
 pub use member::connection_read_only;
@@ -425,11 +427,16 @@ impl AdminArea {
         let styles = port!(dyn Dependencies, STYLES);
         let hosting = self.state.hosting.borrow().clone();
         // One helpers instance: the guarded settings port keeps a die where `take_failure()` reads it.
-        let helpers = Rc::new(
-            PhpShellHelpers::new(hosting)
-                .with_classic_admin(self.classic_admin())
-                .with_dependencies(scripts.clone(), styles.clone()),
-        );
+        let mut helpers = PhpShellHelpers::new(hosting)
+            .with_classic_admin(self.classic_admin())
+            .with_dependencies(scripts.clone(), styles.clone());
+        if let Some(clock) = port!(
+            dyn speedyspec_admin_journal_contracts::AdminClock,
+            speedyspec_admin_journal_contracts::ADMIN_CLOCK
+        ) {
+            helpers = helpers.with_clock(clock);
+        }
+        let helpers = Rc::new(helpers);
         let settings_allowed = port!(dyn AllowedOptions, ALLOWED_OPTIONS).map(|inner| {
             Rc::new(GuardedAllowedOptions {
                 inner,

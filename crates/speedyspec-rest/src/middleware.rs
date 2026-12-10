@@ -49,6 +49,21 @@ impl Drop for Dispatching {
     }
 }
 
+/// Runs `run` with `request` as the REST request being dispatched, as the server does around an operation call:
+/// [`current_request`] is `request` inside, and [`answer`] answers it. Returns `run`'s result and the response it was
+/// answered with, if any. The scope ends when `run` returns or panics. For in-process transports that dispatch an
+/// operation the way a REST request would (the admin journal's replay).
+pub fn dispatching<R>(
+    request: SharedRequest,
+    run: impl FnOnce() -> R,
+) -> (R, Option<RestResponse>) {
+    let guard = Dispatching::enter(request);
+    let result = run();
+    let answered = guard.answered();
+    drop(guard);
+    (result, answered)
+}
+
 /// The REST request being dispatched, innermost (for handlers that need the whole request, such as legacy callbacks).
 pub fn current_request() -> Option<SharedRequest> {
     DISPATCHING.with(|d| d.borrow().last().map(|f| f.request.clone()))
