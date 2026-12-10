@@ -161,7 +161,8 @@ pub fn plugins_part(
     let part = Value::map([
         ("row", row),
         ("views", Value::List(list.views)),
-        ("counts", Value::Map(counts)),
+        // `wp_list_pluck( $list['views'], 'count', 'key' )`: `[]` without views.
+        ("counts", speedyspec_admin_shell::php_array(counts)),
         (
             "menuCounts",
             Value::map([("plugins.php", Value::Int(bubble))]),
@@ -1824,6 +1825,7 @@ impl Row<'_> {
                 Value::map([("html", Value::from(html)), ("error", Value::Bool(error))]),
             );
         }
-        Value::Map(cells)
+        // `$cells = array()`, one per plugin column: `[]` when the table has none.
+        speedyspec_admin_shell::php_array(cells)
     }
 }

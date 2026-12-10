@@ -83,7 +83,7 @@ pub use settings::{
     OptionsPageArgs, OptionsPageSettings, SettingsError, form_values, update_options_page,
 };
 pub use sign_in::{admin_email_due, sign_in_destination};
-pub use value::{php_int, rest_integer, truthy};
+pub use value::{hook_int, hook_truthy, php_array, php_int, rest_integer, truthy};
 
 /// Builds the ports for one call (they are resolved per request: what is bound can change between requests).
 pub type PortsFactory = Rc<dyn Fn() -> ShellPorts>;

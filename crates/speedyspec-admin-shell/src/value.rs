@@ -3,6 +3,17 @@
 use speedyspec_operation_contracts::Value;
 use speedyspec_wp_hooks_contracts::{HookValue, Key};
 
+/// A PHP `array()` built by key, as an answer's value: a map, or `[]` when it is empty. An empty map reaches PHP as an
+/// object (`{}`, as the reference's `(object) array()`), so a port whose reference starts from a plain `array()` that
+/// may stay empty answers it through here: `json_encode()` prints `[]` and a hook reads an array.
+pub fn php_array(map: indexmap::IndexMap<String, Value>) -> Value {
+    if map.is_empty() {
+        Value::List(Vec::new())
+    } else {
+        Value::Map(map)
+    }
+}
+
 /// `(int) $value`.
 pub fn php_int(value: &Value) -> i64 {
     match value {
@@ -15,7 +26,7 @@ pub fn php_int(value: &Value) -> i64 {
 }
 
 /// `(int) $value`, for a value read from the options.
-pub(crate) fn hook_int(value: &HookValue) -> i64 {
+pub fn hook_int(value: &HookValue) -> i64 {
     match &*value.read() {
         HookValue::Bool(b) => i64::from(*b),
         HookValue::Int(i) => *i,
@@ -91,7 +102,7 @@ pub fn truthy(value: &Value) -> bool {
 }
 
 /// PHP's truthiness of a value read from the options.
-pub(crate) fn hook_truthy(value: &HookValue) -> bool {
+pub fn hook_truthy(value: &HookValue) -> bool {
     match &*value.read() {
         HookValue::Null => false,
         HookValue::Bool(b) => *b,
@@ -131,5 +142,20 @@ pub(crate) fn hook_value(value: &HookValue) -> Value {
                 }))
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A PHP `array()` built by key answers `[]` when it is empty (as `json_encode()` prints it, and as a hook reads it:
+    /// an array, never an object) and a map otherwise.
+    #[test]
+    fn an_empty_php_array_is_a_list() {
+        assert_eq!(php_array(Default::default()), Value::List(Vec::new()));
+        let one: indexmap::IndexMap<String, Value> =
+            [("all".to_owned(), Value::Int(2))].into_iter().collect();
+        assert_eq!(php_array(one.clone()), Value::Map(one));
     }
 }

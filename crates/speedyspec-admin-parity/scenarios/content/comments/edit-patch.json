@@ -1,0 +1,308 @@
+{
+  "name": "edit-patch",
+  "enabled": false,
+  "note": "comments (contracts only, phase 7C): Comments, CommentWrites and CommentTemplates are unbound in the worker today",
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/comments/(?P<id>[\\d]+)",
+  "method": "PATCH",
+  "path_params": {
+    "id": "2"
+  },
+  "body": {
+    "author": "Visitor",
+    "content": "Edited comment.",
+    "email": "visitor@example.com",
+    "url": ""
+  },
+  "user": "administrator",
+  "watch": {
+    "hooks": [
+      "wp_admin_comment_answer_builders",
+      "current_screen",
+      "the_title",
+      "comment_row_actions",
+      "get_avatar",
+      "comment_excerpt",
+      "wp_count_comments",
+      "comment_status_links",
+      "views_dashboard",
+      "views_edit-comments",
+      "comment_edit_redirect",
+      "wp_set_comment_status",
+      "transition_comment_status",
+      "trashed_comment",
+      "untrashed_comment",
+      "spammed_comment",
+      "unspammed_comment",
+      "deleted_comment",
+      "edit_comment",
+      "comment_post"
+    ],
+    "rows": [
+      {
+        "table": "comments",
+        "key": "comment_ID",
+        "mask": [
+          "comment_date",
+          "comment_date_gmt",
+          "comment_author_IP"
+        ]
+      },
+      {
+        "table": "commentmeta",
+        "key": "meta_id"
+      },
+      {
+        "table": "links",
+        "key": "link_id",
+        "mask": [
+          "link_updated"
+        ]
+      },
+      {
+        "table": "term_relationships",
+        "key": "object_id",
+        "where": "term_taxonomy_id IN (SELECT term_taxonomy_id FROM wp_term_taxonomy WHERE taxonomy = 'link_category')"
+      }
+    ]
+  },
+  "mask": [
+    {
+      "pattern": "(https?(://|%3A%2F%2F))?localhost((:|%3A)[0-9]+)?",
+      "replace": "{site}"
+    },
+    {
+      "pattern": "(wp-admin|ss-admin-api)(/|%2F)v1",
+      "replace": "{namespace}$2v1"
+    },
+    {
+      "pattern": "(_wpnonce|_ajax_nonce)(=|%3D)[0-9a-f]{10}",
+      "replace": "$1$2{nonce}"
+    },
+    {
+      "pattern": "\\b1[0-9]{9}\\b",
+      "replace": "{time}"
+    },
+    {
+      "pattern": "pagegen_timestamp(=|%3D)[0-9%A-Za-z+:-]*",
+      "replace": "pagegen_timestamp$1{time}"
+    }
+  ],
+  "expect": {
+    "status": 200,
+    "body": {
+      "changed": true,
+      "glance": {
+        "approved": {
+          "text": "4 Comments",
+          "url": "edit-comments.php"
+        },
+        "moderated": {
+          "hidden": false,
+          "text": "1 Comment in moderation",
+          "url": "edit-comments.php?comment_status=moderated"
+        }
+      },
+      "id": 2,
+      "menuCounts": {
+        "edit-comments.php": 1
+      },
+      "pending": 1,
+      "postId": 45,
+      "row": {
+        "actions": [
+          {
+            "action": "approve",
+            "hidden": false,
+            "removes": false,
+            "request": {
+              "body": {
+                "status": "approve"
+              },
+              "method": "POST",
+              "route": "{namespace}/comments/2/status"
+            },
+            "separator": false,
+            "url": "comment.php?action=approvecomment&p=45&c=2&_wpnonce={nonce}"
+          },
+          {
+            "action": "unapprove",
+            "hidden": false,
+            "removes": false,
+            "request": {
+              "body": {
+                "status": "unapprove"
+              },
+              "method": "POST",
+              "route": "{namespace}/comments/2/status"
+            },
+            "separator": false,
+            "url": "comment.php?action=unapprovecomment&p=45&c=2&_wpnonce={nonce}"
+          },
+          {
+            "action": "reply",
+            "approveParent": false,
+            "hidden": false,
+            "removes": false,
+            "request": {
+              "body": [],
+              "method": "POST",
+              "route": "{namespace}/comments/2/reply"
+            },
+            "separator": true,
+            "url": null
+          },
+          {
+            "action": "edit",
+            "hidden": false,
+            "removes": false,
+            "request": null,
+            "separator": true,
+            "url": "comment.php?action=editcomment&c=2"
+          },
+          {
+            "action": "spam",
+            "hidden": false,
+            "removes": true,
+            "request": {
+              "body": {
+                "status": "spam"
+              },
+              "method": "POST",
+              "route": "{namespace}/comments/2/status"
+            },
+            "separator": true,
+            "url": "comment.php?action=spamcomment&p=45&c=2&_wpnonce={nonce}"
+          },
+          {
+            "action": "trash",
+            "hidden": false,
+            "removes": true,
+            "request": {
+              "body": {
+                "status": "trash"
+              },
+              "method": "POST",
+              "route": "{namespace}/comments/2/status"
+            },
+            "separator": true,
+            "url": "comment.php?action=trashcomment&p=45&c=2&_wpnonce={nonce}"
+          },
+          {
+            "action": "view",
+            "hidden": false,
+            "removes": false,
+            "request": null,
+            "separator": true,
+            "url": "{site}/index.php/2026/11/01/comment-post/#comment-2"
+          }
+        ],
+        "actionsHtml": null,
+        "author": {
+          "html": null,
+          "name": "Visitor",
+          "rel": "external nofollow ugc",
+          "url": null
+        },
+        "avatar": "https://secure.gravatar.com/avatar/01a57457d5887a322fbfbefe0e99c7dc86826610c9fee7e6b122b5e79e7726d1?s=50&d=mm&r=g",
+        "avatarHtml": null,
+        "classes": [
+          "comment",
+          "even",
+          "thread-even",
+          "depth-1",
+          "comment-item",
+          "approved"
+        ],
+        "excerpt": "Edited comment.",
+        "id": 2,
+        "post": {
+          "title": "Comment Post",
+          "url": "{site}/index.php/2026/11/01/comment-post/"
+        },
+        "postId": 45,
+        "status": "approved",
+        "type": "comment",
+        "typeLabel": null
+      },
+      "status": "approved",
+      "undo": null,
+      "views": [
+        {
+          "count": 5,
+          "countClass": "all-count",
+          "countText": "5",
+          "current": false,
+          "format": "All <span class=\"count\">(%s)</span>",
+          "key": "all",
+          "label": "All (5)",
+          "url": "edit-comments.php?comment_status=all"
+        },
+        {
+          "count": 1,
+          "countClass": "mine-count",
+          "countText": "1",
+          "current": false,
+          "format": "Mine <span class=\"count\">(%s)</span>",
+          "key": "mine",
+          "label": "Mine (1)",
+          "url": "edit-comments.php?comment_status=mine&user_id=1"
+        },
+        {
+          "count": 1,
+          "countClass": "pending-count",
+          "countText": "1",
+          "current": false,
+          "format": "Pending <span class=\"count\">(%s)</span>",
+          "key": "moderated",
+          "label": "Pending (1)",
+          "url": "edit-comments.php?comment_status=moderated"
+        },
+        {
+          "count": 4,
+          "countClass": "approved-count",
+          "countText": "4",
+          "current": false,
+          "format": "Approved <span class=\"count\">(%s)</span>",
+          "key": "approved",
+          "label": "Approved (4)",
+          "url": "edit-comments.php?comment_status=approved"
+        },
+        {
+          "count": 1,
+          "countClass": "spam-count",
+          "countText": "1",
+          "current": false,
+          "format": "Spam <span class=\"count\">(%s)</span>",
+          "key": "spam",
+          "label": "Spam (1)",
+          "url": "edit-comments.php?comment_status=spam"
+        },
+        {
+          "count": 1,
+          "countClass": "trash-count",
+          "countText": "1",
+          "current": false,
+          "format": "Trash <span class=\"count\">(%s)</span>",
+          "key": "trash",
+          "label": "Trash (1)",
+          "url": "edit-comments.php?comment_status=trash"
+        }
+      ],
+      "viewsHtml": null
+    },
+    "headers": [],
+    "hooks": [
+      "wp_admin_comment_answer_builders",
+      "edit_comment",
+      "current_screen",
+      "the_title",
+      "comment_excerpt",
+      "wp_count_comments"
+    ],
+    "db_changes": [
+      "row comments comment_ID=2 comment_content = \"Edited comment.\""
+    ]
+  }
+}

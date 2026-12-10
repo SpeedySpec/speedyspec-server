@@ -93,12 +93,13 @@ impl PhpPrivacyHelpers {
 /// `[ key, false ]` (no array) or `[ key, true, friendly name as text or null, callback ]` (`0` none, `1` not
 /// callable, `2` callable). The entries are kept, in order, for [`CALL_REGISTERED`].
 const REGISTRATIONS: &str = "$in = $GLOBALS['_ss_admin_form_hook']; unset( $GLOBALS['_ss_admin_form_hook'] );
-unset( $GLOBALS['_ss_admin_privacy_registered'] );
+unset( $GLOBALS['_ss_admin_privacy_registered'], $GLOBALS['_ss_admin_privacy_registered_hook'] );
 $registered = apply_filters( $in[0], array() );
 if ( ! is_array( $registered ) ) {
 	return null;
 }
 $GLOBALS['_ss_admin_privacy_registered'] = array_values( $registered );
+$GLOBALS['_ss_admin_privacy_registered_hook'] = $in[0];
 $out = array();
 foreach ( $registered as $key => $entry ) {
 	if ( ! is_array( $entry ) ) {
@@ -119,12 +120,13 @@ return $out;";
 const CALL_REGISTERED: &str =
     "$in = $GLOBALS['_ss_admin_form_hook']; unset( $GLOBALS['_ss_admin_form_hook'] );
 $registered = $GLOBALS['_ss_admin_privacy_registered'] ?? array();
-unset( $GLOBALS['_ss_admin_privacy_registered'] );
+$hook       = $GLOBALS['_ss_admin_privacy_registered_hook'] ?? '';
+unset( $GLOBALS['_ss_admin_privacy_registered'], $GLOBALS['_ss_admin_privacy_registered_hook'] );
 $response = call_user_func( $registered[ $in[0] ]['callback'], $in[1], $in[2] );
 if ( is_wp_error( $response ) ) {
 	return array( false, implode( ' ', $response->get_error_messages() ) );
 }
-return array( true, $response );";
+return array( true, $response, $hook );";
 
 /// `apply_filters( $hook, ...$args )`, the answer as [`answer`] reads it. Core's page step (`$in[2]`, taking `$in[3]`
 /// arguments) is added at 10 just before the call, so it runs after every plugin filter at 10 (admin-filters.php
@@ -165,6 +167,51 @@ fn answer(out: &Php) -> PhpAnswer {
     } else {
         PhpAnswer::WpError(text_of(&item(out, 1)))
     }
+}
+
+/// The registrations hook whose entries [`CALL_REGISTERED`] calls, and the response key its step checks with
+/// `is_array()` (privacy-actions.php:463 `data` for exporters, :671 `messages` for erasers).
+const CHECKED_KEYS: [(&str, &str); 2] = [
+    ("wp_privacy_personal_data_exporters", "data"),
+    ("wp_privacy_personal_data_erasers", "messages"),
+];
+
+/// A value as the step's `is_array()` checks read it: [`from_php`] writes an object as `json_encode()` does (a map),
+/// which those checks would pass, so an object answers `null`; anything else is converted as usual.
+fn checked(value: &Php) -> Value {
+    match &*value.read() {
+        Php::Opaque(_) => Value::Null,
+        _ => from_php(value),
+    }
+}
+
+/// What an exporter or eraser returned, for the checks its step makes on it: `is_array( $response )`, then the one
+/// key that step checks (see [`CHECKED_KEYS`]). A response that is an object answers `null`, and an object under
+/// that key answers `null` there; every other value, other keys' objects included, is converted as usual and reaches
+/// the page filter as the reference passes it on.
+fn registered_answer(out: &Php) -> PhpAnswer {
+    if !truthy(&item(out, 0)) {
+        return PhpAnswer::WpError(text_of(&item(out, 1)));
+    }
+    let response = item(out, 1);
+    let hook = text_of(&item(out, 2));
+    let mut value = checked(&response);
+    let key = CHECKED_KEYS
+        .iter()
+        .find(|(registrations, _)| *registrations == hook)
+        .map(|(_, key)| *key);
+    if let (Some(key), Value::Map(map)) = (key, &mut value) {
+        let inner = match &*response.read() {
+            Php::Array(items) => get(items, &key_of_str(key)).cloned(),
+            _ => None,
+        };
+        if let Some(inner) = inner
+            && matches!(&*inner.read(), Php::Opaque(_))
+        {
+            map.insert(key.to_owned(), Value::Null);
+        }
+    }
+    PhpAnswer::Value(value)
 }
 
 impl PrivacyHelpers for PhpPrivacyHelpers {
@@ -235,7 +282,7 @@ impl PrivacyHelpers for PhpPrivacyHelpers {
             s(email),
             Php::Int(page),
         ]);
-        Ok(answer(&run_intercepting(
+        Ok(registered_answer(&run_intercepting(
             "privacy-callback",
             input,
             CALL_REGISTERED,
@@ -255,12 +302,14 @@ impl PrivacyHelpers for PhpPrivacyHelpers {
             core,
             accepted,
         ]);
-        Ok(answer(&run_intercepting(
-            "privacy-step-filter",
-            input,
-            FILTER_STEP,
-            true,
-        )?))
+        let out = run_intercepting("privacy-step-filter", input, FILTER_STEP, true)?;
+        // `wp_admin_privacy_rest_erase_page()`: `is_array( $response ) ? $response : array()`. An object would
+        // convert to a map of its properties, so it answers `null`, which the step reads as no array. The export
+        // page's object answer is left as it was (the reference fatals there).
+        if hook == ERASURE_PAGE_HOOK && truthy(&item(&out, 0)) {
+            return Ok(PhpAnswer::Value(checked(&item(&out, 1))));
+        }
+        Ok(answer(&out))
     }
 }
 
@@ -310,7 +359,7 @@ pub(crate) fn forget_registered() {
     }
     let _ = speedyspec_php::eval(
         "speedyspec://admin/privacy-forget",
-        &format!("unset( $GLOBALS['{REGISTERED_GLOBAL}'] );"),
+        &format!("unset( $GLOBALS['{REGISTERED_GLOBAL}'], $GLOBALS['{REGISTERED_GLOBAL}_hook'] );"),
     );
 }
 

@@ -1,0 +1,95 @@
+{
+  "name": "update-links-501",
+  "enabled": true,
+  "note": "Design twin of update: with Bookmarks unbound the save answers 501 `links` after the permission check, before the link is looked up.",
+  "origin": "design",
+  "mount": "rest",
+  "route": "/links/(?P<id>[\\d]+)",
+  "method": "POST",
+  "path_params": {
+    "id": "1"
+  },
+  "body": {
+    "fields": {
+      "link_name": "Saved Link",
+      "link_url": "https://example.com/saved"
+    }
+  },
+  "user": "administrator",
+  "setup": [
+    [
+      "link_manager_enabled",
+      "1"
+    ]
+  ],
+  "watch": {
+    "hooks": [
+      "add_link",
+      "edit_link",
+      "delete_link"
+    ],
+    "rows": [
+      {
+        "table": "comments",
+        "key": "comment_ID",
+        "mask": [
+          "comment_date",
+          "comment_date_gmt",
+          "comment_author_IP"
+        ]
+      },
+      {
+        "table": "commentmeta",
+        "key": "meta_id"
+      },
+      {
+        "table": "links",
+        "key": "link_id",
+        "mask": [
+          "link_updated"
+        ]
+      },
+      {
+        "table": "term_relationships",
+        "key": "object_id",
+        "where": "term_taxonomy_id IN (SELECT term_taxonomy_id FROM wp_term_taxonomy WHERE taxonomy = 'link_category')"
+      }
+    ]
+  },
+  "mask": [
+    {
+      "pattern": "(https?(://|%3A%2F%2F))?localhost((:|%3A)[0-9]+)?",
+      "replace": "{site}"
+    },
+    {
+      "pattern": "(wp-admin|ss-admin-api)(/|%2F)v1",
+      "replace": "{namespace}$2v1"
+    },
+    {
+      "pattern": "(_wpnonce|_ajax_nonce)(=|%3D)[0-9a-f]{10}",
+      "replace": "$1$2{nonce}"
+    },
+    {
+      "pattern": "\\b1[0-9]{9}\\b",
+      "replace": "{time}"
+    },
+    {
+      "pattern": "pagegen_timestamp(=|%3D)[0-9%A-Za-z+:-]*",
+      "replace": "pagegen_timestamp$1{time}"
+    }
+  ],
+  "expect": {
+    "status": 501,
+    "body": {
+      "code": "ss_admin_unavailable",
+      "message": "This part of the admin is not available yet.",
+      "data": {
+        "area": "links",
+        "status": 501
+      }
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}

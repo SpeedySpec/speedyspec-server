@@ -1,0 +1,90 @@
+{
+  "name": "bulk-untrash",
+  "enabled": false,
+  "note": "screen: no Screens port is bound in the worker today, so the list's classic screen cannot be entered and the bulk action answers 501 `screen`",
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/posts/bulk",
+  "method": "POST",
+  "body": {
+    "action": "untrash",
+    "ids": [
+      10
+    ],
+    "postType": "post"
+  },
+  "user": "administrator",
+  "watch": {
+    "hooks": [
+      "current_screen",
+      "wp_untrash_post_status",
+      "handle_bulk_actions-edit-post",
+      "bulk_edit_posts",
+      "trashed_post",
+      "untrashed_post",
+      "deleted_post"
+    ],
+    "options": [
+      "sticky_posts"
+    ],
+    "rows": [
+      {
+        "table": "posts",
+        "key": "ID",
+        "where": "post_type IN ('post','page','attachment')",
+        "columns": [
+          "post_status",
+          "post_parent",
+          "post_name",
+          "post_date"
+        ]
+      },
+      {
+        "table": "postmeta",
+        "key": "meta_id",
+        "where": "meta_key IN ('_wp_trash_meta_status','_wp_trash_meta_time','_edit_lock','_edit_last')"
+      }
+    ]
+  },
+  "mask": [
+    {
+      "pattern": "(https?(://|%3A%2F%2F))?localhost((:|%3A)[0-9]+)?",
+      "replace": "{site}"
+    },
+    {
+      "pattern": "meta_id=[0-9]+",
+      "replace": "meta_id={id}"
+    },
+    {
+      "pattern": "\\b1[0-9]{9}\\b",
+      "replace": "{time}"
+    },
+    {
+      "pattern": "/avatar/[0-9a-f]{32,64}",
+      "replace": "/avatar/{hash}"
+    },
+    {
+      "pattern": "/wp-content/uploads/[0-9]{4}/[0-9]{2}/",
+      "replace": "/wp-content/uploads/{yyyy}/{mm}/"
+    }
+  ],
+  "expect": {
+    "status": 200,
+    "body": {
+      "location": null,
+      "redirect": "edit.php?paged=1&untrashed=1"
+    },
+    "headers": [],
+    "hooks": [
+      "current_screen",
+      "wp_untrash_post_status",
+      "untrashed_post"
+    ],
+    "db_changes": [
+      "row postmeta meta_id={id} deleted",
+      "row postmeta meta_id={id} deleted",
+      "row posts ID=10 post_name = \"bulk-untrash\"",
+      "row posts ID=10 post_status = \"draft\""
+    ]
+  }
+}

@@ -658,6 +658,12 @@ pub fn run_worker(spec: WorkerSpec) -> i32 {
             move |_, _| Ok(rows.clone()),
         );
     }
+    crate::content::register(
+        &admin,
+        crate::content::ports(&admin, database.as_ref(), &container),
+        &mut admin_operations,
+        &container,
+    );
     // Only the admin API app answers before PHP (Chain of Responsibility): CORS preflights, `/healthz`, and `/readyz`
     // while the native database does not answer (WordPress would only stop at its database error page). It also
     // serves the gate's endpoints and the probes at its root, from `parse_request`.

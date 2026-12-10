@@ -163,6 +163,15 @@ pub fn build_request(
         }
     }
     let body = match body {
+        _ if !scenario.files.is_empty() => {
+            let (content_type, bytes) = multipart(
+                &body.map(|b| form_pairs(&b)).unwrap_or_default(),
+                scenario,
+                id,
+            )?;
+            headers.push(("Content-Type".into(), content_type));
+            bytes
+        }
         None => Vec::new(),
         Some(body) if scenario.form => {
             headers.push((
@@ -183,6 +192,38 @@ pub fn build_request(
         headers,
         body,
     })
+}
+
+/// A `multipart/form-data` body of `fields` and the scenario's files: its `Content-Type` and bytes. The boundary
+/// holds the request id, which no part's bytes are expected to.
+fn multipart(
+    fields: &[(String, String)],
+    scenario: &Scenario,
+    id: &str,
+) -> Result<(String, Vec<u8>), String> {
+    let boundary = format!("parity-{id}");
+    let mut out = Vec::new();
+    for (name, value) in fields {
+        out.extend_from_slice(
+            format!(
+                "--{boundary}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{value}\r\n"
+            )
+            .as_bytes(),
+        );
+    }
+    for file in &scenario.files {
+        out.extend_from_slice(
+            format!(
+                "--{boundary}\r\nContent-Disposition: form-data; name=\"{}\"; filename=\"{}\"\r\nContent-Type: {}\r\n\r\n",
+                file.field, file.name, file.media_type
+            )
+            .as_bytes(),
+        );
+        out.extend_from_slice(&file.bytes()?);
+        out.extend_from_slice(b"\r\n");
+    }
+    out.extend_from_slice(format!("--{boundary}--\r\n").as_bytes());
+    Ok((format!("multipart/form-data; boundary={boundary}"), out))
 }
 
 /// What the recorder wrote for one request.
@@ -239,13 +280,20 @@ pub fn row_changes(watch: &[RowWatch], rows: &[RowTrace]) -> Vec<String> {
             match (before.get(id), after.get(id)) {
                 (None, Some(new)) => {
                     lines.push(format!("{row} inserted"));
-                    for (column, v) in new.iter().filter(|(c, _)| **c != trace.key) {
+                    for (column, v) in new
+                        .iter()
+                        .filter(|(c, _)| **c != trace.key && watch.records(c))
+                    {
                         lines.push(format!("{row} {column} = {}", value(column, v)));
                     }
                 }
                 (Some(_), None) => lines.push(format!("{row} deleted")),
                 (Some(old), Some(new)) => {
-                    let columns: BTreeSet<&String> = old.keys().chain(new.keys()).collect();
+                    let columns: BTreeSet<&String> = old
+                        .keys()
+                        .chain(new.keys())
+                        .filter(|c| watch.records(c))
+                        .collect();
                     for column in columns {
                         let now = new.get(column).unwrap_or(&Value::Null);
                         if old.get(column).unwrap_or(&Value::Null) != now {

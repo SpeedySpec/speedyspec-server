@@ -1,0 +1,43 @@
+[package]
+name = "speedyspec-admin-posts"
+version = "0.1.0"
+publish = false
+description = "The admin's posts routes over ss-admin-api/v1 (Quick Edit, bulk actions, Trash, Restore, Delete, the lock indicator, Find Posts), as plain Rust over the admin, posts and list-tables contracts."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+readme = "README.md"
+
+[package.metadata.speedyspec]
+seam = "admin"
+role = "implementation"
+
+[dependencies]
+indexmap = "2"
+speedyspec-admin = { path = "../speedyspec-admin" }
+speedyspec-admin-content = { path = "../speedyspec-admin-content" }
+speedyspec-admin-contracts.workspace = true
+speedyspec-admin-shell = { path = "../speedyspec-admin-shell" }
+speedyspec-operation-contracts.workspace = true
+speedyspec-php-serialize.workspace = true
+speedyspec-rest-contracts.workspace = true
+speedyspec-wp-hooks-contracts.workspace = true
+speedyspec-wp-list-tables-contracts.workspace = true
+speedyspec-wp-options-contracts.workspace = true
+speedyspec-wp-posts-contracts.workspace = true
+speedyspec-wp-taxonomy-contracts.workspace = true
+speedyspec-wp-users-contracts.workspace = true
+
+[dev-dependencies]
+speedyspec-admin-content-testing = { path = "../speedyspec-admin-content-testing" }
+serde_json = "1"
+speedyspec-wp-media-contracts.workspace = true
+speedyspec-wp-meta-contracts.workspace = true
+# The bench: the parity transport, its timing and the worker's temporary folders.
+criterion = { version = "0.8", default-features = false }
+speedyspec-admin-parity = { path = "../speedyspec-admin-parity" }
+tempfile = "3"
+
+[[bench]]
+name = "posts"
+harness = false

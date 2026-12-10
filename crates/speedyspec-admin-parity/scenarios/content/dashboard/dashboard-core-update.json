@@ -1,0 +1,1154 @@
+{
+  "name": "dashboard-core-update",
+  "enabled": false,
+  "note": "dashboard (contracts only, phase 7D): DashboardSetup is unbound in the worker today; acme-dashboard offers an update to 7.3 through site_transient_update_core (version.update)",
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/dashboard",
+  "method": "GET",
+  "headers": [
+    [
+      "User-Agent",
+      "ParityAgent/1.0"
+    ],
+    [
+      "X-Forwarded-For",
+      "203.0.113.9"
+    ],
+    [
+      "X-SS-Admin-Base",
+      "http://localhost:8975/wp-admin/"
+    ]
+  ],
+  "user": "administrator",
+  "setup": [
+    [
+      "_transient_dash_v2_feeds_88ae138922fe95674369b1cb3d215a2b",
+      null
+    ],
+    [
+      "_transient_timeout_dash_v2_feeds_88ae138922fe95674369b1cb3d215a2b",
+      null
+    ],
+    [
+      "_transient_feed_9bbd59226dc36b9b26cd43f15694c5c3",
+      null
+    ],
+    [
+      "_transient_feed_mod_9bbd59226dc36b9b26cd43f15694c5c3",
+      null
+    ],
+    [
+      "_transient_feed_d117b5738fbd35bd8c0391cda1f2b5d9",
+      null
+    ],
+    [
+      "_transient_feed_mod_d117b5738fbd35bd8c0391cda1f2b5d9",
+      null
+    ],
+    [
+      "_site_transient_browser_74e12eb09ecc3b737925f849f7d4f233",
+      null
+    ],
+    [
+      "_site_transient_browser_053cfd1631892609d4dc649045b4bd05",
+      null
+    ],
+    [
+      "_site_transient_php_check_637eaccc5b778c2cb4c9682878ba311a",
+      null
+    ],
+    [
+      "_site_transient_community-events-d991a8eb7669229940a150bad97b84b1",
+      null
+    ],
+    [
+      "_site_transient_timeout_community-events-d991a8eb7669229940a150bad97b84b1",
+      null
+    ],
+    [
+      "acme_dashboard_features",
+      [
+        "core-update"
+      ]
+    ],
+    [
+      "acme_dashboard_events_location",
+      null
+    ]
+  ],
+  "plugins": [
+    "dashboard-http-stub",
+    "acme-dashboard"
+  ],
+  "watch": {
+    "hooks": [
+      "wp_parse_str",
+      "_admin_menu",
+      "admin_menu",
+      "network_admin_menu",
+      "user_admin_menu",
+      "admin_init",
+      "current_screen",
+      "wp_dashboard_setup",
+      "wp_dashboard_widgets",
+      "wp_network_dashboard_setup",
+      "wp_network_dashboard_widgets",
+      "wp_user_dashboard_setup",
+      "wp_user_dashboard_widgets",
+      "do_meta_boxes",
+      "default_hidden_meta_boxes",
+      "hidden_meta_boxes",
+      "browse-happy-notice",
+      "dashboard_glance_items",
+      "privacy_on_link_title",
+      "privacy_on_link_text",
+      "rightnow_end",
+      "activity_box_end",
+      "update_right_now_text",
+      "wpmuadminresult",
+      "mu_rightnow_end",
+      "mu_activity_box_end",
+      "dashboard_recent_posts_query_args",
+      "loop_no_results",
+      "loop_start",
+      "the_post",
+      "loop_end",
+      "the_title",
+      "comment_row_actions",
+      "comment_author_link_rel",
+      "get_avatar_comment_types",
+      "get_avatar",
+      "get_comment_author_link",
+      "comment_excerpt",
+      "wp_count_comments",
+      "comment_status_links",
+      "views_dashboard",
+      "wp_editor_settings",
+      "quicktags_settings",
+      "enter_title_here",
+      "dashboard_recent_drafts_query_args",
+      "screen_layout_columns",
+      "welcome_panel",
+      "admin_email_remind_interval",
+      "human_time_diff",
+      "manage_dashboard_columns",
+      "screen_settings",
+      "screen_options_show_screen",
+      "pre_option_timezone_string",
+      "parity_http_blocked"
+    ],
+    "rows": [
+      {
+        "table": "posts",
+        "key": "ID",
+        "where": "post_type = 'post' AND ID >= 49",
+        "columns": [
+          "post_author",
+          "post_title",
+          "post_content",
+          "post_status",
+          "post_type",
+          "comment_status",
+          "ping_status"
+        ]
+      },
+      {
+        "table": "usermeta",
+        "key": "umeta_id",
+        "where": "meta_key IN ('community-events-location', 'show_welcome_panel', 'wp_dashboard_quick_press_last_post_id')"
+      }
+    ]
+  },
+  "ignore": [
+    "/body/widgets/dashboard_quick_press/postId"
+  ],
+  "mask": [
+    {
+      "pattern": "(https?(://|%3A%2F%2F))?localhost((:|%3A)[0-9]+)?",
+      "replace": "{site}"
+    },
+    {
+      "pattern": "(wp-admin|ss-admin-api)(/|%2F)v1",
+      "replace": "{namespace}$2v1"
+    },
+    {
+      "pattern": "(_wpnonce|_ajax_nonce)(=|%3D)[0-9a-f]{10}",
+      "replace": "$1$2{nonce}"
+    },
+    {
+      "pattern": "^(Today|Tomorrow|[A-Z][a-z]{2} [0-9]{1,2}(st|nd|rd|th)( [0-9]{4})?), [0-9]{1,2}:[0-9]{2} [ap]m$",
+      "replace": "{date}"
+    }
+  ],
+  "expect": {
+    "status": 200,
+    "body": {
+      "assets": {
+        "ajaxurl": "/wp-admin/admin-ajax.php",
+        "scripts": [],
+        "styles": []
+      },
+      "boxes": {
+        "dashboard_activity": {
+          "basename": "Activity",
+          "classes": [],
+          "closed": false,
+          "hidden": false,
+          "id": "dashboard_activity",
+          "pinned": false,
+          "title": "Activity",
+          "warning": false
+        },
+        "dashboard_primary": {
+          "basename": "WordPress Events and News",
+          "classes": [],
+          "closed": false,
+          "hidden": false,
+          "id": "dashboard_primary",
+          "pinned": false,
+          "title": "WordPress Events and News",
+          "warning": false
+        },
+        "dashboard_quick_press": {
+          "basename": "Quick Draft",
+          "classes": [],
+          "closed": false,
+          "hidden": false,
+          "id": "dashboard_quick_press",
+          "pinned": false,
+          "title": "Quick Draft",
+          "warning": false
+        },
+        "dashboard_recent_comments": {
+          "basename": "Recent Comments",
+          "classes": [],
+          "closed": false,
+          "hidden": false,
+          "id": "dashboard_recent_comments",
+          "pinned": false,
+          "title": "Recent Comments",
+          "warning": false
+        },
+        "dashboard_right_now": {
+          "basename": "At a Glance",
+          "classes": [],
+          "closed": false,
+          "hidden": false,
+          "id": "dashboard_right_now",
+          "pinned": false,
+          "title": "At a Glance",
+          "warning": false
+        },
+        "dashboard_site_health": {
+          "basename": "Site Health Status",
+          "classes": [],
+          "closed": false,
+          "hidden": false,
+          "id": "dashboard_site_health",
+          "pinned": false,
+          "title": "Site Health Status",
+          "warning": false
+        }
+      },
+      "columnChoices": [],
+      "columns": 0,
+      "context": "site",
+      "help": {
+        "comments": true,
+        "glance": true,
+        "quickDraft": true,
+        "set": "site",
+        "siteHealth": true,
+        "version": "7.2-RC1-65559-src",
+        "versionUrl": null,
+        "welcome": true
+      },
+      "layout": {
+        "contexts": {
+          "normal": [
+            "dashboard_site_health",
+            "dashboard_right_now",
+            "dashboard_activity",
+            "dashboard_recent_comments"
+          ],
+          "side": [
+            "dashboard_quick_press",
+            "dashboard_primary"
+          ]
+        }
+      },
+      "pluginWidgets": {},
+      "remindLater": null,
+      "reordering": true,
+      "screen": "dashboard",
+      "screenOptions": {
+        "columns": null,
+        "reordering": true,
+        "sections": [
+          {
+            "description": "Some screen elements can be shown or hidden by using the checkboxes. Expand or collapse the elements by clicking on their headings, and arrange them by dragging their headings or by clicking on the up and down arrows. Use the setting below to control whether screen elements can be rearranged.",
+            "id": "metabox-prefs",
+            "items": [
+              {
+                "checked": true,
+                "id": "dashboard_site_health",
+                "label": "Site Health Status"
+              },
+              {
+                "checked": true,
+                "id": "dashboard_right_now",
+                "label": "At a Glance"
+              },
+              {
+                "checked": true,
+                "id": "dashboard_activity",
+                "label": "Activity"
+              },
+              {
+                "checked": true,
+                "id": "dashboard_recent_comments",
+                "label": "Recent Comments"
+              },
+              {
+                "checked": true,
+                "id": "dashboard_quick_press",
+                "label": "Quick Draft"
+              },
+              {
+                "checked": true,
+                "id": "dashboard_primary",
+                "label": "WordPress Events and News"
+              },
+              {
+                "checked": true,
+                "id": "wp_welcome_panel",
+                "label": "Welcome"
+              }
+            ],
+            "legend": "Screen elements"
+          }
+        ]
+      },
+      "welcome": {
+        "canCustomize": true,
+        "customizeUrl": "customize.php",
+        "displayVersion": "7.2",
+        "html": null,
+        "isBlockTheme": true,
+        "visible": true
+      },
+      "widgets": {
+        "dashboard_activity": {
+          "empty": false,
+          "future": [
+            {
+              "ariaLabel": "Edit “Findable Scheduled”",
+              "date": "{date}",
+              "id": 29,
+              "title": "Findable Scheduled",
+              "url": "post.php?post=29&action=edit"
+            }
+          ],
+          "onThisDay": [],
+          "published": [
+            {
+              "ariaLabel": "Edit “Locked”",
+              "date": "{date}",
+              "id": 23,
+              "title": "Locked",
+              "url": "post.php?post=23&action=edit"
+            },
+            {
+              "ariaLabel": "Edit “Quick Edit Locked”",
+              "date": "{date}",
+              "id": 22,
+              "title": "Quick Edit Locked",
+              "url": "post.php?post=22&action=edit"
+            },
+            {
+              "ariaLabel": "Edit “Quick Edit Acme”",
+              "date": "{date}",
+              "id": 21,
+              "title": "Quick Edit Acme",
+              "url": "post.php?post=21&action=edit"
+            },
+            {
+              "ariaLabel": "Edit “Quick Edit”",
+              "date": "{date}",
+              "id": 20,
+              "title": "Quick Edit",
+              "url": "post.php?post=20&action=edit"
+            },
+            {
+              "ariaLabel": "Edit “Row Delete”",
+              "date": "{date}",
+              "id": 18,
+              "title": "Row Delete",
+              "url": "post.php?post=18&action=edit"
+            }
+          ]
+        },
+        "dashboard_primary": {
+          "eventsRoute": "{namespace}/dashboard/events",
+          "newsRoute": "{namespace}/dashboard/news"
+        },
+        "dashboard_quick_press": {
+          "canEdit": true,
+          "drafts": {
+            "items": [],
+            "viewAll": null
+          },
+          "postId": "(ignored)",
+          "titleLabel": "Title"
+        },
+        "dashboard_recent_comments": {
+          "comments": [
+            {
+              "actions": [
+                {
+                  "action": "approve",
+                  "hidden": false,
+                  "removes": false,
+                  "request": {
+                    "body": {
+                      "status": "approve"
+                    },
+                    "method": "POST",
+                    "route": "{namespace}/comments/8/status"
+                  },
+                  "separator": false,
+                  "url": "comment.php?action=approvecomment&p=45&c=8&_wpnonce={nonce}"
+                },
+                {
+                  "action": "unapprove",
+                  "hidden": false,
+                  "removes": false,
+                  "request": {
+                    "body": {
+                      "status": "unapprove"
+                    },
+                    "method": "POST",
+                    "route": "{namespace}/comments/8/status"
+                  },
+                  "separator": false,
+                  "url": "comment.php?action=unapprovecomment&p=45&c=8&_wpnonce={nonce}"
+                },
+                {
+                  "action": "reply",
+                  "approveParent": false,
+                  "hidden": false,
+                  "removes": false,
+                  "request": {
+                    "body": [],
+                    "method": "POST",
+                    "route": "{namespace}/comments/8/reply"
+                  },
+                  "separator": true,
+                  "url": null
+                },
+                {
+                  "action": "edit",
+                  "hidden": false,
+                  "removes": false,
+                  "request": null,
+                  "separator": true,
+                  "url": "comment.php?action=editcomment&c=8"
+                },
+                {
+                  "action": "spam",
+                  "hidden": false,
+                  "removes": true,
+                  "request": {
+                    "body": {
+                      "status": "spam"
+                    },
+                    "method": "POST",
+                    "route": "{namespace}/comments/8/status"
+                  },
+                  "separator": true,
+                  "url": "comment.php?action=spamcomment&p=45&c=8&_wpnonce={nonce}"
+                },
+                {
+                  "action": "trash",
+                  "hidden": false,
+                  "removes": true,
+                  "request": {
+                    "body": {
+                      "status": "trash"
+                    },
+                    "method": "POST",
+                    "route": "{namespace}/comments/8/status"
+                  },
+                  "separator": true,
+                  "url": "comment.php?action=trashcomment&p=45&c=8&_wpnonce={nonce}"
+                },
+                {
+                  "action": "view",
+                  "hidden": false,
+                  "removes": false,
+                  "request": null,
+                  "separator": true,
+                  "url": "{site}/index.php/2026/11/01/comment-post/#comment-8"
+                }
+              ],
+              "actionsHtml": null,
+              "author": {
+                "html": null,
+                "name": "admin",
+                "rel": "external nofollow ugc",
+                "url": null
+              },
+              "avatar": "https://secure.gravatar.com/avatar/258d8dc916db8cea2cafb6c3cd0cb0246efe061421dbd83ec3a350428cabda4f?s=50&d=mm&r=g",
+              "avatarHtml": null,
+              "classes": [
+                "comment",
+                "byuser",
+                "comment-author-admin",
+                "even",
+                "thread-even",
+                "depth-1",
+                "comment-item",
+                "approved"
+              ],
+              "excerpt": "Duplicate reply.",
+              "id": 8,
+              "post": {
+                "title": "Comment Post",
+                "url": "{site}/index.php/2026/11/01/comment-post/"
+              },
+              "postId": 45,
+              "status": "approved",
+              "type": "comment",
+              "typeLabel": null
+            },
+            {
+              "actions": [
+                {
+                  "action": "approve",
+                  "hidden": false,
+                  "removes": false,
+                  "request": {
+                    "body": {
+                      "status": "approve"
+                    },
+                    "method": "POST",
+                    "route": "{namespace}/comments/7/status"
+                  },
+                  "separator": false,
+                  "url": "comment.php?action=approvecomment&p=47&c=7&_wpnonce={nonce}"
+                },
+                {
+                  "action": "unapprove",
+                  "hidden": false,
+                  "removes": false,
+                  "request": {
+                    "body": {
+                      "status": "unapprove"
+                    },
+                    "method": "POST",
+                    "route": "{namespace}/comments/7/status"
+                  },
+                  "separator": false,
+                  "url": "comment.php?action=unapprovecomment&p=47&c=7&_wpnonce={nonce}"
+                },
+                {
+                  "action": "reply",
+                  "approveParent": false,
+                  "hidden": false,
+                  "removes": false,
+                  "request": {
+                    "body": [],
+                    "method": "POST",
+                    "route": "{namespace}/comments/7/reply"
+                  },
+                  "separator": true,
+                  "url": null
+                },
+                {
+                  "action": "edit",
+                  "hidden": false,
+                  "removes": false,
+                  "request": null,
+                  "separator": true,
+                  "url": "comment.php?action=editcomment&c=7"
+                },
+                {
+                  "action": "spam",
+                  "hidden": false,
+                  "removes": true,
+                  "request": {
+                    "body": {
+                      "status": "spam"
+                    },
+                    "method": "POST",
+                    "route": "{namespace}/comments/7/status"
+                  },
+                  "separator": true,
+                  "url": "comment.php?action=spamcomment&p=47&c=7&_wpnonce={nonce}"
+                },
+                {
+                  "action": "trash",
+                  "hidden": false,
+                  "removes": true,
+                  "request": {
+                    "body": {
+                      "status": "trash"
+                    },
+                    "method": "POST",
+                    "route": "{namespace}/comments/7/status"
+                  },
+                  "separator": true,
+                  "url": "comment.php?action=trashcomment&p=47&c=7&_wpnonce={nonce}"
+                },
+                {
+                  "action": "view",
+                  "hidden": false,
+                  "removes": false,
+                  "request": null,
+                  "separator": true,
+                  "url": "{site}/?p=47/#comment-7"
+                }
+              ],
+              "actionsHtml": null,
+              "author": {
+                "html": null,
+                "name": "Visitor",
+                "rel": "external nofollow ugc",
+                "url": null
+              },
+              "avatar": "https://secure.gravatar.com/avatar/01a57457d5887a322fbfbefe0e99c7dc86826610c9fee7e6b122b5e79e7726d1?s=50&d=mm&r=g",
+              "avatarHtml": null,
+              "classes": [
+                "comment",
+                "odd",
+                "alt",
+                "thread-odd",
+                "thread-alt",
+                "depth-1",
+                "comment-item",
+                "approved"
+              ],
+              "excerpt": "Comment on a draft.",
+              "id": 7,
+              "post": {
+                "title": "Comment Draft Post",
+                "url": "{site}/?p=47"
+              },
+              "postId": 47,
+              "status": "approved",
+              "type": "comment",
+              "typeLabel": null
+            },
+            {
+              "actions": [
+                {
+                  "action": "approve",
+                  "hidden": false,
+                  "removes": false,
+                  "request": {
+                    "body": {
+                      "status": "approve"
+                    },
+                    "method": "POST",
+                    "route": "{namespace}/comments/3/status"
+                  },
+                  "separator": false,
+                  "url": "comment.php?action=approvecomment&p=45&c=3&_wpnonce={nonce}"
+                },
+                {
+                  "action": "unapprove",
+                  "hidden": false,
+                  "removes": false,
+                  "request": {
+                    "body": {
+                      "status": "unapprove"
+                    },
+                    "method": "POST",
+                    "route": "{namespace}/comments/3/status"
+                  },
+                  "separator": false,
+                  "url": "comment.php?action=unapprovecomment&p=45&c=3&_wpnonce={nonce}"
+                },
+                {
+                  "action": "reply",
+                  "approveParent": true,
+                  "hidden": false,
+                  "removes": false,
+                  "request": {
+                    "body": [],
+                    "method": "POST",
+                    "route": "{namespace}/comments/3/reply"
+                  },
+                  "separator": true,
+                  "url": null
+                },
+                {
+                  "action": "edit",
+                  "hidden": false,
+                  "removes": false,
+                  "request": null,
+                  "separator": true,
+                  "url": "comment.php?action=editcomment&c=3"
+                },
+                {
+                  "action": "spam",
+                  "hidden": false,
+                  "removes": true,
+                  "request": {
+                    "body": {
+                      "status": "spam"
+                    },
+                    "method": "POST",
+                    "route": "{namespace}/comments/3/status"
+                  },
+                  "separator": true,
+                  "url": "comment.php?action=spamcomment&p=45&c=3&_wpnonce={nonce}"
+                },
+                {
+                  "action": "trash",
+                  "hidden": false,
+                  "removes": true,
+                  "request": {
+                    "body": {
+                      "status": "trash"
+                    },
+                    "method": "POST",
+                    "route": "{namespace}/comments/3/status"
+                  },
+                  "separator": true,
+                  "url": "comment.php?action=trashcomment&p=45&c=3&_wpnonce={nonce}"
+                },
+                {
+                  "action": "view",
+                  "hidden": true,
+                  "removes": false,
+                  "request": null,
+                  "separator": true,
+                  "url": "{site}/index.php/2026/11/01/comment-post/#comment-3"
+                }
+              ],
+              "actionsHtml": null,
+              "author": {
+                "html": null,
+                "name": "Visitor",
+                "rel": "external nofollow ugc",
+                "url": null
+              },
+              "avatar": "https://secure.gravatar.com/avatar/01a57457d5887a322fbfbefe0e99c7dc86826610c9fee7e6b122b5e79e7726d1?s=50&d=mm&r=g",
+              "avatarHtml": null,
+              "classes": [
+                "comment",
+                "even",
+                "thread-even",
+                "depth-1",
+                "comment-item",
+                "unapproved"
+              ],
+              "excerpt": "Pending comment.",
+              "id": 3,
+              "post": {
+                "title": "Comment Post",
+                "url": "{site}/index.php/2026/11/01/comment-post/"
+              },
+              "postId": 45,
+              "status": "unapproved",
+              "type": "comment",
+              "typeLabel": null
+            },
+            {
+              "actions": [
+                {
+                  "action": "approve",
+                  "hidden": false,
+                  "removes": false,
+                  "request": {
+                    "body": {
+                      "status": "approve"
+                    },
+                    "method": "POST",
+                    "route": "{namespace}/comments/2/status"
+                  },
+                  "separator": false,
+                  "url": "comment.php?action=approvecomment&p=45&c=2&_wpnonce={nonce}"
+                },
+                {
+                  "action": "unapprove",
+                  "hidden": false,
+                  "removes": false,
+                  "request": {
+                    "body": {
+                      "status": "unapprove"
+                    },
+                    "method": "POST",
+                    "route": "{namespace}/comments/2/status"
+                  },
+                  "separator": false,
+                  "url": "comment.php?action=unapprovecomment&p=45&c=2&_wpnonce={nonce}"
+                },
+                {
+                  "action": "reply",
+                  "approveParent": false,
+                  "hidden": false,
+                  "removes": false,
+                  "request": {
+                    "body": [],
+                    "method": "POST",
+                    "route": "{namespace}/comments/2/reply"
+                  },
+                  "separator": true,
+                  "url": null
+                },
+                {
+                  "action": "edit",
+                  "hidden": false,
+                  "removes": false,
+                  "request": null,
+                  "separator": true,
+                  "url": "comment.php?action=editcomment&c=2"
+                },
+                {
+                  "action": "spam",
+                  "hidden": false,
+                  "removes": true,
+                  "request": {
+                    "body": {
+                      "status": "spam"
+                    },
+                    "method": "POST",
+                    "route": "{namespace}/comments/2/status"
+                  },
+                  "separator": true,
+                  "url": "comment.php?action=spamcomment&p=45&c=2&_wpnonce={nonce}"
+                },
+                {
+                  "action": "trash",
+                  "hidden": false,
+                  "removes": true,
+                  "request": {
+                    "body": {
+                      "status": "trash"
+                    },
+                    "method": "POST",
+                    "route": "{namespace}/comments/2/status"
+                  },
+                  "separator": true,
+                  "url": "comment.php?action=trashcomment&p=45&c=2&_wpnonce={nonce}"
+                },
+                {
+                  "action": "view",
+                  "hidden": false,
+                  "removes": false,
+                  "request": null,
+                  "separator": true,
+                  "url": "{site}/index.php/2026/11/01/comment-post/#comment-2"
+                }
+              ],
+              "actionsHtml": null,
+              "author": {
+                "html": null,
+                "name": "Visitor",
+                "rel": "external nofollow ugc",
+                "url": null
+              },
+              "avatar": "https://secure.gravatar.com/avatar/01a57457d5887a322fbfbefe0e99c7dc86826610c9fee7e6b122b5e79e7726d1?s=50&d=mm&r=g",
+              "avatarHtml": null,
+              "classes": [
+                "comment",
+                "odd",
+                "alt",
+                "thread-odd",
+                "thread-alt",
+                "depth-1",
+                "comment-item",
+                "approved"
+              ],
+              "excerpt": "Approved comment.",
+              "id": 2,
+              "post": {
+                "title": "Comment Post",
+                "url": "{site}/index.php/2026/11/01/comment-post/"
+              },
+              "postId": 45,
+              "status": "approved",
+              "type": "comment",
+              "typeLabel": null
+            },
+            {
+              "actions": [
+                {
+                  "action": "approve",
+                  "hidden": false,
+                  "removes": false,
+                  "request": {
+                    "body": {
+                      "status": "approve"
+                    },
+                    "method": "POST",
+                    "route": "{namespace}/comments/1/status"
+                  },
+                  "separator": false,
+                  "url": "comment.php?action=approvecomment&p=1&c=1&_wpnonce={nonce}"
+                },
+                {
+                  "action": "unapprove",
+                  "hidden": false,
+                  "removes": false,
+                  "request": {
+                    "body": {
+                      "status": "unapprove"
+                    },
+                    "method": "POST",
+                    "route": "{namespace}/comments/1/status"
+                  },
+                  "separator": false,
+                  "url": "comment.php?action=unapprovecomment&p=1&c=1&_wpnonce={nonce}"
+                },
+                {
+                  "action": "reply",
+                  "approveParent": false,
+                  "hidden": false,
+                  "removes": false,
+                  "request": {
+                    "body": [],
+                    "method": "POST",
+                    "route": "{namespace}/comments/1/reply"
+                  },
+                  "separator": true,
+                  "url": null
+                },
+                {
+                  "action": "edit",
+                  "hidden": false,
+                  "removes": false,
+                  "request": null,
+                  "separator": true,
+                  "url": "comment.php?action=editcomment&c=1"
+                },
+                {
+                  "action": "spam",
+                  "hidden": false,
+                  "removes": true,
+                  "request": {
+                    "body": {
+                      "status": "spam"
+                    },
+                    "method": "POST",
+                    "route": "{namespace}/comments/1/status"
+                  },
+                  "separator": true,
+                  "url": "comment.php?action=spamcomment&p=1&c=1&_wpnonce={nonce}"
+                },
+                {
+                  "action": "trash",
+                  "hidden": false,
+                  "removes": true,
+                  "request": {
+                    "body": {
+                      "status": "trash"
+                    },
+                    "method": "POST",
+                    "route": "{namespace}/comments/1/status"
+                  },
+                  "separator": true,
+                  "url": "comment.php?action=trashcomment&p=1&c=1&_wpnonce={nonce}"
+                },
+                {
+                  "action": "view",
+                  "hidden": false,
+                  "removes": false,
+                  "request": null,
+                  "separator": true,
+                  "url": "{site}/index.php/2026/10/01/hello-world/#comment-1"
+                }
+              ],
+              "actionsHtml": null,
+              "author": {
+                "html": null,
+                "name": "A WordPress Commenter",
+                "rel": "external nofollow ugc",
+                "url": "https://wordpress.org/"
+              },
+              "avatar": "https://secure.gravatar.com/avatar/8e1606e6fba450a9362af43874c1b2dfad34c782e33d0a51e1b46c18a2a567dd?s=50&d=mm&r=g",
+              "avatarHtml": null,
+              "classes": [
+                "comment",
+                "even",
+                "thread-even",
+                "depth-1",
+                "comment-item",
+                "approved"
+              ],
+              "excerpt": "Hi, this is a comment. To get started with moderating, editing, and deleting comments, please visit the Comments screen in…",
+              "id": 1,
+              "post": {
+                "title": "Hello world!",
+                "url": "{site}/index.php/2026/10/01/hello-world/"
+              },
+              "postId": 1,
+              "status": "approved",
+              "type": "comment",
+              "typeLabel": null
+            }
+          ],
+          "replyForm": {
+            "quicktags": {
+              "buttons": "strong,em,link,block,del,ins,img,ul,ol,li,code,close",
+              "id": "replycontent"
+            }
+          },
+          "views": [
+            {
+              "count": 5,
+              "countClass": "all-count",
+              "countText": "5",
+              "current": false,
+              "format": "All <span class=\"count\">(%s)</span>",
+              "key": "all",
+              "label": "All (5)",
+              "url": "edit-comments.php?comment_status=all"
+            },
+            {
+              "count": 1,
+              "countClass": "mine-count",
+              "countText": "1",
+              "current": false,
+              "format": "Mine <span class=\"count\">(%s)</span>",
+              "key": "mine",
+              "label": "Mine (1)",
+              "url": "edit-comments.php?comment_status=mine&user_id=1"
+            },
+            {
+              "count": 1,
+              "countClass": "pending-count",
+              "countText": "1",
+              "current": false,
+              "format": "Pending <span class=\"count\">(%s)</span>",
+              "key": "moderated",
+              "label": "Pending (1)",
+              "url": "edit-comments.php?comment_status=moderated"
+            },
+            {
+              "count": 4,
+              "countClass": "approved-count",
+              "countText": "4",
+              "current": false,
+              "format": "Approved <span class=\"count\">(%s)</span>",
+              "key": "approved",
+              "label": "Approved (4)",
+              "url": "edit-comments.php?comment_status=approved"
+            },
+            {
+              "count": 1,
+              "countClass": "spam-count",
+              "countText": "1",
+              "current": false,
+              "format": "Spam <span class=\"count\">(%s)</span>",
+              "key": "spam",
+              "label": "Spam (1)",
+              "url": "edit-comments.php?comment_status=spam"
+            },
+            {
+              "count": 1,
+              "countClass": "trash-count",
+              "countText": "1",
+              "current": false,
+              "format": "Trash <span class=\"count\">(%s)</span>",
+              "key": "trash",
+              "label": "Trash (1)",
+              "url": "edit-comments.php?comment_status=trash"
+            }
+          ],
+          "viewsHtml": null
+        },
+        "dashboard_right_now": {
+          "actions": null,
+          "comments": {
+            "approved": {
+              "text": "4 Comments",
+              "url": "edit-comments.php"
+            },
+            "moderated": {
+              "hidden": false,
+              "text": "1 Comment in moderation",
+              "url": "edit-comments.php?comment_status=moderated"
+            }
+          },
+          "counts": [
+            {
+              "text": "16 Published posts",
+              "type": "post",
+              "url": "edit.php?post_status=publish&post_type=post"
+            },
+            {
+              "text": "2 Published pages",
+              "type": "page",
+              "url": "edit.php?post_status=publish&post_type=page"
+            }
+          ],
+          "glanceItems": null,
+          "quota": null,
+          "searchEngines": null,
+          "version": {
+            "text": "WordPress 7.2-RC1-65559-src running <a href=\"themes.php\">Ipsum</a> theme.",
+            "theme": "Ipsum",
+            "themesUrl": "themes.php",
+            "update": {
+              "text": "Update to 7.3",
+              "url": "update-core.php"
+            },
+            "version": "7.2-RC1-65559-src"
+          }
+        },
+        "dashboard_site_health": {
+          "counts": {
+            "critical": 0,
+            "good": 0,
+            "recommended": 0
+          },
+          "hasResults": false,
+          "issues": 0,
+          "issuesText": null,
+          "label": "no-information",
+          "message": "no-results",
+          "progress": null,
+          "url": "site-health.php"
+        }
+      }
+    },
+    "headers": [],
+    "hooks": [
+      "wp_parse_str",
+      "pre_option_timezone_string",
+      "wp_count_comments",
+      "_admin_menu",
+      "admin_menu",
+      "admin_init",
+      "current_screen",
+      "wp_dashboard_setup",
+      "wp_dashboard_widgets",
+      "do_meta_boxes",
+      "default_hidden_meta_boxes",
+      "hidden_meta_boxes",
+      "dashboard_glance_items",
+      "update_right_now_text",
+      "dashboard_recent_posts_query_args",
+      "loop_start",
+      "the_post",
+      "the_title",
+      "loop_end",
+      "comment_author_link_rel",
+      "get_avatar_comment_types",
+      "comment_excerpt",
+      "wp_editor_settings",
+      "quicktags_settings",
+      "enter_title_here",
+      "dashboard_recent_drafts_query_args",
+      "screen_layout_columns",
+      "manage_dashboard_columns",
+      "screen_settings",
+      "screen_options_show_screen"
+    ],
+    "db_changes": []
+  }
+}

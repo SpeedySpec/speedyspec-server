@@ -1,0 +1,251 @@
+{
+  "name": "inline-save",
+  "enabled": false,
+  "note": "terms (taxonomy lane: Terms, TermWrites unbound); then list-tables: the edit-tags answer's row, parentOptions and pagination come from WP_Terms_List_Table",
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/terms/(?P<id>[\\d]+)/inline",
+  "method": "POST",
+  "path_params": {
+    "id": "2"
+  },
+  "body": {
+    "list": {
+      "taxonomy": "category"
+    },
+    "name": "Inline Saved",
+    "slug": "inline-saved",
+    "taxonomy": "category"
+  },
+  "user": "administrator",
+  "watch": {
+    "hooks": [
+      "wp_admin_term_answer_builders",
+      "current_screen",
+      "edited_term"
+    ],
+    "rows": [
+      {
+        "table": "terms",
+        "key": "term_id"
+      },
+      {
+        "table": "term_taxonomy",
+        "key": "term_taxonomy_id"
+      },
+      {
+        "table": "termmeta",
+        "key": "meta_id"
+      },
+      {
+        "table": "term_relationships",
+        "key": "object_id",
+        "where": "term_taxonomy_id BETWEEN 2 AND 20 OR object_id = 44"
+      }
+    ]
+  },
+  "mask": [
+    {
+      "pattern": "(https?(://|%3A%2F%2F))?localhost((:|%3A)[0-9]+)?",
+      "replace": "{site}"
+    }
+  ],
+  "expect": {
+    "status": 200,
+    "body": {
+      "id": 2,
+      "noItems": "No categories found.",
+      "notice": null,
+      "pagination": {
+        "links": {
+          "first": null,
+          "last": null,
+          "next": null,
+          "prev": null
+        },
+        "page": 1,
+        "pages": 1,
+        "pagesText": "1",
+        "perPage": 20,
+        "total": 15,
+        "totalText": "15 items"
+      },
+      "parentOptions": {
+        "html": null,
+        "options": [
+          {
+            "label": "None",
+            "level": null,
+            "value": "-1"
+          },
+          {
+            "label": "Bulk Delete A",
+            "level": 0,
+            "value": "12"
+          },
+          {
+            "label": "Bulk Delete B",
+            "level": 0,
+            "value": "13"
+          },
+          {
+            "label": "Bulk Paged",
+            "level": 0,
+            "value": "14"
+          },
+          {
+            "label": "Delete List",
+            "level": 0,
+            "value": "10"
+          },
+          {
+            "label": "Delete Screen",
+            "level": 0,
+            "value": "11"
+          },
+          {
+            "label": "Duplicate Name",
+            "level": 0,
+            "value": "15"
+          },
+          {
+            "label": "Inline Backslash",
+            "level": 0,
+            "value": "5"
+          },
+          {
+            "label": "Inline Dup",
+            "level": 0,
+            "value": "4"
+          },
+          {
+            "label": "Inline Saved",
+            "level": 0,
+            "value": "2"
+          },
+          {
+            "label": "Inline Taken",
+            "level": 0,
+            "value": "3"
+          },
+          {
+            "label": "Uncategorized",
+            "level": 0,
+            "value": "1"
+          },
+          {
+            "label": "Update Dup",
+            "level": 0,
+            "value": "7"
+          },
+          {
+            "label": "Update Location",
+            "level": 0,
+            "value": "9"
+          },
+          {
+            "label": "Update Referer",
+            "level": 0,
+            "value": "8"
+          },
+          {
+            "label": "Update Save",
+            "level": 0,
+            "value": "6"
+          }
+        ],
+        "selected": null
+      },
+      "parentRow": null,
+      "row": {
+        "actions": [
+          {
+            "action": "edit",
+            "ariaLabel": "Edit “Inline Saved”",
+            "classes": [
+              "edit"
+            ],
+            "newTab": false,
+            "request": null,
+            "text": "Edit",
+            "url": "term.php?taxonomy=category&tag_ID=2&post_type=post&wp_http_referer=%2Fwp-admin%2Fedit-tags.php%3Ftaxonomy%3Dcategory"
+          },
+          {
+            "action": "inline",
+            "ariaLabel": "Quick edit “Inline Saved” inline",
+            "classes": [
+              "inline",
+              "hide-if-no-js"
+            ],
+            "newTab": false,
+            "request": null,
+            "text": "Quick Edit",
+            "url": null
+          },
+          {
+            "action": "delete",
+            "ariaLabel": "Delete “Inline Saved”",
+            "classes": [
+              "delete"
+            ],
+            "newTab": false,
+            "request": {
+              "method": "DELETE",
+              "path": "terms/2"
+            },
+            "text": "Delete",
+            "url": null
+          },
+          {
+            "action": "view",
+            "ariaLabel": "View “Inline Saved” archive",
+            "classes": [
+              "view"
+            ],
+            "newTab": true,
+            "request": null,
+            "text": "View",
+            "url": "{site}/index.php/category/inline-saved/"
+          }
+        ],
+        "actionsHtml": null,
+        "cells": [],
+        "checkboxLabel": "Select Inline Saved",
+        "classes": [
+          "level-0"
+        ],
+        "coreActions": null,
+        "count": {
+          "text": "0",
+          "url": "edit.php?category_name=inline-saved"
+        },
+        "description": null,
+        "id": 2,
+        "inline": {
+          "name": "Inline Saved",
+          "parent": 0,
+          "slug": "inline-saved"
+        },
+        "level": 0,
+        "name": {
+          "editUrl": "term.php?taxonomy=category&tag_ID=2&post_type=post&wp_http_referer=%2Fwp-admin%2Fedit-tags.php%3Ftaxonomy%3Dcategory",
+          "html": " Inline Saved",
+          "pad": 0
+        },
+        "rowHeaderLabel": "Inline Saved",
+        "selectable": true,
+        "slug": "inline-saved"
+      }
+    },
+    "headers": [],
+    "hooks": [
+      "wp_admin_term_answer_builders",
+      "edited_term",
+      "current_screen"
+    ],
+    "db_changes": [
+      "row terms term_id=2 name = \"Inline Saved\"",
+      "row terms term_id=2 slug = \"inline-saved\""
+    ]
+  }
+}

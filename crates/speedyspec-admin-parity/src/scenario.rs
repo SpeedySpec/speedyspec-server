@@ -54,6 +54,10 @@ pub struct Scenario {
     /// Send `body` form-encoded instead of as JSON.
     #[serde(default, skip_serializing_if = "is_false")]
     pub form: bool,
+    /// Files uploaded with the request: the body is then sent `multipart/form-data`, `body`'s fields as its other
+    /// parts (as `form` sends them).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<UploadFile>,
     /// `None` signed out; else the user signed in: `administrator` (the site's administrator) or the login of another
     /// seeded user, named for its role (`editor`, `subscriber`).
     pub user: Option<String>,
@@ -88,6 +92,55 @@ pub struct Scenario {
     #[serde(default, skip_serializing_if = "Projection::is_none")]
     pub project: Projection,
     pub expect: Recorded,
+}
+
+/// One file part of a `multipart/form-data` request.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UploadFile {
+    /// The form field: `async-upload`.
+    pub field: String,
+    /// The file's name, as the browser sends it.
+    pub name: String,
+    /// Its media type: `image/png`.
+    #[serde(rename = "type")]
+    pub media_type: String,
+    /// Its bytes, base64-encoded (standard alphabet, padded).
+    pub base64: String,
+}
+
+impl UploadFile {
+    /// The file's bytes.
+    pub fn bytes(&self) -> Result<Vec<u8>, String> {
+        decode_base64(&self.base64).ok_or_else(|| format!("{}: not base64", self.name))
+    }
+}
+
+/// `text` decoded from base64 (the standard alphabet; padding and whitespace ignored), `None` when it is not.
+fn decode_base64(text: &str) -> Option<Vec<u8>> {
+    let mut out = Vec::new();
+    let mut buffer = 0u32;
+    let mut bits = 0;
+    for c in text
+        .bytes()
+        .filter(|c| !c.is_ascii_whitespace() && *c != b'=')
+    {
+        let value = match c {
+            b'A'..=b'Z' => c - b'A',
+            b'a'..=b'z' => c - b'a' + 26,
+            b'0'..=b'9' => c - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            _ => return None,
+        };
+        buffer = (buffer << 6) | u32::from(value);
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push((buffer >> bits) as u8);
+            buffer &= (1 << bits) - 1;
+        }
+    }
+    Some(out)
 }
 
 fn enabled_default() -> bool {
@@ -230,6 +283,10 @@ pub struct RowWatch {
     /// The columns whose values are masked; [`DEFAULT_ROW_MASK`] when absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mask: Option<Vec<String>>,
+    /// The only columns whose changes are recorded (an inserted or deleted row is still recorded as one); every
+    /// column when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub columns: Option<Vec<String>>,
 }
 
 impl RowWatch {
@@ -239,6 +296,13 @@ impl RowWatch {
             Some(own) => own.iter().any(|c| c == column),
             None => DEFAULT_ROW_MASK.contains(&column),
         }
+    }
+
+    /// Whether `column`'s changes are recorded.
+    pub fn records(&self, column: &str) -> bool {
+        self.columns
+            .as_ref()
+            .is_none_or(|own| own.iter().any(|c| c == column))
     }
 }
 

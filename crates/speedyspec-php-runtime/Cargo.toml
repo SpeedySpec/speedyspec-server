@@ -111,6 +111,13 @@ speedyspec-transport = { path = "../speedyspec-transport" }
 speedyspec-transport-contracts.workspace = true
 speedyspec-admin = { path = "../speedyspec-admin" }
 speedyspec-admin-contracts.workspace = true
+speedyspec-admin-comments = { path = "../speedyspec-admin-comments" }
+speedyspec-admin-links = { path = "../speedyspec-admin-links" }
+speedyspec-admin-dashboard = { path = "../speedyspec-admin-dashboard" }
+speedyspec-admin-content = { path = "../speedyspec-admin-content" }
+speedyspec-admin-media = { path = "../speedyspec-admin-media" }
+speedyspec-admin-posts = { path = "../speedyspec-admin-posts" }
+speedyspec-admin-terms = { path = "../speedyspec-admin-terms" }
 speedyspec-admin-extensions = { path = "../speedyspec-admin-extensions" }
 speedyspec-admin-members-contracts.workspace = true
 speedyspec-admin-php = { path = "../speedyspec-admin-php" }

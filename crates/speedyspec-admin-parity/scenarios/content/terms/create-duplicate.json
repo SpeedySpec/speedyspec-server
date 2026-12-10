@@ -1,0 +1,64 @@
+{
+  "name": "create-duplicate",
+  "enabled": false,
+  "note": "terms (taxonomy lane: Terms, TermWrites unbound)",
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/terms",
+  "method": "POST",
+  "body": {
+    "name": "Duplicate Name",
+    "parent": -1,
+    "taxonomy": "category"
+  },
+  "user": "administrator",
+  "watch": {
+    "hooks": [
+      "wp_admin_term_answer_builders",
+      "term_updated_messages",
+      "current_screen",
+      "created_term",
+      "edited_term"
+    ],
+    "rows": [
+      {
+        "table": "terms",
+        "key": "term_id"
+      },
+      {
+        "table": "term_taxonomy",
+        "key": "term_taxonomy_id"
+      },
+      {
+        "table": "termmeta",
+        "key": "meta_id"
+      },
+      {
+        "table": "term_relationships",
+        "key": "object_id",
+        "where": "term_taxonomy_id BETWEEN 2 AND 20 OR object_id = 44"
+      }
+    ]
+  },
+  "mask": [
+    {
+      "pattern": "(https?(://|%3A%2F%2F))?localhost((:|%3A)[0-9]+)?",
+      "replace": "{site}"
+    }
+  ],
+  "expect": {
+    "status": 400,
+    "body": {
+      "code": "term_exists",
+      "data": {
+        "status": 400
+      },
+      "message": "A term with the name provided already exists with this parent."
+    },
+    "headers": [],
+    "hooks": [
+      "wp_admin_term_answer_builders"
+    ],
+    "db_changes": []
+  }
+}

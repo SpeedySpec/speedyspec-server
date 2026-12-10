@@ -181,7 +181,9 @@ pub(crate) fn register_page_data(pages: &dyn PageRegistry, ports: &ExtensionPort
 }
 
 /// Registers `source` as the data of the core page `(path, title, capability, component)`: only what the registry
-/// needs, for PHP's registration of the page to replace.
+/// needs, for PHP's registration of the page to replace. The title stays English: registrars run as the request
+/// starts, before `init` loads translations, and `_wp_admin_register_core_pages()` registers the page again on `init`
+/// with its `__()` title, which replaces this one and keeps the data (R12).
 fn register_data(
     pages: &dyn PageRegistry,
     (path, title, capability, component): (&str, &str, &str, &str),

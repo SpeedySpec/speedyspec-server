@@ -12,15 +12,17 @@
 //! Patterns: Adapter (the menu functions over `$menu`/`$submenu`, [`ClassicMenuSource`] back to menu entries,
 //! [`PhpClassicAdmin`] behind the `ClassicAdmin` port, [`PhpClassicEnvironment`] behind the `ClassicEnvironment`
 //! port, [`PhpWriteScope`], [`PhpBulkActions`] and [`PhpPrivacyStep`] behind the write-side ports,
-//! [`PhpShellHelpers`] behind `TextHelpers`, and [`PhpPeopleHelpers`], [`PhpColorSchemes`] and [`PhpProfilePage`]
-//! behind the users routes' ports, which [`AdminArea::users_ports`] builds; PHP callables behind the contracts'
-//! ports); Registry (the page and route registries in the container); Factory Method (the runtime's request-object
-//! builder for data callbacks); Memento (the screen globals the classic menu sets and puts back, everything entering
-//! a classic screen changes, and the posted body a write withholds).
+//! [`PhpShellHelpers`] behind `TextHelpers`, [`PhpPeopleHelpers`], [`PhpColorSchemes`] and [`PhpProfilePage`]
+//! behind the users routes' ports, which [`AdminArea::users_ports`] builds, and [`PhpContentHelpers`],
+//! [`PhpContentAnswerBuilders`] and [`PhpDieCapture`] behind the content routes' ports; PHP callables behind the
+//! contracts' ports); Registry (the page and route registries in the container); Factory Method (the runtime's
+//! request-object builder for data callbacks); Memento (the screen globals the classic menu sets and puts back,
+//! everything entering a classic screen changes, and the posted body a write withholds).
 
 mod admin_init_guard;
 mod admin_request;
 mod admit;
+mod answers;
 mod auth;
 mod blog;
 mod bulk_actions;
@@ -28,8 +30,10 @@ mod callables;
 mod classic;
 mod classic_admin;
 mod classic_menu;
+mod content;
 mod convert;
 mod core_menu;
+mod die_capture;
 mod exit_answer;
 mod extensions;
 mod gate_dispatch;
@@ -72,6 +76,7 @@ use speedyspec_php::native::{self, NativeError};
 use speedyspec_php_stubs::StubFunction;
 
 pub use admit::{FrontKey, front_key_from_env, seal_launch_secret, verify_proof};
+pub use answers::PhpContentAnswerBuilders;
 pub use auth::request_token_scopes;
 pub use bulk_actions::PhpBulkActions;
 pub use callables::RequestObject;
@@ -79,6 +84,8 @@ pub use classic::PhpClassicEnvironment;
 pub use classic_admin::PhpClassicAdmin;
 use classic_menu::ClassicMenu;
 pub use classic_menu::ClassicMenuSource;
+pub use content::PhpContentHelpers;
+pub use die_capture::PhpDieCapture;
 pub use exit_answer::{ExitAnswer, default_exit_answer};
 // The plugins' bulk adapter, apart from the generic `wp_admin_bulk_in_screen()` one above.
 pub use extensions::PhpBulkActions as PhpPluginBulkActions;
@@ -173,6 +180,7 @@ impl AdminArea {
         "_wp_admin_die_handler",
         "_wp_admin_throw_die",
         "_wp_admin_redirect_filter",
+        "_wp_admin_upload_prefilters_ran",
         "_wp_admin_answer_guard_echo",
         "_wp_admin_answer_guard_serve",
         "_ss_admin_allowed_http_origins",
@@ -569,6 +577,19 @@ impl AdminArea {
         settings::settings_ports(self, shell, hooks)
     }
 
+    /// The content routes' ports for the current request: every area resolved from the container at the contracts'
+    /// keys (`None` where nothing is bound), the PHP adapters behind the write-side ports ([`PhpWriteScope`],
+    /// [`PhpDieCapture`], [`PhpBulkActions`], [`PhpContentAnswerBuilders`]), the classic adapters, and the PHP helpers
+    /// ([`PhpContentHelpers`]) and hooks. `identity`, `options` and `meta` are as for [`AdminArea::shell_ports`].
+    pub fn content_ports(
+        &self,
+        identity: Rc<dyn Identity>,
+        options: Rc<dyn speedyspec_wp_options_contracts::Options>,
+        meta: Rc<dyn speedyspec_wp_meta_contracts::Metadata>,
+    ) -> speedyspec_admin_content::ContentPorts {
+        content::ports(self, identity, options, meta)
+    }
+
     /// The PHP functions' declarations, for PHPStorm stubs.
     pub fn stubs() -> Vec<StubFunction> {
         stubs::stubs()
@@ -616,6 +637,9 @@ impl AdminArea {
             (classic::die::THROW_DIE, |_, a| classic::die::throw_die(a)),
             (classic::die::REDIRECT_FILTER, |_, a| {
                 classic::die::redirect_filter(a)
+            }),
+            (die_capture::PREFILTERS_RAN, |_, a| {
+                die_capture::prefilters_ran(a)
             }),
             (exit_answer::ANSWER_GUARD_ECHO, |_, a| {
                 exit_answer::answer_guard_echo(a)

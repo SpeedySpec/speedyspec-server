@@ -83,12 +83,13 @@ final class Adapter
                 'kind'    => 'response',
                 'handle'  => null,
                 'data'    => $extract( $value->get_data() ),
+                'objects' => self::empty_objects( $value->get_data() ),
                 'status'  => (int) $value->get_status(),
                 'headers' => $headers,
                 'links'   => $links,
             ];
         }
-        return [ 'kind' => 'value', 'data' => $extract( $value ) ];
+        return [ 'kind' => 'value', 'data' => $extract( $value ), 'objects' => self::empty_objects( $value ) ];
     }
 
     /** The REST server of this request, when one exists. */
@@ -129,6 +130,35 @@ final class Adapter
             'headers'  => (array) $request->get_headers(),
             'raw'      => (string) $request->get_body(),
         ];
+    }
+
+    /**
+     * The JSON pointers of the empty objects in `$data`: the mapper reads each as an empty array, so the server makes
+     * them empty maps again (a Rust response's empty maps, `{}` once encoded, survive a hook).
+     */
+    public static function empty_objects( mixed $data, string $at = '' ): array
+    {
+        if ( is_object( $data ) ) {
+            $data = get_object_vars( $data );
+            if ( [] === $data ) {
+                return [ $at ];
+            }
+        }
+        if ( ! is_array( $data ) ) {
+            return [];
+        }
+        $found = [];
+        foreach ( $data as $key => $item ) {
+            $token = str_replace( [ '~', '/' ], [ '~0', '~1' ], (string) $key );
+            array_push( $found, ...self::empty_objects( $item, $at . '/' . $token ) );
+        }
+        return $found;
+    }
+
+    /** An empty object, for a Rust response's empty map (encoded `{}`). */
+    public static function empty_object(): \stdClass
+    {
+        return new \stdClass();
     }
 
     /** A WP_REST_Response from a Rust response's parts. */

@@ -1,0 +1,105 @@
+{
+  "name": "create",
+  "enabled": false,
+  "note": "links (contracts only, phase 7C): Bookmarks and BookmarkWrites are unbound in the worker today",
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/links",
+  "method": "POST",
+  "body": {
+    "fields": {
+      "link_name": "Added Link",
+      "link_target": "_blank",
+      "link_url": "https://example.com/added"
+    },
+    "referer": "link-add.php"
+  },
+  "user": "administrator",
+  "setup": [
+    [
+      "link_manager_enabled",
+      "1"
+    ]
+  ],
+  "watch": {
+    "hooks": [
+      "add_link",
+      "edit_link"
+    ],
+    "rows": [
+      {
+        "table": "comments",
+        "key": "comment_ID",
+        "mask": [
+          "comment_date",
+          "comment_date_gmt",
+          "comment_author_IP"
+        ]
+      },
+      {
+        "table": "commentmeta",
+        "key": "meta_id"
+      },
+      {
+        "table": "links",
+        "key": "link_id",
+        "mask": [
+          "link_updated"
+        ]
+      },
+      {
+        "table": "term_relationships",
+        "key": "object_id",
+        "where": "term_taxonomy_id IN (SELECT term_taxonomy_id FROM wp_term_taxonomy WHERE taxonomy = 'link_category')"
+      }
+    ]
+  },
+  "mask": [
+    {
+      "pattern": "(https?(://|%3A%2F%2F))?localhost((:|%3A)[0-9]+)?",
+      "replace": "{site}"
+    },
+    {
+      "pattern": "(wp-admin|ss-admin-api)(/|%2F)v1",
+      "replace": "{namespace}$2v1"
+    },
+    {
+      "pattern": "(_wpnonce|_ajax_nonce)(=|%3D)[0-9a-f]{10}",
+      "replace": "$1$2{nonce}"
+    },
+    {
+      "pattern": "\\b1[0-9]{9}\\b",
+      "replace": "{time}"
+    },
+    {
+      "pattern": "pagegen_timestamp(=|%3D)[0-9%A-Za-z+:-]*",
+      "replace": "pagegen_timestamp$1{time}"
+    }
+  ],
+  "expect": {
+    "status": 200,
+    "body": {
+      "location": null,
+      "redirect": "link-add.php?added=true"
+    },
+    "headers": [],
+    "hooks": [
+      "add_link"
+    ],
+    "db_changes": [
+      "row links link_id=5 inserted",
+      "row links link_id=5 link_description = \"\"",
+      "row links link_id=5 link_image = \"\"",
+      "row links link_id=5 link_name = \"Added Link\"",
+      "row links link_id=5 link_notes = \"\"",
+      "row links link_id=5 link_owner = \"1\"",
+      "row links link_id=5 link_rating = \"0\"",
+      "row links link_id=5 link_rel = \"\"",
+      "row links link_id=5 link_rss = \"\"",
+      "row links link_id=5 link_target = \"_blank\"",
+      "row links link_id=5 link_updated = \"(masked)\"",
+      "row links link_id=5 link_url = \"https://example.com/added\"",
+      "row links link_id=5 link_visible = \"Y\""
+    ]
+  }
+}

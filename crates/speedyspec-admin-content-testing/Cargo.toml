@@ -1,0 +1,38 @@
+[package]
+name = "speedyspec-admin-content-testing"
+version = "0.1.0"
+publish = false
+description = "The fakes the admin content areas' tests share: WordPress's helpers, an identity that records its checks, posts, answer builders and hooks."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+readme = "README.md"
+
+[package.metadata.speedyspec]
+seam = "admin"
+role = "implementation"
+
+[dependencies]
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+chrono-tz = "0.10"
+speedyspec-admin = { path = "../speedyspec-admin" }
+speedyspec-admin-content = { path = "../speedyspec-admin-content" }
+speedyspec-admin-contracts.workspace = true
+speedyspec-admin-shell = { path = "../speedyspec-admin-shell" }
+speedyspec-operation-contracts.workspace = true
+speedyspec-php-serialize.workspace = true
+speedyspec-rest-contracts.workspace = true
+speedyspec-wp-comments-contracts.workspace = true
+speedyspec-wp-dashboard-contracts.workspace = true
+speedyspec-wp-hooks-contracts.workspace = true
+speedyspec-wp-links-contracts.workspace = true
+speedyspec-wp-list-tables-contracts.workspace = true
+speedyspec-wp-media-contracts.workspace = true
+speedyspec-wp-meta-contracts.workspace = true
+speedyspec-wp-options-contracts.workspace = true
+speedyspec-wp-posts-contracts.workspace = true
+speedyspec-wp-taxonomy-contracts.workspace = true
+speedyspec-wp-users-contracts.workspace = true
+
+[dev-dependencies]
+indexmap = "2"

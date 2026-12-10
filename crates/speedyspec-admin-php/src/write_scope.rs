@@ -11,6 +11,9 @@
 //! infrastructure `Err` (any `UserError`, a privacy `PortError`, a `ContainerError`) through
 //! `speedyspec_admin::text::write_failed`, as the reference's `catch ( Throwable )` answers them.
 //!
+//! `WriteScope::without_posted_body` is `_wp_admin_without_posted_body()` alone: the body withheld and put back, a die
+//! or an exception left to the caller.
+//!
 //! Patterns: Adapter ([`PhpWriteScope`] behind the `WriteScope` port); Template Method (the fixed bracket around every
 //! write); Memento ([`PostedBody`], restored in `Drop`).
 
@@ -27,9 +30,12 @@ use crate::classic::die::Interception;
 use crate::classic::snapshot::create_auto_globals;
 use crate::wp::{call, text_of};
 
+/// A failure a watch kept, with the response a die gave (0 for none, and for an exception).
+type Reported = (ShellFailure, i64);
+
 thread_local! {
     /// The watches in place, innermost last: the first failure reported while each was innermost.
-    static WATCHES: RefCell<Vec<(u64, Option<ShellFailure>)>> = const { RefCell::new(Vec::new()) };
+    static WATCHES: RefCell<Vec<(u64, Option<Reported>)>> = const { RefCell::new(Vec::new()) };
     static NEXT_WATCH: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
@@ -39,12 +45,13 @@ pub(crate) fn request_end() {
 }
 
 /// Plugin code a guarded call ran failed: kept by the innermost watch (its first failure wins), if one is in place.
-pub(crate) fn report(failure: &ShellFailure) {
+/// `response` is the response a die gave as `_wp_admin_die_as_error()` reads it (0 for none).
+pub(crate) fn report(failure: &ShellFailure, response: i64) {
     WATCHES.with(|w| {
         if let Some((_, seen)) = w.borrow_mut().last_mut()
             && seen.is_none()
         {
-            *seen = Some(failure.clone());
+            *seen = Some((failure.clone(), response));
         }
     });
 }
@@ -67,6 +74,11 @@ impl Watch {
 
     /// The first failure reported while this watch was innermost.
     pub(crate) fn take(&self) -> Option<ShellFailure> {
+        self.take_with_response().map(|(failure, _)| failure)
+    }
+
+    /// [`Watch::take`], with the response a die gave (0 for none).
+    pub(crate) fn take_with_response(&self) -> Option<Reported> {
         WATCHES.with(|w| {
             w.borrow_mut()
                 .iter_mut()
@@ -223,6 +235,15 @@ impl WriteScope for PhpWriteScope {
             (_, Some(ShellFailure::Thrown { .. })) | (Some(_), None) => Err(failed(prefix)),
             (None, None) => result,
         }
+    }
+
+    fn without_posted_body(
+        &self,
+        write: &mut dyn FnMut() -> Result<Neutral, AdminError>,
+    ) -> Result<Neutral, AdminError> {
+        // The Memento alone: no die capture, no buffer; the body is put back however `write` ends.
+        let _body = PostedBody::withhold();
+        write()
     }
 }
 

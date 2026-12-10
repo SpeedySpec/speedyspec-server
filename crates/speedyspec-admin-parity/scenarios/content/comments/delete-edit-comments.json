@@ -1,0 +1,217 @@
+{
+  "name": "delete-edit-comments",
+  "enabled": false,
+  "note": "comments (contracts only, phase 7C): Comments, CommentWrites and CommentTemplates are unbound in the worker today; then list-tables: the list's table parts need ListTables",
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/comments/(?P<id>[\\d]+)",
+  "method": "DELETE",
+  "path_params": {
+    "id": "2"
+  },
+  "body": {
+    "list": {
+      "comment_status": "all"
+    },
+    "screen": "edit-comments"
+  },
+  "user": "administrator",
+  "watch": {
+    "hooks": [
+      "wp_admin_comment_answer_builders",
+      "current_screen",
+      "the_title",
+      "comment_row_actions",
+      "get_avatar",
+      "comment_excerpt",
+      "wp_count_comments",
+      "comment_status_links",
+      "views_dashboard",
+      "views_edit-comments",
+      "comment_edit_redirect",
+      "wp_set_comment_status",
+      "transition_comment_status",
+      "trashed_comment",
+      "untrashed_comment",
+      "spammed_comment",
+      "unspammed_comment",
+      "deleted_comment",
+      "edit_comment",
+      "comment_post"
+    ],
+    "rows": [
+      {
+        "table": "comments",
+        "key": "comment_ID",
+        "mask": [
+          "comment_date",
+          "comment_date_gmt",
+          "comment_author_IP"
+        ]
+      },
+      {
+        "table": "commentmeta",
+        "key": "meta_id"
+      },
+      {
+        "table": "links",
+        "key": "link_id",
+        "mask": [
+          "link_updated"
+        ]
+      },
+      {
+        "table": "term_relationships",
+        "key": "object_id",
+        "where": "term_taxonomy_id IN (SELECT term_taxonomy_id FROM wp_term_taxonomy WHERE taxonomy = 'link_category')"
+      }
+    ]
+  },
+  "mask": [
+    {
+      "pattern": "(https?(://|%3A%2F%2F))?localhost((:|%3A)[0-9]+)?",
+      "replace": "{site}"
+    },
+    {
+      "pattern": "(wp-admin|ss-admin-api)(/|%2F)v1",
+      "replace": "{namespace}$2v1"
+    },
+    {
+      "pattern": "(_wpnonce|_ajax_nonce)(=|%3D)[0-9a-f]{10}",
+      "replace": "$1$2{nonce}"
+    },
+    {
+      "pattern": "\\b1[0-9]{9}\\b",
+      "replace": "{time}"
+    },
+    {
+      "pattern": "pagegen_timestamp(=|%3D)[0-9%A-Za-z+:-]*",
+      "replace": "pagegen_timestamp$1{time}"
+    }
+  ],
+  "expect": {
+    "status": 200,
+    "body": {
+      "bubble": {
+        "approved": 1,
+        "approvedLabel": "1 approved comment",
+        "approvedText": "1",
+        "approvedUrl": "edit-comments.php?p=45&comment_status=approved",
+        "kind": "approved",
+        "pending": 1,
+        "pendingLabel": "1 pending comment",
+        "pendingText": "1",
+        "pendingUrl": "edit-comments.php?p=45&comment_status=moderated",
+        "postId": 45
+      },
+      "changed": true,
+      "extra": [],
+      "id": 2,
+      "menuCounts": {
+        "edit-comments.php": 1
+      },
+      "pagination": {
+        "links": {
+          "first": null,
+          "last": null,
+          "next": null,
+          "prev": null
+        },
+        "page": 1,
+        "pages": 1,
+        "pagesText": "1",
+        "perPage": 20,
+        "total": 4,
+        "totalText": "4 items"
+      },
+      "postId": 45,
+      "row": null,
+      "status": "trash",
+      "title": "Comments (1)",
+      "undo": null,
+      "views": [
+        {
+          "count": 4,
+          "countClass": "all-count",
+          "countText": "4",
+          "current": true,
+          "format": "All <span class=\"count\">(%s)</span>",
+          "key": "all",
+          "label": "All (4)",
+          "url": "edit-comments.php?comment_status=all"
+        },
+        {
+          "count": 1,
+          "countClass": "mine-count",
+          "countText": "1",
+          "current": false,
+          "format": "Mine <span class=\"count\">(%s)</span>",
+          "key": "mine",
+          "label": "Mine (1)",
+          "url": "edit-comments.php?comment_status=mine&user_id=1"
+        },
+        {
+          "count": 1,
+          "countClass": "pending-count",
+          "countText": "1",
+          "current": false,
+          "format": "Pending <span class=\"count\">(%s)</span>",
+          "key": "moderated",
+          "label": "Pending (1)",
+          "url": "edit-comments.php?comment_status=moderated"
+        },
+        {
+          "count": 3,
+          "countClass": "approved-count",
+          "countText": "3",
+          "current": false,
+          "format": "Approved <span class=\"count\">(%s)</span>",
+          "key": "approved",
+          "label": "Approved (3)",
+          "url": "edit-comments.php?comment_status=approved"
+        },
+        {
+          "count": 1,
+          "countClass": "spam-count",
+          "countText": "1",
+          "current": false,
+          "format": "Spam <span class=\"count\">(%s)</span>",
+          "key": "spam",
+          "label": "Spam (1)",
+          "url": "edit-comments.php?comment_status=spam"
+        },
+        {
+          "count": 2,
+          "countClass": "trash-count",
+          "countText": "2",
+          "current": false,
+          "format": "Trash <span class=\"count\">(%s)</span>",
+          "key": "trash",
+          "label": "Trash (2)",
+          "url": "edit-comments.php?comment_status=trash"
+        }
+      ],
+      "viewsHtml": null
+    },
+    "headers": [],
+    "hooks": [
+      "wp_admin_comment_answer_builders",
+      "wp_set_comment_status",
+      "transition_comment_status",
+      "trashed_comment",
+      "wp_count_comments",
+      "current_screen"
+    ],
+    "db_changes": [
+      "row commentmeta meta_id=5 comment_id = \"2\"",
+      "row commentmeta meta_id=5 inserted",
+      "row commentmeta meta_id=5 meta_key = \"_wp_trash_meta_status\"",
+      "row commentmeta meta_id=5 meta_value = \"1\"",
+      "row commentmeta meta_id=6 comment_id = \"2\"",
+      "row commentmeta meta_id=6 inserted",
+      "row commentmeta meta_id=6 meta_key = \"_wp_trash_meta_time\"",
+      "row commentmeta meta_id=6 meta_value = \"{time}\"",
+      "row comments comment_ID=2 comment_approved = \"trash\""
+    ]
+  }
+}

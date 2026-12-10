@@ -205,7 +205,7 @@ fn native_dispatch(args: &[PhpValue]) -> Result<PhpValue, NativeError> {
     let made = crate::errors::adapter(
         "response_from",
         &[PhpValue::Array(vec![
-            (Key::Str("data".into()), to_php(&response.data)),
+            (Key::Str("data".into()), response_data(&response.data)),
             (
                 Key::Str("status".into()),
                 PhpValue::Int(i64::from(response.status)),
@@ -552,11 +552,41 @@ fn native_request_set(args: &[PhpValue]) -> Result<PhpValue, NativeError> {
     Ok(PhpValue::Null)
 }
 
+/// A response's data as PHP: [`data_to_php`] with PHP's empty object (`new stdClass()`), an empty array where the
+/// adapter cannot make one.
+fn response_data(data: &Value) -> PhpValue {
+    data_to_php(data, &|| {
+        crate::errors::adapter("empty_object", &[]).unwrap_or(PhpValue::Array(Vec::new()))
+    })
+}
+
+/// `data` as PHP for a `WP_REST_Response`, as [`to_php`] gives it but with each empty map made by `object`: a neutral
+/// map is an object (an empty PHP array comes back a list, so an empty map is one Rust built), and the PHP transport
+/// then encodes it `{}` as the native encoder does, not `[]`.
+fn data_to_php(data: &Value, object: &dyn Fn() -> PhpValue) -> PhpValue {
+    match data {
+        Value::Map(map) if map.is_empty() => object(),
+        Value::Map(map) => PhpValue::Array(
+            map.iter()
+                .map(|(k, v)| (Key::Str(k.clone()), data_to_php(v, object)))
+                .collect(),
+        ),
+        Value::List(items) => PhpValue::Array(
+            items
+                .iter()
+                .enumerate()
+                .map(|(i, v)| (Key::Int(i as i64), data_to_php(v, object)))
+                .collect(),
+        ),
+        other => to_php(other),
+    }
+}
+
 fn native_response_get(args: &[PhpValue]) -> Result<PhpValue, NativeError> {
     let response = handles::response(handle_of(args)?).ok_or_else(stale)?;
     let r = response.borrow();
     Ok(match arg_text(args, 1).as_str() {
-        "data" => to_php(&r.data),
+        "data" => response_data(&r.data),
         "status" => PhpValue::Int(i64::from(r.status)),
         "headers" => PhpValue::Array(
             r.headers
@@ -723,5 +753,53 @@ impl NativeArea for RestArea {
         crate::legacy::reset();
         LEGACY_HOOKED.with(|h| h.set(false));
         crate::cors::request_end();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A response's data reaches PHP as `rest_ensure_response()` gets it from WordPress: an empty map is an object
+    /// (`{}` once encoded, as the native encoder writes it), an empty list an array; a map with entries and a list
+    /// keep `to_php()`'s shape.
+    #[test]
+    fn empty_maps_in_response_data_are_objects() {
+        let object = || PhpValue::Str("{object}".into());
+        let data = Value::map([
+            ("boxes", Value::map(Vec::<(&str, Value)>::new())),
+            ("widgets", Value::List(Vec::new())),
+            (
+                "layout",
+                Value::map([("contexts", Value::map(Vec::<(&str, Value)>::new()))]),
+            ),
+            (
+                "items",
+                Value::List(vec![Value::map(Vec::<(&str, Value)>::new())]),
+            ),
+        ]);
+        assert_eq!(
+            data_to_php(&data, &object),
+            PhpValue::Array(vec![
+                (Key::Str("boxes".into()), object()),
+                (Key::Str("widgets".into()), PhpValue::Array(Vec::new())),
+                (
+                    Key::Str("layout".into()),
+                    PhpValue::Array(vec![(Key::Str("contexts".into()), object())]),
+                ),
+                (
+                    Key::Str("items".into()),
+                    PhpValue::Array(vec![(Key::Int(0), object())]),
+                ),
+            ])
+        );
+        assert_eq!(
+            data_to_php(&Value::from("x"), &object),
+            to_php(&Value::from("x"))
+        );
+        assert_eq!(
+            data_to_php(&Value::map(Vec::<(&str, Value)>::new()), &object),
+            object()
+        );
     }
 }

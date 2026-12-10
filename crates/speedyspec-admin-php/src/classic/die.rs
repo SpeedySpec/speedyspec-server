@@ -211,6 +211,20 @@ impl Interception {
         .flatten()
     }
 
+    /// [`Interception::take`], with the response a die gave as [`Interception::take_die`] reads it (0 for anything
+    /// that is not a die).
+    pub(crate) fn take_with_response(&self) -> Option<(Interrupted, i64)> {
+        self.with_slot(|slot| {
+            let seen = slot.seen.take()?;
+            let response = match seen {
+                Interrupted::Died { .. } => slot.response,
+                _ => 0,
+            };
+            Some((seen, response))
+        })
+        .flatten()
+    }
+
     /// The first location recorded under this interception ([`Interception::recording`]).
     pub(crate) fn redirected(&self) -> Option<String> {
         self.with_slot(|slot| slot.redirected.clone()).flatten()
@@ -309,7 +323,7 @@ fn method(object: &Value, name: &str) -> Result<Value, NativeError> {
     super::capture::method(object, name, &[]).map_err(|_| NativeError::Silent)
 }
 
-fn is_wp_error(value: &Value) -> bool {
+pub(crate) fn is_wp_error(value: &Value) -> bool {
     matches!(&*value.read(), Value::Opaque(_))
         && call("is_a", &[value.clone(), Value::Str("WP_Error".into())]).is_ok_and(|v| truthy(&v))
 }
@@ -338,10 +352,24 @@ fn die_status(message: &Value, die_args: &Value) -> u16 {
         .unwrap_or(500)
 }
 
+/// The response `_wp_admin_die_as_error()`'s handler reads: `$title` when it is an integer, else `$args['response']`
+/// (an integer `$args` too, which `wp_die()` makes `array( 'response' => $args )` before any handler sees it), else 0.
+fn reference_response(title: &Value, die_args: &Value) -> i64 {
+    if let Value::Int(title) = &*title.read() {
+        return *title;
+    }
+    match &*die_args.read() {
+        Value::Int(i) => *i,
+        Value::Array(items) => get(items, &Key::Str("response".into())).map_or(0, php_int),
+        _ => 0,
+    }
+}
+
 /// `_wp_admin_throw_die( $message, $title, $args )`: records the raw message (a `WP_Error`'s message, its markup
 /// kept) and the status, then throws a `RuntimeException` whose message is the die message as text.
 pub(crate) fn throw_die(args: &[Value]) -> Result<Value, NativeError> {
     let message = args.first().cloned().unwrap_or(Value::Null);
+    let title = args.get(1).cloned().unwrap_or(Value::Null);
     let die_args = args.get(2).cloned().unwrap_or(Value::Null);
     let wp_error = is_wp_error(&message);
     let raw = if wp_error {
@@ -351,12 +379,7 @@ pub(crate) fn throw_die(args: &[Value]) -> Result<Value, NativeError> {
     };
     let raw_text = String::from_utf8_lossy(&php_bytes(&raw)).into_owned();
     // `_wp_admin_die_as_error()`'s status: an integer title, else the `response` argument, else none.
-    let title = args.get(1).map(|t| t.read().into_owned());
-    let response = match (title, &*die_args.read()) {
-        (Some(Value::Int(title)), _) => title,
-        (_, Value::Array(items)) => get(items, &Key::Str("response".into())).map_or(0, php_int),
-        _ => 0,
-    };
+    let response = reference_response(&title, &die_args);
     record_die(
         Interrupted::Died {
             message: raw_text.clone(),

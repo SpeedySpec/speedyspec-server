@@ -53,6 +53,7 @@ fn rows_diff_recorded() {
             key: "ID".into(),
             filter: Some("post_type = 'post'".into()),
             mask: None,
+            columns: None,
         }
     );
     let mut trace = trace("post-trashed");
@@ -142,4 +143,56 @@ fn rows_sent_to_the_recorder() {
             .iter()
             .any(|(name, _)| name == "X-Parity-Watch-Rows")
     );
+}
+
+#[test]
+fn rows_recorded_columns() {
+    // A watch's `columns` records only their changes: post 5's status, not its modified dates.
+    let own = json!([{"table": "posts", "key": "ID", "columns": ["post_status"]},
+                     {"table": "postmeta", "key": "meta_id", "columns": ["meta_key"]}]);
+    let recorded = observe(
+        &scenario(own),
+        Side::Reference,
+        &response(),
+        &trace("post-trashed"),
+    );
+    assert_eq!(
+        recorded.db_changes,
+        [
+            "row postmeta meta_id=3 deleted",
+            "row postmeta meta_id=41 inserted",
+            r#"row postmeta meta_id=41 meta_key = "_wp_trash_meta_status""#,
+            "row postmeta meta_id=42 inserted",
+            r#"row postmeta meta_id=42 meta_key = "_wp_trash_meta_time""#,
+            r#"row posts ID=5 post_status = "trash""#,
+        ]
+    );
+}
+
+#[test]
+fn files_sent_multipart() {
+    let mut scenario = scenario(json!([]));
+    scenario.body = Some(json!({"post_id": "1"}));
+    scenario.files = serde_json::from_value(json!([
+        {"field": "async-upload", "name": "a.png", "type": "image/png", "base64": "iVBORw=="}
+    ]))
+    .unwrap();
+    let request = build_request(&scenario, Side::Reference, "id-3", None).unwrap();
+    let content_type = request
+        .headers
+        .iter()
+        .find(|(name, _)| name == "Content-Type")
+        .map(|(_, value)| value.as_str());
+    assert_eq!(
+        content_type,
+        Some("multipart/form-data; boundary=parity-id-3")
+    );
+    let mut expected =
+        b"--parity-id-3\r\nContent-Disposition: form-data; name=\"post_id\"\r\n\r\n1\r\n\
+--parity-id-3\r\nContent-Disposition: form-data; name=\"async-upload\"; filename=\"a.png\"\r\n\
+Content-Type: image/png\r\n\r\n"
+            .to_vec();
+    expected.extend_from_slice(&[0x89, b'P', b'N', b'G']);
+    expected.extend_from_slice(b"\r\n--parity-id-3--\r\n");
+    assert_eq!(request.body, expected);
 }
