@@ -7,7 +7,8 @@
 #   database, so the worker's native areas read and write the rows stock WordPress recorded against.
 # - Starts a worker with `SPEEDYSPEC_APP_ROLE=admin-api` serving `fixtures/apps/admin-api-content` (the stand-in app,
 #   which loads the recording site's recorder, so the replay writes the same traces: hooks, options and rows; and the
-#   site's own `WP_Post` and `WP_Post_Type` classes, which the native posts area builds its objects with).
+#   site's own `WP_Post` and `WP_Post_Type` classes, which the native posts area builds its objects with). The site's
+#   origin is the admin allow list, so a scenario's `X-SS-Admin-Base` on it is accepted (Ruling R5: root-relative URLs).
 # - For each of scenarios/content/posts, media, terms, comments, links and dashboard (or the folders `DIRS` names),
 #   restores the seed and replays the folder's scenarios; a folder `EACH` names (default
 #   `terms comments links dashboard`) has the seed restored before each scenario, as record.sh records it.
@@ -40,7 +41,7 @@ RUN=$(mktemp -d)
 TRACE=$RUN/trace
 mkdir -p "$TRACE"
 SOCKET=$RUN/worker.sock
-SPEC=$(printf '{"contract":1,"app":"parity-content","socket":"%s","release_dir":"%s","site_dir":null,"ini":{},"bindings":[],"env":[["SPEEDYSPEC_APP_ROLE","admin-api"],["PARITY_TRACE_DIR","%s"],["PARITY_WORDPRESS","%s"]]}' \
+SPEC=$(printf '{"contract":1,"app":"parity-content","socket":"%s","release_dir":"%s","site_dir":null,"ini":{},"bindings":[],"env":[["SPEEDYSPEC_APP_ROLE","admin-api"],["SPEEDYSPEC_ADMIN_ORIGINS","http://localhost:8975"],["PARITY_TRACE_DIR","%s"],["PARITY_WORDPRESS","%s"]]}' \
 	"$SOCKET" "$APP" "$TRACE" "$SITE/src")
 
 reset() {

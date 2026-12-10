@@ -16,8 +16,8 @@
     ]
   ],
   "body": {
-    "postId": -1,
-    "title": "Negative"
+    "title": "Negative",
+    "postId": -1
   },
   "user": "administrator",
   "setup": [

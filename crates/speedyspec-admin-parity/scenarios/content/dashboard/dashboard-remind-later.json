@@ -20,6 +20,10 @@
     [
       "X-Forwarded-For",
       "203.0.113.9"
+    ],
+    [
+      "X-SS-Admin-Base",
+      "http://localhost:8975/wp-admin/"
     ]
   ],
   "user": "administrator",
@@ -141,6 +145,7 @@
       "manage_dashboard_columns",
       "screen_settings",
       "screen_options_show_screen",
+      "pre_option_timezone_string",
       "parity_http_blocked"
     ],
     "rows": [
@@ -182,7 +187,7 @@
       "replace": "$1$2{nonce}"
     },
     {
-      "pattern": "^(Today|Tomorrow|[A-Z][a-z]{2} [0-9]{1,2}(st|nd|rd|th)(, [0-9]{4})?), [0-9]{1,2}:[0-9]{2} [ap]m$",
+      "pattern": "^(Today|Tomorrow|[A-Z][a-z]{2} [0-9]{1,2}(st|nd|rd|th)( [0-9]{4})?), [0-9]{1,2}:[0-9]{2} [ap]m$",
       "replace": "{date}"
     }
   ],
@@ -351,7 +356,7 @@
           "future": [
             {
               "ariaLabel": "Edit “Findable Scheduled”",
-              "date": "Jan 1st 2030, 10:00 am",
+              "date": "{date}",
               "id": 29,
               "title": "Findable Scheduled",
               "url": "post.php?post=29&action=edit"
@@ -1123,6 +1128,7 @@
     "headers": [],
     "hooks": [
       "wp_parse_str",
+      "pre_option_timezone_string",
       "wp_count_comments",
       "_admin_menu",
       "admin_menu",

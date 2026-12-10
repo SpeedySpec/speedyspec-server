@@ -17,8 +17,8 @@
     ]
   ],
   "body": {
-    "content": "Some quick\ncontent.",
-    "title": "Quick Draft Title"
+    "title": "Quick Draft Title",
+    "content": "Some quick\ncontent."
   },
   "user": "administrator",
   "setup": [

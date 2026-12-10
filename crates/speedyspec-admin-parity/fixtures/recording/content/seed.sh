@@ -257,19 +257,20 @@ wp eval 'global $wpdb; $wpdb->query( "UPDATE $wpdb->posts SET post_date = '"'"'2
 # (`X-Forwarded-For: 203.0.113.9`, anonymized): the cached-events scenario reads it.
 wp user meta update 2 community-events-location '{"ip":"203.0.113.0"}' --format=json
 expect "the editor's events location" "$(wp eval 'echo wp_json_encode( get_user_meta( 2, "community-events-location", true ) );')" '{"ip":"203.0.113.0"}'
-# Core, plugin and theme updates checked just now, with none found: the Dashboard's `admin_init` would otherwise check
-# them on api.wordpress.org, which the `dashboard-http-stub` fixture refuses (`parity_http_blocked`). The checks stay
-# fresh for twelve hours from the seed, the length of a recording.
+# Core, plugin and theme updates checked, with none found: the Dashboard's `admin_init` would otherwise check them on
+# api.wordpress.org, which the `dashboard-http-stub` fixture refuses (`parity_http_blocked`). The checks are dated
+# 2100-01-01 (4102444800), so `_maybe_update_*()`'s twelve-hour window (`time() - last_checked`) never runs out and a
+# replay from the same seed.sql makes no update check, however much later.
 wp eval '
 	$core                  = new stdClass();
 	$core->updates         = array();
 	$core->version_checked = wp_get_wp_version();
 	$core->translations    = array();
-	$core->last_checked    = time();
+	$core->last_checked    = 4102444800;
 	set_site_transient( "update_core", $core );
 	foreach ( array( "update_plugins", "update_themes" ) as $transient ) {
 		$current               = new stdClass();
-		$current->last_checked = time();
+		$current->last_checked = 4102444800;
 		$current->checked      = array();
 		$current->response     = array();
 		$current->no_update    = array();

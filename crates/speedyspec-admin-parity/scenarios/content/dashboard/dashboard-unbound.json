@@ -14,6 +14,10 @@
     [
       "X-Forwarded-For",
       "203.0.113.9"
+    ],
+    [
+      "X-SS-Admin-Base",
+      "http://localhost:8975/wp-admin/"
     ]
   ],
   "user": "administrator",
@@ -129,6 +133,7 @@
       "manage_dashboard_columns",
       "screen_settings",
       "screen_options_show_screen",
+      "pre_option_timezone_string",
       "parity_http_blocked"
     ],
     "rows": [
@@ -170,36 +175,36 @@
       "replace": "$1$2{nonce}"
     },
     {
-      "pattern": "^(Today|Tomorrow|[A-Z][a-z]{2} [0-9]{1,2}(st|nd|rd|th)(, [0-9]{4})?), [0-9]{1,2}:[0-9]{2} [ap]m$",
+      "pattern": "^(Today|Tomorrow|[A-Z][a-z]{2} [0-9]{1,2}(st|nd|rd|th)( [0-9]{4})?), [0-9]{1,2}:[0-9]{2} [ap]m$",
       "replace": "{date}"
     }
   ],
   "expect": {
     "status": 200,
     "body": {
-      "assets": {
-        "ajaxurl": "{site}/wp-admin/admin-ajax.php",
-        "scripts": [],
-        "styles": []
-      },
-      "boxes": [],
-      "columnChoices": [],
-      "columns": 0,
       "context": "site",
-      "help": [],
-      "layout": {
-        "contexts": []
-      },
-      "pluginWidgets": [],
-      "remindLater": null,
-      "reordering": true,
       "screen": "dashboard",
+      "layout": {
+        "contexts": {}
+      },
+      "boxes": {},
+      "reordering": true,
+      "columns": 0,
+      "columnChoices": [],
       "screenOptions": null,
+      "widgets": {},
+      "pluginWidgets": {},
+      "assets": {
+        "scripts": [],
+        "styles": [],
+        "ajaxurl": "/wp-admin/admin-ajax.php"
+      },
+      "welcome": null,
+      "help": {},
+      "remindLater": null,
       "unavailable": [
         "dashboard"
-      ],
-      "welcome": null,
-      "widgets": []
+      ]
     },
     "headers": [],
     "hooks": [

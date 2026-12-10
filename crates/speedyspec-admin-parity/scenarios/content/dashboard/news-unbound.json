@@ -1,7 +1,7 @@
 {
   "name": "news-unbound",
   "enabled": true,
-  "note": "Design twin of news-miss: with Feeds unbound and nothing cached the route answers `{feeds: []}` plus `unavailable: [\"feeds\"]` (Ruling D4). The cache lookup (`pre_transient_dash_v2_feeds_\u2026`) still runs first: a cached answer is served whatever is bound",
+  "note": "Design twin of news-miss: with Feeds unbound and nothing cached the route answers `{feeds: []}` plus `unavailable: [\"feeds\"]` (Ruling D4). The cache lookup (`pre_transient_dash_v2_feeds_…`) still runs first: a cached answer is served whatever is bound",
   "origin": "design",
   "mount": "rest",
   "route": "/dashboard/news",

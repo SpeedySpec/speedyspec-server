@@ -63,46 +63,46 @@
     [
       "_site_transient_community-events-d991a8eb7669229940a150bad97b84b1",
       {
-        "events": [
-          {
-            "date": "2030-03-05 18:00:00",
-            "end_date": "2030-03-05 20:00:00",
-            "end_unix_timestamp": 1898992800,
-            "location": {
-              "country": "us",
-              "latitude": 41.878,
-              "location": "Chicago, IL, USA",
-              "longitude": -87.63
-            },
-            "meetup": "Chicago WordPress",
-            "meetup_url": "https://www.meetup.com/chicago-wordpress/",
-            "start_unix_timestamp": 1898985600,
-            "title": "Chicago WordPress Meetup &amp; Friends",
-            "type": "meetup",
-            "url": "https://www.meetup.com/chicago-wordpress/events/1/"
-          },
-          {
-            "date": "2030-04-19 09:00:00",
-            "end_date": "2030-04-20 18:00:00",
-            "end_unix_timestamp": 1902906000,
-            "location": {
-              "country": "jp",
-              "latitude": 35.689,
-              "location": "Tokyo, Japan",
-              "longitude": 139.692
-            },
-            "meetup": null,
-            "meetup_url": null,
-            "start_unix_timestamp": 1902787200,
-            "title": "WordCamp Tokyo 2030",
-            "type": "wordcamp",
-            "url": "https://tokyo.wordcamp.org/2030/"
-          }
-        ],
+        "sandboxed": false,
         "location": {
           "ip": "203.0.113.0"
         },
-        "sandboxed": false
+        "events": [
+          {
+            "type": "meetup",
+            "title": "Chicago WordPress Meetup &amp; Friends",
+            "url": "https://www.meetup.com/chicago-wordpress/events/1/",
+            "meetup": "Chicago WordPress",
+            "meetup_url": "https://www.meetup.com/chicago-wordpress/",
+            "date": "2030-03-05 18:00:00",
+            "end_date": "2030-03-05 20:00:00",
+            "start_unix_timestamp": 1898985600,
+            "end_unix_timestamp": 1898992800,
+            "location": {
+              "location": "Chicago, IL, USA",
+              "country": "us",
+              "latitude": 41.878,
+              "longitude": -87.63
+            }
+          },
+          {
+            "type": "wordcamp",
+            "title": "WordCamp Tokyo 2030",
+            "url": "https://tokyo.wordcamp.org/2030/",
+            "meetup": null,
+            "meetup_url": null,
+            "date": "2030-04-19 09:00:00",
+            "end_date": "2030-04-20 18:00:00",
+            "start_unix_timestamp": 1902787200,
+            "end_unix_timestamp": 1902906000,
+            "location": {
+              "location": "Tokyo, Japan",
+              "country": "jp",
+              "latitude": 35.689,
+              "longitude": 139.692
+            }
+          }
+        ]
       }
     ],
     [

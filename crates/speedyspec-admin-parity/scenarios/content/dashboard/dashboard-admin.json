@@ -14,6 +14,10 @@
     [
       "X-Forwarded-For",
       "203.0.113.9"
+    ],
+    [
+      "X-SS-Admin-Base",
+      "http://localhost:8975/wp-admin/"
     ]
   ],
   "user": "administrator",
@@ -129,6 +133,7 @@
       "manage_dashboard_columns",
       "screen_settings",
       "screen_options_show_screen",
+      "pre_option_timezone_string",
       "parity_http_blocked"
     ],
     "rows": [
@@ -170,7 +175,7 @@
       "replace": "$1$2{nonce}"
     },
     {
-      "pattern": "^(Today|Tomorrow|[A-Z][a-z]{2} [0-9]{1,2}(st|nd|rd|th)(, [0-9]{4})?), [0-9]{1,2}:[0-9]{2} [ap]m$",
+      "pattern": "^(Today|Tomorrow|[A-Z][a-z]{2} [0-9]{1,2}(st|nd|rd|th)( [0-9]{4})?), [0-9]{1,2}:[0-9]{2} [ap]m$",
       "replace": "{date}"
     }
   ],
@@ -336,8 +341,8 @@
           "empty": false,
           "future": [
             {
-              "ariaLabel": "Edit \u201cFindable Scheduled\u201d",
-              "date": "Jan 1st 2030, 10:00 am",
+              "ariaLabel": "Edit “Findable Scheduled”",
+              "date": "{date}",
               "id": 29,
               "title": "Findable Scheduled",
               "url": "post.php?post=29&action=edit"
@@ -346,35 +351,35 @@
           "onThisDay": [],
           "published": [
             {
-              "ariaLabel": "Edit \u201cLocked\u201d",
+              "ariaLabel": "Edit “Locked”",
               "date": "{date}",
               "id": 23,
               "title": "Locked",
               "url": "post.php?post=23&action=edit"
             },
             {
-              "ariaLabel": "Edit \u201cQuick Edit Locked\u201d",
+              "ariaLabel": "Edit “Quick Edit Locked”",
               "date": "{date}",
               "id": 22,
               "title": "Quick Edit Locked",
               "url": "post.php?post=22&action=edit"
             },
             {
-              "ariaLabel": "Edit \u201cQuick Edit Acme\u201d",
+              "ariaLabel": "Edit “Quick Edit Acme”",
               "date": "{date}",
               "id": 21,
               "title": "Quick Edit Acme",
               "url": "post.php?post=21&action=edit"
             },
             {
-              "ariaLabel": "Edit \u201cQuick Edit\u201d",
+              "ariaLabel": "Edit “Quick Edit”",
               "date": "{date}",
               "id": 20,
               "title": "Quick Edit",
               "url": "post.php?post=20&action=edit"
             },
             {
-              "ariaLabel": "Edit \u201cRow Delete\u201d",
+              "ariaLabel": "Edit “Row Delete”",
               "date": "{date}",
               "id": 18,
               "title": "Row Delete",
@@ -972,7 +977,7 @@
                 "comment-item",
                 "approved"
               ],
-              "excerpt": "Hi, this is a comment. To get started with moderating, editing, and deleting comments, please visit the Comments screen in\u2026",
+              "excerpt": "Hi, this is a comment. To get started with moderating, editing, and deleting comments, please visit the Comments screen in…",
               "id": 1,
               "post": {
                 "title": "Hello world!",
@@ -1109,6 +1114,7 @@
     "headers": [],
     "hooks": [
       "wp_parse_str",
+      "pre_option_timezone_string",
       "wp_count_comments",
       "_admin_menu",
       "admin_menu",

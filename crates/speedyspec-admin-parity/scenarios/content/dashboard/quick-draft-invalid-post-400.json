@@ -17,8 +17,8 @@
     ]
   ],
   "body": {
-    "postId": 50,
-    "title": "Not mine"
+    "title": "Not mine",
+    "postId": 50
   },
   "user": "administrator",
   "setup": [

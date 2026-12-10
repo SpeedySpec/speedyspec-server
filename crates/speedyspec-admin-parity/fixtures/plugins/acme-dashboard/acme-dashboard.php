@@ -6,14 +6,16 @@
  *              (a list a scenario's `setup` sets), Dashboard widgets of its own (one configurable, one that dies, one
  *              whose title the HTML processor cannot read), a filtered `update_right_now_text` format that skips the
  *              theme, a `the_title` filter that reads `get_the_ID()`, filtered news feeds, a primary feed that is
- *              down and a shorter admin email reminder. Never loaded by the runtime outside tests.
+ *              down, a shorter admin email reminder, a Welcome panel callback of its own and a WordPress update
+ *              offer. Never loaded by the runtime outside tests.
  * Version:     1.0.0
  */
 
 /**
  * Whether a scenario turned a feature on.
  *
- * @param string $feature The feature: `widgets`, `right-now`, `title-id`, `feeds`, `broken-feed` or `remind`.
+ * @param string $feature The feature: `widgets`, `right-now`, `title-id`, `feeds`, `broken-feed`, `remind`, `welcome`
+ *                        or `core-update`.
  * @return bool Whether it is on.
  */
 function acme_dashboard_has( $feature ) {
@@ -162,3 +164,46 @@ function acme_dashboard_remind_interval( $interval ) {
 	return acme_dashboard_has( 'remind' ) ? HOUR_IN_SECONDS : $interval;
 }
 add_filter( 'admin_email_remind_interval', 'acme_dashboard_remind_interval' );
+
+/**
+ * Prints the fixture's part of the Welcome panel (`welcome`).
+ *
+ * Hooked to `welcome_panel` only while the feature is on: a callback besides wp_welcome_panel() changes what the
+ * Dashboard captures, so the other scenarios must not see one.
+ */
+function acme_dashboard_welcome_panel() {
+	echo '<p class="acme-welcome">Welcome to Acme.</p>';
+}
+if ( acme_dashboard_has( 'welcome' ) ) {
+	add_action( 'welcome_panel', 'acme_dashboard_welcome_panel' );
+}
+
+/**
+ * Offers an update to WordPress 7.3 (`core-update`), as `wp_version_check()` would store it, keeping the stored
+ * check's time and version so that no update check runs.
+ *
+ * Hooked to `site_transient_update_core`.
+ *
+ * @param mixed $value The stored update check.
+ * @return mixed The update check.
+ */
+function acme_dashboard_core_update( $value ) {
+	if ( ! acme_dashboard_has( 'core-update' ) || ! is_object( $value ) ) {
+		return $value;
+	}
+	$offer                  = new stdClass();
+	$offer->response        = 'upgrade';
+	$offer->download        = 'https://downloads.wordpress.org/release/wordpress-7.3.zip';
+	$offer->locale          = 'en_US';
+	$offer->packages        = new stdClass();
+	$offer->current         = '7.3';
+	$offer->version         = '7.3';
+	$offer->php_version     = '7.4';
+	$offer->mysql_version   = '5.5.5';
+	$offer->new_bundled     = '7.3';
+	$offer->partial_version = false;
+	$value                  = clone $value;
+	$value->updates         = array( $offer );
+	return $value;
+}
+add_filter( 'site_transient_update_core', 'acme_dashboard_core_update' );
