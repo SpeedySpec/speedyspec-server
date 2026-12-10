@@ -441,6 +441,32 @@ fn media_bulk_plugin_error_is_a_fatal() {
 }
 
 #[test]
+fn media_bulk_plugin_redirect_then_error_is_a_fatal() {
+    // `wp_admin_bulk_in_screen()` is try/finally with no catch: the later handler's throw wins, the earlier
+    // handler's captured redirect is lost.
+    let world = world();
+    *world.bulk.handler.borrow_mut() = BulkHandler::RedirectThenError(
+        format!("{ADMIN}upload.php?redirected=1"),
+        AdminError::Handler {
+            code: "acme".to_owned(),
+            message: "No.".to_owned(),
+            status: 400,
+        },
+    );
+    assert_eq!(
+        handler_error(bulk(
+            &world,
+            map(&[("action", s("acme_mark")), ("ids", ints(&[3]))])
+        )),
+        err(
+            500,
+            "internal_server_error",
+            "There has been a critical error on this website."
+        )
+    );
+}
+
+#[test]
 fn media_bulk_undo_ignored() {
     let world = world();
     for undo in [true, false] {

@@ -213,11 +213,10 @@ impl PlainRouteHandler for Bulk {
         let Some(done) = done else {
             return Err(internal(&p));
         };
-        let url = match done.redirect {
-            Some(redirect) => redirect,
-            // The refusals are already text: made so where they were met.
-            None => php_string(&done.result?),
-        };
+        // `wp_admin_bulk_in_screen()` is try/finally with no catch: a throw wins over a redirect a handler captured
+        // before it. The refusals are already text: made so where they were met.
+        let result = done.result?;
+        let url = done.redirect.unwrap_or_else(|| php_string(&result));
         Ok(target(&url))
     }
 }

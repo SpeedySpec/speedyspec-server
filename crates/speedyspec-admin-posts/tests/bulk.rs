@@ -814,6 +814,37 @@ fn bulk_plugin_wp_error_is_a_fatal() {
 }
 
 #[test]
+fn bulk_plugin_redirect_then_error_is_a_fatal() {
+    // `wp_admin_bulk_in_screen()` is try/finally with no catch: the later handler's throw wins, the earlier
+    // handler's captured redirect is lost.
+    let world = world();
+    *world.bulk.handler.borrow_mut() = BulkHandler::RedirectThenError(
+        "edit.php?acme=1".to_owned(),
+        AdminError::Handler {
+            code: "acme_refused".to_owned(),
+            message: "No".to_owned(),
+            status: 400,
+        },
+    );
+    let reply = bulk(
+        &world,
+        map(&[
+            ("postType", s("post")),
+            ("action", s("acme")),
+            ("ids", ints(&[3])),
+        ]),
+    );
+    assert_eq!(
+        handler_error(reply),
+        err(
+            500,
+            "internal_server_error",
+            "There has been a critical error on this website."
+        )
+    );
+}
+
+#[test]
 fn bulk_page_sendback_post_type_first() {
     let world = world();
     let reply = bulk(
