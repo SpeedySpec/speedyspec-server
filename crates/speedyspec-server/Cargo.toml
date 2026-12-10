@@ -44,7 +44,7 @@ speedyspec-server-domain = { path = "../speedyspec-server-domain" }
 speedyspec-runtime-contract.workspace = true
 speedyspec-server-gate = { path = "../speedyspec-server-gate" }
 thiserror = "2"
-toml = "0.9"
+toml = "1.2"
 salvo = { version = "1.2", default-features = false, features = ["server", "server-handle", "http1", "http2", "http2-cleartext", "quinn", "rustls", "ring"] }
 tokio = { version = "1", features = ["full"] }
 tokio-util = "0.7"
