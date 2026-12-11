@@ -151,6 +151,8 @@ pub(crate) struct Proxy {
     pools: PoolSupervisor,
     directory: Arc<dyn MemberDirectory>,
     timeout: Duration,
+    /// The longest one of the server's own calls may take (at least `timeout`).
+    internal_timeout: Duration,
     rest_prefix: String,
     /// The largest body of one member request.
     max_body: usize,
@@ -166,6 +168,7 @@ impl Proxy {
         pools: PoolSupervisor,
         directory: Arc<dyn MemberDirectory>,
         timeout: Duration,
+        internal_timeout: Duration,
         rest_prefix: String,
         bodies: HeldBodies,
     ) -> Proxy {
@@ -173,6 +176,7 @@ impl Proxy {
             pools,
             directory,
             timeout,
+            internal_timeout: internal_timeout.max(timeout),
             rest_prefix,
             max_body: bodies.max_body,
             budget: BodyBudget::new(bodies.budget),
@@ -208,7 +212,7 @@ impl Proxy {
     }
 
     /// One of speedyspec-server's own calls, from the internal socket: sent to `lane`'s reserved hub worker, never
-    /// routed to a member, within the request timeout.
+    /// routed to a member, within the internal timeout (a migration may run far longer than a visitor's request).
     pub(crate) async fn open_internal<B>(
         &self,
         lane: Lane,
@@ -218,7 +222,7 @@ impl Proxy {
     where
         B: Stream<Item = io::Result<Bytes>> + Send + 'static,
     {
-        let deadline = Instant::now() + self.timeout;
+        let deadline = Instant::now() + self.internal_timeout;
         self.send(PoolKey::Lane(lane), params, body, Policy::Hub, deadline)
             .await
     }

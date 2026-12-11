@@ -63,6 +63,8 @@ http-body-util = "0.1"
 http = "1"
 
 [dev-dependencies]
+# Only for the test that the front reads every setting the server writes, under the same names.
+speedyspec-php-front = { path = "../speedyspec-php-front" }
 speedyspec-server-handoff = { path = "../speedyspec-server-handoff" }
 libc = "0.2"
 minisign = "0.10"

@@ -16,7 +16,7 @@ use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
 use speedyspec_fastcgi::{Record, RecordType, encode_pairs};
-use speedyspec_front_wire::server::PARENT_PID_ENV;
+use speedyspec_front_wire::process::PARENT_PID_ENV;
 
 use speedyspec_runtime_contract::WorkerSpec;
 

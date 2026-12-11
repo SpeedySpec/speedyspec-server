@@ -243,7 +243,7 @@ bindings = { "SpeedySpec\\WpHooks\\HookStore" = "App\\HookStore" }
 | `workers` | `{ min = 1, max = 4 }` | `min` always run; up to `max` start on demand; requests wait while all are busy |
 | `max_requests` | 1000 | a worker is recycled after this many requests |
 | `request_timeout` | 60 s | a longer request is a 504 and its worker is killed |
-| `memory_limit` | 256 MiB | a worker whose peak memory passes this after a request is recycled |
+| `memory_limit` | 256 MiB | a worker whose peak memory passes this after a request is recycled; at least 1 byte |
 | `idle_timeout` | 10 s | an idle worker above `min` exits after this |
 | `site_dir` | required in managed mode | the app's writable directory |
 | `bindings` | none | PHP classes bound to ports for every request, before any PHP runs |
@@ -371,7 +371,12 @@ members = { workers = { min = 0, max = 2 }, max_pools = 32, idle_timeout = "5m" 
   `memory_limit` become `SPEEDYSPEC_FRONT_MAX_REQUESTS`, `SPEEDYSPEC_FRONT_TIMEOUT_SECS` and
   `SPEEDYSPEC_FRONT_MEMORY_LIMIT`; `members` becomes `SPEEDYSPEC_FRONT_MEMBER_*`, `SPEEDYSPEC_FRONT_MAX_MEMBER_POOLS`
   and `SPEEDYSPEC_FRONT_IDLE_SECS`. An app's own `env` value for any of these is replaced. `idle_timeout` has no
-  front equivalent: the front keeps its hub workers until they are recycled.
+  front equivalent: the front keeps its hub workers until they are recycled. None of these reach a worker's
+  environment: PHP's `getenv()` never sees the front's settings or its internal socket.
+- **The server's own calls have their own limit.** `request_timeout` bounds visitors' requests only. The server
+  writes `SPEEDYSPEC_FRONT_INTERNAL_TIMEOUT_SECS`, the longest of `[switch] migrate_timeout`, the app's
+  `cron.timeout`, `[gate] timeout` and `[health] timeout` (and never less than `request_timeout`), and the front
+  bounds every call on its internal socket by it, so a migration or a long cron run is not cut off.
 - **The server's own calls keep their lanes.** The front gets a second socket, `SPEEDYSPEC_FRONT_INTERNAL_LISTEN`,
   beside its main one in the release's private socket directory, served by reserved hub workers per lane (probe,
   calls, cron), as the pool's internal workers are. Each call names its lane in a param the front reads on that socket
@@ -381,7 +386,8 @@ members = { workers = { min = 0, max = 2 }, max_pools = 32, idle_timeout = "5m" 
   `memory_limit` or with a poisoned engine) and passes it on, so the server's cron scheduler still hears `next_cron`.
   A member's report stays in the front.
 - **Retiring drains it.** A retired release's front gets SIGTERM after the drain grace: it stops accepting, finishes
-  its open requests, stops its workers and exits (killed if it is still running a request timeout later).
+  its open requests, stops its workers and exits (killed if it is still running the longer of the request and
+  internal timeouts later, so a migration under way finishes).
 
 Events: `php_front_started`, `php_front_drained`, and the front's own lines (`php_front_worker_recycled`,
 `php_front_draining`, …).

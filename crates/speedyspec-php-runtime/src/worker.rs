@@ -242,7 +242,7 @@ impl NativeArea for RequestHooksArea {
 fn exit_with_parent(started_by: Option<String>) {
     // SAFETY: getppid has no preconditions.
     let current = unsafe { libc::getppid() };
-    let parent = speedyspec_front_wire::server::expected_parent(started_by.as_deref(), current);
+    let parent = speedyspec_front_wire::process::expected_parent(started_by.as_deref(), current);
     if current != parent {
         std::process::exit(0);
     }
@@ -317,10 +317,16 @@ const HIDDEN_ENV: [&str; 2] = [
     speedyspec_front_wire::MEMBER_ASSERTION_KEY_ENV,
 ];
 
-/// The spec's environment as the process gets it: without [`HIDDEN_ENV`].
+/// Whether `key` stays out of the process environment: [`HIDDEN_ENV`], and every front setting
+/// (`SPEEDYSPEC_FRONT_*`, which the front reads from the spec). Least privilege: hub code never learns the internal
+/// socket, so a plugin cannot fill the server's reserved lanes.
+fn hidden(key: &str) -> bool {
+    HIDDEN_ENV.contains(&key) || key.starts_with(speedyspec_front_wire::server::SETTINGS_PREFIX)
+}
+
+/// The spec's environment as the process gets it: without [`hidden`] keys.
 fn process_env(env: &[(String, String)]) -> impl Iterator<Item = &(String, String)> {
-    env.iter()
-        .filter(|(key, _)| !HIDDEN_ENV.contains(&key.as_str()))
+    env.iter().filter(|(key, _)| !hidden(key))
 }
 
 /// This runtime's version, as `/versionz` and the shell report it.
@@ -332,7 +338,7 @@ pub fn run_worker(spec: WorkerSpec) -> i32 {
         log("php_worker_contract_refused", &spec, &err);
         return 2;
     }
-    let started_by = std::env::var(speedyspec_front_wire::server::PARENT_PID_ENV).ok();
+    let started_by = std::env::var(speedyspec_front_wire::process::PARENT_PID_ENV).ok();
     for (key, value) in process_env(&spec.env) {
         // SAFETY: the worker is single-threaded at this point, before PHP starts.
         unsafe { std::env::set_var(key, value) };
@@ -1054,6 +1060,17 @@ mod tests {
         .collect();
         let exported: Vec<&str> = process_env(&env).map(|(k, _)| k.as_str()).collect();
         assert_eq!(exported, ["SPEEDYSPEC_INSTALLATION_ID", "DB_NAME"]);
+    }
+
+    #[test]
+    fn the_fronts_settings_never_reach_the_process_environment() {
+        let mut env: Vec<(String, String)> = speedyspec_front_wire::server::SETTINGS
+            .iter()
+            .map(|name| (name.to_string(), "unix:/run/ss/i.sock".to_string()))
+            .collect();
+        env.push(("SPEEDYSPEC_APP_ROLE".into(), "admin-api".into()));
+        let exported: Vec<&str> = process_env(&env).map(|(k, _)| k.as_str()).collect();
+        assert_eq!(exported, ["SPEEDYSPEC_APP_ROLE"]);
     }
 
     #[test]

@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use semver::Version;
 use speedyspec_server_domain::{AppId, AppRuntime, Prepared, ReleaseManifest};
@@ -44,6 +45,9 @@ pub struct PhpRuntime {
     sign_out: Arc<std::sync::OnceLock<super::handler::HeadHook>>,
     /// Each app's cron scheduler, told every `next_cron` its workers report.
     wake_sinks: Arc<Mutex<HashMap<AppId, super::handler::WakeSink>>>,
+    /// The longest of the server's own calls to any app (migrations, the gate, health probes): a front gets the
+    /// longer of this, its app's cron timeout and its request timeout for its internal socket.
+    internal_calls_timeout: Duration,
 }
 
 /// The paths of a php release only the server calls: a gate app's revocation feed, its migration, its cron path, and
@@ -88,7 +92,16 @@ impl PhpRuntime {
             gate_app: None,
             sign_out: Arc::new(std::sync::OnceLock::new()),
             wake_sinks: Arc::new(Mutex::new(HashMap::new())),
+            internal_calls_timeout: Duration::ZERO,
         }
+    }
+
+    /// The longest of the server's own calls to any app, but its cron calls ([`Config::internal_calls_timeout`]).
+    ///
+    /// [`Config::internal_calls_timeout`]: crate::config::Config::internal_calls_timeout
+    pub fn with_internal_calls_timeout(mut self, timeout: Duration) -> PhpRuntime {
+        self.internal_calls_timeout = timeout;
+        self
     }
 
     /// Where `app`'s workers' `next_cron` reports go (its cron scheduler). Every handler of the app reads it at each
@@ -265,6 +278,7 @@ impl PhpRuntime {
                 sockets,
                 &settings,
                 &config.members,
+                self.internal_calls_timeout.max(config.cron.timeout),
                 version,
             )?
             .into()

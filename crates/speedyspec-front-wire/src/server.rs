@@ -23,24 +23,41 @@ pub const MAX_MEMBER_POOLS_ENV: &str = "SPEEDYSPEC_FRONT_MAX_MEMBER_POOLS";
 pub const IDLE_SECS_ENV: &str = "SPEEDYSPEC_FRONT_IDLE_SECS";
 /// The longest a request may take, in seconds.
 pub const TIMEOUT_SECS_ENV: &str = "SPEEDYSPEC_FRONT_TIMEOUT_SECS";
+/// The longest one of the server's own calls (on the internal socket) may take, in seconds: the server writes the
+/// longest of its migration, cron, gate and health-probe timeouts, which may well exceed [`TIMEOUT_SECS_ENV`]. Unset:
+/// the request timeout. A draining front waits this long for its open internal calls.
+pub const INTERNAL_TIMEOUT_SECS_ENV: &str = "SPEEDYSPEC_FRONT_INTERNAL_TIMEOUT_SECS";
 /// The requests a worker serves before it is replaced.
 pub const MAX_REQUESTS_ENV: &str = "SPEEDYSPEC_FRONT_MAX_REQUESTS";
 /// A worker whose report names more peak memory than this, in bytes, is replaced after its request.
 pub const MEMORY_LIMIT_ENV: &str = "SPEEDYSPEC_FRONT_MEMORY_LIMIT";
+/// The largest body of one member request, in bytes (the front's own setting; the server does not write it).
+pub const MAX_BUFFERED_BODY_ENV: &str = "SPEEDYSPEC_FRONT_MAX_BUFFERED_BODY";
+/// The most body bytes the front holds across all member requests at once (the front's own setting).
+pub const BUFFERED_BUDGET_ENV: &str = "SPEEDYSPEC_FRONT_BUFFERED_BUDGET";
 
-/// The process environment variable (never the spec's) naming the pid of the process that started a front or a
-/// worker. The child exits when its parent is no longer that process, including when the parent died before the
-/// child got to look (it would otherwise take init as its parent and never notice, and run forever as an orphan).
-pub const PARENT_PID_ENV: &str = "SPEEDYSPEC_PARENT_PID";
+/// Every front setting starts with this. A worker keeps them all out of its process environment (PHP's `getenv()`):
+/// the front reads them from the spec, and hub code has no business opening the internal socket's lanes.
+pub const SETTINGS_PREFIX: &str = "SPEEDYSPEC_FRONT_";
 
-/// The pid a child of `started_by` expects as its parent: `started_by` (the value of [`PARENT_PID_ENV`]) when it is
-/// a pid, otherwise `current` (its parent as it first looked).
-pub fn expected_parent(started_by: Option<&str>, current: i32) -> i32 {
-    started_by
-        .and_then(|pid| pid.trim().parse::<i32>().ok())
-        .filter(|pid| *pid > 0)
-        .unwrap_or(current)
-}
+/// Every setting above, for the tests on both sides that a rename breaks. (The front's key, [`crate::FRONT_KEY_ENV`],
+/// shares the prefix but is a secret, not a setting.)
+pub const SETTINGS: [&str; 14] = [
+    INTERNAL_LISTEN_ENV,
+    LISTEN_ENV,
+    HUB_MIN_ENV,
+    HUB_MAX_ENV,
+    MEMBER_MIN_ENV,
+    MEMBER_MAX_ENV,
+    MAX_MEMBER_POOLS_ENV,
+    IDLE_SECS_ENV,
+    TIMEOUT_SECS_ENV,
+    INTERNAL_TIMEOUT_SECS_ENV,
+    MAX_REQUESTS_ENV,
+    MEMORY_LIMIT_ENV,
+    MAX_BUFFERED_BODY_ENV,
+    BUFFERED_BUDGET_ENV,
+];
 
 /// The param naming a server call's [`Lane`], read on the internal socket only.
 pub const LANE_PARAM: &str = "SPEEDYSPEC_FRONT_LANE";
@@ -90,15 +107,10 @@ mod tests {
     }
 
     #[test]
-    fn the_expected_parent_is_the_named_one_or_the_current_one() {
-        assert_eq!(
-            expected_parent(Some("4242"), 1),
-            4242,
-            "a dead parent is caught"
-        );
-        assert_eq!(expected_parent(None, 77), 77);
-        assert_eq!(expected_parent(Some("nope"), 77), 77);
-        assert_eq!(expected_parent(Some("0"), 77), 77);
+    fn every_setting_has_the_prefix_a_worker_hides() {
+        for name in SETTINGS {
+            assert!(name.starts_with(SETTINGS_PREFIX), "{name}");
+        }
     }
 
     #[test]

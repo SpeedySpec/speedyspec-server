@@ -717,6 +717,13 @@ fn php_config(mode: Mode, id: &AppId, raw: Option<RawPhp>) -> Result<PhpConfig, 
         None => DEFAULT_PHP_MEMORY_LIMIT,
         Some(value) => bytes(&key("memory_limit"), value)?,
     };
+    // A worker would be recycled after every request, and the front refuses it.
+    if memory_limit == 0 {
+        return Err(invalid(format!(
+            "{} must be at least 1 byte",
+            key("memory_limit")
+        )));
+    }
     if mode == Mode::Managed && raw.site_dir.is_none() {
         return Err(invalid(format!(
             "{} is required with mode = \"managed\": it is the app's writable directory",
@@ -1208,6 +1215,18 @@ fn resolve_runtimes(apps: &mut BTreeMap<AppId, AppConfig>) -> Result<(), ConfigE
 }
 
 impl Config {
+    /// The longest one of the server's own calls to a PHP app may take, whatever the app: a migration
+    /// (`[switch] migrate_timeout`), a gate call (`[gate] timeout`) or a health probe (`[health] timeout`). An app's
+    /// cron calls add its own `app.<id>.php.cron.timeout`. A front is told the longer of this and those, so it does
+    /// not cut these calls off at its visitors' `request_timeout`.
+    pub fn internal_calls_timeout(&self) -> Duration {
+        let gate = self
+            .gate
+            .as_ref()
+            .map_or(Duration::ZERO, |gate| gate.timeout);
+        self.migrate_timeout.max(self.health.timeout).max(gate)
+    }
+
     /// Each php app's runtime app.
     pub fn php_runtimes(&self) -> BTreeMap<AppId, AppId> {
         self.apps
@@ -1929,6 +1948,14 @@ app = "blog"
             ),
             "app.blog.php.memory_limit",
         );
+        for zero in ["0", "\"0MiB\""] {
+            rejects(
+                &format!(
+                    "{SPEC_EXAMPLE}{RUNTIME}{MANAGED_BLOG}[app.blog.php]\nsite_dir = \"/s\"\nmemory_limit = {zero}\n"
+                ),
+                "app.blog.php.memory_limit",
+            );
+        }
         rejects(
             &IMMUTABLE.replace(
                 "kind = \"static\"\npath = \"/srv/admin\"",

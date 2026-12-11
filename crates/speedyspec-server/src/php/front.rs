@@ -47,6 +47,7 @@ const SERVER_OWNED: &[&str] = &[
     wire::HUB_MAX_ENV,
     wire::MAX_REQUESTS_ENV,
     wire::TIMEOUT_SECS_ENV,
+    wire::INTERNAL_TIMEOUT_SECS_ENV,
     wire::MEMORY_LIMIT_ENV,
     wire::MEMBER_MIN_ENV,
     wire::MEMBER_MAX_ENV,
@@ -61,14 +62,15 @@ fn whole_secs(duration: Duration) -> u64 {
 }
 
 /// The front's environment: the app's own `env`, with the settings the server owns written from its config (the hub
-/// pool from `app.<id>.php`, the member pools from `app.<id>.php.members` when set) and the internal socket at
-/// `internal`. The main socket is the spec's: an app's `SPEEDYSPEC_FRONT_LISTEN` is dropped. An app's own value for
+/// pool from `app.<id>.php`, the member pools from `app.<id>.php.members` when set), the internal socket at
+/// `internal`, and `internal_timeout` (at least the request timeout) as the limit of the server's own calls on it. The main socket is the spec's: an app's `SPEEDYSPEC_FRONT_LISTEN` is dropped. An app's own value for
 /// any key the server owns is replaced, so the server's config is the one place these are set.
 pub fn front_env(
     env: Vec<(String, String)>,
     settings: &PoolSettings,
     members: &MemberPools,
     internal: &Path,
+    internal_timeout: Duration,
 ) -> Vec<(String, String)> {
     let mut env: Vec<(String, String)> = env
         .into_iter()
@@ -86,6 +88,10 @@ pub fn front_env(
     set(
         wire::TIMEOUT_SECS_ENV,
         whole_secs(settings.request_timeout).to_string(),
+    );
+    set(
+        wire::INTERNAL_TIMEOUT_SECS_ENV,
+        whole_secs(internal_timeout.max(settings.request_timeout)).to_string(),
     );
     set(wire::MEMORY_LIMIT_ENV, settings.memory_limit.to_string());
     if let Some(workers) = members.workers {
@@ -108,6 +114,9 @@ struct Inner {
     internal: PathBuf,
     dir: PathBuf,
     request_timeout: Duration,
+    /// How long a draining front may take for its open requests: the longer of the request timeout and the internal
+    /// one (a migration or a cron run may be under way on the internal socket).
+    drain_patience: Duration,
     /// The front's process, until it is drained.
     child: Mutex<Option<Child>>,
     /// When draining began.
@@ -128,20 +137,28 @@ impl std::fmt::Debug for PhpFront {
 
 impl PhpFront {
     /// Starts `exe front --spec-stdin` for `spec` with its sockets in `dir` (private to the server's user), and waits
-    /// until it answers. `spec`'s environment gets the front's settings ([`front_env`]).
+    /// until it answers. `spec`'s environment gets the front's settings ([`front_env`]); `internal_timeout` bounds the
+    /// server's own calls on the internal socket (the longest of its migration, cron, gate and probe timeouts).
     pub fn start(
         exe: PathBuf,
         mut spec: WorkerSpec,
         dir: PathBuf,
         settings: &PoolSettings,
         members: &MemberPools,
+        internal_timeout: Duration,
         version: String,
     ) -> Result<PhpFront, String> {
         std::fs::create_dir_all(&dir).map_err(|err| format!("{}: {err}", dir.display()))?;
         let socket = dir.join(FRONT_SOCKET);
         let internal = dir.join(INTERNAL_SOCKET);
         spec.socket = socket.clone();
-        spec.env = front_env(std::mem::take(&mut spec.env), settings, members, &internal);
+        spec.env = front_env(
+            std::mem::take(&mut spec.env),
+            settings,
+            members,
+            &internal,
+            internal_timeout,
+        );
         let json = serde_json::to_string(&spec).map_err(|err| err.to_string())?;
         // The spec (the app's credentials) goes on stdin, never in argv; the front gets only the allowlisted parts
         // of the server's environment, and its app's own (in the spec), as a worker does.
@@ -155,7 +172,10 @@ impl PhpFront {
                     .filter_map(|key| std::env::var_os(key).map(|value| (key, value))),
             )
             // Not a secret: the front exits if the server is gone, even before it first looks.
-            .env(wire::PARENT_PID_ENV, std::process::id().to_string())
+            .env(
+                speedyspec_front_wire::process::PARENT_PID_ENV,
+                std::process::id().to_string(),
+            )
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
             .stderr(Stdio::inherit())
@@ -203,6 +223,7 @@ impl PhpFront {
                 internal,
                 dir,
                 request_timeout: settings.request_timeout,
+                drain_patience: settings.request_timeout.max(internal_timeout),
                 child: Mutex::new(Some(child)),
                 drain_started: Mutex::new(None),
             }),
@@ -234,7 +255,8 @@ impl PhpFront {
     }
 
     /// Drains the front, on a thread of its own: after [`DRAIN_GRACE`], SIGTERM (it stops accepting, finishes its open
-    /// requests and stops its workers); killed if it is still running a request timeout later. Then its socket
+    /// requests and stops its workers); killed if it is still running the longer of the request and internal timeouts
+    /// later, so a migration or a cron run under way is not cut off. Then its socket
     /// directory is removed.
     pub fn drain(&self) {
         self.inner
@@ -248,7 +270,7 @@ impl PhpFront {
         let inner = self.inner.clone();
         std::thread::spawn(move || {
             std::thread::sleep(DRAIN_GRACE);
-            let drained = stop(child, inner.request_timeout + DRAIN_SLACK);
+            let drained = stop(child, inner.drain_patience + DRAIN_SLACK);
             tracing::info!(
                 event = "php_front_drained",
                 app = %inner.app,
@@ -323,6 +345,7 @@ mod tests {
             &settings(),
             &MemberPools::default(),
             Path::new("/run/ss/i.sock"),
+            Duration::from_secs(1800),
         );
         assert_eq!(value(&env, "WP_ENVIRONMENT"), ["production"]);
         assert_eq!(
@@ -334,6 +357,7 @@ mod tests {
         assert_eq!(value(&env, wire::MAX_REQUESTS_ENV), ["300"]);
         assert_eq!(value(&env, wire::TIMEOUT_SECS_ENV), ["2"], "rounded up");
         assert_eq!(value(&env, wire::MEMORY_LIMIT_ENV), ["67108864"]);
+        assert_eq!(value(&env, wire::INTERNAL_TIMEOUT_SECS_ENV), ["1800"]);
         // Unset member settings keep the front's defaults.
         for key in [
             wire::MEMBER_MIN_ENV,
@@ -353,7 +377,13 @@ mod tests {
             max_pools: Some(0),
             idle_timeout: Some(Duration::from_secs(90)),
         };
-        let env = front_env(Vec::new(), &settings(), &members, Path::new("/i.sock"));
+        let env = front_env(
+            Vec::new(),
+            &settings(),
+            &members,
+            Path::new("/i.sock"),
+            Duration::ZERO,
+        );
         assert_eq!(value(&env, wire::MEMBER_MIN_ENV), ["1"]);
         assert_eq!(value(&env, wire::MEMBER_MAX_ENV), ["3"]);
         assert_eq!(value(&env, wire::MAX_MEMBER_POOLS_ENV), ["0"]);
@@ -375,6 +405,7 @@ mod tests {
             &settings(),
             &MemberPools::default(),
             Path::new("/run/ss/i.sock"),
+            Duration::from_secs(1800),
         );
         assert!(
             value(&env, wire::LISTEN_ENV).is_empty(),
@@ -397,19 +428,54 @@ mod tests {
             &settings,
             &MemberPools::default(),
             Path::new("/i.sock"),
+            Duration::ZERO,
         );
         assert_eq!(value(&env, wire::HUB_MIN_ENV), ["1"]);
     }
 
     #[test]
     fn the_front_reads_what_the_server_writes() {
-        // The names are the front's own: speedyspec-php-front reads them under these names.
+        // Parsed by the front's own settings: a rename of a key on either side, or a value the front refuses, fails.
+        let members = MemberPools {
+            workers: Some(WorkerRange { min: 1, max: 3 }),
+            max_pools: Some(7),
+            idle_timeout: Some(Duration::from_secs(90)),
+        };
+        let env = front_env(
+            Vec::new(),
+            &settings(),
+            &members,
+            Path::new("/run/ss/i.sock"),
+            Duration::from_secs(1800),
+        );
+        for (key, _) in &env {
+            assert!(wire::SETTINGS.contains(&key.as_str()), "{key}");
+        }
+        let front =
+            speedyspec_php_front::FrontSettings::from_env(&env).expect("the front reads it");
+        assert_eq!(
+            front.internal_listen.as_deref(),
+            Some(Path::new("/run/ss/i.sock"))
+        );
+        assert_eq!((front.hub.min, front.hub.max), (2, 6));
+        assert_eq!((front.member.min, front.member.max), (1, 3));
+        assert_eq!(front.hub.max_requests, 300);
+        assert_eq!(front.hub.memory_limit, 64 * 1024 * 1024);
+        assert_eq!(front.request_timeout, Duration::from_secs(2));
+        assert_eq!(front.internal_timeout, Duration::from_secs(1800));
+        assert_eq!(front.max_member_pools, 7);
+        assert_eq!(front.idle, Duration::from_secs(90));
+    }
+
+    #[test]
+    fn the_internal_timeout_is_never_below_the_request_timeout() {
         let env = front_env(
             Vec::new(),
             &settings(),
             &MemberPools::default(),
             Path::new("/i.sock"),
+            Duration::ZERO,
         );
-        assert!(env.iter().all(|(k, _)| k.starts_with("SPEEDYSPEC_FRONT_")));
+        assert_eq!(value(&env, wire::INTERNAL_TIMEOUT_SECS_ENV), ["2"]);
     }
 }

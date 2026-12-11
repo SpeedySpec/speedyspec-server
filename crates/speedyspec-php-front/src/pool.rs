@@ -24,7 +24,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use speedyspec_fastcgi::Client;
-use speedyspec_front_wire::server::PARENT_PID_ENV;
+use speedyspec_front_wire::process::PARENT_PID_ENV;
 use speedyspec_runtime_contract::WorkerReport;
 use tokio::sync::Notify;
 use tokio::time::{Instant, timeout};

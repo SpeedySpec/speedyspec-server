@@ -10,9 +10,11 @@
 //! strips from every client request.
 //!
 //! The [`server`] module is the other wire the front speaks: speedyspec-server's, when the server runs the front.
+//! The [`process`] module is how a started runtime process knows its starter is gone.
 //!
 //! Patterns: Published Language (one shared model of the front↔hub exchange), Value Objects (every type here).
 
+pub mod process;
 pub mod server;
 
 use serde::{Deserialize, Serialize};

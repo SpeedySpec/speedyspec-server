@@ -204,7 +204,8 @@ pub async fn run_front_with(
 
 /// [`run_front_with`], until `shutdown` completes (the binary passes SIGTERM: speedyspec-server retiring a release).
 /// Then the front drains: it stops accepting (its sockets are removed), lets the open connections finish their
-/// requests (within the request timeout and a second), stops every pool, and returns `Ok(())`.
+/// requests (within the internal timeout, at least the request timeout, and a second), stops every pool, and returns
+/// `Ok(())`.
 ///
 /// With [`FrontSettings::internal_listen`] set, a second socket serves speedyspec-server's own calls, each on its
 /// lane's reserved hub worker; nothing else reaches those workers.
@@ -233,6 +234,7 @@ pub async fn run_front_until(
         .map_or(DEFAULT_REST_PREFIX, |(_, value)| value.as_str())
         .to_owned();
     let timeout = settings.request_timeout;
+    let internal_timeout = settings.internal_timeout.max(timeout);
     let bodies = HeldBodies {
         max_body: settings.max_buffered_body,
         budget: settings.buffered_budget,
@@ -256,6 +258,7 @@ pub async fn run_front_until(
         supervisor.clone(),
         directory,
         timeout,
+        internal_timeout,
         rest_prefix,
         bodies,
     ));
@@ -289,7 +292,8 @@ pub async fn run_front_until(
         "php_front_draining",
         serde_json::json!({ "connections": connections.len() }),
     );
-    let _ = tokio::time::timeout(timeout + Duration::from_secs(1), async {
+    // An internal call (a migration, a cron run) may run past a visitor's limit: the wait covers the longer one.
+    let _ = tokio::time::timeout(internal_timeout + Duration::from_secs(1), async {
         while connections.join_next().await.is_some() {}
     })
     .await;
@@ -313,7 +317,7 @@ async fn accept_on(
 /// as they exit with theirs. Checked at once against the pid the starter named (`SPEEDYSPEC_PARENT_PID`), so a
 /// starter that died before the front got here is caught too, then every second.
 fn exit_with_parent() {
-    use speedyspec_front_wire::server::{PARENT_PID_ENV, expected_parent};
+    use speedyspec_front_wire::process::{PARENT_PID_ENV, expected_parent};
     // SAFETY: getppid has no preconditions.
     let current = unsafe { libc::getppid() };
     let parent = expected_parent(std::env::var(PARENT_PID_ENV).ok().as_deref(), current);

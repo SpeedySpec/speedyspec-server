@@ -36,7 +36,7 @@ fn main() {
         .read_to_string(&mut json)
         .expect("the spec on stdin");
     let spec: WorkerSpec = serde_json::from_str(&json).expect("a worker spec");
-    let started_by = std::env::var(speedyspec_front_wire::server::PARENT_PID_ENV).ok();
+    let started_by = std::env::var(speedyspec_front_wire::process::PARENT_PID_ENV).ok();
     if let Some(site) = &spec.site_dir {
         use std::io::Write;
         if let Ok(mut boots) = std::fs::OpenOptions::new()
@@ -143,7 +143,7 @@ fn main() {
 fn exit_with_parent(started_by: Option<String>) {
     // SAFETY: getppid has no preconditions.
     let current = unsafe { libc::getppid() };
-    let parent = speedyspec_front_wire::server::expected_parent(started_by.as_deref(), current);
+    let parent = speedyspec_front_wire::process::expected_parent(started_by.as_deref(), current);
     if current != parent {
         std::process::exit(0);
     }

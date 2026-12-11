@@ -24,6 +24,16 @@ fn fixture(name: &str) -> PathBuf {
 
 /// A handler over a front for the php-app fixture, its hub at most `max` workers, recycled past `memory_limit`.
 fn handler(max: u32, memory_limit: u64) -> PhpRequestHandler {
+    handler_timed(max, memory_limit, Duration::from_secs(10), Duration::ZERO)
+}
+
+/// [`handler`], with visitors' requests bounded by `request_timeout` and the server's own by `internal_timeout`.
+fn handler_timed(
+    max: u32,
+    memory_limit: u64,
+    request_timeout: Duration,
+    internal_timeout: Duration,
+) -> PhpRequestHandler {
     let binary = support::runtime::binary();
     let release = std::fs::canonicalize(fixture("php-app")).unwrap();
     let spec = WorkerSpec {
@@ -40,7 +50,7 @@ fn handler(max: u32, memory_limit: u64) -> PhpRequestHandler {
         min: 1,
         max,
         max_requests: 100,
-        request_timeout: Duration::from_secs(10),
+        request_timeout,
         memory_limit,
         idle_timeout: Duration::from_secs(60),
     };
@@ -57,6 +67,7 @@ fn handler(max: u32, memory_limit: u64) -> PhpRequestHandler {
         sockets,
         &settings,
         &MemberPools::default(),
+        internal_timeout,
         "1.0.0".into(),
     )
     .unwrap();
@@ -135,7 +146,45 @@ async fn the_fronts_hub_workers_answer_the_servers_calls() {
     let answer = internal(&handler, "/front.php", InternalLane::Calls)
         .await
         .unwrap();
-    assert_eq!(text(&answer), "front", "a hub worker of the front answered");
+    let started_by = text(&answer);
+    assert!(
+        started_by
+            .parse::<u32>()
+            .is_ok_and(|pid| pid != std::process::id()),
+        "a hub worker the front started answered: {started_by:?}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_internal_call_may_run_past_the_request_timeout() {
+    // A migration or a cron run outlasts a visitor's limit: the front bounds the server's calls by their own.
+    let handler = handler_timed(1, u64::MAX, Duration::from_secs(1), Duration::from_secs(10));
+    let answer = handler
+        .internal(
+            "/",
+            "localhost",
+            Method::GET,
+            "/sleep.php?s=3",
+            HeaderMap::new(),
+            Bytes::new(),
+            Duration::from_secs(10),
+            InternalLane::Calls,
+        )
+        .await
+        .expect("the long internal call finishes");
+    assert_eq!(answer.status(), 200, "{}", text(&answer));
+    // A visitor's request of the same length is still cut off at the request timeout.
+    let socket = front(&handler).socket().to_path_buf();
+    let visitor = tokio::time::timeout(
+        Duration::from_secs(8),
+        raw(&socket, "sleep.php", "s=3", &[]),
+    )
+    .await
+    .expect("the front answers the visitor");
+    assert!(
+        visitor.contains("\"status\":504"),
+        "a visitor's request is bounded by request_timeout: {visitor}"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -351,39 +400,42 @@ fn get(addr: std::net::SocketAddr, path: &str, cookie: Option<&str>) -> (u16, St
     (status, response.text().unwrap_or_default())
 }
 
+/// Who started the worker that answered `/front.php`: a front the server started (`front`), by the pid in its
+/// `php_front_started` event, or the server itself (`pool`).
+fn started_by(served: &mut Served) -> &'static str {
+    let (status, pid) = get(served.addr, "/front.php", None);
+    assert_eq!(status, 200, "{pid} {:?}", served.server.log());
+    let pid: u64 = pid.parse().unwrap_or_else(|_| panic!("a pid: {pid:?}"));
+    let front = served.server.log().iter().any(|line| {
+        serde_json::from_str::<serde_json::Value>(line).is_ok_and(|value| {
+            value["event"] == "php_front_started" && value["pid"].as_u64() == Some(pid)
+        })
+    });
+    if front { "front" } else { "pool" }
+}
+
 #[test]
 fn an_admin_api_app_runs_behind_the_front_and_a_public_app_does_not() {
-    let admin = serve(
+    let mut admin = serve(
         "env = { SPEEDYSPEC_APP_ROLE = \"admin-api\" }",
         &fixture("php-app"),
         None,
     );
-    assert_eq!(
-        get(admin.addr, "/front.php", None),
-        (200, "front".into()),
-        "{:?}",
-        admin.server.log()
-    );
+    assert_eq!(started_by(&mut admin), "front");
     assert!(admin.server.has_event("php_front_started"));
 
-    let public = serve("", &fixture("php-app"), None);
-    assert_eq!(get(public.addr, "/front.php", None), (200, "pool".into()));
+    let mut public = serve("", &fixture("php-app"), None);
+    assert_eq!(started_by(&mut public), "pool");
     assert!(!public.server.has_event("php_front_started"));
 
-    let opted_in = serve("front = true", &fixture("php-app"), None);
-    assert_eq!(
-        get(opted_in.addr, "/front.php", None),
-        (200, "front".into())
-    );
-    let opted_out = serve(
+    let mut opted_in = serve("front = true", &fixture("php-app"), None);
+    assert_eq!(started_by(&mut opted_in), "front");
+    let mut opted_out = serve(
         "front = false\nenv = { SPEEDYSPEC_APP_ROLE = \"admin-api\" }",
         &fixture("php-app"),
         None,
     );
-    assert_eq!(
-        get(opted_out.addr, "/front.php", None),
-        (200, "pool".into())
-    );
+    assert_eq!(started_by(&mut opted_out), "pool");
 }
 
 #[test]
