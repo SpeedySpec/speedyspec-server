@@ -94,3 +94,8 @@ fn read_head_caps_and_tolerates_errors() {
     assert_eq!(read_head(&p).len(), HEAD_BYTES);
     std::fs::remove_file(&p).ok();
 }
+
+#[test]
+fn cleanup_stops_at_newline() {
+    assert_eq!(cleanup_header_comment("a */ x\nb"), "a\nb");
+}

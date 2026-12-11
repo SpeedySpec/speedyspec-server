@@ -37,7 +37,7 @@ fn php_trim(bytes: &[u8]) -> &[u8] {
 }
 
 fn cleanup_bytes(value: &[u8]) -> Vec<u8> {
-    let re = Regex::new(r"(?s-u)\s*(?:\*/|\?>).*").expect("valid regex");
+    let re = Regex::new(r"(?-u)\s*(?:\*/|\?>).*").expect("valid regex");
     php_trim(&re.replace_all(value, &b""[..])).to_vec()
 }
 
