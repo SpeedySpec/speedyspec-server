@@ -42,6 +42,7 @@ ipnet = { version = "2", features = ["serde"] }
 serde = { version = "1", features = ["derive"] }
 speedyspec-server-domain = { path = "../speedyspec-server-domain" }
 speedyspec-runtime-contract.workspace = true
+speedyspec-front-wire = { path = "../speedyspec-front-wire" }
 speedyspec-server-gate = { path = "../speedyspec-server-gate" }
 thiserror = "2"
 toml = "1.2"
