@@ -1,0 +1,15 @@
+[package]
+name = "speedyspec-wp-file-header"
+version = "0.1.0"
+publish = false
+description = "WordPress's get_file_data() header scan and _cleanup_header_comment(), shared by plugins and themes."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[package.metadata.speedyspec]
+seam = "support"
+role = "implementation"
+
+[dependencies]
+regex.workspace = true

@@ -7113,6 +7113,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "speedyspec-wp-file-header"
+version = "0.1.0"
+dependencies = [
+ "regex",
+]
+
+[[package]]
 name = "speedyspec-wp-filesystem-contracts"
 version = "0.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
