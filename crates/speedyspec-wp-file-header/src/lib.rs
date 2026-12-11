@@ -54,6 +54,7 @@ pub fn cleanup_header_comment(value: &str) -> String {
 pub fn scan(head: &[u8], headers: &[(String, String)]) -> Vec<(String, String)> {
     let data: Vec<u8> = head
         .iter()
+        .take(HEAD_BYTES)
         .map(|&b| if b == b'\r' { b'\n' } else { b })
         .collect();
     headers
