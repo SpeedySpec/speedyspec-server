@@ -95,10 +95,10 @@ fn dir_path_cases() {
 }
 
 #[test]
-fn failed_realpath_stores_dot_like_dirname_false() {
+fn failed_realpath_stores_empty_like_dirname_false() {
     let mut p = paths();
     assert!(p.register_realpath("/srv/wp-content/plugins/foo/foo.php", None));
-    assert_eq!(p.get("/srv/wp-content/plugins/foo"), Some(".".to_string()));
+    assert_eq!(p.get("/srv/wp-content/plugins/foo"), Some(String::new()));
     assert!(!p.register_realpath("/srv/wp-content/plugins/hello.php", None));
 }
 

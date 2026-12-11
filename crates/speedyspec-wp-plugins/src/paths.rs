@@ -101,18 +101,13 @@ impl PluginPaths {
         }
     }
 
-    /// Port of `wp_register_plugin_realpath()`. `realpath` is the caller's `realpath( $file )`
-    /// (`None` when it failed, so the real path becomes "." as `dirname( false )` does). Returns false when the file sits directly in
-    /// the plugins or mu-plugins directory; otherwise records the directory when it differs from its real path.
+    /// Port of `wp_register_plugin_realpath()`. `realpath` is the caller's `realpath( $file )`;
+    /// `None` when it failed, so the real path becomes "" as `dirname( false )` does in PHP 8.
+    /// Returns false when the file sits directly in the plugins or mu-plugins directory;
+    /// otherwise records the directory when it differs from its real path.
     pub fn register_realpath(&mut self, file: &str, realpath: Option<&str>) -> bool {
         let plugin_path = normalize_path(&dirname(file));
-        // dirname( false ) is "." when realpath() failed.
         let plugin_realpath = normalize_path(&dirname(realpath.unwrap_or("")));
-        let plugin_realpath = if realpath.is_none() {
-            ".".to_string()
-        } else {
-            plugin_realpath
-        };
         if plugin_path == self.plugin_dir || plugin_path == self.mu_plugin_dir {
             return false;
         }
