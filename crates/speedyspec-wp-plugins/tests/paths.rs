@@ -116,3 +116,15 @@ fn basename_sorts_the_map_in_place() {
         ]
     );
 }
+
+#[test]
+fn failed_realpath_prefixes_every_later_path_like_php() {
+    // Mirrors PHP: the stored "" makes str_starts_with( $file, "" ) true for every path, so
+    // plugin_basename() prepends the failed plugin's directory before stripping the plugins dir.
+    let mut p = paths();
+    assert!(p.register_realpath("/srv/wp-content/plugins/foo/foo.php", None));
+    assert_eq!(
+        p.basename("/srv/wp-content/plugins/hello/hello.php"),
+        "foo/srv/wp-content/plugins/hello/hello.php"
+    );
+}

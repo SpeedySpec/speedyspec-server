@@ -117,8 +117,9 @@ impl PluginPaths {
         true
     }
 
-    /// Port of `plugin_basename()` (it sorts the map in place, as `arsort()` does): the path relative to the plugins or mu-plugins directory,
-    /// with registered real paths mapped back to their symlinked directories.
+    /// Port of `plugin_basename()` (it sorts the map in place, as `arsort()` does): the path
+    /// relative to the plugins or mu-plugins directory, with registered real paths mapped back
+    /// to their symlinked directories.
     pub fn basename(&mut self, file: &str) -> String {
         let mut file = normalize_path(file);
         // arsort(): by value, descending; PHP 8 sorts are stable.
