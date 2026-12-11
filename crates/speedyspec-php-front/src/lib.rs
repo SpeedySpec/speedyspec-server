@@ -216,6 +216,8 @@ pub async fn run_front_until(
     shutdown: impl std::future::Future<Output = ()>,
 ) -> Result<(), FrontError> {
     spec.check().map_err(FrontError::Spec)?;
+    // First, so a front whose starter dies while it starts its workers does not outlive it.
+    exit_with_parent();
     let key = Arc::new(FrontKey::generate()?);
     let listener = Listener::bind(&settings.listen, &spec.socket).await?;
     let internal = match &settings.internal_listen {
@@ -257,7 +259,6 @@ pub async fn run_front_until(
         rest_prefix,
         bodies,
     ));
-    exit_with_parent();
     let mut connections = tokio::task::JoinSet::new();
     let mut shutdown = std::pin::pin!(shutdown);
     loop {
@@ -309,10 +310,16 @@ async fn accept_on(
 }
 
 /// Exits when the process that started the front is gone (the front is then a child of init); its workers follow,
-/// as they exit with theirs.
+/// as they exit with theirs. Checked at once against the pid the starter named (`SPEEDYSPEC_PARENT_PID`), so a
+/// starter that died before the front got here is caught too, then every second.
 fn exit_with_parent() {
+    use speedyspec_front_wire::server::{PARENT_PID_ENV, expected_parent};
     // SAFETY: getppid has no preconditions.
-    let parent = unsafe { libc::getppid() };
+    let current = unsafe { libc::getppid() };
+    let parent = expected_parent(std::env::var(PARENT_PID_ENV).ok().as_deref(), current);
+    if current != parent {
+        std::process::exit(0);
+    }
     std::thread::spawn(move || {
         loop {
             std::thread::sleep(Duration::from_secs(1));

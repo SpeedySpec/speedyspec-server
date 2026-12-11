@@ -233,10 +233,19 @@ impl NativeArea for RequestHooksArea {
     }
 }
 
-/// Exits when the server that started this worker is gone (the worker is then a child of init).
-fn exit_with_parent() {
+/// Exits when the process that started this worker is gone (the worker is then a child of init): checked now, against
+/// the pid the starter named (`SPEEDYSPEC_PARENT_PID`), so a starter that died before the worker got here is caught
+/// too, then every second.
+///
+/// `started_by` is the variable's value as the starter set it, read before the spec's environment is applied (an app's
+/// own value never counts).
+fn exit_with_parent(started_by: Option<String>) {
     // SAFETY: getppid has no preconditions.
-    let parent = unsafe { libc::getppid() };
+    let current = unsafe { libc::getppid() };
+    let parent = speedyspec_front_wire::server::expected_parent(started_by.as_deref(), current);
+    if current != parent {
+        std::process::exit(0);
+    }
     std::thread::spawn(move || {
         loop {
             std::thread::sleep(std::time::Duration::from_secs(1));
@@ -323,11 +332,12 @@ pub fn run_worker(spec: WorkerSpec) -> i32 {
         log("php_worker_contract_refused", &spec, &err);
         return 2;
     }
+    let started_by = std::env::var(speedyspec_front_wire::server::PARENT_PID_ENV).ok();
     for (key, value) in process_env(&spec.env) {
         // SAFETY: the worker is single-threaded at this point, before PHP starts.
         unsafe { std::env::set_var(key, value) };
     }
-    exit_with_parent();
+    exit_with_parent(started_by);
     let ini: Vec<(String, String)> = spec
         .ini
         .iter()

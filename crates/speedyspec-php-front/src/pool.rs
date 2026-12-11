@@ -24,6 +24,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use speedyspec_fastcgi::Client;
+use speedyspec_front_wire::server::PARENT_PID_ENV;
 use speedyspec_runtime_contract::WorkerReport;
 use tokio::sync::Notify;
 use tokio::time::{Instant, timeout};
@@ -540,6 +541,8 @@ async fn start_worker(pool: &PoolInner) -> Result<Worker, FrontError> {
                 .iter()
                 .filter_map(|key| std::env::var_os(key).map(|value| (key, value))),
         )
+        // Not a secret: the worker exits if this process is gone, even before it first looks.
+        .env(PARENT_PID_ENV, std::process::id().to_string())
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::inherit())

@@ -16,6 +16,7 @@ use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
 use speedyspec_fastcgi::{Record, RecordType, encode_pairs};
+use speedyspec_front_wire::server::PARENT_PID_ENV;
 
 use speedyspec_runtime_contract::WorkerSpec;
 
@@ -416,6 +417,8 @@ impl EmbeddedPhpPool {
                     .iter()
                     .filter_map(|key| std::env::var_os(key).map(|value| (key, value))),
             )
+            // Not a secret: the worker exits if the server is gone, even before it first looks.
+            .env(PARENT_PID_ENV, std::process::id().to_string())
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
             .stderr(Stdio::inherit())

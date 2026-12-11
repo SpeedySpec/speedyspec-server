@@ -28,6 +28,20 @@ pub const MAX_REQUESTS_ENV: &str = "SPEEDYSPEC_FRONT_MAX_REQUESTS";
 /// A worker whose report names more peak memory than this, in bytes, is replaced after its request.
 pub const MEMORY_LIMIT_ENV: &str = "SPEEDYSPEC_FRONT_MEMORY_LIMIT";
 
+/// The process environment variable (never the spec's) naming the pid of the process that started a front or a
+/// worker. The child exits when its parent is no longer that process, including when the parent died before the
+/// child got to look (it would otherwise take init as its parent and never notice, and run forever as an orphan).
+pub const PARENT_PID_ENV: &str = "SPEEDYSPEC_PARENT_PID";
+
+/// The pid a child of `started_by` expects as its parent: `started_by` (the value of [`PARENT_PID_ENV`]) when it is
+/// a pid, otherwise `current` (its parent as it first looked).
+pub fn expected_parent(started_by: Option<&str>, current: i32) -> i32 {
+    started_by
+        .and_then(|pid| pid.trim().parse::<i32>().ok())
+        .filter(|pid| *pid > 0)
+        .unwrap_or(current)
+}
+
 /// The param naming a server call's [`Lane`], read on the internal socket only.
 pub const LANE_PARAM: &str = "SPEEDYSPEC_FRONT_LANE";
 
@@ -73,6 +87,18 @@ mod tests {
         }
         assert_eq!(Lane::parse("PROBE"), None);
         assert_eq!(Lane::parse(""), None);
+    }
+
+    #[test]
+    fn the_expected_parent_is_the_named_one_or_the_current_one() {
+        assert_eq!(
+            expected_parent(Some("4242"), 1),
+            4242,
+            "a dead parent is caught"
+        );
+        assert_eq!(expected_parent(None, 77), 77);
+        assert_eq!(expected_parent(Some("nope"), 77), 77);
+        assert_eq!(expected_parent(Some("0"), 77), 77);
     }
 
     #[test]

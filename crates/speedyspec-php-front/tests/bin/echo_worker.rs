@@ -36,6 +36,7 @@ fn main() {
         .read_to_string(&mut json)
         .expect("the spec on stdin");
     let spec: WorkerSpec = serde_json::from_str(&json).expect("a worker spec");
+    let started_by = std::env::var(speedyspec_front_wire::server::PARENT_PID_ENV).ok();
     if let Some(site) = &spec.site_dir {
         use std::io::Write;
         if let Ok(mut boots) = std::fs::OpenOptions::new()
@@ -53,7 +54,7 @@ fn main() {
         // SAFETY: single-threaded, before anything else runs.
         unsafe { std::env::set_var(key, value) };
     }
-    exit_with_parent();
+    exit_with_parent(started_by);
     let _ = std::fs::remove_file(&spec.socket);
     let listener = UnixListener::bind(&spec.socket).expect("binding the worker socket");
     for stream in listener.incoming() {
@@ -137,10 +138,15 @@ fn main() {
     }
 }
 
-/// Exits when the process that started this one is gone.
-fn exit_with_parent() {
+/// Exits when the process that started this one is gone, as the real worker does: at once when the starter it names
+/// is gone already.
+fn exit_with_parent(started_by: Option<String>) {
     // SAFETY: getppid has no preconditions.
-    let parent = unsafe { libc::getppid() };
+    let current = unsafe { libc::getppid() };
+    let parent = speedyspec_front_wire::server::expected_parent(started_by.as_deref(), current);
+    if current != parent {
+        std::process::exit(0);
+    }
     std::thread::spawn(move || {
         loop {
             std::thread::sleep(Duration::from_millis(200));
