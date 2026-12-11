@@ -3,6 +3,11 @@
 //! One request at a time per connection, as PHP-FPM serves them: `FCGI_MPXS_CONNS` is answered `0`, and a
 //! `BEGIN_REQUEST` for a second request while one is open is refused with `FCGI_CANT_MPX_CONN`. Many connections are
 //! served at once, each on its own task.
+//!
+//! Two doors lead in ([`Door`]): the main socket, for the web server, whose every `SPEEDYSPEC_*` param but the mount
+//! is stripped; and the internal socket, for speedyspec-server's own calls, whose lane param
+//! ([`speedyspec_front_wire::server::LANE_PARAM`]) is read before the same stripping. A client of the main socket
+//! cannot name a lane: its lane param is stripped like any other reserved param.
 
 use std::io;
 use std::os::unix::fs::FileTypeExt;
@@ -17,6 +22,8 @@ use speedyspec_fastcgi::{
 use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
 use tokio::sync::{Mutex, mpsc};
 
+use speedyspec_front_wire::server::{LANE_PARAM, Lane};
+
 use crate::proxy::Proxy;
 use crate::settings::Listen;
 use crate::{FrontError, strip_reserved};
@@ -30,8 +37,8 @@ const MAX_PARAMS: usize = 1024 * 1024;
 /// Body chunks held between the client and the worker before the client is read no further.
 const BODY_CHUNKS: usize = 8;
 
-type Reader = Box<dyn AsyncRead + Send + Unpin>;
-type Writer = Box<dyn AsyncWrite + Send + Unpin>;
+pub(crate) type Reader = Box<dyn AsyncRead + Send + Unpin>;
+pub(crate) type Writer = Box<dyn AsyncWrite + Send + Unpin>;
 
 /// The front's listening socket. A Unix socket's file is removed when dropped.
 pub(crate) enum Listener {
@@ -182,12 +189,31 @@ enum BodyEnd {
     Closed,
 }
 
+/// Which socket a connection came in on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Door {
+    /// The main socket: the web server's requests.
+    Public,
+    /// The internal socket: speedyspec-server's own calls, each on its lane's reserved hub worker.
+    Internal,
+}
+
+/// The lane an internal call names; the calls lane when it names none the front knows.
+fn lane_of(params: &[(String, String)]) -> Lane {
+    params
+        .iter()
+        .rev()
+        .find(|(name, _)| name == LANE_PARAM)
+        .and_then(|(_, value)| Lane::parse(value))
+        .unwrap_or(Lane::Calls)
+}
+
 /// Serves one client connection until it closes, or a request without `keep_conn` ends.
-pub(crate) async fn serve(reader: Reader, writer: Writer, proxy: Arc<Proxy>) {
+pub(crate) async fn serve(reader: Reader, writer: Writer, proxy: Arc<Proxy>, door: Door) {
     let mut reader = BufReader::new(reader);
     let out = Out(Mutex::new(writer));
     while let Ok(Some(head)) = next_request(&mut reader, &out).await {
-        match exchange(head, &mut reader, &out, &proxy).await {
+        match exchange(head, &mut reader, &out, &proxy, door).await {
             Ok(true) => {}
             Ok(false) | Err(_) => break,
         }
@@ -275,18 +301,21 @@ async fn exchange<R: AsyncRead + Unpin>(
     reader: &mut R,
     out: &Out,
     proxy: &Proxy,
+    door: Door,
 ) -> io::Result<bool> {
     let Head {
         id,
         keep_conn,
         mut params,
     } = head;
+    // Read before stripping: on the main socket the lane param is a client's, and is stripped unread.
+    let lane = (door == Door::Internal).then(|| lane_of(&params));
     strip_reserved(&mut params);
     let (body_tx, body_rx) = mpsc::channel(BODY_CHUNKS);
     let body = futures_util::stream::unfold(body_rx, |mut rx| async move {
         rx.recv().await.map(|chunk| (chunk, rx))
     });
-    let mut answer = Box::pin(answer(proxy, params, body, out, id));
+    let mut answer = Box::pin(answer(proxy, lane, params, body, out, id));
     let mut body_pump = Box::pin(pump_body(reader, out, id, body_tx));
     let mut body_end = None;
     loop {
@@ -360,6 +389,7 @@ async fn pump_body<R: AsyncRead + Unpin>(
 /// Writes the worker's answer to request `id`, or the front's own when there is none.
 async fn answer<B>(
     proxy: &Proxy,
+    lane: Option<Lane>,
     params: Vec<(String, String)>,
     body: B,
     out: &Out,
@@ -372,7 +402,11 @@ where
         app_status: status,
         protocol_status: 0,
     };
-    let mut exchange = match proxy.open(params, body).await {
+    let opened = match lane {
+        Some(lane) => proxy.open_internal(lane, params, body).await,
+        None => proxy.open(params, body).await,
+    };
+    let mut exchange = match opened {
         Ok(exchange) => exchange,
         Err(gateway) => {
             out.stream(RecordType::Stdout, id, &gateway.cgi()).await?;
@@ -396,5 +430,33 @@ where
                 return out.end(id, failed(1)).await;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn params(pairs: &[(&str, &str)]) -> Vec<(String, String)> {
+        pairs
+            .iter()
+            .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
+            .collect()
+    }
+
+    #[test]
+    fn an_internal_call_names_its_lane() {
+        assert_eq!(lane_of(&params(&[(LANE_PARAM, "probe")])), Lane::Probe);
+        assert_eq!(lane_of(&params(&[(LANE_PARAM, "cron")])), Lane::Cron);
+        assert_eq!(lane_of(&params(&[(LANE_PARAM, "calls")])), Lane::Calls);
+        assert_eq!(lane_of(&params(&[])), Lane::Calls, "no lane: calls");
+        assert_eq!(lane_of(&params(&[(LANE_PARAM, "other")])), Lane::Calls);
+    }
+
+    #[test]
+    fn the_lane_param_is_stripped_from_every_request() {
+        let mut client = params(&[(LANE_PARAM, "probe"), ("REQUEST_URI", "/")]);
+        strip_reserved(&mut client);
+        assert_eq!(client, params(&[("REQUEST_URI", "/")]));
     }
 }

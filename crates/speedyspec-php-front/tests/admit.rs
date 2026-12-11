@@ -832,3 +832,61 @@ async fn an_admit_answer_without_a_decision_reaches_the_client_only_as_an_error(
     }
     assert_eq!(place.boots(1), 0);
 }
+
+/// The stderr records of `GET uri` with `extra` params, once the answer has ended.
+async fn stderr_records(socket: &Path, uri: &str, extra: &[(&str, &str)]) -> Vec<Vec<u8>> {
+    let mut params: Vec<(Vec<u8>, Vec<u8>)> = vec![
+        (b"REQUEST_METHOD".to_vec(), b"GET".to_vec()),
+        (b"REQUEST_URI".to_vec(), uri.as_bytes().to_vec()),
+        (b"HTTP_HOST".to_vec(), b"hub.example".to_vec()),
+    ];
+    params.extend(
+        extra
+            .iter()
+            .map(|(k, v)| (k.as_bytes().to_vec(), v.as_bytes().to_vec())),
+    );
+    let no_body: Vec<std::io::Result<Bytes>> = Vec::new();
+    let mut response = Client::request(socket, params, futures_util::stream::iter(no_body))
+        .await
+        .expect("the request is sent");
+    let mut records = Vec::new();
+    let mut ended = false;
+    while let Some(event) = response.next().await {
+        match event.expect("an event") {
+            Event::Stdout(_) => {}
+            Event::Stderr(bytes) => records.push(bytes.to_vec()),
+            Event::End(_) => {
+                ended = true;
+                break;
+            }
+        }
+    }
+    assert!(ended, "the answer ended");
+    records
+}
+
+/// A member's after-request report is the front's alone (its pool's recycling): its `next_cron` is the member's, so
+/// it never reaches the client, which under speedyspec-server is the hub app's cron scheduler. A hub worker's report
+/// goes on, as the worker sent it.
+#[tokio::test]
+async fn a_members_report_stops_at_the_front_and_the_hubs_goes_on() {
+    use speedyspec_runtime_contract::WorkerReport;
+    let place = Place::new();
+    admit_database(&place, 1, 1, serde_json::json!([]));
+    launch_ok(&place, 1);
+    let front = place.front().await;
+    let report = (
+        "ECHO_REPORT",
+        "memory=1 requests=1 poisoned=0 next_cron=4242",
+    );
+    let member = stderr_records(&front.socket, &member_uri(1), &[report]).await;
+    assert_eq!(place.boots(1), 1, "the member's worker answered");
+    assert!(
+        member.iter().all(|r| WorkerReport::decode(r).is_none()),
+        "a member's report reached the client"
+    );
+    let hub = stderr_records(&front.socket, "/wp-json/", &[report]).await;
+    let reports: Vec<WorkerReport> = hub.iter().filter_map(|r| WorkerReport::decode(r)).collect();
+    assert_eq!(reports.len(), 1, "the hub's report goes on");
+    assert_eq!(reports[0].next_cron, Some(4242));
+}

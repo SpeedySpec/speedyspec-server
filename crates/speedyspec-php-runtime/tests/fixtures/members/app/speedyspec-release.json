@@ -1,0 +1,9 @@
+{
+    "app": "blog",
+    "version": "1.0.0",
+    "kind": "php",
+    "php": {
+        "document_root": ".",
+        "entry": "index.php"
+    }
+}

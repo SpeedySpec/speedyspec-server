@@ -2,7 +2,8 @@
 //! web server's FastCGI connections, and proxies each request to a worker of its own pools.
 //!
 //! - `settings`: the front's settings ([`FrontSettings`]), from its spec's environment.
-//! - `listen`: the listening socket, and the FastCGI server side of each client connection.
+//! - `listen`: the listening sockets (the main one, and speedyspec-server's internal one), and the FastCGI server
+//!   side of each client connection.
 //! - `params`: the params a client may not set ([`strip_reserved`]), and those a member may not see
 //!   ([`strip_client_credentials`]).
 //! - `proxy`: each request's hop: its route, its pool, and the FastCGI client side of the exchange.
@@ -55,7 +56,7 @@ pub use settings::{FrontSettings, Listen, PoolSettings};
 pub use supervisor::{PoolKey, PoolSupervisor};
 
 use crate::admit::HubAdmit;
-use crate::listen::Listener;
+use crate::listen::{Door, Listener};
 use crate::pool::WorkerDir;
 use crate::proxy::{HeldBodies, Proxy};
 
@@ -180,7 +181,7 @@ pub async fn run_front(
     settings: FrontSettings,
     worker_exe: PathBuf,
 ) -> Result<(), FrontError> {
-    run_front_with(spec, settings, worker_exe, None).await
+    run_front_until(spec, settings, worker_exe, None, std::future::pending()).await
 }
 
 /// [`run_front`], with `directory` deciding member routes in place of the hub's workers when given (`None`: the hub
@@ -191,9 +192,39 @@ pub async fn run_front_with(
     worker_exe: PathBuf,
     directory: Option<Arc<dyn MemberDirectory>>,
 ) -> Result<(), FrontError> {
+    run_front_until(
+        spec,
+        settings,
+        worker_exe,
+        directory,
+        std::future::pending(),
+    )
+    .await
+}
+
+/// [`run_front_with`], until `shutdown` completes (the binary passes SIGTERM: speedyspec-server retiring a release).
+/// Then the front drains: it stops accepting (its sockets are removed), lets the open connections finish their
+/// requests (within the internal timeout, at least the request timeout, and a second), stops every pool, and returns
+/// `Ok(())`.
+///
+/// With [`FrontSettings::internal_listen`] set, a second socket serves speedyspec-server's own calls, each on its
+/// lane's reserved hub worker; nothing else reaches those workers.
+pub async fn run_front_until(
+    spec: WorkerSpec,
+    settings: FrontSettings,
+    worker_exe: PathBuf,
+    directory: Option<Arc<dyn MemberDirectory>>,
+    shutdown: impl std::future::Future<Output = ()>,
+) -> Result<(), FrontError> {
     spec.check().map_err(FrontError::Spec)?;
+    // First, so a front whose starter dies while it starts its workers does not outlive it.
+    exit_with_parent();
     let key = Arc::new(FrontKey::generate()?);
     let listener = Listener::bind(&settings.listen, &spec.socket).await?;
+    let internal = match &settings.internal_listen {
+        Some(path) => Some(Listener::bind(&Listen::Unix(path.clone()), &spec.socket).await?),
+        None => None,
+    };
     let dir = WorkerDir::create(listener.socket_path().unwrap_or(&spec.socket))?;
     let rest_prefix = spec
         .env
@@ -203,6 +234,7 @@ pub async fn run_front_with(
         .map_or(DEFAULT_REST_PREFIX, |(_, value)| value.as_str())
         .to_owned();
     let timeout = settings.request_timeout;
+    let internal_timeout = settings.internal_timeout.max(timeout);
     let bodies = HeldBodies {
         max_body: settings.max_buffered_body,
         budget: settings.buffered_budget,
@@ -223,17 +255,24 @@ pub async fn run_front_with(
         ))
     });
     let proxy = Arc::new(Proxy::new(
-        supervisor,
+        supervisor.clone(),
         directory,
         timeout,
+        internal_timeout,
         rest_prefix,
         bodies,
     ));
-    exit_with_parent();
+    let mut connections = tokio::task::JoinSet::new();
+    let mut shutdown = std::pin::pin!(shutdown);
     loop {
-        match listener.accept().await {
+        let (accepted, door) = tokio::select! {
+            () = &mut shutdown => break,
+            accepted = listener.accept() => (accepted, Door::Public),
+            accepted = accept_on(internal.as_ref()) => (accepted, Door::Internal),
+        };
+        match accepted {
             Ok((reader, writer)) => {
-                tokio::spawn(listen::serve(reader, writer, proxy.clone()));
+                connections.spawn(listen::serve(reader, writer, proxy.clone(), door));
             }
             Err(err) => {
                 // Out of descriptors, most likely: wait for connections to close.
@@ -244,14 +283,47 @@ pub async fn run_front_with(
                 tokio::time::sleep(Duration::from_millis(100)).await;
             }
         }
+        while connections.try_join_next().is_some() {}
+    }
+    // Draining: no new connection (the sockets go with their listeners), the open ones finish their requests.
+    drop(listener);
+    drop(internal);
+    log(
+        "php_front_draining",
+        serde_json::json!({ "connections": connections.len() }),
+    );
+    // An internal call (a migration, a cron run) may run past a visitor's limit: the wait covers the longer one.
+    let _ = tokio::time::timeout(internal_timeout + Duration::from_secs(1), async {
+        while connections.join_next().await.is_some() {}
+    })
+    .await;
+    connections.shutdown().await;
+    supervisor.retire_all();
+    log("php_front_drained", serde_json::json!({}));
+    Ok(())
+}
+
+/// The next connection on `listener`; never, without one.
+async fn accept_on(
+    listener: Option<&Listener>,
+) -> std::io::Result<(listen::Reader, listen::Writer)> {
+    match listener {
+        Some(listener) => listener.accept().await,
+        None => std::future::pending().await,
     }
 }
 
 /// Exits when the process that started the front is gone (the front is then a child of init); its workers follow,
-/// as they exit with theirs.
+/// as they exit with theirs. Checked at once against the pid the starter named (`SPEEDYSPEC_PARENT_PID`), so a
+/// starter that died before the front got here is caught too, then every second.
 fn exit_with_parent() {
+    use speedyspec_front_wire::process::{PARENT_PID_ENV, expected_parent};
     // SAFETY: getppid has no preconditions.
-    let parent = unsafe { libc::getppid() };
+    let current = unsafe { libc::getppid() };
+    let parent = expected_parent(std::env::var(PARENT_PID_ENV).ok().as_deref(), current);
+    if current != parent {
+        std::process::exit(0);
+    }
     std::thread::spawn(move || {
         loop {
             std::thread::sleep(Duration::from_secs(1));

@@ -6652,6 +6652,8 @@ dependencies = [
  "serde_json",
  "sha2 0.11.3",
  "speedyspec-fastcgi",
+ "speedyspec-front-wire",
+ "speedyspec-php-front",
  "speedyspec-runtime-contract",
  "speedyspec-server-app",
  "speedyspec-server-domain",
