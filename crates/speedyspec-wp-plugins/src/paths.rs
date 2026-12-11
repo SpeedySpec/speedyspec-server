@@ -102,14 +102,17 @@ impl PluginPaths {
     }
 
     /// Port of `wp_register_plugin_realpath()`. `realpath` is the caller's `realpath( $file )`
-    /// (`None` when it failed, which returns false). Returns false when the file sits directly in
+    /// (`None` when it failed, so the real path becomes "." as `dirname( false )` does). Returns false when the file sits directly in
     /// the plugins or mu-plugins directory; otherwise records the directory when it differs from its real path.
     pub fn register_realpath(&mut self, file: &str, realpath: Option<&str>) -> bool {
-        let Some(realpath) = realpath else {
-            return false;
-        };
         let plugin_path = normalize_path(&dirname(file));
-        let plugin_realpath = normalize_path(&dirname(realpath));
+        // dirname( false ) is "." when realpath() failed.
+        let plugin_realpath = normalize_path(&dirname(realpath.unwrap_or("")));
+        let plugin_realpath = if realpath.is_none() {
+            ".".to_string()
+        } else {
+            plugin_realpath
+        };
         if plugin_path == self.plugin_dir || plugin_path == self.mu_plugin_dir {
             return false;
         }
@@ -119,14 +122,14 @@ impl PluginPaths {
         true
     }
 
-    /// Port of `plugin_basename()`: the path relative to the plugins or mu-plugins directory,
+    /// Port of `plugin_basename()` (it sorts the map in place, as `arsort()` does): the path relative to the plugins or mu-plugins directory,
     /// with registered real paths mapped back to their symlinked directories.
-    pub fn basename(&self, file: &str) -> String {
+    pub fn basename(&mut self, file: &str) -> String {
         let mut file = normalize_path(file);
         // arsort(): by value, descending; PHP 8 sorts are stable.
-        let mut sorted: Vec<&(String, String)> = self.map.iter().collect();
-        sorted.sort_by(|a, b| b.1.cmp(&a.1));
-        for (dir, realdir) in sorted {
+        // The sort is in place on the global, so the order persists.
+        self.map.sort_by(|a, b| b.1.cmp(&a.1));
+        for (dir, realdir) in &self.map {
             if file.starts_with(realdir.as_str()) {
                 file = format!("{dir}{}", &file[realdir.len()..]);
             }

@@ -43,7 +43,6 @@ fn register_skips_top_level_and_failed_realpath() {
     let mut p = paths();
     assert!(!p.register_realpath("/srv/wp-content/plugins/hello.php", Some("/x/hello.php")));
     assert!(!p.register_realpath("/srv/wp-content/mu-plugins/a.php", Some("/x/a.php")));
-    assert!(!p.register_realpath("/srv/wp-content/plugins/foo/foo.php", None));
     assert!(p.entries().is_empty());
 }
 
@@ -76,7 +75,7 @@ fn set_remove_entries_keep_order() {
 
 #[test]
 fn windows_paths_normalize() {
-    let p = PluginPaths::new(PathBuf::from("c:\\x\\plugins"), PathBuf::from("c:\\x\\mu"));
+    let mut p = PluginPaths::new(PathBuf::from("c:\\x\\plugins"), PathBuf::from("c:\\x\\mu"));
     assert_eq!(p.basename("C:\\x\\plugins\\a\\a.php"), "a/a.php");
     assert_eq!(normalize_path("c:\\a\\\\b//c"), "C:/a/b/c");
 }
@@ -93,4 +92,27 @@ fn dir_path_cases() {
     assert_eq!(dir_path("/a/b/c.php"), "/a/b/");
     assert_eq!(dir_path("c.php"), "./");
     assert_eq!(dir_path("/c.php"), "/");
+}
+
+#[test]
+fn failed_realpath_stores_dot_like_dirname_false() {
+    let mut p = paths();
+    assert!(p.register_realpath("/srv/wp-content/plugins/foo/foo.php", None));
+    assert_eq!(p.get("/srv/wp-content/plugins/foo"), Some(".".to_string()));
+    assert!(!p.register_realpath("/srv/wp-content/plugins/hello.php", None));
+}
+
+#[test]
+fn basename_sorts_the_map_in_place() {
+    let mut p = paths();
+    p.set("/a", "/aaa");
+    p.set("/b", "/zzz");
+    p.basename("/x");
+    assert_eq!(
+        p.entries(),
+        vec![
+            ("/b".to_string(), "/zzz".to_string()),
+            ("/a".to_string(), "/aaa".to_string())
+        ]
+    );
 }
