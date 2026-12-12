@@ -1,0 +1,723 @@
+//! The plugin catalog: `get_plugins()`, `get_plugin_data()`, `get_mu_plugins()`, `get_dropins()`, `_get_dropins()`,
+//! `get_plugin_files()`, `wp_get_plugin_file_editable_extensions()` and `wp_clean_plugins_cache()`
+//! (wp-admin/includes/plugin.php and file.php, WordPress 7.2-RC2).
+//!
+//! Cache-Aside: `get_plugins()` reads the `plugins`/`plugins` object cache entry and scans the plugins directory only
+//! on a miss, storing back the array WordPress stores (folder => file => header array), so PHP code reading
+//! `wp_cache_get( 'plugins', 'plugins' )` sees WordPress's shape.
+
+use std::cell::RefCell;
+use std::ffi::OsStr;
+use std::fmt;
+use std::fs;
+use std::os::unix::ffi::OsStrExt;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+
+use speedyspec_php_serialize::semantics::{is_empty, set, to_array, to_php_string, unset};
+use speedyspec_php_serialize::{PhpKey, PhpValue, from_hook_value, to_hook_value};
+use speedyspec_wp_file_header::read_head;
+use speedyspec_wp_hooks_contracts::{HookApi, HookError, HookName, HookValue, Key};
+use speedyspec_wp_object_cache_contracts::{ObjectCache, ObjectCacheError};
+use speedyspec_wp_plugins_contracts::{
+    Dropin, PluginCatalog, PluginData, PluginEnvironment, PluginFile,
+};
+use speedyspec_wp_text_contracts::{Diagnostics, TextError};
+
+use crate::headers::{PluginHeaders, file_data, string_key, truthy};
+use crate::paths::{PluginPaths, dirname};
+use crate::sort::strnatcasecmp;
+
+/// `get_plugin_files()`'s default `plugin_files_exclusions`.
+const FILE_EXCLUSIONS: [&str; 4] = ["CVS", "node_modules", "vendor", "bower_components"];
+
+/// `list_files()`'s depth in `get_plugin_files()`.
+const LIST_LEVELS: u32 = 100;
+
+/// `wp_get_plugin_file_editable_extensions()`'s `$default_types`.
+const EDITABLE_EXTENSIONS: [&str; 33] = [
+    "bash", "conf", "css", "diff", "htm", "html", "http", "inc", "include", "js", "mjs", "json",
+    "jsx", "less", "md", "patch", "php", "php3", "php4", "php5", "php7", "phps", "phtml", "sass",
+    "scss", "sh", "sql", "svg", "text", "txt", "xml", "yaml", "yml",
+];
+
+/// `_get_dropins()`'s rows for every site: file, description (untranslated), constant (`None` for `true`).
+const DROPINS: [(&str, &str, Option<&str>); 8] = [
+    (
+        "advanced-cache.php",
+        "Advanced caching plugin.",
+        Some("WP_CACHE"),
+    ),
+    ("db.php", "Custom database class.", None),
+    ("db-error.php", "Custom database error message.", None),
+    ("install.php", "Custom installation script.", None),
+    ("maintenance.php", "Custom maintenance message.", None),
+    ("object-cache.php", "External object cache.", None),
+    ("php-error.php", "Custom PHP error message.", None),
+    (
+        "fatal-error-handler.php",
+        "Custom PHP fatal error handler.",
+        None,
+    ),
+];
+
+/// `_get_dropins()`'s multisite rows.
+const MULTISITE_DROPINS: [(&str, &str, Option<&str>); 4] = [
+    (
+        "sunrise.php",
+        "Executed before Multisite is loaded.",
+        Some("SUNRISE"),
+    ),
+    ("blog-deleted.php", "Custom site deleted message.", None),
+    ("blog-inactive.php", "Custom site inactive message.", None),
+    ("blog-suspended.php", "Custom site suspended message.", None),
+];
+
+/// `plugin_basename()` over the `$wp_plugin_paths` map, wherever that map lives.
+///
+/// [`PluginPaths`] in a `RefCell` is the plain implementation; the PHP layer implements it over the
+/// `$wp_plugin_paths` global so the catalog sees the same map PHP code writes.
+pub trait Basenames {
+    /// `plugin_basename( $file )`. It sorts the map in place, as `arsort()` does.
+    fn basename(&self, file: &str) -> String;
+}
+
+impl Basenames for RefCell<PluginPaths> {
+    fn basename(&self, file: &str) -> String {
+        self.borrow_mut().basename(file)
+    }
+}
+
+/// How a catalog read failed: what PHP would have thrown, kept so the caller can rethrow it.
+#[derive(Debug, Clone)]
+pub enum CatalogError {
+    /// A hook callback threw (its payload is the PHP exception).
+    Hook(HookError),
+    /// The object cache refused a key.
+    Cache(ObjectCacheError),
+    /// `_deprecated_argument()` threw.
+    Diagnostics(TextError),
+    /// PHP's `TypeError`, with its message.
+    Type(String),
+    /// A hook answered a value Rust can't read (a live PHP object).
+    Foreign(String),
+    /// A step with no port yet; the message names it.
+    Unsupported(&'static str),
+}
+
+impl fmt::Display for CatalogError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            CatalogError::Hook(e) => write!(f, "{e}"),
+            CatalogError::Cache(e) => write!(f, "{e}"),
+            CatalogError::Diagnostics(e) => write!(f, "{e}"),
+            CatalogError::Type(m) | CatalogError::Foreign(m) => f.write_str(m),
+            CatalogError::Unsupported(m) => f.write_str(m),
+        }
+    }
+}
+
+impl std::error::Error for CatalogError {}
+
+impl From<HookError> for CatalogError {
+    fn from(e: HookError) -> Self {
+        CatalogError::Hook(e)
+    }
+}
+
+impl From<ObjectCacheError> for CatalogError {
+    fn from(e: ObjectCacheError) -> Self {
+        CatalogError::Cache(e)
+    }
+}
+
+impl From<TextError> for CatalogError {
+    fn from(e: TextError) -> Self {
+        CatalogError::Diagnostics(e)
+    }
+}
+
+/// What the catalog reads through.
+pub struct CatalogDeps {
+    /// The plugin directories, multisite, translation and the update cache.
+    pub env: Rc<dyn PluginEnvironment>,
+    /// The `plugins`/`plugins` entry.
+    pub cache: Rc<dyn ObjectCache>,
+    /// `extra_plugin_headers`, `plugin_files_exclusions` and `editable_extensions`.
+    pub hooks: Rc<dyn HookApi>,
+    /// `_deprecated_argument()` for the `Site Wide Only` header.
+    pub diagnostics: Rc<dyn Diagnostics>,
+    /// `plugin_basename()`.
+    pub paths: Rc<dyn Basenames>,
+}
+
+/// The plugin catalog.
+pub struct Catalog {
+    deps: CatalogDeps,
+    /// The failure of the last [`PluginCatalog`] call, whose methods can't return one.
+    failure: RefCell<Option<CatalogError>>,
+}
+
+/// A path as PHP's bytes.
+fn bytes(path: &Path) -> Vec<u8> {
+    path.as_os_str().as_bytes().to_vec()
+}
+
+/// PHP's bytes as a path.
+fn path(bytes: &[u8]) -> PathBuf {
+    PathBuf::from(OsStr::from_bytes(bytes))
+}
+
+fn join(dir: &[u8], name: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(dir.len() + 1 + name.len());
+    out.extend_from_slice(dir);
+    out.push(b'/');
+    out.extend_from_slice(name);
+    out
+}
+
+/// `readdir()` over `dir`, every entry but `.` and `..`, in the directory's own order; `None` when `opendir()`
+/// fails.
+fn read_dir(dir: &[u8]) -> Option<Vec<Vec<u8>>> {
+    let entries = fs::read_dir(path(dir)).ok()?;
+    Some(
+        entries
+            .filter_map(Result::ok)
+            .map(|e| e.file_name().as_bytes().to_vec())
+            .collect(),
+    )
+}
+
+/// `is_dir()`, following links.
+fn is_dir(p: &[u8]) -> bool {
+    path(p).is_dir()
+}
+
+/// `is_readable()`.
+fn is_readable(p: &[u8]) -> bool {
+    fs::File::open(path(p)).is_ok()
+}
+
+fn lossy(b: &[u8]) -> String {
+    String::from_utf8_lossy(b).into_owned()
+}
+
+/// `sprintf()` for `%s`, `%N$s` and `%%`, which is all `get_plugin_data()`'s message uses.
+fn sprintf(format: &str, args: &[&str]) -> String {
+    let mut out = String::with_capacity(format.len());
+    let mut next = 0usize;
+    let mut rest = format;
+    while let Some(at) = rest.find('%') {
+        out.push_str(&rest[..at]);
+        let spec = &rest[at + 1..];
+        if let Some(after) = spec.strip_prefix('%') {
+            out.push('%');
+            rest = after;
+        } else if let Some(after) = spec.strip_prefix('s') {
+            out.push_str(args.get(next).copied().unwrap_or(""));
+            next += 1;
+            rest = after;
+        } else {
+            let digits = spec.bytes().take_while(u8::is_ascii_digit).count();
+            match spec[digits..].strip_prefix("$s") {
+                Some(after) if digits > 0 => {
+                    let n: usize = spec[..digits].parse().unwrap_or(0);
+                    out.push_str(args.get(n.wrapping_sub(1)).copied().unwrap_or(""));
+                    rest = after;
+                }
+                _ => {
+                    out.push('%');
+                    rest = spec;
+                }
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// `uasort( $list, '_sort_uname_callback' )`: stable, by `Name` with `strnatcasecmp()`.
+fn sort_by_name(list: &mut [(PhpKey, PhpValue)]) {
+    let name = |entry: &PhpValue| match entry {
+        PhpValue::Array(items) => speedyspec_php_serialize::semantics::get(items, "Name")
+            .map(to_php_string)
+            .unwrap_or_default(),
+        _ => Vec::new(),
+    };
+    list.sort_by(|(_, a), (_, b)| strnatcasecmp(name(a), name(b)));
+}
+
+fn key_bytes(key: &PhpKey) -> Vec<u8> {
+    match key {
+        PhpKey::Int(i) => i.to_string().into_bytes(),
+        PhpKey::Str(s) => s.clone(),
+    }
+}
+
+/// A PHP list of strings.
+fn php_list(items: &[&str]) -> Vec<(PhpKey, PhpValue)> {
+    (0i64..)
+        .zip(items)
+        .map(|(i, item)| (PhpKey::Int(i), PhpValue::Str(item.as_bytes().to_vec())))
+        .collect()
+}
+
+/// `$array[ $key ] = $value`, in place or appended.
+fn assign(list: &mut Vec<(PhpKey, PhpValue)>, key: PhpKey, value: PhpValue) {
+    match list.iter_mut().find(|(k, _)| *k == key) {
+        Some(slot) => slot.1 = value,
+        None => list.push((key, value)),
+    }
+}
+
+/// A PHP array key as the Hook API carries it.
+fn hook_key(key: &PhpKey) -> Key {
+    match key {
+        PhpKey::Int(i) => Key::Int(*i),
+        PhpKey::Str(s) => Key::Str(lossy(s)),
+    }
+}
+
+impl Catalog {
+    /// A catalog over its ports.
+    #[must_use]
+    pub fn new(deps: CatalogDeps) -> Self {
+        Self {
+            deps,
+            failure: RefCell::new(None),
+        }
+    }
+
+    /// The failure the last [`PluginCatalog`] call hit (it answered an empty list instead), for the caller to
+    /// rethrow as PHP would have.
+    pub fn take_failure(&self) -> Option<CatalogError> {
+        self.failure.borrow_mut().take()
+    }
+
+    fn recorded<T: Default>(&self, result: Result<T, CatalogError>) -> T {
+        result.unwrap_or_else(|e| {
+            *self.failure.borrow_mut() = Some(e);
+            T::default()
+        })
+    }
+
+    /// `apply_filters( $hook, $value, ...$args )` over PHP values.
+    fn filter(
+        &self,
+        hook: &str,
+        value: PhpValue,
+        args: &[PhpValue],
+    ) -> Result<PhpValue, CatalogError> {
+        let answer = self.deps.hooks.apply_filters(
+            &HookName::from(hook),
+            to_hook_value(&value),
+            args.iter().map(to_hook_value).collect(),
+        )?;
+        from_hook_value(&answer).map_err(|_| {
+            CatalogError::Foreign(format!(
+                "the {hook} filter answered a value Rust can't read"
+            ))
+        })
+    }
+
+    fn cache_key() -> HookValue {
+        HookValue::Str("plugins".to_owned())
+    }
+
+    /// `get_plugins( $plugin_folder )`: the plugins in `WP_PLUGIN_DIR . $plugin_folder`, keyed by path relative to
+    /// it, as PHP's array (the cached entry as stored, on a hit).
+    ///
+    /// Hooks inside: `extra_plugin_headers` for each readable `.php` file, on a miss.
+    pub fn get_plugins(&self, folder: &str) -> Result<HookValue, CatalogError> {
+        let group = Self::cache_key();
+        let cached = self.deps.cache.get(&Self::cache_key(), &group, false)?;
+        // if ( ! $cache_plugins ) $cache_plugins = array();
+        let mut cache_plugins = match cached.map(|v| v.read().into_owned()) {
+            Some(HookValue::Array(items)) => items,
+            _ => Vec::new(),
+        };
+        let folder_key = hook_key(&string_key(folder.as_bytes().to_vec()));
+        if let Some((_, hit)) = cache_plugins.iter().find(|(k, _)| *k == folder_key)
+            && !matches!(&*hit.read(), HookValue::Null)
+        {
+            return Ok(hit.clone());
+        }
+
+        let mut root = bytes(&self.deps.env.dirs().plugins);
+        if !folder.is_empty() && folder != "0" {
+            root.extend_from_slice(folder.as_bytes());
+        }
+
+        // Files in wp-content/plugins, and .php files one level down; dotfiles skipped.
+        let mut plugin_files: Vec<Vec<u8>> = Vec::new();
+        for file in read_dir(&root).unwrap_or_default() {
+            if file.starts_with(b".") {
+                continue;
+            }
+            let sub = join(&root, &file);
+            if is_dir(&sub) {
+                for subfile in read_dir(&sub).unwrap_or_default() {
+                    if subfile.starts_with(b".") {
+                        continue;
+                    }
+                    if subfile.ends_with(b".php") {
+                        plugin_files.push(join(&file, &subfile));
+                    }
+                }
+            } else if file.ends_with(b".php") {
+                plugin_files.push(file);
+            }
+        }
+        if plugin_files.is_empty() {
+            return Ok(HookValue::Array(Vec::new()));
+        }
+
+        let mut wp_plugins: Vec<(PhpKey, PhpValue)> = Vec::new();
+        for plugin_file in plugin_files {
+            let full = join(&root, &plugin_file);
+            if !is_readable(&full) {
+                continue;
+            }
+            // Do not apply markup/translate as it will be cached.
+            let data = self.data(&path(&full), false, false)?;
+            if data.get("Name").is_none_or(is_empty) {
+                continue;
+            }
+            let key = self.deps.paths.basename(&lossy(&plugin_file));
+            assign(
+                &mut wp_plugins,
+                string_key(key.into_bytes()),
+                data.to_value(),
+            );
+        }
+        sort_by_name(&mut wp_plugins);
+
+        let list = to_hook_value(&PhpValue::Array(wp_plugins));
+        match cache_plugins.iter_mut().find(|(k, _)| *k == folder_key) {
+            Some(slot) => slot.1 = list.clone(),
+            None => cache_plugins.push((folder_key, list.clone())),
+        }
+        self.deps.cache.set(
+            &Self::cache_key(),
+            HookValue::Array(cache_plugins),
+            &group,
+            0,
+        )?;
+        Ok(list)
+    }
+
+    /// [`Catalog::get_plugins`] as the admin's typed view; entries that aren't header arrays are skipped.
+    pub fn plugins(&self, folder: &str) -> Result<Vec<PluginData>, CatalogError> {
+        let list = self.get_plugins(folder)?;
+        let list = from_hook_value(&list).map_err(|_| {
+            CatalogError::Foreign("the plugins cache holds a value Rust can't read".to_owned())
+        })?;
+        Ok(match list {
+            PhpValue::Array(items) => items
+                .into_iter()
+                .filter_map(|(key, value)| match value {
+                    PhpValue::Array(fields) => {
+                        Some(PluginHeaders { fields }.to_plugin_data(&lossy(&key_bytes(&key))))
+                    }
+                    _ => None,
+                })
+                .collect(),
+            _ => Vec::new(),
+        })
+    }
+
+    /// `get_plugin_data( $plugin_file, $markup, $translate )`.
+    ///
+    /// Only `$markup = false, $translate = false` (what `get_plugins()`, `get_mu_plugins()` and `get_dropins()`
+    /// pass) is ported: markup and translation need `esc_url()` and `wptexturize()`, which no contract offers yet,
+    /// and answer [`CatalogError::Unsupported`].
+    ///
+    /// Hooks inside: `extra_plugin_headers`; `_deprecated_argument()`'s for a `Site Wide Only` header.
+    pub fn data(
+        &self,
+        plugin_file: &Path,
+        markup: bool,
+        translate: bool,
+    ) -> Result<PluginHeaders, CatalogError> {
+        if markup || translate {
+            return Err(CatalogError::Unsupported(
+                "get_plugin_data() markup and translation need esc_url() and wptexturize() ports",
+            ));
+        }
+        let head = read_head(plugin_file);
+        let extra = self.filter("extra_plugin_headers", PhpValue::Array(Vec::new()), &[])?;
+        let mut fields = file_data(&head, &extra)?;
+        let field = |fields: &[(PhpKey, PhpValue)], name: &str| {
+            speedyspec_php_serialize::semantics::get(fields, name).cloned()
+        };
+
+        // Site Wide Only is the old header for Network.
+        if !truthy(field(&fields, "Network").as_ref())
+            && truthy(field(&fields, "_sitewide").as_ref())
+        {
+            let message = sprintf(
+                &self.deps.env.translate(
+                    "The %1$s plugin header is deprecated. Use %2$s instead.",
+                    "default",
+                ),
+                &[
+                    "<code>Site Wide Only: true</code>",
+                    "<code>Network: true</code>",
+                ],
+            );
+            self.deps
+                .diagnostics
+                .deprecated_argument("get_plugin_data", "3.0.0", &message)?;
+            let sitewide = field(&fields, "_sitewide").unwrap_or(PhpValue::Null);
+            set(&mut fields, "Network", sitewide);
+        }
+        let network = field(&fields, "Network")
+            .map(|v| to_php_string(&v).to_ascii_lowercase())
+            .unwrap_or_default();
+        set(&mut fields, "Network", PhpValue::Bool(network == b"true"));
+        unset(&mut fields, "_sitewide");
+
+        // If no text domain is defined fall back to the plugin slug.
+        if !truthy(field(&fields, "TextDomain").as_ref()) {
+            let slug = dirname(&self.deps.paths.basename(&lossy(&bytes(plugin_file))));
+            if slug != "." && !slug.contains('/') {
+                set(&mut fields, "TextDomain", PhpValue::Str(slug.into_bytes()));
+            }
+        }
+
+        let name = field(&fields, "Name").unwrap_or(PhpValue::Null);
+        let author = field(&fields, "Author").unwrap_or(PhpValue::Null);
+        set(&mut fields, "Title", name);
+        set(&mut fields, "AuthorName", author);
+        Ok(PluginHeaders { fields })
+    }
+
+    /// Reads each file of `dir` the list names, with `get_plugin_data( $file, false, false )`, a nameless file
+    /// named after itself, as `get_mu_plugins()` and `get_dropins()` do.
+    fn named_files(
+        &self,
+        dir: &[u8],
+        files: Vec<Vec<u8>>,
+    ) -> Result<Vec<(PhpKey, PhpValue)>, CatalogError> {
+        let mut out = Vec::new();
+        for file in files {
+            let full = join(dir, &file);
+            if !is_readable(&full) {
+                continue;
+            }
+            let mut data = self.data(&path(&full), false, false)?;
+            if data.get("Name").is_none_or(is_empty) {
+                set(&mut data.fields, "Name", PhpValue::Str(file.clone()));
+            }
+            assign(&mut out, string_key(file), data.to_value());
+        }
+        Ok(out)
+    }
+
+    fn headers_list(list: Vec<(PhpKey, PhpValue)>) -> Vec<(String, PluginHeaders)> {
+        list.into_iter()
+            .map(|(key, value)| {
+                let fields = match value {
+                    PhpValue::Array(fields) => fields,
+                    _ => Vec::new(),
+                };
+                (lossy(&key_bytes(&key)), PluginHeaders { fields })
+            })
+            .collect()
+    }
+
+    /// `get_mu_plugins()`: every `.php` entry directly in `WPMU_PLUGIN_DIR` (dotfiles included, as RC2 reads them),
+    /// a nameless one named after its file, a short `index.php` (30 bytes or less) dropped, sorted by name.
+    ///
+    /// Hooks inside: `extra_plugin_headers` for each readable file.
+    pub fn get_mu_plugins(&self) -> Result<Vec<(String, PluginHeaders)>, CatalogError> {
+        let dir = bytes(&self.deps.env.dirs().must_use);
+        if !is_dir(&dir) {
+            return Ok(Vec::new());
+        }
+        let Some(entries) = read_dir(&dir) else {
+            return Ok(Vec::new());
+        };
+        let files: Vec<Vec<u8>> = entries
+            .into_iter()
+            .filter(|f| f.ends_with(b".php"))
+            .collect();
+        if files.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut list = self.named_files(&dir, files)?;
+        let index = PhpKey::Str(b"index.php".to_vec());
+        if list
+            .iter()
+            .any(|(k, v)| *k == index && !matches!(v, PhpValue::Null))
+        {
+            // filesize() answers false on failure, and false <= 30.
+            let size = fs::metadata(path(&join(&dir, b"index.php")))
+                .map(|m| m.len())
+                .unwrap_or(0);
+            if size <= 30 {
+                // Silence is golden.
+                list.retain(|(k, _)| *k != index);
+            }
+        }
+        sort_by_name(&mut list);
+        Ok(Self::headers_list(list))
+    }
+
+    /// `get_dropins()`: the files in `WP_CONTENT_DIR` that `_get_dropins()` names, a nameless one named after its
+    /// file, sorted by file name with `strnatcasecmp()`.
+    ///
+    /// Hooks inside: `extra_plugin_headers` for each readable file.
+    pub fn get_dropins(&self) -> Result<Vec<(String, PluginHeaders)>, CatalogError> {
+        let known = self.dropin_table();
+        let dir = bytes(&self.deps.env.dirs().content);
+        let Some(entries) = read_dir(&dir) else {
+            return Ok(Vec::new());
+        };
+        let files: Vec<Vec<u8>> = entries
+            .into_iter()
+            .filter(|f| known.iter().any(|d| d.file.as_bytes() == f.as_slice()))
+            .collect();
+        if files.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut list = self.named_files(&dir, files)?;
+        list.sort_by(|(a, _), (b, _)| strnatcasecmp(key_bytes(a), key_bytes(b)));
+        Ok(Self::headers_list(list))
+    }
+
+    /// `get_plugin_files( $plugin )`: the plugin's own file, then, for a plugin in a folder, every file under that
+    /// folder (`list_files()`, 100 levels, hidden files skipped, `plugin_files_exclusions` applied at the top level
+    /// only, an empty or unreadable folder listed with a trailing slash), each through `plugin_basename()`, with
+    /// duplicates dropped.
+    ///
+    /// Hooks inside: `plugin_files_exclusions`, for a plugin in a folder.
+    pub fn files(&self, plugin: &PluginFile) -> Result<Vec<String>, CatalogError> {
+        let plugin_dir = bytes(&self.deps.env.dirs().plugins);
+        let plugin_file = join(&plugin_dir, plugin.as_str().as_bytes());
+        let dir = dirname(&lossy(&plugin_file)).into_bytes();
+        let mut files = vec![self.deps.paths.basename(&lossy(&plugin_file))];
+
+        if is_dir(&dir) && plugin_dir != dir {
+            let defaults = php_list(&FILE_EXCLUSIONS);
+            let exclusions: Vec<Vec<u8>> =
+                to_array(self.filter("plugin_files_exclusions", PhpValue::Array(defaults), &[])?)
+                    .into_iter()
+                    // in_array( $file, $exclusions, true ): only strings ever match a file name.
+                    .filter_map(|(_, v)| match v {
+                        PhpValue::Str(s) => Some(s),
+                        _ => None,
+                    })
+                    .collect();
+            for listed in list_files(&dir, LIST_LEVELS, &exclusions).unwrap_or_default() {
+                let base = self.deps.paths.basename(&lossy(&listed));
+                if !files.contains(&base) {
+                    files.push(base);
+                }
+            }
+        }
+        Ok(files)
+    }
+
+    /// `wp_get_plugin_file_editable_extensions( $plugin )`: RC2's 33 default extensions through the
+    /// `editable_extensions` filter, cast to an array.
+    ///
+    /// Hooks inside: `editable_extensions`, with the plugin's path.
+    pub fn editable_extensions(
+        &self,
+        plugin: &PluginFile,
+    ) -> Result<Vec<(PhpKey, PhpValue)>, CatalogError> {
+        let defaults = php_list(&EDITABLE_EXTENSIONS);
+        let types = self.filter(
+            "editable_extensions",
+            PhpValue::Array(defaults),
+            &[PhpValue::Str(plugin.as_str().as_bytes().to_vec())],
+        )?;
+        Ok(to_array(types))
+    }
+
+    /// `wp_clean_plugins_cache( $clear_update_cache )`: deletes the `update_plugins` site transient when asked,
+    /// then the `plugins`/`plugins` cache entry.
+    pub fn clean_cache(&self, clear_update_cache: bool) -> Result<(), CatalogError> {
+        if clear_update_cache {
+            self.deps.env.clear_update_cache();
+        }
+        self.deps
+            .cache
+            .delete(&Self::cache_key(), &Self::cache_key())?;
+        Ok(())
+    }
+}
+
+/// `list_files( $folder, $levels, $exclusions )` with `$include_hidden = false`; `None` for its `false`.
+fn list_files(folder: &[u8], levels: u32, exclusions: &[Vec<u8>]) -> Option<Vec<Vec<u8>>> {
+    if folder.is_empty() || folder == b"0" {
+        return None;
+    }
+    // trailingslashit(): untrailingslashit() strips `/` and `\`, then one `/`.
+    let end = folder
+        .iter()
+        .rposition(|c| *c != b'/' && *c != b'\\')
+        .map_or(0, |i| i + 1);
+    let mut folder = folder[..end].to_vec();
+    folder.push(b'/');
+    if levels == 0 {
+        return None;
+    }
+    let mut files = Vec::new();
+    for file in read_dir(&folder).unwrap_or_default() {
+        // Skip hidden and excluded files.
+        if file.first() == Some(&b'.') || exclusions.contains(&file) {
+            continue;
+        }
+        let mut full = folder.clone();
+        full.extend_from_slice(&file);
+        if is_dir(&full) {
+            match list_files(&full, levels - 1, &[]) {
+                Some(inner) if !inner.is_empty() => files.extend(inner),
+                _ => {
+                    full.push(b'/');
+                    files.push(full);
+                }
+            }
+        } else {
+            files.push(full);
+        }
+    }
+    Some(files)
+}
+
+impl PluginCatalog for Catalog {
+    fn must_use(&self) -> Vec<PluginData> {
+        self.recorded(self.get_mu_plugins().map(|list| {
+            list.into_iter()
+                .map(|(file, headers)| headers.to_plugin_data(&file))
+                .collect()
+        }))
+    }
+
+    fn dropins(&self) -> Vec<PluginData> {
+        self.recorded(self.get_dropins().map(|list| {
+            list.into_iter()
+                .map(|(file, headers)| headers.to_plugin_data(&file))
+                .collect()
+        }))
+    }
+
+    fn dropin_table(&self) -> Vec<Dropin> {
+        let multisite = self.deps.env.is_multisite();
+        DROPINS
+            .iter()
+            .chain(if multisite {
+                MULTISITE_DROPINS.iter()
+            } else {
+                [].iter()
+            })
+            .map(|(file, description, constant)| Dropin {
+                file: (*file).to_owned(),
+                description: (*description).to_owned(),
+                constant: constant.map(str::to_owned),
+            })
+            .collect()
+    }
+}

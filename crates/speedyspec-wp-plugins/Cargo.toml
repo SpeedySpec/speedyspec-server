@@ -12,3 +12,12 @@ seam = "plugins"
 role = "implementation"
 
 [dependencies]
+speedyspec-php-serialize.workspace = true
+speedyspec-wp-file-header = { path = "../speedyspec-wp-file-header" }
+speedyspec-wp-hooks-contracts.workspace = true
+speedyspec-wp-object-cache-contracts.workspace = true
+speedyspec-wp-plugins-contracts = { workspace = true, features = ["implement"] }
+speedyspec-wp-text-contracts.workspace = true
+
+[dev-dependencies]
+speedyspec-wp-plugins-contracts = { workspace = true, features = ["implement", "testing"] }
