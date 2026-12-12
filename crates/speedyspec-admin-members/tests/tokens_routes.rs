@@ -1,8 +1,10 @@
 //! Token members through the front's admit route, and the `tokens` routes every installation serves.
 //!
 //! The admit route forwards a token member's call to its admin API in the same request (a recording remote stands in
-//! for it) and marks the answer `X-SS-Admit: {"kind":"token"}`, so the front passes it to the client. The `tokens`
-//! routes issue, list and revoke the caller's API tokens over the `ApiTokens` port (an in-memory one here).
+//! for it) and marks the answer `X-SS-Admit: {"kind":"token","site":…}`, so the front passes it to the client. On a
+//! request an API token authenticated, the admit route holds it to the token's scopes, with the site as the blog
+//! and the route it will be served by, and carries the scopes that reach a database member in its assertion. The
+//! `tokens` routes issue, list and revoke the caller's API tokens over the `ApiTokens` port (an in-memory one here).
 
 mod common;
 
@@ -10,7 +12,7 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
 
-use common::{MEMBER_INSTALLATION, World, grant, member, token, viewer};
+use common::{MEMBER_INSTALLATION, World, db, grant, member, token, viewer};
 use speedyspec_admin::{MemoryPageRegistry, MemoryRouteRegistry};
 use speedyspec_admin_contracts::{
     AdminCall, AdminError, AdminReply, AdminRoute, RouteHandler, RouteName, RouteRegistry,
@@ -25,8 +27,8 @@ use speedyspec_operation_contracts::Value;
 use speedyspec_rest_contracts::RestMethod;
 use speedyspec_secrets_contracts::{Secret, Zeroizing};
 use speedyspec_wp_tokens_contracts::{
-    ApiToken, ApiTokens, IssuedToken, TokenError, TokenId, TokenRejected, TokenScope, TokenSecret,
-    VerifiedToken,
+    ApiToken, ApiTokens, BlogScope, IssuedToken, TokenAccess, TokenError, TokenId, TokenRejected,
+    TokenScope, TokenSecret, VerifiedToken,
 };
 use speedyspec_wp_users_contracts::UserId;
 
@@ -90,6 +92,7 @@ fn code(e: AdminError) -> (String, u16) {
 /// The front's request, as a front that proved it for the admit route of [`SITE`] would leave it.
 struct Front {
     query: String,
+    blog: Option<u64>,
 }
 
 impl FrontRequest for Front {
@@ -106,7 +109,7 @@ impl FrontRequest for Front {
         true
     }
     fn member_blog(&self) -> Option<u64> {
-        None
+        self.blog
     }
     fn admin_base(&self) -> Option<String> {
         Some("https://admin.example/wp-admin/".into())
@@ -174,12 +177,68 @@ impl RemoteAdminApi for Remote {
 struct Hub {
     routes: Vec<AdminRoute>,
     remote: Rc<Remote>,
+    world: World,
 }
 
 /// A hub whose member [`SITE`] is a token member, granted to [`USER`] (read-only when `read_only`).
 fn hub(read_only: bool, query: &str) -> Hub {
+    hub_with(Setup {
+        read_only,
+        query,
+        ..Setup::default()
+    })
+}
+
+/// How [`hub_with`] sets the hub up.
+struct Setup<'a> {
+    /// The member's connection.
+    connection: Connection,
+    read_only: bool,
+    query: &'a str,
+    /// The blog of a connected network the front routed.
+    blog: Option<u64>,
+    /// The scopes of the API token that authenticated the request.
+    scopes: Option<Vec<TokenScope>>,
+}
+
+impl Default for Setup<'_> {
+    fn default() -> Self {
+        Setup {
+            connection: token(),
+            read_only: false,
+            query: "",
+            blog: None,
+            scopes: None,
+        }
+    }
+}
+
+/// The hub's own routes the admit route can name: `settings/general` (read and update) and `users` (list).
+fn hub_route_name(method: RestMethod, path: &str) -> Option<String> {
+    let name = match (method, path) {
+        (RestMethod::Get, "/ss-admin-api/v1/settings/general") => "ss-admin-api/settings-general",
+        (RestMethod::Post, "/ss-admin-api/v1/settings/general") => "ss-admin-api/settings-update",
+        (RestMethod::Get, "/ss-admin-api/v1/users") => "ss-admin-api/users-list",
+        _ => return None,
+    };
+    Some(name.to_owned())
+}
+
+/// A hub whose member [`SITE`] connects as `setup` says, granted to [`USER`].
+fn hub_with(setup: Setup<'_>) -> Hub {
+    let Setup {
+        connection,
+        read_only,
+        query,
+        blog,
+        scopes,
+    } = setup;
     let world = World::new();
-    world.registry.0.borrow_mut().push(member(SITE, token()));
+    let mut site = member(SITE, connection);
+    if blog.is_some() {
+        site.network = Some(common::network());
+    }
+    world.registry.0.borrow_mut().push(site);
     world.grants.0.borrow_mut().push(Grant {
         read_only,
         ..grant(USER, SITE)
@@ -198,6 +257,7 @@ fn hub(read_only: bool, query: &str) -> Hub {
     let ports = FrontPorts {
         front: Some(Rc::new(Front {
             query: query.into(),
+            blog,
         })),
         store: Some(MembersStore {
             registry: world.registry.clone(),
@@ -209,10 +269,13 @@ fn hub(read_only: bool, query: &str) -> Hub {
         viewer: Rc::new(|user| Some(viewer(user, false))),
         rest_origin: Rc::new(|| Some("https://hub.example".into())),
         remote: remote.clone(),
+        token_scopes: Rc::new(move || scopes.clone()),
+        route_name: Rc::new(hub_route_name),
     };
     Hub {
         routes: routes_of(front_registrar(ports)),
         remote,
+        world,
     }
 }
 
@@ -256,7 +319,10 @@ fn a_token_members_call_reaches_the_remote_once_rewritten_and_answers_with_its_b
         serde_json::json!({ "title": "Member blog", "timezone": "UTC" })
     );
     // The front passes the answer through: the decision says so.
-    assert_eq!(header(&reply, "X-SS-Admit"), [r#"{"kind":"token"}"#]);
+    assert_eq!(
+        header(&reply, "X-SS-Admit"),
+        [r#"{"kind":"token","site":12}"#]
+    );
     assert_eq!(header(&reply, "X-WP-Total"), ["1"]);
     assert!(header(&reply, "Set-Cookie").is_empty());
 
@@ -333,6 +399,164 @@ fn a_read_only_grant_refuses_a_write_and_the_remote_is_never_called() {
     assert_eq!(hub.remote.seen.borrow().len(), 1);
 }
 
+// ---- an API token's scopes across the member boundary ----
+
+fn scope(routes: &[&str], access: TokenAccess, blogs: BlogScope) -> TokenScope {
+    TokenScope::new(
+        routes.iter().map(|r| (*r).to_owned()).collect(),
+        access,
+        blogs,
+    )
+    .unwrap()
+}
+
+fn admit(hub: &Hub, method: RestMethod, rest: &str) -> Result<AdminReply, AdminError> {
+    handle(
+        route(&hub.routes, ADMIT_ROUTE),
+        &admit_call(method, rest, b""),
+    )
+}
+
+/// The review's case: a token scoped to blogs 1 and 5 reached member 12 on every route. Its scopes name the site.
+#[test]
+fn a_token_reaches_a_member_only_when_its_scopes_name_the_site() {
+    for connection in [token(), db(Access::ReadWrite)] {
+        let elsewhere = hub_with(Setup {
+            connection: connection.clone(),
+            scopes: Some(vec![scope(
+                &["ss-admin-api/*"],
+                TokenAccess::Write,
+                BlogScope::Only(vec![1, 5]),
+            )]),
+            ..Setup::default()
+        });
+        for rest in ["settings/general", "plugins/anything"] {
+            let e = admit(&elsewhere, RestMethod::Get, rest).unwrap_err();
+            assert_eq!(code(e), ("ss_admin_token_scope".into(), 403), "{rest}");
+        }
+        assert!(elsewhere.remote.seen.borrow().is_empty());
+        assert_eq!(elsewhere.world.signer.0.get(), 0, "nothing was signed");
+
+        // Listed by `sites` (its blogs name 12), so callable.
+        let here = hub_with(Setup {
+            connection,
+            scopes: Some(vec![scope(
+                &["ss-admin-api/settings-*"],
+                TokenAccess::Read,
+                BlogScope::Only(vec![12]),
+            )]),
+            ..Setup::default()
+        });
+        let reply = admit(&here, RestMethod::Get, "settings/general").unwrap();
+        assert!(matches!(reply.status, 200 | 204), "{reply:?}");
+        // Not a route or an access its scopes lack.
+        for (method, rest) in [
+            (RestMethod::Get, "users"),
+            (RestMethod::Post, "settings/general"),
+        ] {
+            let e = admit(&here, method, rest).unwrap_err();
+            assert_eq!(code(e), ("ss_admin_token_scope".into(), 403), "{rest}");
+        }
+    }
+}
+
+#[test]
+fn a_database_members_assertion_carries_the_scopes_that_reach_it() {
+    let scopes = vec![
+        scope(
+            &["ss-admin-api/settings-*"],
+            TokenAccess::Write,
+            BlogScope::Only(vec![12]),
+        ),
+        scope(
+            &["ss-admin-api/users-*"],
+            TokenAccess::Read,
+            BlogScope::Only(vec![3]),
+        ),
+        scope(&["ss-admin-api/router"], TokenAccess::Read, BlogScope::All),
+    ];
+    let hub = hub_with(Setup {
+        connection: db(Access::ReadWrite),
+        scopes: Some(scopes),
+        ..Setup::default()
+    });
+    // A route the hub does not know is the member's to hold to the scopes.
+    for rest in ["settings/general", "plugins/anything"] {
+        let reply = admit(&hub, RestMethod::Get, rest).unwrap();
+        assert_eq!(reply.status, 204, "{rest}");
+        assert_eq!(
+            hub.world.signer.1.borrow().as_deref(),
+            Some(
+                &[
+                    scope(
+                        &["ss-admin-api/settings-*"],
+                        TokenAccess::Write,
+                        BlogScope::All
+                    ),
+                    scope(&["ss-admin-api/router"], TokenAccess::Read, BlogScope::All),
+                ][..]
+            ),
+            "{rest}"
+        );
+    }
+    // Without a token, the assertion carries none.
+    let hub = hub_with(Setup {
+        connection: db(Access::ReadWrite),
+        ..Setup::default()
+    });
+    assert_eq!(admit(&hub, RestMethod::Get, "users").unwrap().status, 204);
+    assert_eq!(hub.world.signer.0.get(), 1);
+    assert_eq!(*hub.world.signer.1.borrow(), None);
+}
+
+#[test]
+fn a_token_member_is_reached_by_a_token_only_on_a_route_the_hub_knows() {
+    let hub = hub_with(Setup {
+        scopes: Some(vec![scope(&["*"], TokenAccess::Write, BlogScope::All)]),
+        ..Setup::default()
+    });
+    let e = admit(&hub, RestMethod::Get, "plugins/anything").unwrap_err();
+    assert_eq!(code(e), ("ss_admin_token_scope".into(), 403));
+    assert!(hub.remote.seen.borrow().is_empty());
+    assert_eq!(
+        admit(&hub, RestMethod::Get, "settings/general")
+            .unwrap()
+            .status,
+        200
+    );
+    // Without a token the remote's own routes decide.
+    let hub = hub_with(Setup::default());
+    assert_eq!(
+        admit(&hub, RestMethod::Get, "plugins/anything")
+            .unwrap()
+            .status,
+        200
+    );
+}
+
+/// A token network's blog through the hub's `adminRoot`: `sites/12/sites/5/…` is held to the scopes with the member
+/// as the blog, and the route after the network blog's part.
+#[test]
+fn a_token_networks_blog_is_held_to_the_route_after_its_blog() {
+    let hub = hub_with(Setup {
+        blog: Some(5),
+        scopes: Some(vec![scope(
+            &["ss-admin-api/settings-*"],
+            TokenAccess::Read,
+            BlogScope::Only(vec![12]),
+        )]),
+        ..Setup::default()
+    });
+    let reply = admit(&hub, RestMethod::Get, "sites/5/settings/general").unwrap();
+    assert_eq!(reply.status, 200);
+    assert_eq!(
+        hub.remote.seen.borrow()[0].0.path,
+        "sites/5/settings/general"
+    );
+    let e = admit(&hub, RestMethod::Get, "sites/5/users").unwrap_err();
+    assert_eq!(code(e), ("ss_admin_token_scope".into(), 403));
+}
+
 // ---- the tokens routes ----
 
 const OWNER: u64 = 7;
@@ -395,6 +619,9 @@ impl ApiTokens for Tokens {
     }
 }
 
+/// The installation's clock, Unix seconds.
+const NOW: i64 = 1_500_000_000;
+
 struct Installation {
     routes: Vec<AdminRoute>,
     tokens: Rc<Tokens>,
@@ -406,6 +633,7 @@ fn installation(bound: bool, token_request: bool) -> Installation {
         tokens: bound.then(|| tokens.clone() as Rc<dyn ApiTokens>),
         is_super_admin: Rc::new(|user| user == SUPER),
         token_request: Rc::new(move || token_request),
+        now: Rc::new(|| NOW),
     };
     Installation {
         routes: routes_of(tokens_registrar(ports)),
@@ -587,6 +815,29 @@ fn a_token_needs_a_name_and_well_formed_scopes() {
     assert_eq!(reply.status, 201);
     assert_eq!(json(&reply.body)["expires"], serde_json::Value::Null);
     assert_eq!(json(&reply.body)["scopes"][0]["blogs"], "all");
+}
+
+#[test]
+fn a_token_cannot_expire_now_or_in_the_past() {
+    let i = installation(true, false);
+    let expiring = |expires: i64| {
+        let Value::Map(mut map) = new_token() else {
+            unreachable!()
+        };
+        map.insert("expires".into(), Value::Int(expires));
+        Value::Map(map)
+    };
+    for expires in [1, NOW - 1, NOW] {
+        let e = i
+            .call("ss-admin-api/tokens-create", OWNER, &[], expiring(expires))
+            .unwrap_err();
+        assert_eq!(code(e), ("rest_invalid_param".to_owned(), 400), "{expires}");
+    }
+    assert!(i.tokens.held.borrow().is_empty(), "nothing was issued");
+    let reply = i
+        .call("ss-admin-api/tokens-create", OWNER, &[], expiring(NOW + 1))
+        .unwrap();
+    assert_eq!(reply.status, 201);
 }
 
 #[test]

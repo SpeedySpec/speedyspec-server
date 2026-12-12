@@ -194,6 +194,16 @@
       "skip-github-release": true,
       "skip-changelog": true
     },
+    "crates/speedyspec-wp-plugins": {
+      "component": "speedyspec-wp-plugins",
+      "skip-github-release": true,
+      "skip-changelog": true
+    },
+    "crates/speedyspec-wp-plugins-php": {
+      "component": "speedyspec-wp-plugins-php",
+      "skip-github-release": true,
+      "skip-changelog": true
+    },
     "crates/speedyspec-secrets": {
       "component": "speedyspec-secrets",
       "skip-github-release": true,
@@ -241,6 +251,11 @@
     },
     "crates/speedyspec-wp-db-php": {
       "component": "speedyspec-wp-db-php",
+      "skip-github-release": true,
+      "skip-changelog": true
+    },
+    "crates/speedyspec-wp-file-header": {
+      "component": "speedyspec-wp-file-header",
       "skip-github-release": true,
       "skip-changelog": true
     },

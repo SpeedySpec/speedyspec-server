@@ -7,7 +7,13 @@
 //! Two doors lead in ([`Door`]): the main socket, for the web server, whose every `SPEEDYSPEC_*` param but the mount
 //! is stripped; and the internal socket, for speedyspec-server's own calls, whose lane param
 //! ([`speedyspec_front_wire::server::LANE_PARAM`]) is read before the same stripping. A client of the main socket
-//! cannot name a lane: its lane param is stripped like any other reserved param.
+//! cannot name a lane: its lane param is stripped like any other reserved param. Only the internal socket may carry
+//! an empty `REMOTE_ADDR`, which the hub reads as the server's own call: on the main socket a missing or empty one
+//! becomes `0.0.0.0` ([`crate::public_remote_addr`]).
+//!
+//! The internal socket's `0600` mode keeps other users out, not member code, which runs as the same OS user. So the
+//! internal door serves only calls that carry speedyspec-server's tag ([`InternalGuard`]); it checks the tag before
+//! it reads the lane or lets an empty `REMOTE_ADDR` through, and answers anything else with a 403 and closes.
 
 use std::io;
 use std::os::unix::fs::FileTypeExt;
@@ -24,9 +30,10 @@ use tokio::sync::{Mutex, mpsc};
 
 use speedyspec_front_wire::server::{LANE_PARAM, Lane};
 
+use crate::hop::InternalGuard;
 use crate::proxy::Proxy;
 use crate::settings::Listen;
-use crate::{FrontError, strip_reserved};
+use crate::{FrontError, public_remote_addr, strip_reserved};
 
 /// `FCGI_CANT_MPX_CONN`.
 const CANT_MPX_CONN: u8 = 1;
@@ -72,8 +79,9 @@ impl Listener {
         let listener = tokio::net::UnixListener::bind(path)
             .map(|listener| Listener::Unix(listener, path.to_path_buf()))
             .map_err(|err| refused(err.to_string()))?;
-        // Only this user (the server) may connect: a request's params are trusted ($_SERVER). Dropping the listener
-        // on failure removes the socket.
+        // Only this user may connect. That is not all a request needs: member PHP runs as this user too, so only the
+        // internal socket carries an empty `REMOTE_ADDR`, and the hub's workers serve the front's tagged requests
+        // alone (`crate::hop`). Dropping the listener on failure removes the socket.
         {
             use std::os::unix::fs::PermissionsExt;
             std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
@@ -189,6 +197,9 @@ enum BodyEnd {
     Closed,
 }
 
+/// The front's answer to a call on the internal socket without speedyspec-server's valid tag.
+const INTERNAL_REFUSED: &[u8] = b"Status: 403 Forbidden\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n{\"code\":\"ss_front_internal_refused\",\"message\":\"Only speedyspec-server may call here.\",\"data\":{\"status\":403}}";
+
 /// Which socket a connection came in on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Door {
@@ -209,11 +220,18 @@ fn lane_of(params: &[(String, String)]) -> Lane {
 }
 
 /// Serves one client connection until it closes, or a request without `keep_conn` ends.
-pub(crate) async fn serve(reader: Reader, writer: Writer, proxy: Arc<Proxy>, door: Door) {
+/// `guard` checks every request on the internal door; it is unused on the main one.
+pub(crate) async fn serve(
+    reader: Reader,
+    writer: Writer,
+    proxy: Arc<Proxy>,
+    door: Door,
+    guard: Option<Arc<InternalGuard>>,
+) {
     let mut reader = BufReader::new(reader);
     let out = Out(Mutex::new(writer));
     while let Ok(Some(head)) = next_request(&mut reader, &out).await {
-        match exchange(head, &mut reader, &out, &proxy, door).await {
+        match exchange(head, &mut reader, &out, &proxy, door, guard.as_deref()).await {
             Ok(true) => {}
             Ok(false) | Err(_) => break,
         }
@@ -302,15 +320,35 @@ async fn exchange<R: AsyncRead + Unpin>(
     out: &Out,
     proxy: &Proxy,
     door: Door,
+    guard: Option<&InternalGuard>,
 ) -> io::Result<bool> {
     let Head {
         id,
         keep_conn,
         mut params,
     } = head;
+    // First, before the lane or the address is read: only speedyspec-server's tagged calls pass the internal door. No
+    // guard there (never, as the front starts) refuses every call.
+    if door == Door::Internal && !guard.is_some_and(|guard| guard.admit(&mut params)) {
+        crate::log("php_front_internal_refused", serde_json::json!({}));
+        out.stream(RecordType::Stdout, id, INTERNAL_REFUSED).await?;
+        out.end(
+            id,
+            EndRequest {
+                app_status: 0,
+                protocol_status: 0,
+            },
+        )
+        .await?;
+        return Ok(false);
+    }
     // Read before stripping: on the main socket the lane param is a client's, and is stripped unread.
     let lane = (door == Door::Internal).then(|| lane_of(&params));
     strip_reserved(&mut params);
+    // Only the server's own calls (the internal socket) may look like the server: an empty `REMOTE_ADDR`.
+    if door == Door::Public {
+        public_remote_addr(&mut params);
+    }
     let (body_tx, body_rx) = mpsc::channel(BODY_CHUNKS);
     let body = futures_util::stream::unfold(body_rx, |mut rx| async move {
         rx.recv().await.map(|chunk| (chunk, rx))

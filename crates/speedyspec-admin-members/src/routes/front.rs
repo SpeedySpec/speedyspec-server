@@ -16,10 +16,20 @@
 //! The launch answer seals the member's password to the front ([`FrontRequest::seal`]), bound to the site and the
 //! launch proof's `jti` (P32): hub plugins that see REST responses see only ciphertext.
 //!
+//! On a request an API token authenticated, the admit route holds the request to the token's scopes itself (the admin
+//! routes' token gate passes this one route by, since its name and the hub's current blog say nothing of where the
+//! request goes): with the site as the blog, and the route the request will be served by where the hub knows it
+//! ([`FrontPorts::route_name`], over the path after `sites/{site}/` and a network's `sites/{blog}/`), else with a
+//! scope that reaches the site with the access the call needs, the route being held to the scopes where it is
+//! served: by the hub's own routes on a hub blog's second hop, and by the member's routes for a database member,
+//! whose assertion carries the scopes that reach it ([`crate::carried_scopes`]). A token member's remote holds the
+//! call to the member's own token only, so a token request reaches it only for a route the hub knows. Refused:
+//! 403 `ss_admin_token_scope`, before anything is admitted, signed or forwarded.
+//!
 //! A token member is admitted and served in the same call: the admit route forwards the request to the member's own
 //! admin API through the [`TokenGateway`] (its path after `sites/{site}/`, its query without the `rest_route` that
 //! named the member, its method, body and allowed headers, under the member root the front routed) and answers with
-//! the member's answer, marked `X-SS-Admit: {"kind":"token"}` so the front passes it to the client as it is. A write
+//! the member's answer, marked `X-SS-Admit: {"kind":"token","site":…}` so the front passes it to the client as it is. A write
 //! the grant makes read-only is refused before anything is forwarded.
 //!
 //! Patterns: Registrar (the routes register themselves), Command (one [`Action`] per route), Gateway port
@@ -39,12 +49,14 @@ use speedyspec_front_wire::{
 };
 use speedyspec_operation_contracts::Value;
 use speedyspec_rest_contracts::RestMethod;
+use speedyspec_wp_tokens_contracts::TokenScope;
 
 use crate::admit::AdmitService;
 use crate::gateway::{
     FORWARDED_REQUEST_HEADERS, ForwardedCall, RemoteAdminApi, TokenGateway, forwarded_query,
 };
 use crate::policy::{Admission, Viewer};
+use crate::token_scope::{admit_allows, carried_scopes};
 
 use super::{MembersStore, Out, Stop, error, member_not_found, path_param, unavailable};
 
@@ -75,6 +87,9 @@ pub trait FrontRequest {
     fn seal(&self, secret: &[u8], associated: &[u8]) -> Option<String>;
 }
 
+/// The name of the admin route that serves a method on a REST path (`/ss-admin-api/v1/…`), if any.
+pub type RouteNamer = Rc<dyn Fn(RestMethod, &str) -> Option<String>>;
+
 /// What the front's routes work over.
 pub struct FrontPorts {
     /// The front's request; `None` when no front started this worker (it holds no front key).
@@ -90,6 +105,11 @@ pub struct FrontPorts {
     pub rest_origin: Rc<dyn Fn() -> Option<String>>,
     /// Other installations' admin APIs, which token members are reached through.
     pub remote: Rc<dyn RemoteAdminApi>,
+    /// The scopes of the API token that authenticated the request; `None` when none did.
+    pub token_scopes: Rc<dyn Fn() -> Option<Vec<TokenScope>>>,
+    /// The name of the hub's admin route that serves `method` on `path` (`/ss-admin-api/v1/…`); `None` when it has
+    /// none.
+    pub route_name: RouteNamer,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -271,6 +291,15 @@ fn admit(ports: &FrontPorts, proven: &Proven<'_>, call: &AdminCall) -> Out<Admin
     // The method after WordPress's override (`_method`, `X-HTTP-Method-Override`), as the REST server matched it.
     let write = crate::is_write(call.method.as_str());
     let blog = proven.front.member_blog();
+    let scopes = (ports.token_scopes)();
+    let route = scopes
+        .as_ref()
+        .and_then(|_| served_route(ports, call, blog));
+    if let Some(scopes) = &scopes
+        && !admit_allows(scopes, route.as_deref(), write, proven.site)
+    {
+        return Err(token_scope_refused());
+    }
     let admission = service
         .admit(
             viewer.as_ref(),
@@ -287,7 +316,10 @@ fn admit(ports: &FrontPorts, proven: &Proven<'_>, call: &AdminCall) -> Out<Admin
         }
         Admission::HubBlog { blog } => admitted(&AdmitDecision::Blog { blog }),
         Admission::Database { member, assertion } => {
-            let token = service.sign(&assertion).map_err(Stop::Error)?;
+            let carried = scopes.map(|scopes| carried_scopes(&scopes, proven.site));
+            let token = service
+                .sign(&assertion, carried.as_deref())
+                .map_err(Stop::Error)?;
             admitted(&AdmitDecision::Database {
                 installation: member.installation,
                 revision: member.revision,
@@ -295,8 +327,35 @@ fn admit(ports: &FrontPorts, proven: &Proven<'_>, call: &AdminCall) -> Out<Admin
                 hub_rest_origin: (ports.rest_origin)(),
             })
         }
+        // The member's remote holds the call to the member's own token alone: the route must be one the hub knows.
+        Admission::Token { .. } if scopes.is_some() && route.is_none() => {
+            Err(token_scope_refused())
+        }
         Admission::Token { member, .. } => forward(ports, proven, call, &member),
     }
+}
+
+/// 403 `ss_admin_token_scope`, as the admin routes refuse a call a token's scopes do not cover.
+fn token_scope_refused() -> Stop {
+    error(
+        "ss_admin_token_scope",
+        "Sorry, this API token does not allow that.",
+        403,
+    )
+}
+
+/// The name of the hub's admin route that serves the admitted request: its path after `sites/{site}/` (and, for a
+/// network's blog, after `sites/{blog}/`, as the front routed it), under its method.
+fn served_route(ports: &FrontPorts, call: &AdminCall, blog: Option<u64>) -> Option<String> {
+    let rest = path_param(call, "rest")?;
+    let rest = match blog {
+        Some(blog) => rest.strip_prefix(&format!("sites/{blog}/"))?.to_owned(),
+        None => rest,
+    };
+    (ports.route_name)(
+        call.method,
+        &format!("/{}/{rest}", crate::REMOTE_NAMESPACE.trim_matches('/')),
+    )
 }
 
 /// A token member's call, forwarded through the gateway in this very request: the member's answer, marked with the
@@ -330,7 +389,8 @@ fn forward(
         proven.front.admin_base().as_deref(),
         &member_root,
     );
-    let decision = serde_json::to_string(&AdmitDecision::Token).map_err(|_| failed())?;
+    let decision =
+        serde_json::to_string(&AdmitDecision::Token { site: proven.site }).map_err(|_| failed())?;
     reply.headers.push((ADMIT_HEADER.to_owned(), decision));
     Ok(reply)
 }

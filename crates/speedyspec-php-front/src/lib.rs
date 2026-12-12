@@ -10,6 +10,7 @@
 //! - `budget`: the front-wide budget of held member bodies.
 //! - `admit`: the hub's decision on a member request ([`MemberDirectory`]), asked of a hub worker (`HubAdmit`).
 //! - `proof`: the front proof a hub worker checks before it admits, launches or links anything.
+//! - `hop`: the tag on every request the front sends a hub worker, and the worker's check of it ([`HopGuard`]).
 //! - `cgi`: an answer's head, and the front's header policy.
 //! - `route`: which pool a request goes to, the hub's or one member's ([`route`]), and the member's rewrite.
 //! - `supervisor`: the pools, the hub's and one per member installation ([`PoolSupervisor`]).
@@ -19,12 +20,15 @@
 //! The front generates the **front key** (32 bytes from the OS RNG) at start and gives it to the hub's workers alone
 //! as `SPEEDYSPEC_FRONT_KEY` (hex), in the spec it writes on the worker's standard input: never in argv, a log, an
 //! error or `Debug` output. The hub's workers verify the front proof with it, sign each member's assertions under
-//! that member's own secret derived from it, and seal the launch password to it. A member's worker gets only its own
+//! that member's own secret derived from it, seal the launch password to it, and check the hop tag the front puts on
+//! every request it sends them (`hop`), so that member code, which runs as the same OS user and can open their
+//! sockets, cannot send them anything. A member's worker gets only its own
 //! secret (`SPEEDYSPEC_MEMBER_ASSERTION_KEY`, P34) and its database password, the same way.
 
 mod admit;
 mod budget;
 mod cgi;
+mod hop;
 mod listen;
 mod member_spec;
 mod params;
@@ -47,15 +51,20 @@ pub use admit::{
     Admission, AdmitRequest, HubAnswer, MemberAdmission, MemberDirectory, read_admit_answer,
     read_launch_answer,
 };
+pub use hop::HopGuard;
 pub use member_spec::{MemberLaunch, SealedSpec, SpecJson, member_spec};
-pub use params::{strip_client_credentials, strip_reserved};
+pub use params::{
+    PLACEHOLDER_REMOTE_ADDR, public_remote_addr, strip_client_credentials, strip_reserved,
+};
 pub use pool::{Fate, Lease};
 pub use proof::{Minted, mint_proof};
 pub use route::{DEFAULT_REST_PREFIX, FrontRoute, RewrittenRequest, route};
 pub use settings::{FrontSettings, Listen, PoolSettings};
+pub use speedyspec_front_wire::internal::InternalSigner;
 pub use supervisor::{PoolKey, PoolSupervisor};
 
 use crate::admit::HubAdmit;
+use crate::budget::BodyBudget;
 use crate::listen::{Door, Listener};
 use crate::pool::WorkerDir;
 use crate::proxy::{HeldBodies, Proxy};
@@ -94,6 +103,8 @@ pub enum FrontError {
     StaleLaunch,
     /// A hub worker gave no answer the front can act on, for one of its own requests (admit, launch, link).
     Hub(&'static str),
+    /// Holding a token member's answer would take the front past its `buffered_budget`.
+    BodiesFull,
 }
 
 impl FrontError {
@@ -115,6 +126,7 @@ impl FrontError {
             FrontError::Stopped => "the pool was stopped",
             FrontError::StaleLaunch => "the member's launch is older than its admitted revision",
             FrontError::Hub(_) => "the hub gave no usable answer",
+            FrontError::BodiesFull => "the front holds as many bytes as its budget allows",
         }
     }
 }
@@ -216,7 +228,22 @@ pub async fn run_front_until(
     directory: Option<Arc<dyn MemberDirectory>>,
     shutdown: impl std::future::Future<Output = ()>,
 ) -> Result<(), FrontError> {
+    let mut spec = spec;
     spec.check().map_err(FrontError::Spec)?;
+    // Out of the spec before anything else reads it: no worker's spec ever carries the internal key.
+    let guard = hop::InternalGuard::take_from(&mut spec.env).map_err(FrontError::Spec)?;
+    let guard = match (&settings.internal_listen, guard) {
+        (Some(_), None) => {
+            return Err(FrontError::Spec(format!(
+                "{} needs {}: an internal socket without it would serve anyone who opens it",
+                speedyspec_front_wire::server::INTERNAL_LISTEN_ENV,
+                speedyspec_front_wire::server::INTERNAL_KEY_ENV,
+            )));
+        }
+        (Some(_), Some(guard)) => Some(Arc::new(guard)),
+        // A key without an internal socket guards nothing: dropped.
+        (None, _) => None,
+    };
     // First, so a front whose starter dies while it starts its workers does not outlive it.
     exit_with_parent();
     let key = Arc::new(FrontKey::generate()?);
@@ -235,9 +262,11 @@ pub async fn run_front_until(
         .to_owned();
     let timeout = settings.request_timeout;
     let internal_timeout = settings.internal_timeout.max(timeout);
+    // One budget for every byte the front holds: members' request bodies and token members' answers alike.
+    let budget = BodyBudget::new(settings.buffered_budget);
     let bodies = HeldBodies {
         max_body: settings.max_buffered_body,
-        budget: settings.buffered_budget,
+        budget: budget.clone(),
     };
     let supervisor = PoolSupervisor::start_with_key(
         spec,
@@ -252,6 +281,7 @@ pub async fn run_front_until(
             supervisor.clone(),
             key.clone(),
             rest_prefix.clone(),
+            budget,
         ))
     });
     let proxy = Arc::new(Proxy::new(
@@ -272,7 +302,13 @@ pub async fn run_front_until(
         };
         match accepted {
             Ok((reader, writer)) => {
-                connections.spawn(listen::serve(reader, writer, proxy.clone(), door));
+                connections.spawn(listen::serve(
+                    reader,
+                    writer,
+                    proxy.clone(),
+                    door,
+                    guard.clone(),
+                ));
             }
             Err(err) => {
                 // Out of descriptors, most likely: wait for connections to close.

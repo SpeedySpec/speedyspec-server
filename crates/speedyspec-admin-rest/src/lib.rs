@@ -12,7 +12,9 @@
 //! write-ness or current blog the scopes do not cover answers 403 `ss_admin_token_scope`. The token user's
 //! capabilities still apply after that. Any other path in the namespace (a plugin's `register_rest_route()` there, or
 //! no route at all) answers the same 403 to a token, since no scope can name it; only the namespace index stays open.
-//! A token request never embeds (Ruling P53): its `_embed` is dropped, so no linked resource (`wp/v2`, which tokens
+//! The members admit route (`sites/{site}/…`) is the one route the gate passes by: it holds a token's request to the
+//! scopes itself, with the site as the blog and the route the request will be served by, since its own name and the
+//! hub's current blog say nothing of where the request goes. A token request never embeds (Ruling P53): its `_embed` is dropped, so no linked resource (`wp/v2`, which tokens
 //! never authenticate, R10) is fetched as the token's user.
 //!
 //! Patterns: Adapter (admin routes to the REST transport, [`AdminOperationRoute`] answering an operation route from the
@@ -30,7 +32,7 @@ use speedyspec_admin_contracts::{
     AdminCall, AdminError, AdminReply, AdminRoute, NAMESPACE, PlainRouteHandler, RouteHandler,
     RouteName, RouteRegistry, unavailable_reply,
 };
-use speedyspec_admin_members::{is_write, read_only_refusal};
+use speedyspec_admin_members::{ADMIT_ROUTE, is_write, read_only_refusal};
 use speedyspec_operation_contracts::{Caller, Category, OperationError, Value};
 use speedyspec_rest_contracts::{
     DispatchingRequests, NativeRoutes, REST, RestBinding, RestMethod, RestRequest, RestResponse,
@@ -455,7 +457,11 @@ impl NativeRoutes for AdminRestRoutes {
         };
         if let Some(scopes) = &token {
             // Before any permission check: a plain route's capability and an operation route's own permission alike.
-            if !self.token_allows(scopes, &found.route.name, method) {
+            // The members admit route holds the request to the scopes itself, against the site it goes to: its name
+            // and the hub's current blog say nothing of that.
+            if found.route.name.as_str() != ADMIT_ROUTE
+                && !self.token_allows(scopes, &found.route.name, method)
+            {
                 return Some(token_scope_refused());
             }
             // Ruling P53: nothing is embedded for a token.
