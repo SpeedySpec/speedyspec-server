@@ -146,7 +146,6 @@ pub fn validate(
     let token = element(&elements, b"token");
     let expiration = element(&elements, b"expiration");
 
-    let mut expired = to_php_int(&expiration);
     // Allow a grace period for POST and Ajax requests.
     let grace = ports.stops.doing_ajax()?
         || match ports.request.server("REQUEST_METHOD")? {
@@ -156,11 +155,24 @@ pub fn validate(
                 false
             }
         };
-    if grace {
-        expired = expired.saturating_add(HOUR_IN_SECONDS);
-    }
-    // Quick check to see if an honest cookie has expired.
-    if expired < now(ports)? {
+    // `$expired += HOUR_IN_SECONDS` with PHP 8's arithmetic (a leading-numeric string's warning included). On a
+    // non-numeric expiry RC2's sum is a `TypeError` any client can raise; the port refuses the cookie as expired
+    // instead (a documented break, compat/users-auth/breaks.json's rulings).
+    let expired = if grace {
+        match add(ports, &expiration, &PhpValue::Int(HOUR_IN_SECONDS)) {
+            Ok(sum) => Some(sum),
+            Err(UserError::Type(_)) => None,
+            Err(other) => return Err(other),
+        }
+    } else {
+        Some(expiration.clone())
+    };
+    // Quick check to see if an honest cookie has expired: `$expired < time()` as PHP 8 compares.
+    let honest = match &expired {
+        Some(expired) => at_least(expired, now(ports)?),
+        None => false,
+    };
+    if !honest {
         action(ports, "auth_cookie_expired", vec![hv(&elements)])?;
         return Ok(PhpValue::Bool(false));
     }

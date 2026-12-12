@@ -145,6 +145,10 @@
   ],
   "rulings": [
     {
+      "topic": "A non-numeric cookie expiry on a POST or Ajax request (final review M1)",
+      "why": "Documented break: wp_validate_auth_cookie() adds the grace hour to the cookie's expiry with PHP 8's arithmetic, so a leading-numeric expiry raises RC2's 'A non-numeric value encountered' warning, and compares the result with time() as PHP 8 does (on GET a non-numeric expiry compares as a string with time()'s digits, so it isn't expired and the HMAC and the session decide, as in RC2). On a POST or Ajax request a non-numeric expiry makes RC2's `$expired += HOUR_IN_SECONDS` a TypeError, a fatal error any client can raise with a forged cookie. The port doesn't reproduce it: it fires auth_cookie_expired and answers false, so the cookie is refused and the request goes on signed out (cookies.rs validate). No recorded scenario sends a non-numeric expiry; speedyspec-wp-users' validate_non_numeric_expiry test pins both answers."
+    },
+    {
       "topic": "auth_redirect() and an unset REQUEST_URI or HTTP_HOST (carry-over 8)",
       "why": "Documented break: auth_redirect() reads $_SERVER['REQUEST_URI'] and $_SERVER['HTTP_HOST'] as '' when they are unset, without RC2's 'Undefined array key' warning (redirect.rs). A worker always sets both from the request, so only a CLI or test request without them differs. Only REQUEST_METHOD's warning is raised, because the recordings compare it (validate_edges_*)."
     },

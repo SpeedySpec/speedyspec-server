@@ -1907,6 +1907,47 @@ fn cookie_for(
 }
 
 #[test]
+fn validate_non_numeric_expiry() {
+    // Final review M1: RC2 compares a non-numeric expiry with `time()` as PHP 8 compares a string with an int (byte
+    // by byte with its decimal string), so on GET a correctly signed `abc` is not expired, and the cookie goes on to
+    // the HMAC and the session: valid, without the grace period. On POST, RC2's `$expired += HOUR_IN_SECONDS` is a
+    // `TypeError`; the port refuses the cookie as expired instead (compat/users-auth/breaks.json's rulings).
+    let world = World::new().site().with_users();
+    store_session(&world, 1, TOKEN);
+    let cookie = hstr(&format!(
+        "admin|abc|{TOKEN}|{}",
+        sign("admin", ADMIN_PASS, "abc", TOKEN, "auth")
+    ));
+    let trace = world.trace(&VALIDATE_HOOKS);
+    for (method, result, hook) in [
+        ("GET", PhpValue::Int(1), "auth_cookie_valid"),
+        ("POST", PhpValue::Bool(false), "auth_cookie_expired"),
+    ] {
+        trace.borrow_mut().clear();
+        world.server.globals.borrow_mut().clear();
+        world
+            .server
+            .server
+            .borrow_mut()
+            .insert("REQUEST_METHOD".into(), s(method));
+        let answer = cookies::validate(&world.ports(), &cookie, &hstr("auth")).expect(method);
+        assert_eq!(answer, result, "{method}: the answer");
+        let fired = trace.borrow();
+        assert_eq!(fired.len(), 1, "{method}: one hook");
+        assert_eq!(fired[0].0, hook, "{method}: the hook");
+        drop(fired);
+        assert!(
+            !world
+                .server
+                .globals
+                .borrow()
+                .contains_key("login_grace_period"),
+            "{method}: no grace period"
+        );
+    }
+}
+
+#[test]
 fn validate_edges() {
     // Review Focus 2, as Task 2 recorded each case from RC2 (validate_edges_*): each is refused, or accepted, with
     // its hook and that hook's arguments.
