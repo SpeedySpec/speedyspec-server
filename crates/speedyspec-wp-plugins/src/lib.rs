@@ -9,6 +9,7 @@
 
 mod catalog;
 mod headers;
+mod markup;
 mod paths;
 mod sort;
 

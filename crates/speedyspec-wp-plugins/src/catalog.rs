@@ -18,13 +18,15 @@ use speedyspec_php_serialize::semantics::{is_empty, set, to_array, to_php_string
 use speedyspec_php_serialize::{PhpKey, PhpValue, from_hook_value, to_hook_value};
 use speedyspec_wp_file_header::read_head;
 use speedyspec_wp_hooks_contracts::{HookApi, HookError, HookName, HookValue, Key};
+use speedyspec_wp_kses_contracts::{Kses, KsesError};
 use speedyspec_wp_object_cache_contracts::{ObjectCache, ObjectCacheError};
 use speedyspec_wp_plugins_contracts::{
-    Dropin, PluginCatalog, PluginData, PluginEnvironment, PluginFile,
+    Dropin, PluginCatalog, PluginData, PluginEnvironment, PluginFile, PluginTextDomains,
 };
 use speedyspec_wp_text_contracts::{Diagnostics, TextError};
 
 use crate::headers::{PluginHeaders, file_data, string_key, truthy};
+use crate::markup::markup_translate;
 use crate::paths::{PluginPaths, dirname};
 use crate::sort::strnatcasecmp;
 
@@ -101,8 +103,8 @@ pub enum CatalogError {
     Type(String),
     /// A hook answered a value Rust can't read (a live PHP object).
     Foreign(String),
-    /// A step with no port yet; the message names it.
-    Unsupported(&'static str),
+    /// `wp_kses()` failed (a kses hook or callback threw).
+    Kses(KsesError),
 }
 
 impl fmt::Display for CatalogError {
@@ -112,7 +114,7 @@ impl fmt::Display for CatalogError {
             CatalogError::Cache(e) => write!(f, "{e}"),
             CatalogError::Diagnostics(e) => write!(f, "{e}"),
             CatalogError::Type(m) | CatalogError::Foreign(m) => f.write_str(m),
-            CatalogError::Unsupported(m) => f.write_str(m),
+            CatalogError::Kses(e) => write!(f, "{e:?}"),
         }
     }
 }
@@ -149,6 +151,10 @@ pub struct CatalogDeps {
     pub diagnostics: Rc<dyn Diagnostics>,
     /// `plugin_basename()`.
     pub paths: Rc<dyn Basenames>,
+    /// `wp_kses()` on the header fields, for markup and translation.
+    pub kses: Rc<dyn Kses>,
+    /// The plugin's own text domain, loaded before its header is translated.
+    pub text_domains: Rc<dyn PluginTextDomains>,
 }
 
 /// The plugin catalog.
@@ -203,7 +209,7 @@ fn lossy(b: &[u8]) -> String {
 }
 
 /// `sprintf()` for `%s`, `%N$s` and `%%`, which is all `get_plugin_data()`'s message uses.
-fn sprintf(format: &str, args: &[&str]) -> String {
+pub(crate) fn sprintf(format: &str, args: &[&str]) -> String {
     let mut out = String::with_capacity(format.len());
     let mut next = 0usize;
     let mut rest = format;
@@ -428,22 +434,18 @@ impl Catalog {
 
     /// `get_plugin_data( $plugin_file, $markup, $translate )`.
     ///
-    /// Only `$markup = false, $translate = false` (what `get_plugins()`, `get_mu_plugins()` and `get_dropins()`
-    /// pass) is ported: markup and translation need `esc_url()` and `wptexturize()`, which no contract offers yet,
-    /// and answer [`CatalogError::Unsupported`].
+    /// With `$markup` or `$translate`, the header goes through `_get_plugin_data_markup_translate()` (see the
+    /// `markup` module): the plugin's text domain and `translate()`, `wp_kses()`, `esc_url()`, and with `$markup`
+    /// the title and author links, `wptexturize()` and the byline.
     ///
-    /// Hooks inside: `extra_plugin_headers`; `_deprecated_argument()`'s for a `Site Wide Only` header.
+    /// Hooks inside: `extra_plugin_headers`; `_deprecated_argument()`'s for a `Site Wide Only` header; with
+    /// `$translate`, the plugin text domain's load and `gettext`; `wp_kses()`'s and `esc_url()`'s own filters.
     pub fn data(
         &self,
         plugin_file: &Path,
         markup: bool,
         translate: bool,
     ) -> Result<PluginHeaders, CatalogError> {
-        if markup || translate {
-            return Err(CatalogError::Unsupported(
-                "get_plugin_data() markup and translation need esc_url() and wptexturize() ports",
-            ));
-        }
         let head = read_head(plugin_file);
         let extra = self.filter("extra_plugin_headers", PhpValue::Array(Vec::new()), &[])?;
         let mut fields = file_data(&head, &extra)?;
@@ -485,10 +487,20 @@ impl Catalog {
             }
         }
 
-        let name = field(&fields, "Name").unwrap_or(PhpValue::Null);
-        let author = field(&fields, "Author").unwrap_or(PhpValue::Null);
-        set(&mut fields, "Title", name);
-        set(&mut fields, "AuthorName", author);
+        if markup || translate {
+            fields = markup_translate(
+                &self.deps,
+                &lossy(&bytes(plugin_file)),
+                fields,
+                markup,
+                translate,
+            )?;
+        } else {
+            let name = field(&fields, "Name").unwrap_or(PhpValue::Null);
+            let author = field(&fields, "Author").unwrap_or(PhpValue::Null);
+            set(&mut fields, "Title", name);
+            set(&mut fields, "AuthorName", author);
+        }
         Ok(PluginHeaders { fields })
     }
 

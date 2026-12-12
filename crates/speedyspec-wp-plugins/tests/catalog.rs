@@ -14,10 +14,15 @@ use speedyspec_php_serialize::{PhpKey, PhpValue};
 use speedyspec_wp_hooks_contracts::{
     Callback, CallbackId, Count, HasFilterResult, HookApi, HookError, HookName, HookValue, Key,
 };
+use speedyspec_wp_kses_contracts::{AllowedAttrs, AllowedSpec, Kses, KsesError, Protocols};
 use speedyspec_wp_object_cache_contracts::{ObjectCache, ObjectCacheError};
-use speedyspec_wp_plugins::{Catalog, CatalogDeps, CatalogError, PluginPaths, strnatcasecmp};
-use speedyspec_wp_plugins_contracts::testing::FakeEnvironment;
-use speedyspec_wp_plugins_contracts::{Dirs, PluginCatalog, PluginFile};
+use speedyspec_wp_plugins::{
+    Catalog, CatalogDeps, CatalogError, PluginHeaders, PluginPaths, strnatcasecmp,
+};
+use speedyspec_wp_plugins_contracts::testing::{FakeEnvironment, FakeTextDomains};
+use speedyspec_wp_plugins_contracts::{
+    Dirs, MessageContext, PluginCatalog, PluginEnvironment, PluginFile,
+};
 use speedyspec_wp_text_contracts::{Diagnostics, ErrorLevel, TextError};
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -325,21 +330,167 @@ fn header(name: &str) -> String {
     format!("<?php\n/**\n * Plugin Name: {name}\n * Version: 1.0\n */\n")
 }
 
+/// The calls the markup path makes, in order, shared by [`TaggingEnv`] and [`TaggingKses`].
+type Log = Rc<RefCell<Vec<String>>>;
+
+/// [`FakeEnvironment`], with `translate`, `esc_url` and `texturize` tagging their output and logging the call once
+/// `tag` is set, so a test sees which field went through which step, and in what order.
+struct TaggingEnv {
+    inner: FakeEnvironment,
+    tag: Cell<bool>,
+    log: Log,
+}
+
+impl TaggingEnv {
+    fn step(&self, name: &str, input: &str, output: String) -> String {
+        if !self.tag.get() {
+            return input.to_owned();
+        }
+        self.log.borrow_mut().push(format!("{name} {input}"));
+        // Like WordPress's own, each step answers "" for "".
+        if input.is_empty() {
+            String::new()
+        } else {
+            output
+        }
+    }
+}
+
+impl PluginEnvironment for TaggingEnv {
+    fn dirs(&self) -> Dirs {
+        self.inner.dirs()
+    }
+    fn is_multisite(&self) -> bool {
+        self.inner.is_multisite()
+    }
+    fn can_manage_network_plugins(&self) -> bool {
+        self.inner.can_manage_network_plugins()
+    }
+    fn wp_version(&self) -> String {
+        self.inner.wp_version()
+    }
+    fn php_version(&self) -> String {
+        self.inner.php_version()
+    }
+    fn redirect_on_error(&self, redirect: &str, nonce_action: &str) {
+        self.inner.redirect_on_error(redirect, nonce_action);
+    }
+    fn mark_network_request(&self) {
+        self.inner.mark_network_request();
+    }
+    fn now(&self) -> i64 {
+        self.inner.now()
+    }
+    fn translate(&self, text: &str, domain: &str) -> String {
+        self.step("translate", text, format!("T({domain})[{text}]"))
+    }
+    fn translate_with_context(&self, text: &str, context: &str, domain: &str) -> String {
+        self.inner.translate_with_context(text, context, domain)
+    }
+    fn translate_plural(&self, single: &str, plural: &str, n: i64, domain: &str) -> String {
+        self.inner.translate_plural(single, plural, n, domain)
+    }
+    fn esc_url(&self, url: &str) -> String {
+        self.step("esc_url", url, format!("U[{url}]"))
+    }
+    fn texturize(&self, text: &str) -> String {
+        self.step("texturize", text, format!("X[{text}]"))
+    }
+    fn clear_update_cache(&self) {
+        self.inner.clear_update_cache();
+    }
+    fn messages(&self) -> MessageContext {
+        self.inner.messages()
+    }
+}
+
+/// One allowlist as tags with their attribute names, in order.
+type Allowlist = Vec<(String, Vec<String>)>;
+
+/// `wp_kses()` that tags its input (`""` stays `""`) `K(links)[…]` for the allowlist without `<a>` and `K(all)[…]` for the one with
+/// it, logging each call and recording each allowlist's tags and attributes.
+struct TaggingKses {
+    log: Log,
+    allowlists: RefCell<Vec<Allowlist>>,
+}
+
+impl Kses for TaggingKses {
+    fn kses(
+        &self,
+        content: &[u8],
+        allowed: &AllowedSpec,
+        protocols: Option<&Protocols>,
+    ) -> Result<Vec<u8>, KsesError> {
+        assert!(protocols.is_none(), "wp_kses() is called without protocols");
+        let AllowedSpec::Explicit(html) = allowed else {
+            panic!("wp_kses() gets an explicit allowlist");
+        };
+        let tags: Vec<(String, Vec<String>)> = html
+            .tags
+            .iter()
+            .map(|(tag, attrs)| {
+                let attrs = match attrs {
+                    AllowedAttrs::Empty => Vec::new(),
+                    AllowedAttrs::Attrs(map) => map
+                        .keys()
+                        .map(|a| String::from_utf8_lossy(a).into_owned())
+                        .collect(),
+                };
+                (String::from_utf8_lossy(tag).into_owned(), attrs)
+            })
+            .collect();
+        let kind = if tags.iter().any(|(t, _)| t == "a") {
+            "all"
+        } else {
+            "links"
+        };
+        self.allowlists.borrow_mut().push(tags);
+        let content = String::from_utf8_lossy(content).into_owned();
+        self.log.borrow_mut().push(format!("kses {content}"));
+        if content.is_empty() {
+            return Ok(Vec::new());
+        }
+        Ok(format!("K({kind})[{content}]").into_bytes())
+    }
+    fn one_attr(&self, _: &[u8], _: &[u8]) -> Result<Vec<u8>, KsesError> {
+        unimplemented!("the catalog calls wp_kses() only")
+    }
+    fn post(&self, _: &[u8]) -> Result<Vec<u8>, KsesError> {
+        unimplemented!("the catalog calls wp_kses() only")
+    }
+    fn data(&self, _: &[u8]) -> Result<Vec<u8>, KsesError> {
+        unimplemented!("the catalog calls wp_kses() only")
+    }
+}
+
 struct World {
     site: Site,
-    env: Rc<FakeEnvironment>,
+    env: Rc<TaggingEnv>,
     cache: Rc<FakeCache>,
     hooks: Rc<FakeHooks>,
     diagnostics: Rc<FakeDiagnostics>,
+    kses: Rc<TaggingKses>,
+    text_domains: Rc<FakeTextDomains>,
+    log: Log,
     catalog: Catalog,
 }
 
 fn world_with(site: Site, multisite: bool) -> World {
-    let env = Rc::new(FakeEnvironment {
-        dirs: site.dirs(),
-        multisite,
-        ..FakeEnvironment::default()
+    let log: Log = Rc::default();
+    let env = Rc::new(TaggingEnv {
+        inner: FakeEnvironment {
+            dirs: site.dirs(),
+            multisite,
+            ..FakeEnvironment::default()
+        },
+        tag: Cell::new(false),
+        log: log.clone(),
     });
+    let kses = Rc::new(TaggingKses {
+        log: log.clone(),
+        allowlists: RefCell::default(),
+    });
+    let text_domains = Rc::new(FakeTextDomains::default());
     let cache = Rc::new(FakeCache::default());
     let hooks = Rc::new(FakeHooks::default());
     let diagnostics = Rc::new(FakeDiagnostics::default());
@@ -353,6 +504,8 @@ fn world_with(site: Site, multisite: bool) -> World {
         hooks: hooks.clone(),
         diagnostics: diagnostics.clone(),
         paths,
+        kses: kses.clone(),
+        text_domains: text_domains.clone(),
     });
     World {
         site,
@@ -360,6 +513,9 @@ fn world_with(site: Site, multisite: bool) -> World {
         cache,
         hooks,
         diagnostics,
+        kses,
+        text_domains,
+        log,
         catalog,
     }
 }
@@ -509,7 +665,7 @@ fn catalog_second_call_is_served_from_the_cache() {
     assert_eq!(keys(entry(&held, "")), keys(&first));
 
     w.catalog.clean_cache(false).unwrap();
-    assert_eq!(w.env.update_cache_clears.get(), 0);
+    assert_eq!(w.env.inner.update_cache_clears.get(), 0);
     assert_eq!(*w.cache.deletes.borrow(), ["plugins/plugins"]);
     let third = w.catalog.get_plugins("").unwrap();
     assert!(keys(&third).contains(&"later.php".to_owned()));
@@ -520,7 +676,7 @@ fn catalog_clean_cache_true_also_clears_the_update_cache() {
     let w = world();
     w.catalog.get_plugins("").unwrap();
     w.catalog.clean_cache(true).unwrap();
-    assert_eq!(w.env.update_cache_clears.get(), 1);
+    assert_eq!(w.env.inner.update_cache_clears.get(), 1);
     assert!(w.cache.held("plugins", "plugins").is_none());
 }
 
@@ -676,14 +832,171 @@ fn catalog_extra_headers_that_are_not_an_array_throw_a_type_error() {
     );
 }
 
+const FULL: &str = "<?php\n/*\nPlugin Name: Full\nPlugin URI: https://example.org/full\nVersion: 2.1\n\
+Description: Does it all.\nAuthor: Ann\nAuthor URI: https://example.org/ann\nText Domain: full-td\n\
+Domain Path: /languages\n*/\n";
+
+/// `get_plugin_data( $file, $markup, $translate )` on `relative` under the plugins directory, with tagging on.
+fn marked(w: &World, relative: &str, markup: bool, translate: bool) -> PluginHeaders {
+    w.env.tag.set(true);
+    w.catalog
+        .data(&w.site.plugins().join(relative), markup, translate)
+        .unwrap()
+}
+
+fn s(headers: &PluginHeaders, name: &str) -> String {
+    headers.text(name)
+}
+
 #[test]
-fn catalog_markup_and_translation_wait_for_their_ports() {
+fn catalog_markup_and_translation_follow_rc2_step_by_step() {
     let w = world();
-    let failed = w
-        .catalog
-        .data(&w.site.plugins().join("hello.php"), true, true)
-        .unwrap_err();
-    assert!(matches!(failed, CatalogError::Unsupported(_)), "{failed:?}");
+    w.site.write("plugins/full/full.php", FULL);
+    let data = marked(&w, "full/full.php", true, true);
+
+    // The plugin's own text domain is loaded from its folder and Domain Path.
+    assert_eq!(
+        *w.text_domains.loaded.borrow(),
+        [(
+            "full-td".to_owned(),
+            "full/full.php".to_owned(),
+            "/languages".to_owned()
+        )]
+    );
+    // Translate six fields, kses four, esc_url two, texturize the description, then translate "By %s.".
+    assert_eq!(
+        *w.log.borrow(),
+        [
+            "translate Full",
+            "translate https://example.org/full",
+            "translate Does it all.",
+            "translate Ann",
+            "translate https://example.org/ann",
+            "translate 2.1",
+            "kses T(full-td)[Full]",
+            "kses T(full-td)[Ann]",
+            "kses T(full-td)[Does it all.]",
+            "kses T(full-td)[2.1]",
+            "esc_url T(full-td)[https://example.org/full]",
+            "esc_url T(full-td)[https://example.org/ann]",
+            "texturize K(all)[T(full-td)[Does it all.]]",
+            "translate By %s.",
+        ]
+    );
+    let plugin_uri = "U[T(full-td)[https://example.org/full]]";
+    let author_uri = "U[T(full-td)[https://example.org/ann]]";
+    let author_link = format!("<a href=\"{author_uri}\">K(all)[T(full-td)[Ann]]</a>");
+    assert_eq!(s(&data, "Name"), "K(links)[T(full-td)[Full]]");
+    assert_eq!(s(&data, "PluginURI"), plugin_uri);
+    assert_eq!(s(&data, "AuthorURI"), author_uri);
+    assert_eq!(s(&data, "Version"), "K(all)[T(full-td)[2.1]]");
+    assert_eq!(
+        s(&data, "Title"),
+        format!("<a href=\"{plugin_uri}\">K(links)[T(full-td)[Full]]</a>")
+    );
+    assert_eq!(s(&data, "Author"), author_link);
+    // AuthorName is the sanitized author, taken before the link.
+    assert_eq!(s(&data, "AuthorName"), "K(all)[T(full-td)[Ann]]");
+    assert_eq!(
+        s(&data, "Description"),
+        format!("X[K(all)[T(full-td)[Does it all.]]] <cite>T(default)[By {author_link}.]</cite>")
+    );
+    // Keys keep RC2's order; markup adds nothing new.
+    let keys: Vec<String> = data
+        .fields
+        .iter()
+        .map(|(k, _)| match k {
+            PhpKey::Str(b) => String::from_utf8_lossy(b).into_owned(),
+            PhpKey::Int(i) => i.to_string(),
+        })
+        .collect();
+    assert_eq!(keys.last().map(String::as_str), Some("AuthorName"));
+    assert_eq!(keys.len(), 15);
+}
+
+#[test]
+fn catalog_kses_gets_rc2_allowlists() {
+    let w = world();
+    w.site.write("plugins/full/full.php", FULL);
+    marked(&w, "full/full.php", true, false);
+    let in_links = vec![
+        ("abbr".to_owned(), vec!["title".to_owned()]),
+        ("acronym".to_owned(), vec!["title".to_owned()]),
+        ("code".to_owned(), vec![]),
+        ("em".to_owned(), vec![]),
+        ("strong".to_owned(), vec![]),
+    ];
+    let mut all = in_links.clone();
+    all.push(("a".to_owned(), vec!["href".to_owned(), "title".to_owned()]));
+    // Name gets the link-safe list; Author, Description and Version the one with <a>.
+    assert_eq!(
+        *w.kses.allowlists.borrow(),
+        [in_links, all.clone(), all.clone(), all]
+    );
+}
+
+#[test]
+fn catalog_translate_without_markup_sanitizes_but_links_nothing() {
+    let w = world();
+    w.site.write("plugins/full/full.php", FULL);
+    let data = marked(&w, "full/full.php", false, true);
+    assert_eq!(s(&data, "Title"), "K(links)[T(full-td)[Full]]");
+    assert_eq!(s(&data, "Author"), "K(all)[T(full-td)[Ann]]");
+    assert_eq!(s(&data, "Description"), "K(all)[T(full-td)[Does it all.]]");
+    assert_eq!(
+        s(&data, "PluginURI"),
+        "U[T(full-td)[https://example.org/full]]"
+    );
+    assert!(!w.log.borrow().iter().any(|c| c.starts_with("texturize")));
+    assert!(!w.log.borrow().iter().any(|c| c == "translate By %s."));
+}
+
+#[test]
+fn catalog_markup_without_translate_loads_and_translates_no_header() {
+    let w = world();
+    w.site.write("plugins/full/full.php", FULL);
+    let data = marked(&w, "full/full.php", true, false);
+    assert!(w.text_domains.loaded.borrow().is_empty());
+    assert_eq!(s(&data, "Name"), "K(links)[Full]");
+    assert_eq!(
+        s(&data, "Title"),
+        "<a href=\"U[https://example.org/full]\">K(links)[Full]</a>"
+    );
+    let translated: Vec<String> = w
+        .log
+        .borrow()
+        .iter()
+        .filter(|c| c.starts_with("translate"))
+        .cloned()
+        .collect();
+    assert_eq!(translated, ["translate By %s."]);
+}
+
+#[test]
+fn catalog_hello_dolly_translates_with_the_default_domain() {
+    let w = world();
+    // hello.php has no Text Domain, and a root file gets no folder fallback.
+    let data = marked(&w, "hello.php", false, true);
+    assert!(w.text_domains.loaded.borrow().is_empty());
+    assert_eq!(s(&data, "Name"), "K(links)[T(default)[A 10]]");
+    assert_eq!(s(&data, "Version"), "K(all)[T(default)[1.0]]");
+}
+
+#[test]
+fn catalog_root_file_without_domain_is_not_translated() {
+    let w = world();
+    w.site.write("plugins/lone.php", &header("Lone"));
+    let data = marked(&w, "lone.php", true, true);
+    assert!(w.text_domains.loaded.borrow().is_empty());
+    assert_eq!(s(&data, "Name"), "K(links)[Lone]");
+    // No URI: no title link. No author: no byline. Empty fields still pass through kses, esc_url and texturize.
+    assert_eq!(s(&data, "Title"), "K(links)[Lone]");
+    assert_eq!(s(&data, "Author"), "");
+    assert_eq!(s(&data, "Description"), "");
+    let log = w.log.borrow();
+    assert!(log.iter().any(|c| c == "esc_url "));
+    assert!(log.iter().any(|c| c == "texturize "));
+    assert!(!w.log.borrow().iter().any(|c| c == "translate By %s."));
 }
 
 // ---------------------------------------------------------------------------------------------------------------
