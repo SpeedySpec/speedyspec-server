@@ -24,7 +24,7 @@ use std::rc::Rc;
 use speedyspec_php::native::NativeError;
 use speedyspec_php_ext::{Key, Value};
 use speedyspec_php_serialize::{PhpValue, from_hook_value};
-use speedyspec_wp_filesystem_contracts::{ConnectionType, Resolved};
+use speedyspec_wp_filesystem_contracts::{ConnectionType, Resolved as Credentials};
 use speedyspec_wp_plugins::{Activation, ActivationError, Catalog, State};
 use speedyspec_wp_plugins_contracts::{
     DeleteOutcome, Dropin, LegacyPluginDeletion, PHP_ERROR_CODE, PHP_EXCEPTION_CODE, PluginCatalog,
@@ -220,7 +220,7 @@ impl Plugins for NativePlugins {
         })
     }
 
-    fn delete(&self, files: &[PluginFile], credentials: &Resolved) -> DeleteOutcome {
+    fn delete(&self, files: &[PluginFile], credentials: &Credentials) -> DeleteOutcome {
         run(|| Ok(self.deletion.delete(files, credentials))).unwrap_or_else(DeleteOutcome::Error)
     }
 
@@ -316,8 +316,8 @@ const CREDENTIALS_CALLBACK: &str = "SpeedySpec\\WpPlugins\\Native\\credentials_a
 
 /// The credentials as `request_filesystem_credentials()` returns them: `true` for the direct method, else the
 /// array `WP_Filesystem()` reads.
-pub(crate) fn credentials_value(credentials: &Resolved) -> Value {
-    let Resolved::Credentials(c) = credentials else {
+pub(crate) fn credentials_value(credentials: &Credentials) -> Value {
+    let Credentials::Credentials(c) = credentials else {
         return Value::Bool(true);
     };
     let connection_type = match c.connection_type {
@@ -350,7 +350,7 @@ pub(crate) fn credentials_value(credentials: &Resolved) -> Value {
 pub struct PhpLegacyPluginDeletion;
 
 impl LegacyPluginDeletion for PhpLegacyPluginDeletion {
-    fn delete(&self, files: &[PluginFile], credentials: &Resolved) -> DeleteOutcome {
+    fn delete(&self, files: &[PluginFile], credentials: &Credentials) -> DeleteOutcome {
         let filter = [
             str_arg("request_filesystem_credentials"),
             str_arg(CREDENTIALS_CALLBACK),

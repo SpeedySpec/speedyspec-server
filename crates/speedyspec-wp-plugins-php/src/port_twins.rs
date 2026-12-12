@@ -1,6 +1,5 @@
-//! The PHP twins of the plugin ports, [`PhpBound`], the adapter that makes a PHP implementation of any of them the
-//! Rust port, and [`Resolved`], the proxy through which the domain reaches each driven port as the container binds
-//! it for the request.
+//! The PHP twins of the plugin ports and [`PhpBound`], the adapter that makes a PHP implementation of any of them the
+//! Rust port. The domain reaches each driven port through [`crate::container_port::ContainerPort`].
 //!
 //! `#[php_port]` declares each interface at the start of every request. A PHP object implementing one, bound in the
 //! container at the port's key (the contracts' keys), replaces the default binding for the request.
@@ -15,20 +14,23 @@
 //!   method or the array `request_filesystem_credentials()` returns; `delete()` answers `true`, `false`, `null` or a
 //!   `WP_Error`.
 //!
-//! A throw from a driving port's object is the port's error, coded `ss_admin_php_error` or `ss_admin_php_exception`. A
+//! A throw from a driving port's object is the port's error, coded `ss_admin_php_error` or `ss_admin_php_exception`,
+//! where the method returns one. The driving methods that return a plain value (`Plugins::all`, `in_folder`,
+//! `data`, `is_active`, `is_active_for_network`, `is_network_only`, `deactivate`, `clean_cache`, `files`,
+//! `editable_extensions`, `PluginCatalog::dropin_table` and `PluginState::error`) swallow it and answer their neutral
+//! value, as `NativePlugins` does: the frozen contract gives them no error, and their Rust caller, outside any
+//! native, has no pending cell to keep the throw in. A
 //! throw from a driven port's object is kept for the native running it to rethrow as the same object (ruling R19),
 //! and the port answers its error or its neutral value; a throw from the plugin code gateway is that code's
 //! [`CodeFailure`].
 //!
-//! Patterns: Adapter ([`PhpBound`] for every port), Bridge (one adapter type, one twin per port), Proxy
-//! ([`Resolved`]).
+//! Patterns: Adapter ([`PhpBound`] for every port), Bridge (one adapter type, one twin per port).
 
 #![allow(missing_docs)]
 
 use std::path::PathBuf;
-use std::rc::{Rc, Weak};
+use std::rc::Rc;
 
-use speedyspec_container::Container;
 use speedyspec_php::CallFailure;
 use speedyspec_php_ext::{Key, PhpObject, PortError, Value, php_port};
 use speedyspec_php_serialize::{PhpValue, from_hook_value, to_hook_value};
@@ -170,7 +172,8 @@ impl PhpBound {
             .map_err(|failure| native_plugin_error(rethrow(failure)))
     }
 
-    /// A driving port's call with no error to return: a throw answers `fallback`.
+    /// A driving port's call with no error to return: a throw is swallowed and answers `fallback` (see the module:
+    /// the contract gives the method no error, and its caller has no pending cell to keep the throw in).
     fn driving_or<T>(
         &self,
         method: &str,
@@ -361,6 +364,7 @@ impl Plugins for PhpBound {
             .map(drop)
     }
 
+    /// A throw is swallowed (see the module).
     fn deactivate(&self, files: &[PluginFile], network_wide: Option<bool>) {
         let _ = self.driving(
             "deactivate",
@@ -382,6 +386,7 @@ impl Plugins for PhpBound {
         }
     }
 
+    /// A throw is swallowed (see the module).
     fn clean_cache(&self, clear_update_cache: bool) {
         let _ = self.driving("clean_cache", vec![Value::Bool(clear_update_cache)]);
     }
@@ -573,8 +578,10 @@ impl PluginEnvironment for PhpBound {
         )
     }
 
+    /// The URL unescaped after a throw, as the default adapter answers.
     fn esc_url(&self, url: &str) -> String {
-        self.kept_text("esc_url", vec![str_arg(url)])
+        self.kept("esc_url", vec![str_arg(url)])
+            .map_or_else(|| url.to_owned(), |v| text_of(&v))
     }
 
     fn texturize(&self, text: &str) -> String {
@@ -707,168 +714,4 @@ pub(crate) fn plugin_text_domains(object: PhpObject) -> Rc<dyn PluginTextDomains
 
 pub(crate) fn legacy_plugin_deletion(object: PhpObject) -> Rc<dyn LegacyPluginDeletion> {
     Rc::new(PhpBound::new(object))
-}
-
-/// The port bound at `key` for the request, resolved on every call; `fallback` (bound there as its default) when
-/// the container is gone or the binding is not that port.
-pub struct Resolved<P: ?Sized + 'static> {
-    container: Weak<Container>,
-    key: &'static str,
-    fallback: Rc<P>,
-}
-
-impl<P: ?Sized + 'static> Resolved<P> {
-    /// The port bound at `key`, with `fallback` bound there as its default.
-    pub fn bind(container: &Rc<Container>, key: &'static str, fallback: Rc<P>) -> Rc<Resolved<P>> {
-        let default = fallback.clone();
-        container.bind_port::<P>(key, move |_, _| Ok(default.clone()));
-        Rc::new(Resolved {
-            container: Rc::downgrade(container),
-            key,
-            fallback,
-        })
-    }
-
-    fn port(&self) -> Rc<P> {
-        self.container
-            .upgrade()
-            .and_then(|c| c.make_port::<P>(self.key).ok())
-            .unwrap_or_else(|| self.fallback.clone())
-    }
-}
-
-impl PluginCode for Resolved<dyn PluginCode> {
-    fn start_capture(&self) {
-        self.port().start_capture();
-    }
-
-    fn finish_capture(&self) -> Vec<u8> {
-        self.port().finish_capture()
-    }
-
-    fn discard_capture(&self) {
-        self.port().discard_capture();
-    }
-
-    fn scrape(&self, file: &PluginFile) -> Result<(), CodeFailure> {
-        self.port().scrape(file)
-    }
-
-    fn fire(&self, hook: &str, args: Vec<PhpValue>) -> Result<(), CodeFailure> {
-        self.port().fire(hook, args)
-    }
-}
-
-impl PluginEnvironment for Resolved<dyn PluginEnvironment> {
-    fn dirs(&self) -> Dirs {
-        self.port().dirs()
-    }
-
-    fn is_multisite(&self) -> bool {
-        self.port().is_multisite()
-    }
-
-    fn can_manage_network_plugins(&self) -> bool {
-        self.port().can_manage_network_plugins()
-    }
-
-    fn wp_version(&self) -> String {
-        self.port().wp_version()
-    }
-
-    fn bloginfo_version(&self) -> String {
-        self.port().bloginfo_version()
-    }
-
-    fn php_version(&self) -> String {
-        self.port().php_version()
-    }
-
-    fn redirect_on_error(&self, redirect: &str, nonce_action: &str) {
-        self.port().redirect_on_error(redirect, nonce_action);
-    }
-
-    fn mark_network_request(&self) {
-        self.port().mark_network_request();
-    }
-
-    fn now(&self) -> i64 {
-        self.port().now()
-    }
-
-    fn translate(&self, text: &str, domain: &str) -> String {
-        self.port().translate(text, domain)
-    }
-
-    fn translate_with_context(&self, text: &str, context: &str, domain: &str) -> String {
-        self.port().translate_with_context(text, context, domain)
-    }
-
-    fn translate_plural(&self, single: &str, plural: &str, n: i64, domain: &str) -> String {
-        self.port().translate_plural(single, plural, n, domain)
-    }
-
-    fn esc_url(&self, url: &str) -> String {
-        self.port().esc_url(url)
-    }
-
-    fn texturize(&self, text: &str) -> String {
-        self.port().texturize(text)
-    }
-
-    fn clear_update_cache(&self) {
-        self.port().clear_update_cache();
-    }
-
-    fn update_php_url(&self) -> String {
-        self.port().update_php_url()
-    }
-
-    fn update_php_annotation(&self) -> Option<String> {
-        self.port().update_php_annotation()
-    }
-
-    fn plugins_admin_url(&self) -> String {
-        self.port().plugins_admin_url()
-    }
-
-    fn network_plugins_admin_url(&self) -> String {
-        self.port().network_plugins_admin_url()
-    }
-
-    fn list_item_separator(&self) -> String {
-        self.port().list_item_separator()
-    }
-}
-
-impl PausedPlugins for Resolved<dyn PausedPlugins> {
-    fn is_recovery_mode(&self) -> bool {
-        self.port().is_recovery_mode()
-    }
-
-    fn paused(&self) -> Option<Vec<(String, PhpValue)>> {
-        self.port().paused()
-    }
-
-    fn delete(&self, extension: &str) -> Result<bool, PluginError> {
-        self.port().delete(extension)
-    }
-}
-
-impl PluginDependencies for Resolved<dyn PluginDependencies> {
-    fn unmet(&self, file: &PluginFile) -> Result<Vec<(String, String, Dependency)>, PluginError> {
-        self.port().unmet(file)
-    }
-}
-
-impl PluginTextDomains for Resolved<dyn PluginTextDomains> {
-    fn ensure_loaded(&self, domain: &str, file: &PluginFile, domain_path: &str) {
-        self.port().ensure_loaded(domain, file, domain_path);
-    }
-}
-
-impl LegacyPluginDeletion for Resolved<dyn LegacyPluginDeletion> {
-    fn delete(&self, files: &[PluginFile], credentials: &Credentials) -> DeleteOutcome {
-        self.port().delete(files, credentials)
-    }
 }

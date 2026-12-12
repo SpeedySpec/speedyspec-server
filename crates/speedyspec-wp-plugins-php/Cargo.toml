@@ -62,3 +62,7 @@ harness = false
 [[test]]
 name = "guard"
 harness = false
+
+[[test]]
+name = "bound"
+harness = false

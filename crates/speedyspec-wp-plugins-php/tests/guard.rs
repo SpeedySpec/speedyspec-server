@@ -1,7 +1,8 @@
 //! The admin's extension guard over the bound plugin API: `PLUGINS`, resolved from the container as the admin's
 //! routes resolve it, activates a plugin inside `PhpExtensionGuard::run(GuardContext::Activate, …)`. A plugin that
 //! throws an `Error` while it loads is `Guarded::Fatal`; one that calls `exit` is `Guarded::Exited`; neither writes
-//! `active_plugins`. And `deactivate_plugins()` stops at an `exit` in a plugin's `deactivate_{$plugin}` hook: the
+//! `active_plugins`. `Plugins::deactivate` under `GuardContext::Deactivate` with a deactivation hook that exits is
+//! `Guarded::Exited` too, though the method swallows its failures. And `deactivate_plugins()` stops at an `exit` in a plugin's `deactivate_{$plugin}` hook: the
 //! Hook API does not swallow it, so no option is written after it, as in WordPress.
 //!
 //! Each case is served as a web request (an `exit` ends the script), over the compat setup in a fixture directory of
@@ -74,11 +75,43 @@ fn guard_activate(args: &[Value]) -> Result<Value, NativeError> {
     Ok(Value::Null)
 }
 
+/// `test_guard_deactivate( $plugins )`: resolves `PLUGINS` from the container and deactivates the plugins under the
+/// extension guard in its `Deactivate` context, as the admin's deactivate route does (`Plugins::deactivate`, whose
+/// failures are swallowed); the guard's answer is kept for the case to read.
+fn guard_deactivate(args: &[Value]) -> Result<Value, NativeError> {
+    let files: Vec<PluginFile> = match args.first() {
+        Some(Value::Array(items)) => items
+            .iter()
+            .filter_map(|(_, v)| match v {
+                Value::Str(s) => Some(PluginFile::from_validated(s.clone())),
+                _ => None,
+            })
+            .collect(),
+        _ => return Err(NativeError::throw("Error", "a list of plugin paths")),
+    };
+    let container = CONTAINER
+        .with(|c| c.borrow().clone())
+        .ok_or_else(|| NativeError::throw("Error", "no container"))?;
+    let plugins = container
+        .make_port::<dyn Plugins>(PLUGINS)
+        .map_err(|e| NativeError::throw("Error", e.to_string()))?;
+    let guard = PhpExtensionGuard::new();
+    let guarded = guard.run(GuardContext::Deactivate, exit_answer(), &mut || {
+        plugins.deactivate(&files, Some(false));
+        Ok(Neutral::Null)
+    });
+    GUARDED.with(|g| *g.borrow_mut() = Some(guarded));
+    Ok(Value::Null)
+}
+
 struct GuardNatives;
 
 impl NativeArea for GuardNatives {
     fn functions(&self) -> Vec<FunctionBuilder<'static>> {
-        vec![native::function("test_guard_activate", guard_activate)]
+        vec![
+            native::function("test_guard_activate", guard_activate),
+            native::function("test_guard_deactivate", guard_deactivate),
+        ]
     }
 }
 
@@ -245,6 +278,32 @@ fn case_deactivate_exit(php: &Php, root: &Path) -> Result<(), String> {
     check(stored == active, || format!("active_plugins {stored}"))
 }
 
+/// `Plugins::deactivate` under the guard's `Deactivate` context, a `deactivate_{$plugin}` callback exiting: the
+/// method swallows its failure, yet the guard reads the `exit` from PHP's state (`Guarded::Exited`), the script ends
+/// there, and no option is written.
+fn case_rust_deactivate_exit(php: &Php, root: &Path) -> Result<(), String> {
+    let active = r#"a:2:{i:0;s:27:"guard-deact/guard-deact.php";i:1;s:9:"hello.php";}"#;
+    let body = serve(
+        php,
+        &format!(
+            "{}\nplugin_sandbox_scrape('guard-deact/guard-deact.php');\
+             test_guard_deactivate(array('hello.php', 'guard-deact/guard-deact.php')); echo 'unreached';",
+            prepare(root, "array('guard-deact/guard-deact.php', 'hello.php')")
+        ),
+    )?;
+    let guarded = take_guarded();
+    check(
+        guarded == Some(Guarded::Exited { redirected: None }),
+        || format!("guarded {guarded:?}"),
+    )?;
+    check(
+        body.contains("deactivating") && !body.contains("unreached"),
+        || format!("body {body}"),
+    )?;
+    let stored = active_plugins(php, root)?;
+    check(stored == active, || format!("active_plugins {stored}"))
+}
+
 type Case = fn(&Php, &Path) -> Result<(), String>;
 
 const CASES: &[(&str, Case)] = &[
@@ -259,6 +318,10 @@ const CASES: &[(&str, Case)] = &[
     (
         "an_exit_in_a_deactivation_hook_stops_deactivate_plugins",
         case_deactivate_exit,
+    ),
+    (
+        "guarded_rust_deactivate_exit_is_exited_and_writes_nothing",
+        case_rust_deactivate_exit,
     ),
 ];
 

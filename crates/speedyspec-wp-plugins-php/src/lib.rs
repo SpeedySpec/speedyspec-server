@@ -10,7 +10,8 @@
 //! It declares the admin's plugin reads ([`reads_native`]) and activation (`activate_plugin()`,
 //! `activate_plugins()`, `deactivate_plugins()`, `validate_active_plugins()`, `resume_plugin()` and
 //! `plugin_sandbox_scrape()`, [`activation_native`]), and binds the plugin ports for Rust callers
-//! ([`plugins_impl`]) and their PHP twins ([`port_twins`]).
+//! ([`plugins_impl`]), their PHP twins ([`port_twins`]) and the proxy the domain reaches its driven ports
+//! through ([`container_port`]).
 //!
 //! `$wp_plugin_paths` is a Rust map PHP sees through `SpeedySpec\WpPlugins\PathsGlobal` (`paths_global.php`, the one
 //! embedded PHP: each method is one native call), installed when each request starts, as the Hook API installs
@@ -23,6 +24,7 @@ mod activation_native;
 mod adapters;
 mod code_adapter;
 mod codec;
+mod container_port;
 mod headers_native;
 mod paths_native;
 mod plugins_impl;
@@ -55,8 +57,8 @@ use crate::adapters::{
     PhpPluginEnvironment, PhpPluginTextDomains, PhpQueryArgs, PhpThrowables, PhpWpErrors,
 };
 use crate::code_adapter::PhpPluginCode;
+use crate::container_port::ContainerPort;
 use crate::plugins_impl::{NativePlugins, PhpLegacyPluginDeletion};
-use crate::port_twins::Resolved;
 
 pub use release::{
     ADMIN_FILE_FILE, ADMIN_PLUGIN_FILE, FUNCTIONS_FILE, PLUGIN_FILE, PORTED_FUNCTIONS,
@@ -186,7 +188,7 @@ pub struct PluginsArea;
 impl PluginsArea {
     /// The area over the Hook API, the options and network options APIs and the object cache. It binds, in
     /// `container`, the driving ports ([`PLUGINS`], [`PLUGIN_CATALOG`] and [`PLUGIN_STATE`], one [`NativePlugins`])
-    /// and the PHP adapters as the defaults of the driven ports the domain reaches through [`Resolved`]
+    /// and the PHP adapters as the defaults of the driven ports the domain reaches through [`ContainerPort`]
     /// ([`PLUGIN_CODE`], [`PLUGIN_ENVIRONMENT`], [`PAUSED_PLUGINS`], [`PLUGIN_DEPENDENCIES`],
     /// [`PLUGIN_TEXT_DOMAINS`] and [`LEGACY_PLUGIN_DELETION`]), so a binding of the request replaces any of them.
     pub fn new(
@@ -196,32 +198,32 @@ impl PluginsArea {
         network: Rc<dyn NetworkOptions>,
         cache: Rc<dyn ObjectCache>,
     ) -> PluginsArea {
-        let env: Rc<dyn PluginEnvironment> = Resolved::bind(
+        let env: Rc<dyn PluginEnvironment> = ContainerPort::bind(
             &container,
             PLUGIN_ENVIRONMENT,
             Rc::new(PhpPluginEnvironment) as Rc<dyn PluginEnvironment>,
         );
-        let code: Rc<dyn PluginCode> = Resolved::bind(
+        let code: Rc<dyn PluginCode> = ContainerPort::bind(
             &container,
             PLUGIN_CODE,
             Rc::new(PhpPluginCode) as Rc<dyn PluginCode>,
         );
-        let paused: Rc<dyn PausedPlugins> = Resolved::bind(
+        let paused: Rc<dyn PausedPlugins> = ContainerPort::bind(
             &container,
             PAUSED_PLUGINS,
             Rc::new(PhpPausedPlugins) as Rc<dyn PausedPlugins>,
         );
-        let dependencies: Rc<dyn PluginDependencies> = Resolved::bind(
+        let dependencies: Rc<dyn PluginDependencies> = ContainerPort::bind(
             &container,
             PLUGIN_DEPENDENCIES,
             Rc::new(PhpPluginDependencies) as Rc<dyn PluginDependencies>,
         );
-        let text_domains: Rc<dyn PluginTextDomains> = Resolved::bind(
+        let text_domains: Rc<dyn PluginTextDomains> = ContainerPort::bind(
             &container,
             PLUGIN_TEXT_DOMAINS,
             Rc::new(PhpPluginTextDomains) as Rc<dyn PluginTextDomains>,
         );
-        let deletion: Rc<dyn LegacyPluginDeletion> = Resolved::bind(
+        let deletion: Rc<dyn LegacyPluginDeletion> = ContainerPort::bind(
             &container,
             LEGACY_PLUGIN_DELETION,
             Rc::new(PhpLegacyPluginDeletion) as Rc<dyn LegacyPluginDeletion>,
