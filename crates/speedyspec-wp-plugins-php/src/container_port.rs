@@ -1,6 +1,7 @@
 //! [`ContainerPort`], the proxy through which the domain reaches each driven plugin port as the container binds it
-//! for the request: the PHP adapter by default, or what PHP bound at the port's key. It also carries the plugin code
-//! gateway's one rule that holds whoever implements it: no plugin code after a kept throw.
+//! for the request: the PHP adapter by default, or what PHP bound at the port's key. It also carries the rule that
+//! holds whoever implements them: after a kept throw, no plugin code runs, and no method that would run a callback or
+//! change state is called (as [`crate::kept_gate::KeptGate`] does for the Hook API, the options and the rest).
 //!
 //! Patterns: Proxy.
 
@@ -94,6 +95,10 @@ impl PluginCode for ContainerPort<dyn PluginCode> {
     }
 }
 
+/// The environment, whichever is bound. While a throw is kept, the methods that would run a callback or change
+/// state (translation and the other filtered text, the capability check, the redirect, `$_GET['networkwide']`, the
+/// update transient) are not called: each answers what the default adapter answers after a throw. The plain reads
+/// (`dirs`, `is_multisite`, the versions, `now`) pass through.
 impl PluginEnvironment for ContainerPort<dyn PluginEnvironment> {
     fn dirs(&self) -> Dirs {
         self.port().dirs()
@@ -104,6 +109,9 @@ impl PluginEnvironment for ContainerPort<dyn PluginEnvironment> {
     }
 
     fn can_manage_network_plugins(&self) -> bool {
+        if pending::is_kept() {
+            return false;
+        }
         self.port().can_manage_network_plugins()
     }
 
@@ -120,10 +128,16 @@ impl PluginEnvironment for ContainerPort<dyn PluginEnvironment> {
     }
 
     fn redirect_on_error(&self, redirect: &str, nonce_action: &str) {
+        if pending::is_kept() {
+            return;
+        }
         self.port().redirect_on_error(redirect, nonce_action);
     }
 
     fn mark_network_request(&self) {
+        if pending::is_kept() {
+            return;
+        }
         self.port().mark_network_request();
     }
 
@@ -132,50 +146,84 @@ impl PluginEnvironment for ContainerPort<dyn PluginEnvironment> {
     }
 
     fn translate(&self, text: &str, domain: &str) -> String {
+        if pending::is_kept() {
+            return text.to_owned();
+        }
         self.port().translate(text, domain)
     }
 
     fn translate_with_context(&self, text: &str, context: &str, domain: &str) -> String {
+        if pending::is_kept() {
+            return text.to_owned();
+        }
         self.port().translate_with_context(text, context, domain)
     }
 
     fn translate_plural(&self, single: &str, plural: &str, n: i64, domain: &str) -> String {
+        if pending::is_kept() {
+            return if n == 1 { single } else { plural }.to_owned();
+        }
         self.port().translate_plural(single, plural, n, domain)
     }
 
     fn esc_url(&self, url: &str) -> String {
+        if pending::is_kept() {
+            return url.to_owned();
+        }
         self.port().esc_url(url)
     }
 
     fn texturize(&self, text: &str) -> String {
+        if pending::is_kept() {
+            return text.to_owned();
+        }
         self.port().texturize(text)
     }
 
     fn clear_update_cache(&self) {
+        if pending::is_kept() {
+            return;
+        }
         self.port().clear_update_cache();
     }
 
     fn update_php_url(&self) -> String {
+        if pending::is_kept() {
+            return String::new();
+        }
         self.port().update_php_url()
     }
 
     fn update_php_annotation(&self) -> Option<String> {
+        if pending::is_kept() {
+            return None;
+        }
         self.port().update_php_annotation()
     }
 
     fn plugins_admin_url(&self) -> String {
+        if pending::is_kept() {
+            return String::new();
+        }
         self.port().plugins_admin_url()
     }
 
     fn network_plugins_admin_url(&self) -> String {
+        if pending::is_kept() {
+            return String::new();
+        }
         self.port().network_plugins_admin_url()
     }
 
     fn list_item_separator(&self) -> String {
+        if pending::is_kept() {
+            return ", ".to_owned();
+        }
         self.port().list_item_separator()
     }
 }
 
+/// The paused extensions, whichever is bound: while a throw is kept, `delete` writes nothing and answers `false`.
 impl PausedPlugins for ContainerPort<dyn PausedPlugins> {
     fn is_recovery_mode(&self) -> bool {
         self.port().is_recovery_mode()
@@ -186,24 +234,42 @@ impl PausedPlugins for ContainerPort<dyn PausedPlugins> {
     }
 
     fn delete(&self, extension: &str) -> Result<bool, PluginError> {
+        if pending::is_kept() {
+            return Ok(false);
+        }
         self.port().delete(extension)
     }
 }
 
+/// The dependencies, whichever is bound: while a throw is kept, `unmet` answers none without initializing
+/// `WP_Plugin_Dependencies` (which runs its filters).
 impl PluginDependencies for ContainerPort<dyn PluginDependencies> {
     fn unmet(&self, file: &PluginFile) -> Result<Vec<(String, String, Dependency)>, PluginError> {
+        if pending::is_kept() {
+            return Ok(Vec::new());
+        }
         self.port().unmet(file)
     }
 }
 
+/// The plugins' translations, whichever is bound: while a throw is kept, nothing is loaded (loading fires
+/// `plugin_locale` and the `load_textdomain` hooks).
 impl PluginTextDomains for ContainerPort<dyn PluginTextDomains> {
     fn ensure_loaded(&self, domain: &str, file: &PluginFile, domain_path: &str) {
+        if pending::is_kept() {
+            return;
+        }
         self.port().ensure_loaded(domain, file, domain_path);
     }
 }
 
+/// The legacy deletion, whichever is bound: while a throw is kept, nothing is deleted and it answers
+/// [`DeleteOutcome::Failed`].
 impl LegacyPluginDeletion for ContainerPort<dyn LegacyPluginDeletion> {
     fn delete(&self, files: &[PluginFile], credentials: &Credentials) -> DeleteOutcome {
+        if pending::is_kept() {
+            return DeleteOutcome::Failed;
+        }
         self.port().delete(files, credentials)
     }
 }

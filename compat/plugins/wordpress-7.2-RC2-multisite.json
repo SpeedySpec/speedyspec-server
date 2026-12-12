@@ -3164,6 +3164,175 @@
         }
       }
     ],
+    "ms-validate-active-throws": [
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              {
+                "array": [
+                  [
+                    "threw",
+                    "RuntimeException"
+                  ],
+                  [
+                    "message",
+                    "gettext refused"
+                  ]
+                ]
+              }
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ],
+            [
+              "buffers_left",
+              {
+                "array": []
+              }
+            ],
+            [
+              "active_plugins",
+              {
+                "array": [
+                  [
+                    0,
+                    "act-plain/act-plain.php"
+                  ],
+                  [
+                    1,
+                    "gone/gone.php"
+                  ],
+                  [
+                    2,
+                    "hello.php"
+                  ]
+                ]
+              }
+            ],
+            [
+              "active_sitewide_plugins",
+              null
+            ],
+            [
+              "networkwide",
+              null
+            ]
+          ]
+        },
+        "invocations": [
+          {
+            "fixture": "gettext_thrower",
+            "args": {
+              "array": [
+                [
+                  0,
+                  "The %1$s plugin header is deprecated. Use %2$s instead."
+                ],
+                [
+                  1,
+                  "The %1$s plugin header is deprecated. Use %2$s instead."
+                ],
+                [
+                  2,
+                  "default"
+                ]
+              ]
+            }
+          }
+        ],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      }
+    ],
     "ms-wp-error-added": [
       {
         "returned": true,

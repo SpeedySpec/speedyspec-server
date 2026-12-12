@@ -1,7 +1,9 @@
 //! A plugin code gateway PHP binds at `PLUGIN_CODE` (the `SpeedySpec\WpPlugins\PluginCode` twin) is the one
 //! activation runs plugin code through, and it is held to the same rule as the default: once a callback threw before
 //! the plugin's code (a `wp_redirect` filter, ruling R19), no plugin code runs, so the bound gateway is not called
-//! at all and nothing is written.
+//! at all and nothing is written. The same holds for an environment PHP binds at `PLUGIN_ENVIRONMENT`: once its own
+//! `translate` threw, none of its methods that run callbacks or change state is called again, and
+//! `validate_active_plugins()` writes nothing.
 //!
 //! PHP boots once per process, so this file has its own `main()` (`harness = false`). Needs MySQL
 //! (`SPEEDYSPEC_TEST_MYSQL_URL`); without it the test reports that it was skipped.
@@ -38,6 +40,47 @@ function bound_activate($redirect) {
 }
 "#;
 
+/// An environment that logs every call and refuses to translate, over WordPress's own functions otherwise.
+const ENV_TWIN: &str = r#"
+final class Bound_Plugin_Environment implements SpeedySpec\WpPlugins\PluginEnvironment {
+    private function log($name) { $GLOBALS['bound_log'][] = $name; }
+    public function dirs() { $this->log('dirs'); return array('plugins' => WP_PLUGIN_DIR, 'must_use' => WPMU_PLUGIN_DIR, 'content' => WP_CONTENT_DIR); }
+    public function is_multisite() { $this->log('is_multisite'); return is_multisite(); }
+    public function can_manage_network_plugins() { $this->log('can_manage_network_plugins'); return false; }
+    public function wp_version() { $this->log('wp_version'); return wp_get_wp_version(); }
+    public function bloginfo_version() { $this->log('bloginfo_version'); return get_bloginfo('version'); }
+    public function php_version() { $this->log('php_version'); return PHP_VERSION; }
+    public function redirect_on_error($redirect, $nonce_action) { $this->log('redirect_on_error'); }
+    public function mark_network_request() { $this->log('mark_network_request'); }
+    public function now() { $this->log('now'); return time(); }
+    public function translate($text, $domain) { $this->log('translate'); throw new RuntimeException('twin refused'); }
+    public function translate_with_context($text, $context, $domain) { $this->log('translate_with_context'); return $text; }
+    public function translate_plural($single, $plural, $n, $domain) { $this->log('translate_plural'); return 1 == $n ? $single : $plural; }
+    public function esc_url($url) { $this->log('esc_url'); return $url; }
+    public function texturize($text) { $this->log('texturize'); return $text; }
+    public function clear_update_cache() { $this->log('clear_update_cache'); }
+    public function update_php_url() { $this->log('update_php_url'); return ''; }
+    public function update_php_annotation() { $this->log('update_php_annotation'); return null; }
+    public function plugins_admin_url() { $this->log('plugins_admin_url'); return ''; }
+    public function network_plugins_admin_url() { $this->log('network_plugins_admin_url'); return ''; }
+    public function list_item_separator() { $this->log('list_item_separator'); return ', '; }
+}
+function bound_validate_with_env_twin() {
+    SpeedySpec\Container\Container::getInstance()->bind('SpeedySpec\WpPlugins\PluginEnvironment', fn () => new Bound_Plugin_Environment(), true);
+    update_option('active_plugins', array('act-plain/act-plain.php', 'gone/gone.php', 'hello.php'));
+    $GLOBALS['bound_log'] = array();
+    try {
+        $answer = validate_active_plugins();
+    } catch (RuntimeException $e) {
+        $answer = 'threw: ' . $e->getMessage();
+    }
+    $log = $GLOBALS['bound_log'];
+    $after = array_slice($log, array_search('translate', $log, true) + 1);
+    $reads = array('dirs', 'is_multisite', 'wp_version', 'bloginfo_version', 'php_version', 'now');
+    return serialize(array($answer, array_values(array_diff($after, $reads)), get_option('active_plugins')));
+}
+"#;
+
 /// A fresh request over the compat setup in [`FIXTURE`], with the activation fixtures and the twin bound.
 fn prepare(php: &Php, root: &Path) -> Result<(), String> {
     php.restart_request().map_err(|e| e.to_string())?;
@@ -49,7 +92,8 @@ $GLOBALS['wp_plugin_paths'] = array();
 $GLOBALS['speedyspec_compat_reads_log'] = array();
 speedyspec_compat_act_remove();
 compat_act_install();
-{TWIN}",
+{TWIN}
+{ENV_TWIN}",
         support::setup_code("plugins", root, false)
     );
     php.eval("bound-setup", &code)
@@ -89,6 +133,16 @@ fn case_bound_gateway_after_a_kept_throw(php: &Php, root: &Path) -> Result<(), S
     check(got == want, || format!("got {got}"))
 }
 
+/// An environment bound at `PLUGIN_ENVIRONMENT` throws from its `translate` while `validate_active_plugins()`
+/// validates the active plugins: the throw comes back, nothing but plain reads is asked of the twin after it, and
+/// `active_plugins` is not written.
+fn case_bound_environment_after_its_throw(php: &Php, root: &Path) -> Result<(), String> {
+    prepare(php, root)?;
+    let got = eval_text(php, "return bound_validate_with_env_twin();")?;
+    let want = r#"a:3:{i:0;s:19:"threw: twin refused";i:1;a:0:{}i:2;a:3:{i:0;s:23:"act-plain/act-plain.php";i:1;s:13:"gone/gone.php";i:2;s:9:"hello.php";}}"#;
+    check(got == want, || format!("got {got}"))
+}
+
 type Case = fn(&Php, &Path) -> Result<(), String>;
 
 const CASES: &[(&str, Case)] = &[
@@ -99,6 +153,10 @@ const CASES: &[(&str, Case)] = &[
     (
         "a_bound_plugin_code_gateway_is_not_called_after_a_kept_throw",
         case_bound_gateway_after_a_kept_throw,
+    ),
+    (
+        "a_bound_environment_is_not_asked_to_act_after_its_throw",
+        case_bound_environment_after_its_throw,
     ),
 ];
 

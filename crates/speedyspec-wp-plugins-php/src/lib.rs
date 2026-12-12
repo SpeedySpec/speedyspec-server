@@ -26,6 +26,7 @@ mod code_adapter;
 mod codec;
 mod container_port;
 mod headers_native;
+mod kept_gate;
 mod paths_native;
 mod plugins_impl;
 pub mod port_twins;
@@ -42,15 +43,19 @@ use speedyspec_php::ext_php_rs::builders::FunctionBuilder;
 use speedyspec_php::native::{self, NativeError};
 use speedyspec_php_ext::Value;
 use speedyspec_wp_hooks_contracts::HookApi;
+use speedyspec_wp_kses_contracts::Kses;
 use speedyspec_wp_object_cache_contracts::ObjectCache;
 use speedyspec_wp_options_contracts::{NetworkOptions, Options};
-use speedyspec_wp_plugins::{Activation, ActivationDeps, Catalog, CatalogDeps, State, StateDeps};
+use speedyspec_wp_plugins::{
+    Activation, ActivationDeps, Catalog, CatalogDeps, State, StateDeps, WpErrors,
+};
 use speedyspec_wp_plugins_contracts::{
     LEGACY_PLUGIN_DELETION, LegacyPluginDeletion, PAUSED_PLUGINS, PLUGIN_CATALOG, PLUGIN_CODE,
     PLUGIN_DEPENDENCIES, PLUGIN_ENVIRONMENT, PLUGIN_STATE, PLUGIN_TEXT_DOMAINS, PLUGINS,
     PausedPlugins, PluginCatalog, PluginCode, PluginDependencies, PluginEnvironment, PluginState,
     PluginTextDomains, Plugins,
 };
+use speedyspec_wp_text_contracts::Diagnostics;
 
 use crate::adapters::{
     PhpBasenames, PhpDiagnostics, PhpKses, PhpPausedPlugins, PhpPluginDependencies,
@@ -58,6 +63,7 @@ use crate::adapters::{
 };
 use crate::code_adapter::PhpPluginCode;
 use crate::container_port::ContainerPort;
+use crate::kept_gate::KeptGate;
 use crate::plugins_impl::{NativePlugins, PhpLegacyPluginDeletion};
 
 pub use release::{
@@ -230,26 +236,30 @@ impl PluginsArea {
         );
         let paths = Rc::new(PhpBasenames);
         let throwables = Rc::new(PhpThrowables);
+        // The ports the domain writes and fires hooks through, behind the first-throw gate (see `kept_gate`).
+        let gated_hooks: Rc<dyn HookApi> = KeptGate::new(hooks.clone());
+        let gated_options: Rc<dyn Options> = KeptGate::new(options.clone());
+        let gated_network: Rc<dyn NetworkOptions> = KeptGate::new(network);
         let catalog = Rc::new(Catalog::new(CatalogDeps {
             env: env.clone(),
             cache,
-            hooks: hooks.clone(),
-            diagnostics: Rc::new(PhpDiagnostics),
+            hooks: gated_hooks.clone(),
+            diagnostics: KeptGate::new(Rc::new(PhpDiagnostics) as Rc<dyn Diagnostics>),
             paths: paths.clone(),
-            kses: Rc::new(PhpKses),
+            kses: KeptGate::new(Rc::new(PhpKses) as Rc<dyn Kses>),
             text_domains,
             throwables: throwables.clone(),
         }));
         let state = Rc::new(State::new(StateDeps {
             env: env.clone(),
-            options: options.clone(),
-            network,
-            hooks: hooks.clone(),
+            options: gated_options,
+            network: gated_network,
+            hooks: gated_hooks,
             paused,
             dependencies,
             paths,
             throwables,
-            wp_errors: Rc::new(PhpWpErrors),
+            wp_errors: KeptGate::new(Rc::new(PhpWpErrors) as Rc<dyn WpErrors>),
             catalog: catalog.clone(),
         }));
         let activation = Rc::new(Activation::new(ActivationDeps {

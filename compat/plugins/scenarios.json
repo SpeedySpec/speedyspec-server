@@ -3196,6 +3196,314 @@
           ]
         }
       ]
+    },
+    {
+      "name": "validate-active-throws",
+      "steps": [
+        {
+          "call": "compat_act_install",
+          "args": []
+        },
+        {
+          "call": "compat_reads_activate",
+          "args": [
+            [
+              "act-plain/act-plain.php",
+              "gone/gone.php",
+              "hello.php"
+            ]
+          ]
+        },
+        {
+          "call": "add_action",
+          "args": [
+            "wp_error_added",
+            {
+              "callback": "return_arg",
+              "label": "wp_error_added"
+            },
+            10,
+            3
+          ]
+        },
+        {
+          "call": "add_action",
+          "args": [
+            "is_wp_error_instance",
+            {
+              "callback": "return_arg",
+              "label": "is_wp_error_instance"
+            },
+            10,
+            1
+          ]
+        },
+        {
+          "call": "add_action",
+          "args": [
+            "update_option_active_plugins",
+            {
+              "callback": "return_arg",
+              "label": "update_option_active_plugins"
+            },
+            10,
+            3
+          ]
+        },
+        {
+          "call": "add_action",
+          "args": [
+            "deactivate_plugin",
+            {
+              "callback": "return_arg",
+              "label": "deactivate_plugin"
+            },
+            10,
+            2
+          ]
+        },
+        {
+          "call": "add_action",
+          "args": [
+            "deactivated_plugin",
+            {
+              "callback": "return_arg",
+              "label": "deactivated_plugin"
+            },
+            10,
+            2
+          ]
+        },
+        {
+          "call": "add_filter",
+          "args": [
+            "gettext",
+            {
+              "callback": "throw",
+              "label": "gettext_thrower",
+              "with": {
+                "message": "gettext refused"
+              }
+            },
+            10,
+            3
+          ]
+        },
+        {
+          "call": "compat_act",
+          "args": [
+            "validate_active_plugins"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "ms-validate-active-throws",
+      "multisite": true,
+      "steps": [
+        {
+          "call": "compat_act_install",
+          "args": []
+        },
+        {
+          "call": "compat_reads_activate",
+          "args": [
+            [
+              "act-plain/act-plain.php",
+              "gone/gone.php",
+              "hello.php"
+            ]
+          ]
+        },
+        {
+          "call": "add_action",
+          "args": [
+            "wp_error_added",
+            {
+              "callback": "return_arg",
+              "label": "wp_error_added"
+            },
+            10,
+            3
+          ]
+        },
+        {
+          "call": "add_action",
+          "args": [
+            "is_wp_error_instance",
+            {
+              "callback": "return_arg",
+              "label": "is_wp_error_instance"
+            },
+            10,
+            1
+          ]
+        },
+        {
+          "call": "add_action",
+          "args": [
+            "update_option_active_plugins",
+            {
+              "callback": "return_arg",
+              "label": "update_option_active_plugins"
+            },
+            10,
+            3
+          ]
+        },
+        {
+          "call": "add_action",
+          "args": [
+            "deactivate_plugin",
+            {
+              "callback": "return_arg",
+              "label": "deactivate_plugin"
+            },
+            10,
+            2
+          ]
+        },
+        {
+          "call": "add_action",
+          "args": [
+            "deactivated_plugin",
+            {
+              "callback": "return_arg",
+              "label": "deactivated_plugin"
+            },
+            10,
+            2
+          ]
+        },
+        {
+          "call": "add_filter",
+          "args": [
+            "gettext",
+            {
+              "callback": "throw",
+              "label": "gettext_thrower",
+              "with": {
+                "message": "gettext refused"
+              }
+            },
+            10,
+            3
+          ]
+        },
+        {
+          "call": "compat_act",
+          "args": [
+            "validate_active_plugins"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "act-many-throws",
+      "steps": [
+        {
+          "call": "compat_act_install",
+          "args": []
+        },
+        {
+          "call": "add_action",
+          "args": [
+            "wp_error_added",
+            {
+              "callback": "return_arg",
+              "label": "wp_error_added"
+            },
+            10,
+            3
+          ]
+        },
+        {
+          "call": "add_action",
+          "args": [
+            "is_wp_error_instance",
+            {
+              "callback": "return_arg",
+              "label": "is_wp_error_instance"
+            },
+            10,
+            1
+          ]
+        },
+        {
+          "call": "add_action",
+          "args": [
+            "update_option_active_plugins",
+            {
+              "callback": "return_arg",
+              "label": "update_option_active_plugins"
+            },
+            10,
+            3
+          ]
+        },
+        {
+          "call": "add_action",
+          "args": [
+            "deactivate_plugin",
+            {
+              "callback": "return_arg",
+              "label": "deactivate_plugin"
+            },
+            10,
+            2
+          ]
+        },
+        {
+          "call": "add_action",
+          "args": [
+            "deactivated_plugin",
+            {
+              "callback": "return_arg",
+              "label": "deactivated_plugin"
+            },
+            10,
+            2
+          ]
+        },
+        {
+          "call": "add_action",
+          "args": [
+            "activate_plugin",
+            {
+              "callback": "return_arg",
+              "label": "activate_plugin"
+            },
+            10,
+            2
+          ]
+        },
+        {
+          "call": "add_filter",
+          "args": [
+            "gettext",
+            {
+              "callback": "throw",
+              "label": "gettext_thrower",
+              "with": {
+                "message": "gettext refused"
+              }
+            },
+            10,
+            3
+          ]
+        },
+        {
+          "call": "compat_act",
+          "args": [
+            "activate_plugins",
+            [
+              "act-needs/act-needs.php",
+              "act-plain/act-plain.php"
+            ],
+            ""
+          ]
+        }
+      ]
     }
   ]
 }
