@@ -230,20 +230,21 @@ pub(crate) fn wire(
     if WIRED.with(|wired| wired.borrow().contains(&line)) {
         return Ok(());
     }
-    WIRED.with(|wired| wired.borrow_mut().insert(line));
-    if hooked(hook, callback)? {
-        return Ok(());
+    // Final review M2: the line counts as wired only once it is hooked, so a failed add_filter() leaves it unwired
+    // and rest_refused() fails closed.
+    if !hooked(hook, callback)? {
+        call_php(
+            "add_filter",
+            &[
+                Value::Str(hook.into()),
+                Value::Str(callback.into()),
+                Value::Int(priority),
+                Value::Int(accepted),
+            ],
+        )?;
     }
-    call_php(
-        "add_filter",
-        &[
-            Value::Str(hook.into()),
-            Value::Str(callback.into()),
-            Value::Int(priority),
-            Value::Int(accepted),
-        ],
-    )
-    .map(|_| ())
+    WIRED.with(|wired| wired.borrow_mut().insert(line));
+    Ok(())
 }
 
 /// The lines default-filters.php adds for functions another file declares, wired once those functions exist (they
