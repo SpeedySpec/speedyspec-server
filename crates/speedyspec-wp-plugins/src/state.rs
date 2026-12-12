@@ -52,7 +52,7 @@ pub enum StateError {
     ArgumentCount(String),
     /// A value Rust can't read (a live PHP object).
     Foreign(String),
-    /// A driven port (`PausedPlugins`, `PluginDependencies`) reported a throw, already as the driving ports report
+    /// A driven port (`PausedPlugins::delete`, `PluginDependencies::unmet`) reported a throw, already as the driving ports report
     /// it.
     Port(PluginError),
 }
@@ -573,7 +573,7 @@ impl State {
     /// Hooks inside: the option hooks of `is_plugin_active()`'s reads (`active_plugins`, and on a multisite
     /// `active_sitewide_plugins` when the site list doesn't have it), once the global is set.
     pub fn is_paused(&self, plugin: &str) -> Result<bool, StateError> {
-        let Some(paused) = self.deps.paused.paused().map_err(StateError::Port)? else {
+        let Some(paused) = self.deps.paused.paused() else {
             return Ok(false);
         };
         if !self.is_active(plugin)? {
@@ -584,16 +584,15 @@ impl State {
     }
 
     /// `wp_get_plugin_error( $plugin )`: the error the `_paused_plugins` global holds under the plugin's slug, or
-    /// `None` (`false`). Fires no hook of its own; `Err` only when the [`PausedPlugins`] port reports a throw.
-    pub fn error(&self, plugin: &str) -> Result<Option<PhpValue>, StateError> {
-        let Some(paused) = self.deps.paused.paused().map_err(StateError::Port)? else {
-            return Ok(None);
-        };
+    /// `None` (`false`). Fires no hook: the global is a plain read.
+    #[must_use]
+    pub fn error(&self, plugin: &str) -> Option<PhpValue> {
+        let paused = self.deps.paused.paused()?;
         let slug = slug(plugin);
-        Ok(paused
+        paused
             .into_iter()
             .find(|(s, _)| s == slug)
-            .map(|(_, error)| error))
+            .map(|(_, error)| error)
     }
 }
 
@@ -631,9 +630,7 @@ impl PluginState for State {
         State::is_paused(self, file).map_err(|thrown| self.plugin_error(&thrown))
     }
 
-    /// [`State::error`]. The port answers `Option`, so a throw the [`PausedPlugins`] port reports reads as `None`
-    /// here; RC2 reads a plain global, so the PHP adapter never reports one.
     fn error(&self, file: &str) -> Option<PhpValue> {
-        State::error(self, file).ok().flatten()
+        State::error(self, file)
     }
 }

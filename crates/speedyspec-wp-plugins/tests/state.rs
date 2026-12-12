@@ -606,7 +606,6 @@ struct Setup {
     unmet: Unmet,
     paused: Option<Vec<(String, PhpValue)>>,
     recovery_mode: bool,
-    paused_error: Option<PluginError>,
     delete_error: Option<PluginError>,
     unmet_error: Option<PluginError>,
 }
@@ -653,7 +652,6 @@ fn world(site: Site, setup: Setup) -> World {
     let paused = Rc::new(FakePausedPlugins {
         recovery_mode: setup.recovery_mode,
         paused: RefCell::new(setup.paused),
-        paused_error: setup.paused_error,
         delete_error: setup.delete_error,
     });
     let state = State::new(StateDeps {
@@ -1327,13 +1325,13 @@ fn paused_plugins_are_read_by_slug() {
     );
     assert!(w.state.is_paused("hello/hello.php").unwrap());
     assert!(!w.state.is_paused("dep/dep.php").unwrap());
-    assert_eq!(w.state.error("hello/other.php").unwrap(), Some(fatal));
-    assert_eq!(w.state.error("dep/dep.php").unwrap(), None);
+    assert_eq!(w.state.error("hello/other.php"), Some(fatal));
+    assert_eq!(w.state.error("dep/dep.php"), None);
 
     // Inactive: not paused, though the error is still there.
     FakeOptions::put(&w.options.site, "active_plugins", list(&[]));
     assert!(!w.state.is_paused("hello/hello.php").unwrap());
-    assert!(w.state.error("hello/hello.php").unwrap().is_some());
+    assert!(w.state.error("hello/hello.php").is_some());
 }
 
 #[test]
@@ -1345,7 +1343,7 @@ fn nothing_is_paused_without_the_global() {
         list(&["hello/hello.php"]),
     );
     assert!(!w.state.is_paused("hello/hello.php").unwrap());
-    assert_eq!(w.state.error("hello/hello.php").unwrap(), None);
+    assert_eq!(w.state.error("hello/hello.php"), None);
     // The global is checked before the option is read.
     assert!(w.hooks.log.borrow().is_empty());
 }
@@ -1528,7 +1526,6 @@ fn port_throws_come_back() {
         site,
         Setup {
             unmet_error: Some(port_error("deps")),
-            paused_error: Some(port_error("paused")),
             ..Setup::default()
         },
     );
@@ -1537,12 +1534,6 @@ fn port_throws_come_back() {
         .validate_requirements("needy/needy.php")
         .unwrap_err();
     assert_eq!(w.state.plugin_error(&thrown), port_error("deps"));
-    let thrown = w.state.is_paused("hello/hello.php").unwrap_err();
-    assert_eq!(w.state.plugin_error(&thrown), port_error("paused"));
-    assert_eq!(
-        PluginState::is_paused(&w.state, "hello/hello.php").unwrap_err(),
-        port_error("paused")
-    );
 
     // wp_paused_plugins()->delete() during validate_active_plugins() in recovery mode.
     let w = world(
