@@ -48,7 +48,9 @@ pub use admit::{
     read_launch_answer,
 };
 pub use member_spec::{MemberLaunch, SealedSpec, SpecJson, member_spec};
-pub use params::{strip_client_credentials, strip_reserved};
+pub use params::{
+    PLACEHOLDER_REMOTE_ADDR, public_remote_addr, strip_client_credentials, strip_reserved,
+};
 pub use pool::{Fate, Lease};
 pub use proof::{Minted, mint_proof};
 pub use route::{DEFAULT_REST_PREFIX, FrontRoute, RewrittenRequest, route};

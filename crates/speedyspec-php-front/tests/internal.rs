@@ -329,3 +329,31 @@ async fn a_drain_finishes_open_requests_then_stops_accepting() {
         "the workers' directory is gone"
     );
 }
+
+impl Answer {
+    /// The values of param `name` the worker received.
+    fn params_named(&self, name: &str) -> Vec<String> {
+        self.echo["params"]
+            .as_array()
+            .expect("params")
+            .iter()
+            .filter(|pair| pair[0] == name)
+            .map(|pair| pair[1].as_str().unwrap_or_default().to_owned())
+            .collect()
+    }
+}
+
+/// An empty `REMOTE_ADDR` is how the hub knows speedyspec-server's own calls (the gate's feed, migrations, cron): only
+/// the internal socket may carry one. On the main socket a missing or empty address becomes `0.0.0.0`.
+#[tokio::test]
+async fn only_the_internal_socket_carries_an_empty_remote_addr() {
+    let front = start(true, &[]).await;
+    for sent in [&[("REMOTE_ADDR", "")][..], &[][..]] {
+        let answer = send(&front.socket, sent).await;
+        assert_eq!(answer.params_named("REMOTE_ADDR"), ["0.0.0.0"], "{sent:?}");
+    }
+    let answer = send(&front.socket, &[("REMOTE_ADDR", "203.0.113.9")]).await;
+    assert_eq!(answer.params_named("REMOTE_ADDR"), ["203.0.113.9"]);
+    let answer = send(&front.internal, &[(LANE_PARAM, "calls"), ("REMOTE_ADDR", "")]).await;
+    assert_eq!(answer.params_named("REMOTE_ADDR"), [""]);
+}

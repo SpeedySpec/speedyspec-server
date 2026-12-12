@@ -7,7 +7,9 @@
 //! Two doors lead in ([`Door`]): the main socket, for the web server, whose every `SPEEDYSPEC_*` param but the mount
 //! is stripped; and the internal socket, for speedyspec-server's own calls, whose lane param
 //! ([`speedyspec_front_wire::server::LANE_PARAM`]) is read before the same stripping. A client of the main socket
-//! cannot name a lane: its lane param is stripped like any other reserved param.
+//! cannot name a lane: its lane param is stripped like any other reserved param. Only the internal socket may carry
+//! an empty `REMOTE_ADDR`, which the hub reads as the server's own call: on the main socket a missing or empty one
+//! becomes `0.0.0.0` ([`crate::public_remote_addr`]).
 
 use std::io;
 use std::os::unix::fs::FileTypeExt;
@@ -26,7 +28,7 @@ use speedyspec_front_wire::server::{LANE_PARAM, Lane};
 
 use crate::proxy::Proxy;
 use crate::settings::Listen;
-use crate::{FrontError, strip_reserved};
+use crate::{FrontError, public_remote_addr, strip_reserved};
 
 /// `FCGI_CANT_MPX_CONN`.
 const CANT_MPX_CONN: u8 = 1;
@@ -311,6 +313,10 @@ async fn exchange<R: AsyncRead + Unpin>(
     // Read before stripping: on the main socket the lane param is a client's, and is stripped unread.
     let lane = (door == Door::Internal).then(|| lane_of(&params));
     strip_reserved(&mut params);
+    // Only the server's own calls (the internal socket) may look like the server: an empty `REMOTE_ADDR`.
+    if door == Door::Public {
+        public_remote_addr(&mut params);
+    }
     let (body_tx, body_rx) = mpsc::channel(BODY_CHUNKS);
     let body = futures_util::stream::unfold(body_rx, |mut rx| async move {
         rx.recv().await.map(|chunk| (chunk, rx))

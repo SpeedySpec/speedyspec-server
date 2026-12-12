@@ -24,6 +24,22 @@ pub fn strip_reserved(params: &mut Vec<(String, String)>) {
     params.retain(|(name, _)| !is_reserved(name));
 }
 
+/// The `REMOTE_ADDR` a request on the main socket carries when its client sent none, or an empty one.
+pub const PLACEHOLDER_REMOTE_ADDR: &str = "0.0.0.0";
+
+/// Gives a request on the main socket a non-empty `REMOTE_ADDR`: every empty one goes, and when none is left,
+/// [`PLACEHOLDER_REMOTE_ADDR`] is added.
+///
+/// The hub knows speedyspec-server's own calls (the gate's revocation feed, migrations, scheduled cron) by an empty
+/// `REMOTE_ADDR`, and only the internal socket may carry one: any other process that can open the main socket (a
+/// member's PHP runs as the same OS user) must not look like the server.
+pub fn public_remote_addr(params: &mut Vec<(String, String)>) {
+    params.retain(|(name, value)| name != "REMOTE_ADDR" || !value.is_empty());
+    if !params.iter().any(|(name, _)| name == "REMOTE_ADDR") {
+        params.push(("REMOTE_ADDR".to_owned(), PLACEHOLDER_REMOTE_ADDR.to_owned()));
+    }
+}
+
 /// Removes every client credential ([`CLIENT_CREDENTIAL_PARAMS`]: cookies, `Authorization`, the web server's sign-in
 /// and the REST nonce) from a request bound for a member's worker, in any case of each name. The hub's own requests
 /// keep them.
@@ -152,6 +168,27 @@ mod tests {
                 "HTTP_X_WP_NONCE_X"
             ]
         );
+    }
+
+    #[test]
+    fn a_public_request_always_has_a_remote_addr() {
+        let of = |pairs: &[(&str, &str)]| {
+            let mut params: Vec<(String, String)> = pairs
+                .iter()
+                .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
+                .collect();
+            public_remote_addr(&mut params);
+            params
+                .into_iter()
+                .filter(|(k, _)| k == "REMOTE_ADDR")
+                .map(|(_, v)| v)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(of(&[]), [PLACEHOLDER_REMOTE_ADDR]);
+        assert_eq!(of(&[("REMOTE_ADDR", "")]), [PLACEHOLDER_REMOTE_ADDR]);
+        assert_eq!(of(&[("REMOTE_ADDR", ""), ("REMOTE_ADDR", "")]), [PLACEHOLDER_REMOTE_ADDR]);
+        assert_eq!(of(&[("REMOTE_ADDR", "198.51.100.4")]), ["198.51.100.4"]);
+        assert_eq!(of(&[("REMOTE_ADDR", ""), ("REMOTE_ADDR", "::1")]), ["::1"]);
     }
 
     #[test]
