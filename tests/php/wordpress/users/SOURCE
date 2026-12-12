@@ -11,12 +11,15 @@ user/dateQuery.php (Tests_User_DateQuery), user/countUsers.php (Tests_User_Count
 (Tests_User_GetUserCount), user/countUserPosts.php (Tests_User_CountUserPosts), user/wpGetUsersWithNoRole.php
 (Tests_User_wpGetUsersWithNoRole), user/wpDeleteUser.php (Tests_User_wpDeleteUser), user/slashes.php (Tests_User_Slashes),
 user/newUserEmailAdminNotice.php (Tests_User_NewUserEmailAdminNotice),
-user/wpRegisterPersistedPreferencesMeta.php (Tests_User_WpRegisterPersistedPreferencesMeta), tests/user.php (Tests_User),
+user/wpRegisterPersistedPreferencesMeta.php (Tests_User_WpRegisterPersistedPreferencesMeta), user/session.php
+(Tests_User_Session), user/wpAuthenticateSpamCheck.php (Tests_User_wpAuthenticateSpamCheck), tests/user.php
+(Tests_User),
 tests/auth.php (Tests_Auth), functions/wpHash.php (Tests_Functions_wpHash) and pluggable/signatures.php
 (Tests_Pluggable_Signatures) unchanged, under the class names as file names (PHPUnit 11 finds a test class by its file
 name), except where a test is marked `@group documented-break`: each is listed in
 compat/users-capabilities/breaks.json, compat/users-read/breaks.json, compat/users-current/breaks.json or
-compat/users-query/breaks.json, compat/users-write/breaks.json or compat/users-keys/breaks.json with the reason.
+compat/users-query/breaks.json, compat/users-write/breaks.json, compat/users-keys/breaks.json or
+compat/users-auth/breaks.json with the reason.
 
 Tests_User_MapMetaCapDisallowUnfilteredHtml's one test is @runInSeparateProcess, which PHPUnit cannot start in the
 embedded PHP (it would spawn another PHP binary), so it is `@group documented-break`; the recorded scenarios
@@ -50,16 +53,33 @@ wp_verify_nonce(), check_admin_referer() and check_ajax_referer() (pluggable.php
 harness boots the Secrets area on memory storage with a fixed test master key, so wp_salt() seals its generated keys
 as secrets. The harness defines no salt constants at all (WordPress's test configuration's `put your unique phrase
 here` ones are never loaded); compat/users-keys' `keys_default_phrase` scenario covers the default phrase.
-auth.php's cookie, password reset, login and application password tests run on WordPress's own PHP until the users
-port's phases 7 and 8; users-bootstrap.php loads what they reach (default-filters.php's `authenticate` and
-`determine_current_user` callbacks, the user request and application password classes, the fake hasher).
-Tests_Auth's test_auth_cookie_generated_with_phpass_hash_remains_valid, test_wp_check_password_supports_phpass_hash,
-test_wp_check_password_supports_md5_hash, test_valid_password_at_phpass_length_limit_is_accepted,
-test_phpass_user_activation_key_is_allowed, test_phpass_user_request_key_is_allowed,
-test_phpass_application_password_is_accepted, test_phpass_password_is_rehashed_after_successful_user_password_authentication,
-test_md5_password_is_rehashed_after_successful_user_password_authentication, test_set_user_password_with_phpass and
-test_set_application_password_with_phpass pass only because the harness still uses WordPress's own
-wp_check_password() and wp_hash_password() (and its phpass hasher); they become `@group documented-break` entries
-when the harness binds the native password port, which rejects phpass and MD5 hashes.
+The sessions and sign-in are native too (users port, phase 7): WP_Session_Tokens and WP_User_Meta_Session_Tokens,
+pluggable.php's wp_authenticate(), wp_logout(), wp_validate_auth_cookie(), wp_generate_auth_cookie(),
+wp_parse_auth_cookie(), wp_set_auth_cookie(), wp_clear_auth_cookie() and auth_redirect(), user.php's wp_signon(), its
+`authenticate` callbacks, wp_authenticate_spam_check(), wp_validate_logged_in_cookie() and session functions, and the
+cookie constants (wp_cookie_constants(), ms_cookie_constants()). The area wires default-filters.php's username, email,
+spam and cookie callbacks at request start, and defines the cookie constants on `muplugins_loaded`, which
+users-bootstrap.php fires where wp-settings.php does. WordPress's test case resets $_SERVER's REQUEST_METHOD and
+REMOTE_ADDR before each test (tests_reset__SERVER()); users-bootstrap.php does too, through a PHPUnit subscriber, and
+removes HTTP_USER_AGENT, which RC2's command-line run has none of.
+auth.php's password reset and application password tests still run on WordPress's own PHP until the users port's
+phase 8; users-bootstrap.php loads what they reach (the application password callbacks, the user request and
+application password classes, the fake hasher).
+The harness binds the password area as the worker does, which refuses phpass ($P$/$H$) and raw MD5 hashes and hashes
+new passwords with argon2id, so these Tests_Auth tests are `@group documented-break`, each listed in
+compat/users-auth/breaks.json: test_wp_check_password_supports_phpass_hash, test_wp_check_password_supports_md5_hash,
+test_valid_password_at_phpass_length_limit_is_accepted, test_phpass_application_password_is_accepted,
+test_phpass_password_is_rehashed_after_successful_user_password_authentication and
+test_md5_password_is_rehashed_after_successful_user_password_authentication (phpass and MD5), and
+test_wp_check_password_supports_hash_with_increased_bcrypt_cost,
+test_wp_check_password_supports_hash_with_reduced_bcrypt_cost, test_password_is_hashed_with_bcrypt,
+test_user_password_against_old_users_table_schema, test_user_activation_key_against_old_users_table_schema,
+test_bcrypt_password_is_rehashed_with_new_cost_after_successful_user_password_authentication and
+test_password_hashing_options_can_be_filtered (the argon2id default).
+test_auth_cookie_generated_with_phpass_hash_remains_valid, test_phpass_user_activation_key_is_allowed,
+test_phpass_user_request_key_is_allowed, test_set_user_password_with_phpass and
+test_set_application_password_with_phpass still pass: the cookie's $pass_frag only slices the stored hash, the
+activation and request keys are checked by WordPress's own check_password_reset_key() and
+wp_validate_user_request_key() (phase 8), and the last two only store a phpass hash and read it back.
 pluggable/signatures.php's data provider loads wp-admin/includes/upgrade.php, and with it wp-admin/includes/admin.php,
 for every test after discovery, as it does in WordPress's own run.

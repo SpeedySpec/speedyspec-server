@@ -58,6 +58,9 @@
 //! caches, through the rules).
 
 mod adapters;
+mod auth_adapters;
+mod auth_native;
+mod authentication;
 mod codec;
 mod consumers;
 mod counts_native;
@@ -71,6 +74,7 @@ mod query_adapters;
 mod query_native;
 mod query_steps;
 mod release;
+mod sessions_native;
 mod user_adapters;
 mod user_native;
 mod write_adapters;
@@ -118,6 +122,14 @@ use speedyspec_wp_users_contracts::{
     NONCE_VERIFIER, NONCES, NonceCreator, NonceTick, NonceVerifier, Nonces, REDIRECTS, Redirects,
     SALT_SOURCE, SESSION_TOKEN_SOURCE, SaltSource, SessionTokenSource,
 };
+use speedyspec_wp_users_contracts::{
+    APPLICATION_PASSWORD_LOOKUP, AUTH_COOKIE_CLEARER, AUTH_COOKIE_GENERATOR, AUTH_COOKIE_PARSER,
+    AUTH_COOKIE_SETTER, AUTH_COOKIE_VALIDATOR, AUTH_REDIRECT, AUTHENTICATION, AUTHENTICATOR,
+    ApplicationPasswordLookup, AuthCookieClearer, AuthCookieGenerator, AuthCookieParser,
+    AuthCookieSetter, AuthCookieValidator, AuthRedirect, Authentication, Authenticator, LOGOUT,
+    Logout, RESPONSE_COOKIES, ResponseCookies, SESSION_MANAGER, SessionManager, USER_SESSIONS,
+    UserSessions,
+};
 use speedyspec_wp_users_sql::SqlUserRepository;
 
 pub use adapters::{
@@ -125,6 +137,16 @@ pub use adapters::{
     PhpComments, PhpConstants, PhpFileMods, PhpNotices, PhpObjectMeta, PhpSites, PhpTranslator,
     PhpUserLookup, Resolved,
 };
+pub use auth_adapters::{
+    CapturingCookies, NativeSessionManager, PhpApplicationPasswordLookup, PhpProfiles,
+    PhpResponseCookies, PhpSessionManager, PhpSessionManagers, PhpSignInSteps,
+};
+pub use auth_native::{
+    NativeAuthCookieClearer, NativeAuthCookieGenerator, NativeAuthCookieParser,
+    NativeAuthCookieSetter, NativeAuthCookieValidator, NativeAuthRedirect, NativeAuthenticator,
+    NativeLogout,
+};
+pub use authentication::{NativeAuthentication, NativeUserSessions};
 pub use codec::{Thrown, copied, from_php, to_php};
 pub use consumers::{IdentityProxy, NativeIdentity, NativePostUsers, NativeQueryUsers, POST_USERS};
 pub use current_adapters::{
@@ -145,9 +167,9 @@ pub use query_adapters::{
 pub use query_native::{NativeUserCounts, NativeUserQueries};
 pub use release::{
     ADMIN_USER_FILE, ADMIN_USER_FUNCTIONS, CAPABILITIES_FILE, MULTISITE_FILE, MULTISITE_FUNCTIONS,
-    PORTED_FUNCTIONS, ROLE_CLASS_FILES, ROLE_CLASS_STUB, USER_CLASS_FILE, USER_CLASS_STUB,
-    USER_FUNCTIONS, USER_QUERY_FILE, USER_QUERY_STUB, native_bodies, prepare_release,
-    strip_functions, strip_ported,
+    PORTED_FUNCTIONS, ROLE_CLASS_FILES, ROLE_CLASS_STUB, SESSION_CLASS_FILES, SESSION_CLASS_STUB,
+    USER_CLASS_FILE, USER_CLASS_STUB, USER_FUNCTIONS, USER_QUERY_FILE, USER_QUERY_STUB,
+    native_bodies, prepare_release, strip_functions, strip_ported,
 };
 pub use user_adapters::{
     NativeUserByField, NativeUserById, NativeUserCacheWarmer, NativeUserLookup, NativeUsers,
@@ -166,12 +188,14 @@ const CURRENT_SHIM: &str = include_str!("current.php");
 const QUERY_SHIM: &str = include_str!("user-query.php");
 const WRITE_SHIM: &str = include_str!("user-write.php");
 const KEYS_SHIM: &str = include_str!("keys.php");
+const SESSIONS_SHIM: &str = include_str!("sessions.php");
+const AUTH_SHIM: &str = include_str!("auth.php");
 
 /// keys.php's label.
 const KEYS_LABEL: &str = "speedyspec://wp-users-keys";
 
 /// The files the area evaluates at the start of every request, in order: each label, its code, and what it installs.
-const SHIMS: [(&str, &str, &str); 6] = [
+const SHIMS: [(&str, &str, &str); 8] = [
     (
         "speedyspec://wp-users-roles",
         SHIM,
@@ -198,6 +222,45 @@ const SHIMS: [(&str, &str, &str); 6] = [
         "the user write functions",
     ),
     (KEYS_LABEL, KEYS_SHIM, "the keys and nonces"),
+    (
+        "speedyspec://wp-users-sessions",
+        SESSIONS_SHIM,
+        "the session tokens",
+    ),
+    (
+        "speedyspec://wp-users-auth",
+        AUTH_SHIM,
+        "the sessions and sign-in",
+    ),
+];
+
+/// The keys of the sign-in's ports, in [`UsersArea::ports`]' order: pluggable.php's eight sign-in and cookie
+/// functions, the three ports they reach unported code through (each with a twin), then the two Rust surfaces.
+pub const AUTH_KEYS: [&str; 13] = [
+    "SpeedySpec\\WpUsers\\Authenticator",
+    "SpeedySpec\\WpUsers\\Logout",
+    "SpeedySpec\\WpUsers\\AuthCookieValidator",
+    "SpeedySpec\\WpUsers\\AuthCookieGenerator",
+    "SpeedySpec\\WpUsers\\AuthCookieParser",
+    "SpeedySpec\\WpUsers\\AuthCookieSetter",
+    "SpeedySpec\\WpUsers\\AuthCookieClearer",
+    "SpeedySpec\\WpUsers\\AuthRedirect",
+    "SpeedySpec\\WpUsers\\ResponseCookies",
+    "SpeedySpec\\WpUsers\\ApplicationPasswordLookup",
+    "SpeedySpec\\WpUsers\\SessionManager",
+    "SpeedySpec\\WpUsers\\Authentication",
+    "SpeedySpec\\WpUsers\\UserSessions",
+];
+
+/// The log event of a request whose `sessions.php` or `auth.php` failed to install: pluggable.php's and user.php's
+/// own sign-in then run, over WordPress's own session classes if the release still declares them. The detail names
+/// the file, never a value.
+pub const AUTH_INSTALL_FAILED: &str = "users_auth_install_failed";
+
+/// The files [`AUTH_INSTALL_FAILED`] reports: those after keys.php.
+const AUTH_LABELS: [&str; 2] = [
+    "speedyspec://wp-users-sessions",
+    "speedyspec://wp-users-auth",
 ];
 
 /// The keys of the keys' and nonces' twins, in [`UsersArea::ports`]' order: pluggable.php's seven functions, then the
@@ -335,6 +398,20 @@ pub(crate) struct Shared {
     pub(crate) redirects: Rc<dyn Redirects>,
     pub(crate) stops: Rc<dyn Die>,
     pub(crate) secrets: Rc<dyn SecretsStore>,
+    pub(crate) authenticator: Rc<dyn Authenticator>,
+    pub(crate) logout: Rc<dyn Logout>,
+    pub(crate) validator: Rc<dyn AuthCookieValidator>,
+    pub(crate) generator: Rc<dyn AuthCookieGenerator>,
+    pub(crate) parser: Rc<dyn AuthCookieParser>,
+    pub(crate) auth_setter: Rc<dyn AuthCookieSetter>,
+    pub(crate) clearer: Rc<dyn AuthCookieClearer>,
+    pub(crate) auth_redirect: Rc<dyn AuthRedirect>,
+    /// `setcookie()` through the port at `RESPONSE_COOKIES`, captured while [`NativeAuthentication`] runs.
+    pub(crate) response_cookies: Rc<CapturingCookies>,
+    pub(crate) app_passwords: Rc<dyn ApplicationPasswordLookup>,
+    /// `SESSION_MANAGER`, resolved per call; WordPress's own `WP_User_Meta_Session_Tokens` diverts to it while
+    /// another store is bound there (final review I1).
+    pub(crate) session_manager: Rc<Resolved<dyn SessionManager>>,
 }
 
 /// A log line, `(event, detail)`.
@@ -695,7 +772,76 @@ impl UsersArea {
                 SECRETS_STORE,
                 Rc::new(UnboundSecretsStore),
             )),
+            authenticator: Rc::new(Resolved::<dyn Authenticator>::bind(
+                &container,
+                AUTHENTICATOR,
+                Rc::new(NativeAuthenticator),
+            )),
+            logout: Rc::new(Resolved::<dyn Logout>::bind(
+                &container,
+                LOGOUT,
+                Rc::new(NativeLogout),
+            )),
+            validator: Rc::new(Resolved::<dyn AuthCookieValidator>::bind(
+                &container,
+                AUTH_COOKIE_VALIDATOR,
+                Rc::new(NativeAuthCookieValidator),
+            )),
+            generator: Rc::new(Resolved::<dyn AuthCookieGenerator>::bind(
+                &container,
+                AUTH_COOKIE_GENERATOR,
+                Rc::new(NativeAuthCookieGenerator),
+            )),
+            parser: Rc::new(Resolved::<dyn AuthCookieParser>::bind(
+                &container,
+                AUTH_COOKIE_PARSER,
+                Rc::new(NativeAuthCookieParser),
+            )),
+            auth_setter: Rc::new(Resolved::<dyn AuthCookieSetter>::bind(
+                &container,
+                AUTH_COOKIE_SETTER,
+                Rc::new(NativeAuthCookieSetter),
+            )),
+            clearer: Rc::new(Resolved::<dyn AuthCookieClearer>::bind(
+                &container,
+                AUTH_COOKIE_CLEARER,
+                Rc::new(NativeAuthCookieClearer),
+            )),
+            auth_redirect: Rc::new(Resolved::<dyn AuthRedirect>::bind(
+                &container,
+                AUTH_REDIRECT,
+                Rc::new(NativeAuthRedirect),
+            )),
+            response_cookies: Rc::new(CapturingCookies::new(Rc::new(Resolved::<
+                dyn ResponseCookies,
+            >::bind(
+                &container,
+                RESPONSE_COOKIES,
+                Rc::new(PhpResponseCookies),
+            )))),
+            app_passwords: Rc::new(Resolved::<dyn ApplicationPasswordLookup>::bind(
+                &container,
+                APPLICATION_PASSWORD_LOOKUP,
+                Rc::new(PhpApplicationPasswordLookup),
+            )),
+            session_manager: Rc::new(Resolved::<dyn SessionManager>::bind(
+                &container,
+                SESSION_MANAGER,
+                Rc::new(NativeSessionManager),
+            )),
         });
+        // The Rust surfaces of the sessions and sign-in (the admin API's): bound for Rust callers, never called here.
+        let _authentication: Rc<dyn Authentication> =
+            Rc::new(Resolved::<dyn Authentication>::bind(
+                &container,
+                AUTHENTICATION,
+                Rc::new(NativeAuthentication),
+            ));
+        let _sessions: Rc<dyn UserSessions> = Rc::new(Resolved::<dyn UserSessions>::bind(
+            &container,
+            USER_SESSIONS,
+            Rc::new(NativeUserSessions),
+        ));
         let _users: Rc<dyn Users> = Rc::new(Resolved::<dyn Users>::bind(
             &container,
             USERS,
@@ -784,6 +930,26 @@ impl UsersArea {
             .port::<dyn HashHmac>(HASH_HMAC, port_twins::hash_hmac)
             .port::<dyn Redirects>(REDIRECTS, port_twins::redirects)
             .port::<dyn Die>(DIE, port_twins::die)
+            .port::<dyn Authenticator>(AUTHENTICATOR, port_twins::authenticator)
+            .port::<dyn Logout>(LOGOUT, port_twins::logout)
+            .port::<dyn AuthCookieValidator>(
+                AUTH_COOKIE_VALIDATOR,
+                port_twins::auth_cookie_validator,
+            )
+            .port::<dyn AuthCookieGenerator>(
+                AUTH_COOKIE_GENERATOR,
+                port_twins::auth_cookie_generator,
+            )
+            .port::<dyn AuthCookieParser>(AUTH_COOKIE_PARSER, port_twins::auth_cookie_parser)
+            .port::<dyn AuthCookieSetter>(AUTH_COOKIE_SETTER, port_twins::auth_cookie_setter)
+            .port::<dyn AuthCookieClearer>(AUTH_COOKIE_CLEARER, port_twins::auth_cookie_clearer)
+            .port::<dyn AuthRedirect>(AUTH_REDIRECT, port_twins::auth_redirect)
+            .port::<dyn ResponseCookies>(RESPONSE_COOKIES, port_twins::response_cookies)
+            .port::<dyn ApplicationPasswordLookup>(
+                APPLICATION_PASSWORD_LOOKUP,
+                port_twins::application_password_lookup,
+            )
+            .port::<dyn SessionManager>(SESSION_MANAGER, port_twins::session_manager)
     }
 
     /// The area logging through `log( $event, $detail )` (the worker's JSON log line) instead of stderr: a request
@@ -853,21 +1019,34 @@ impl NativeArea for UsersArea {
         SHARED.with(|s| {
             if let Some(shared) = s.borrow().as_ref() {
                 *shared.salts.borrow_mut() = Rc::new(SaltCache::new());
+                shared.response_cookies.reset();
             }
         });
+        auth_native::reset_wiring();
         for (label, code, what) in SHIMS {
             if let Err(err) = speedyspec_php::eval(label, code) {
                 // Without keys.php (and every file before it), pluggable.php's own copies would run over WordPress's
-                // option rows: the worker's log must show it.
-                let detail = if label == KEYS_LABEL {
-                    format!("installing {what} failed: {err}")
+                // option rows; without sessions.php or auth.php, its own sign-in would: the worker's log must show it.
+                let (event, detail) = if AUTH_LABELS.contains(&label) {
+                    (
+                        AUTH_INSTALL_FAILED,
+                        format!("installing {what} failed: {err}"),
+                    )
+                } else if label == KEYS_LABEL {
+                    (
+                        KEYS_INSTALL_FAILED,
+                        format!("installing {what} failed: {err}"),
+                    )
                 } else {
-                    format!("installing {what} failed, so keys.php is not installed: {err}")
+                    (
+                        KEYS_INSTALL_FAILED,
+                        format!("installing {what} failed, so keys.php is not installed: {err}"),
+                    )
                 };
                 SHARED.with(|s| match s.borrow().as_ref() {
                     Some(shared) => {
                         let log = shared.log.borrow().clone();
-                        log(KEYS_INSTALL_FAILED, &detail);
+                        log(event, &detail);
                     }
                     None => eprintln!("speedyspec_wordpress: {detail}"),
                 });
@@ -908,9 +1087,46 @@ impl NativeArea for UsersArea {
         );
         self.action("init", "wp_register_persisted_preferences_meta", 10, 1);
         self.action("ms_loaded", NETWORK_USER_NOTIFICATIONS, 10, 0);
+        // default-filters.php's sign-in lines (L470-L476): the area declares these callbacks. The application
+        // password callbacks (user.php) and the REST cookie lines (rest-api.php, owner decision 4) are wired once
+        // their functions are declared: here when they already are, else by wp_cookie_constants().
+        self.action("authenticate", "wp_authenticate_username_password", 20, 3);
+        self.action("authenticate", "wp_authenticate_email_password", 20, 3);
+        self.action("authenticate", "wp_authenticate_spam_check", 99, 1);
+        self.action("determine_current_user", "wp_validate_auth_cookie", 10, 1);
+        self.action(
+            "determine_current_user",
+            "wp_validate_logged_in_cookie",
+            20,
+            1,
+        );
+        // The cookie constants, defined at wp-settings.php L582-L586's point: once the network is known and the
+        // must-use plugins (which may define their own) have loaded, before anything can run determine_current_user's
+        // cookie callbacks (RC2 loads pluggable.php at L640).
+        self.action(
+            "muplugins_loaded",
+            "SpeedySpec\\WpUsers\\Php\\cookie_constants",
+            i64::MAX,
+            0,
+        );
+        if let Err(err) = adapters::rust_entry(auth_native::wire_late) {
+            eprintln!("speedyspec_wordpress: wiring the sign-in's late lines failed: {err}");
+        }
+        // Review I1: where wp-settings.php never runs (the admin API's roles), nothing fires muplugins_loaded, so the
+        // constants are defined now, once the worker's preload has given the network and before the script runs.
+        if auth_native::runs_without_settings()
+            && let Err(err) = auth_native::define_configured_cookie_constants()
+        {
+            eprintln!("speedyspec_wordpress: defining the cookie constants failed: {err}");
+        }
     }
 
     fn request_end(&self) {
+        SHARED.with(|s| {
+            if let Some(shared) = s.borrow().as_ref() {
+                shared.response_cookies.reset();
+            }
+        });
         codec::clear_live();
         codec::reset_depth();
         native::reset_depth();

@@ -39,6 +39,7 @@ speedyspec-hooks-memory.workspace = true
 speedyspec-secrets = { path = "../speedyspec-secrets" }
 speedyspec-secrets-php = { path = "../speedyspec-secrets-php" }
 speedyspec-secrets-sodium = { path = "../speedyspec-secrets-sodium" }
+speedyspec-wp-crypto-sodium = { path = "../speedyspec-wp-crypto-sodium" }
 speedyspec-wp-db = { path = "../speedyspec-wp-db" }
 speedyspec-wp-db-php = { path = "../speedyspec-wp-db-php" }
 speedyspec-wp-hooks-memory.workspace = true
@@ -46,6 +47,8 @@ speedyspec-wp-hooks-php.workspace = true
 speedyspec-wp-meta-php = { path = "../speedyspec-wp-meta-php" }
 speedyspec-wp-object-cache-php = { path = "../speedyspec-wp-object-cache-php" }
 speedyspec-wp-options-php = { path = "../speedyspec-wp-options-php" }
+speedyspec-wp-password-bcrypt = { path = "../speedyspec-wp-password-bcrypt" }
+speedyspec-wp-password-php = { path = "../speedyspec-wp-password-php" }
 speedyspec-wp-posts-php = { path = "../speedyspec-wp-posts-php" }
 speedyspec-wp-query-php = { path = "../speedyspec-wp-query-php" }
 speedyspec-wp-taxonomy-php = { path = "../speedyspec-wp-taxonomy-php" }
@@ -99,4 +102,8 @@ harness = false
 
 [[test]]
 name = "keys_nonces"
+harness = false
+
+[[test]]
+name = "auth_sessions"
 harness = false

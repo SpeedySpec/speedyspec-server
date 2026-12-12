@@ -1,0 +1,164 @@
+{
+  "breaks": [
+    {
+      "scenario": "signon_phpass",
+      "step": 1,
+      "why": "Documented break: SpeedySpec never verifies phpass or raw MD5 hashes (no-phpass): sign-in fails and isn't rehashed. RC2 accepts the phpass ($P$) hash here, rehashes it with wp_set_password() and signs the user in; the port refuses the password (incorrect_password, with wp_login_failed) and leaves the stored hash, the session and the cookies alone. The guard sits over the Passwords port's answer, so it also overrides a plugin that rebinds wp_check_password() (the port at SpeedySpec\\WpUsers\\Passwords, or the pluggable) to accept these hashes."
+    },
+    {
+      "scenario": "signon_phpass_multisite",
+      "step": 1,
+      "why": "Documented break: SpeedySpec never verifies phpass or raw MD5 hashes (no-phpass): sign-in fails and isn't rehashed. RC2 accepts the phpass ($P$) hash here, rehashes it with wp_set_password() and signs the user in; the port refuses the password (incorrect_password, with wp_login_failed) and leaves the stored hash, the session and the cookies alone. The guard sits over the Passwords port's answer, so it also overrides a plugin that rebinds wp_check_password() (the port at SpeedySpec\\WpUsers\\Passwords, or the pluggable) to accept these hashes."
+    },
+    {
+      "scenario": "signon_phpass_email",
+      "step": 1,
+      "why": "Documented break: SpeedySpec never verifies phpass or raw MD5 hashes (no-phpass): sign-in fails and isn't rehashed. RC2 accepts the phpass ($P$) hash here, rehashes it with wp_set_password() and signs the user in; the port refuses the password (incorrect_password, with wp_login_failed) and leaves the stored hash, the session and the cookies alone. The guard sits over the Passwords port's answer, so it also overrides a plugin that rebinds wp_check_password() (the port at SpeedySpec\\WpUsers\\Passwords, or the pluggable) to accept these hashes."
+    },
+    {
+      "scenario": "signon_phpass_email_multisite",
+      "step": 1,
+      "why": "Documented break: SpeedySpec never verifies phpass or raw MD5 hashes (no-phpass): sign-in fails and isn't rehashed. RC2 accepts the phpass ($P$) hash here, rehashes it with wp_set_password() and signs the user in; the port refuses the password (incorrect_password, with wp_login_failed) and leaves the stored hash, the session and the cookies alone. The guard sits over the Passwords port's answer, so it also overrides a plugin that rebinds wp_check_password() (the port at SpeedySpec\\WpUsers\\Passwords, or the pluggable) to accept these hashes."
+    },
+    {
+      "scenario": "signon_md5",
+      "step": 1,
+      "why": "Documented break: SpeedySpec never verifies phpass or raw MD5 hashes (no-phpass): sign-in fails and isn't rehashed. RC2 accepts the raw MD5 hash here, rehashes it with wp_set_password() and signs the user in; the port refuses the password (incorrect_password, with wp_login_failed) and leaves the stored hash, the session and the cookies alone. The guard sits over the Passwords port's answer, so it also overrides a plugin that rebinds wp_check_password() (the port at SpeedySpec\\WpUsers\\Passwords, or the pluggable) to accept these hashes."
+    },
+    {
+      "scenario": "signon_md5_multisite",
+      "step": 1,
+      "why": "Documented break: SpeedySpec never verifies phpass or raw MD5 hashes (no-phpass): sign-in fails and isn't rehashed. RC2 accepts the raw MD5 hash here, rehashes it with wp_set_password() and signs the user in; the port refuses the password (incorrect_password, with wp_login_failed) and leaves the stored hash, the session and the cookies alone. The guard sits over the Passwords port's answer, so it also overrides a plugin that rebinds wp_check_password() (the port at SpeedySpec\\WpUsers\\Passwords, or the pluggable) to accept these hashes."
+    },
+    {
+      "scenario": "signon_md5_email",
+      "step": 1,
+      "why": "Documented break: SpeedySpec never verifies phpass or raw MD5 hashes (no-phpass): sign-in fails and isn't rehashed. RC2 accepts the raw MD5 hash here, rehashes it with wp_set_password() and signs the user in; the port refuses the password (incorrect_password, with wp_login_failed) and leaves the stored hash, the session and the cookies alone. The guard sits over the Passwords port's answer, so it also overrides a plugin that rebinds wp_check_password() (the port at SpeedySpec\\WpUsers\\Passwords, or the pluggable) to accept these hashes."
+    },
+    {
+      "scenario": "signon_md5_email_multisite",
+      "step": 1,
+      "why": "Documented break: SpeedySpec never verifies phpass or raw MD5 hashes (no-phpass): sign-in fails and isn't rehashed. RC2 accepts the raw MD5 hash here, rehashes it with wp_set_password() and signs the user in; the port refuses the password (incorrect_password, with wp_login_failed) and leaves the stored hash, the session and the cookies alone. The guard sits over the Passwords port's answer, so it also overrides a plugin that rebinds wp_check_password() (the port at SpeedySpec\\WpUsers\\Passwords, or the pluggable) to accept these hashes."
+    },
+    {
+      "scenario": "signon_activation_key",
+      "step": 1,
+      "field": "users",
+      "why": "Documented break: SpeedySpec's password area hashes with argon2id by default, on purpose (speedyspec-wp-password-php). RC2 stores (or rehashes the password the scenario sets into) a `$wp$2y$12$` hash, reported as `wp-bcrypt-12`; the port stores an argon2id hash, which the recording's hash_kind() reports as `other`. Only the `users` field differs: the result, the session, the cookies and the hook log (with the algorithm filters' default read as RC2's) are compared."
+    },
+    {
+      "scenario": "signon_activation_key_multisite",
+      "step": 1,
+      "field": "users",
+      "why": "Documented break: SpeedySpec's password area hashes with argon2id by default, on purpose (speedyspec-wp-password-php). RC2 stores (or rehashes the password the scenario sets into) a `$wp$2y$12$` hash, reported as `wp-bcrypt-12`; the port stores an argon2id hash, which the recording's hash_kind() reports as `other`. Only the `users` field differs: the result, the session, the cookies and the hook log (with the algorithm filters' default read as RC2's) are compared."
+    },
+    {
+      "scenario": "signon_plain_bcrypt",
+      "step": 1,
+      "field": "users",
+      "why": "Documented break: SpeedySpec's password area hashes with argon2id by default, on purpose (speedyspec-wp-password-php). RC2 stores (or rehashes the plain `$2y$10$` hash into) a `$wp$2y$12$` hash, reported as `wp-bcrypt-12`; the port stores an argon2id hash, which the recording's hash_kind() reports as `other`. Only the `users` field differs: the result, the session, the cookies and the hook log (with the algorithm filters' default read as RC2's) are compared."
+    },
+    {
+      "scenario": "signon_plain_bcrypt_multisite",
+      "step": 1,
+      "field": "users",
+      "why": "Documented break: SpeedySpec's password area hashes with argon2id by default, on purpose (speedyspec-wp-password-php). RC2 stores (or rehashes the plain `$2y$10$` hash into) a `$wp$2y$12$` hash, reported as `wp-bcrypt-12`; the port stores an argon2id hash, which the recording's hash_kind() reports as `other`. Only the `users` field differs: the result, the session, the cookies and the hook log (with the algorithm filters' default read as RC2's) are compared."
+    },
+    {
+      "scenario": "signon_wrong_cost",
+      "step": 1,
+      "field": "users",
+      "why": "Documented break: SpeedySpec's password area hashes with argon2id by default, on purpose (speedyspec-wp-password-php). RC2 stores (or rehashes the `$wp$2y$04$` hash into) a `$wp$2y$12$` hash, reported as `wp-bcrypt-12`; the port stores an argon2id hash, which the recording's hash_kind() reports as `other`. Only the `users` field differs: the result, the session, the cookies and the hook log (with the algorithm filters' default read as RC2's) are compared."
+    },
+    {
+      "scenario": "signon_wrong_cost_multisite",
+      "step": 1,
+      "field": "users",
+      "why": "Documented break: SpeedySpec's password area hashes with argon2id by default, on purpose (speedyspec-wp-password-php). RC2 stores (or rehashes the `$wp$2y$04$` hash into) a `$wp$2y$12$` hash, reported as `wp-bcrypt-12`; the port stores an argon2id hash, which the recording's hash_kind() reports as `other`. Only the `users` field differs: the result, the session, the cookies and the hook log (with the algorithm filters' default read as RC2's) are compared."
+    },
+    {
+      "scenario": "signon_wrong_cost_email",
+      "step": 1,
+      "field": "users",
+      "why": "Documented break: SpeedySpec's password area hashes with argon2id by default, on purpose (speedyspec-wp-password-php). RC2 stores (or rehashes the `$wp$2y$04$` hash into) a `$wp$2y$12$` hash, reported as `wp-bcrypt-12`; the port stores an argon2id hash, which the recording's hash_kind() reports as `other`. Only the `users` field differs: the result, the session, the cookies and the hook log (with the algorithm filters' default read as RC2's) are compared."
+    },
+    {
+      "scenario": "signon_wrong_cost_email_multisite",
+      "step": 1,
+      "field": "users",
+      "why": "Documented break: SpeedySpec's password area hashes with argon2id by default, on purpose (speedyspec-wp-password-php). RC2 stores (or rehashes the `$wp$2y$04$` hash into) a `$wp$2y$12$` hash, reported as `wp-bcrypt-12`; the port stores an argon2id hash, which the recording's hash_kind() reports as `other`. Only the `users` field differs: the result, the session, the cookies and the hook log (with the algorithm filters' default read as RC2's) are compared."
+    }
+  ],
+  "wordpress_tests": [
+    {
+      "test": "Tests_Auth::test_wp_check_password_supports_phpass_hash",
+      "why": "Documented break: SpeedySpec never verifies phpass or raw MD5 hashes (no-phpass; speedyspec-wp-password-php). The test expects RC2 to accept a $P$ hash (and rehash it); the password area refuses it, and the sign-in answers incorrect_password. compat/users-auth's signon_phpass scenarios record the refusal."
+    },
+    {
+      "test": "Tests_Auth::test_wp_check_password_supports_md5_hash",
+      "why": "Documented break: SpeedySpec never verifies phpass or raw MD5 hashes (no-md5-passwords; speedyspec-wp-password-php). The test expects RC2 to accept a raw MD5 hash (and rehash it); the password area refuses it, and users reset their password instead. compat/users-auth's signon_md5 scenarios record the refusal."
+    },
+    {
+      "test": "Tests_Auth::test_valid_password_at_phpass_length_limit_is_accepted",
+      "why": "Documented break: SpeedySpec never verifies phpass or raw MD5 hashes (no-phpass; speedyspec-wp-password-php). The test expects RC2 to accept a $P$ hash (and rehash it); the password area refuses it, and the sign-in answers incorrect_password. compat/users-auth's signon_phpass scenarios record the refusal."
+    },
+    {
+      "test": "Tests_Auth::test_phpass_application_password_is_accepted",
+      "why": "Documented break: SpeedySpec never verifies phpass or raw MD5 hashes (no-phpass; speedyspec-wp-password-php). The test expects RC2 to accept a $P$ hash (and rehash it); the password area refuses it, and the sign-in answers incorrect_password. compat/users-auth's signon_phpass scenarios record the refusal."
+    },
+    {
+      "test": "Tests_Auth::test_phpass_password_is_rehashed_after_successful_user_password_authentication",
+      "why": "Documented break: SpeedySpec never verifies phpass or raw MD5 hashes (no-phpass; speedyspec-wp-password-php). The test expects RC2 to accept a $P$ hash (and rehash it); the password area refuses it, and the sign-in answers incorrect_password. compat/users-auth's signon_phpass scenarios record the refusal."
+    },
+    {
+      "test": "Tests_Auth::test_md5_password_is_rehashed_after_successful_user_password_authentication",
+      "why": "Documented break: SpeedySpec never verifies phpass or raw MD5 hashes (no-md5-passwords; speedyspec-wp-password-php). The test expects RC2 to accept a raw MD5 hash (and rehash it); the password area refuses it, and users reset their password instead. compat/users-auth's signon_md5 scenarios record the refusal."
+    },
+    {
+      "test": "Tests_Auth::test_wp_check_password_supports_hash_with_increased_bcrypt_cost",
+      "why": "Documented break: SpeedySpec's password area hashes with argon2id by default, on purpose (speedyspec-wp-password-php). The test expects RC2's bcrypt ($wp$2y$, 60 bytes, cost from wp_hash_password_options): an argon2id hash is about 97 bytes, doesn't start with $wp$2y$, and isn't shaped by the bcrypt cost options. compat/users-auth replays the sign-in's rehashing with the algorithm read as RC2's."
+    },
+    {
+      "test": "Tests_Auth::test_wp_check_password_supports_hash_with_reduced_bcrypt_cost",
+      "why": "Documented break: SpeedySpec's password area hashes with argon2id by default, on purpose (speedyspec-wp-password-php). The test expects RC2's bcrypt ($wp$2y$, 60 bytes, cost from wp_hash_password_options): an argon2id hash is about 97 bytes, doesn't start with $wp$2y$, and isn't shaped by the bcrypt cost options. compat/users-auth replays the sign-in's rehashing with the algorithm read as RC2's."
+    },
+    {
+      "test": "Tests_Auth::test_password_is_hashed_with_bcrypt",
+      "why": "Documented break: SpeedySpec's password area hashes with argon2id by default, on purpose (speedyspec-wp-password-php). The test expects RC2's bcrypt ($wp$2y$, 60 bytes, cost from wp_hash_password_options): an argon2id hash is about 97 bytes, doesn't start with $wp$2y$, and isn't shaped by the bcrypt cost options. compat/users-auth replays the sign-in's rehashing with the algorithm read as RC2's."
+    },
+    {
+      "test": "Tests_Auth::test_user_password_against_old_users_table_schema",
+      "why": "Documented break, and a real lockout on old-schema sites: SpeedySpec's password area hashes with argon2id by default (speedyspec-wp-password-php), and an argon2id PHC string is about 97 bytes. A site that kept the pre-4.4 wp_users schema (DO_NOT_UPGRADE_GLOBAL_TABLES; wordpress.org among them) has a 64-byte user_pass column, which RC2's 60-byte bcrypt fits. There, sign-in rehashes every bcrypt user's password (argon2id is the default, so wp_password_needs_rehash() is true for $wp$2y$), MySQL truncates the 97-byte hash to 64 bytes (or refuses the write in strict mode), and the user can no longer sign in; every new user and every password reset is broken the same way. The argon2id default belongs to the password lane; the policy is raised with the owner."
+    },
+    {
+      "test": "Tests_Auth::test_user_activation_key_against_old_users_table_schema",
+      "why": "Documented break, and a real lockout on old-schema sites: SpeedySpec's password area hashes with argon2id by default (speedyspec-wp-password-php), and an argon2id PHC string is about 97 bytes. A site that kept the pre-4.4 wp_users schema (DO_NOT_UPGRADE_GLOBAL_TABLES; wordpress.org among them) has a 64-byte user_pass column, which RC2's 60-byte bcrypt fits. The test fails before its reset key is checked: creating its user stores a 97-byte user_pass, which the old-schema filter refuses (in MySQL it is truncated to 64 bytes, or the write is refused in strict mode). On such a site every new user and every password reset stores a hash that no longer verifies, and sign-in rehashes every bcrypt user's password the same way (argon2id is the default, so wp_password_needs_rehash() is true for $wp$2y$), locking the user out. The argon2id default belongs to the password lane; the policy is raised with the owner."
+    },
+    {
+      "test": "Tests_Auth::test_bcrypt_password_is_rehashed_with_new_cost_after_successful_user_password_authentication",
+      "why": "Documented break: SpeedySpec's password area hashes with argon2id by default, on purpose (speedyspec-wp-password-php). The test expects RC2's bcrypt ($wp$2y$, 60 bytes, cost from wp_hash_password_options): an argon2id hash is about 97 bytes, doesn't start with $wp$2y$, and isn't shaped by the bcrypt cost options. compat/users-auth replays the sign-in's rehashing with the algorithm read as RC2's."
+    },
+    {
+      "test": "Tests_Auth::test_password_hashing_options_can_be_filtered",
+      "why": "Documented break: SpeedySpec's password area hashes with argon2id by default, on purpose (speedyspec-wp-password-php). The test expects RC2's bcrypt ($wp$2y$, 60 bytes, cost from wp_hash_password_options): an argon2id hash is about 97 bytes, doesn't start with $wp$2y$, and isn't shaped by the bcrypt cost options. compat/users-auth replays the sign-in's rehashing with the algorithm read as RC2's."
+    }
+  ],
+  "rulings": [
+    {
+      "topic": "auth_redirect() and an unset REQUEST_URI or HTTP_HOST (carry-over 8)",
+      "why": "Documented break: auth_redirect() reads $_SERVER['REQUEST_URI'] and $_SERVER['HTTP_HOST'] as '' when they are unset, without RC2's 'Undefined array key' warning (redirect.rs). A worker always sets both from the request, so only a CLI or test request without them differs. Only REQUEST_METHOD's warning is raised, because the recordings compare it (validate_edges_*)."
+    },
+    {
+      "topic": "When the cookie constants are defined (review I2; Task 8 review I1)",
+      "why": "The area defines the cookie constants on muplugins_loaded at PHP_INT_MAX (added at request start): ms_cookie_constants() on multisite, then wp_cookie_constants(), each skipping a constant already defined. That is wp-settings.php L582-L586's point, right after the action, so wp-settings.php's own calls define nothing more. A must-use plugin's own COOKIE_DOMAIN or COOKIEPATH stands when the plugin defines it as it loads, or in a muplugins_loaded callback at a priority below PHP_INT_MAX. Three differences remain. A must-use plugin that defines one inside its own muplugins_loaded callback at PHP_INT_MAX loses: the area's callback was added first at that priority, so it runs first and defines RC2's default, and the plugin's define() then raises PHP's 'Constant already defined' warning and changes nothing, where RC2 calls wp_cookie_constants() only after the whole action, so the plugin's value would stand. A must-use plugin calling the sign-in pluggables while it loads (before muplugins_loaded) gets PHP's 'Undefined constant' error, where RC2 has no such function yet (pluggable.php loads at L640). Where wp-settings.php never runs (the admin API's roles, admin-api and admin-api-member, named by SPEEDYSPEC_APP_ROLE), nothing fires muplugins_loaded, so the area defines the constants as the request starts, after the worker's preload: with RC2's values, but the network (is_multisite(), is_subdomain_install(), get_network() and get_site_option()'s network) read from the wp-config.php constants the preload defines (MULTISITE, SUBDOMAIN_INSTALL, VHOST, SUNRISE, DOMAIN_CURRENT_SITE, PATH_CURRENT_SITE, SITE_ID_CURRENT_SITE), as load.php and ms_load_current_site_and_network() would, since no file has declared those functions yet. get_option('siteurl') is the options area's current site there. A must-use plugin's own cookie constants can't precede them in those roles, and they have none. The Rust surface (Authentication) also defines any still missing itself."
+    },
+    {
+      "topic": "REST requests are read from the request (review I3, owner decision 4)",
+      "why": "Owner decision 4's guard (a cookie on a REST request signs nobody in while rest_cookie_collect_status() or rest_cookie_check_errors() is undeclared) decides 'REST request' from the request itself: REST_REQUEST, a rest_route query var, or a path under the REST prefix below the home path. RC2 validates the cookie in WP::init() before rest_api_loaded() defines REST_REQUEST, so the constant alone could not say. RC2 has no such guard: with both functions declared (the worker's case) nothing differs. The functions count as declared only once the area wired rest_cookie_check_errors() this request (Task 8 review I1): declared but never wired, as in a role that never reaches wp_cookie_constants() after rest-api.php loads, the guard refuses rather than sign in without the nonce check."
+    },
+    {
+      "topic": "The late lines are wired once a request (review M2)",
+      "why": "The application password callbacks and owner decision 4's REST lines are wired when their functions are declared (at request start, or by wp_cookie_constants()), each at most once a request, so a plugin's later remove_filter() stands as in RC2. They land after other callbacks at the same priority, not in default-filters.php's order."
+    }
+  ]
+}

@@ -140,14 +140,17 @@ fn main() {
          return function_exists('wp_set_current_user') && str_contains(file_get_contents(ABSPATH . WPINC . '/pluggable.php'), \"if ( ! function_exists( 'wp_set_current_user' ) ) :\");",
     );
 
-    // A worker runs neither default-filters.php nor wp-settings.php: the area adds nothing on determine_current_user
-    // (phase 7 adds WordPress's callbacks) nor on set_current_user (kses and the block supports own theirs).
+    // A worker runs neither default-filters.php nor wp-settings.php: the area adds WordPress's own callbacks on
+    // determine_current_user (phase 7: the auth and logged_in cookies, at 10 and 20), and nothing on
+    // set_current_user (kses and the block supports own theirs).
     support::yes(
         php,
         "",
         &mut failures,
         "no_default_callbacks",
-        "return false === has_filter('determine_current_user') && false === has_action('set_current_user');",
+        "return 10 === has_filter('determine_current_user', 'wp_validate_auth_cookie') \
+             && 20 === has_filter('determine_current_user', 'wp_validate_logged_in_cookie') \
+             && false === has_action('set_current_user');",
     );
 
     // `is_super_admin()` with no argument reaches the current user through the CurrentUserGetter bound at its key.

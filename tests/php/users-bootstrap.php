@@ -112,10 +112,29 @@ if (is_multisite())
     require_once ABSPATH . 'wp-admin/includes/ms.php';
 }
 
-// The cookie constants wp_logout() and wp_clear_auth_cookie() read, as wp-settings.php defines them.
+// The plugin directory constants, as wp-settings.php defines them, then wp-settings.php's `muplugins_loaded` (L582),
+// where the native users area defines the cookie constants (ms_cookie_constants() on multisite, then
+// wp_cookie_constants()) that the sign-in and cookie functions read.
 require_once ABSPATH . WPINC . '/default-constants.php';
 wp_plugin_directory_constants();
-wp_cookie_constants();
+do_action('muplugins_loaded');
+
+// WordPress's test case resets $_SERVER before each test (set_up() calls tests_reset__SERVER(), in
+// tests/phpunit/includes/functions.php): the request method and address a test changed go back to 'GET' and
+// '127.0.0.1', so a session a test creates records the same `ip`. RC2's reset never touches HTTP_USER_AGENT, which a
+// command-line run has none of; the harness removes it before each test so a value the embedded runtime or an earlier
+// test left can't add a `ua` to a session (not RC2's: a guard to RC2's starting state). Kept to this suite through a
+// PHPUnit event subscriber, so the shared WP_UnitTestCase is untouched.
+final class SpeedySpec_Users_Reset_Server implements PHPUnit\Event\Test\PreparationStartedSubscriber
+{
+    public function notify(PHPUnit\Event\Test\PreparationStarted $event): void
+    {
+        $_SERVER['REQUEST_METHOD'] = 'GET';
+        $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
+        unset($_SERVER['HTTP_USER_AGENT']);
+    }
+}
+PHPUnit\Event\Facade::instance()->registerSubscriber(new SpeedySpec_Users_Reset_Server());
 
 // WordPress's test bootstrap overrides PHPMailer (tests/phpunit/includes/bootstrap.php L372-L375): user.php's tests
 // reset it in set_up() and read the mails wp_new_user_notification() and the email-change confirmations send.
@@ -174,12 +193,10 @@ function speedyspec_users_load_functions(string $file, array $names): void
 }
 
 // What wp-settings.php loads and user.php's tests reach: class-wp-user-query.php (the prepared release's stub, since
-// the native area declares WP_User_Query), and WordPress's own session tokens,
+// the native area declares WP_User_Query; it declares WP_Session_Tokens and WP_User_Meta_Session_Tokens too),
 // l10n.php's locale switching (with no switcher, as l10n.php's own functions answer without one), wp_parse_url(),
 // and wp-admin's new admin email confirmation.
 require_once ABSPATH . WPINC . '/class-wp-user-query.php';
-require_once ABSPATH . WPINC . '/class-wp-session-tokens.php';
-require_once ABSPATH . WPINC . '/class-wp-user-meta-session-tokens.php';
 speedyspec_users_load_functions('wp-includes/l10n.php', ['switch_to_locale', 'switch_to_user_locale',
     'restore_previous_locale', 'restore_current_locale', 'is_locale_switched', 'get_available_languages',
     'get_user_locale', 'get_locale', 'determine_locale']);
@@ -226,22 +243,18 @@ $GLOBALS['wp_locale_switcher']->init();
 // wp-admin/includes/admin-filters.php L128: the profile update sends the email change confirmation.
 add_action('personal_options_update', 'send_confirmation_on_profile_email');
 
-// What auth.php's tests reach that stays WordPress's own until the users port's phases 7 and 8 (cookies, password
-// resets, logins and application passwords): default-filters.php L345-L346's application password status and
-// L530-L536's `authenticate` and `determine_current_user` callbacks, rest-api.php's application password status
-// functions, the user request and application password classes wp-settings.php loads, WordPress's test bootstrap's
-// fake hasher (bootstrap.php L401), and theme.php's is_customize_preview(), which wp-admin/includes/upgrade.php
-// (pluggable/signatures.php's data provider) reaches.
+// What auth.php's tests reach that stays WordPress's own until the users port's phase 8 (password resets and
+// application passwords): default-filters.php L345-L346's application password status and its application password
+// `authenticate` and `determine_current_user` callbacks (the native area wires the username, email, spam and cookie
+// callbacks itself at request start), rest-api.php's application password status functions, the user request and
+// application password classes wp-settings.php loads, WordPress's test bootstrap's fake hasher (bootstrap.php L401),
+// and theme.php's is_customize_preview(), which wp-admin/includes/upgrade.php (pluggable/signatures.php's data
+// provider) reaches.
 speedyspec_users_load_functions('wp-includes/rest-api.php', ['rest_application_password_collect_status',
     'rest_get_authenticated_app_password']);
 add_action('application_password_failed_authentication', 'rest_application_password_collect_status');
 add_action('application_password_did_authenticate', 'rest_application_password_collect_status', 10, 2);
-add_filter('authenticate', 'wp_authenticate_username_password', 20, 3);
-add_filter('authenticate', 'wp_authenticate_email_password', 20, 3);
 add_filter('authenticate', 'wp_authenticate_application_password', 20, 3);
-add_filter('authenticate', 'wp_authenticate_spam_check', 99);
-add_filter('determine_current_user', 'wp_validate_auth_cookie');
-add_filter('determine_current_user', 'wp_validate_logged_in_cookie', 20);
 add_filter('determine_current_user', 'wp_validate_application_password', 20);
 require_once ABSPATH . WPINC . '/class-wp-user-request.php';
 require_once ABSPATH . WPINC . '/class-wp-application-passwords.php';

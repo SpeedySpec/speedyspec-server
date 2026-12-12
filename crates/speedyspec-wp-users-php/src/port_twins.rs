@@ -39,6 +39,11 @@ use speedyspec_wp_users_contracts::{
     AdminRefererCheck, AjaxRefererCheck, Die, HashHmac, KeyedHasher, NonceCreator, NonceTick,
     NonceVerifier, Redirects, SaltSource, SessionTokenSource,
 };
+use speedyspec_wp_users_contracts::{
+    ApplicationPasswordLookup, AuthCookieClearer, AuthCookieGenerator, AuthCookieParser,
+    AuthCookieSetter, AuthCookieValidator, AuthRedirect, Authenticator, Logout, ResponseCookies,
+    SessionManager, SetCookie,
+};
 
 #[php_port(name = "SpeedySpec\\WpUsers\\RoleStore")]
 pub trait RoleStoreTwin {
@@ -113,6 +118,8 @@ pub trait ConstantsTwin {
     fn is_defined(&self, name: Value) -> Result<Value, PortError>;
     /// `constant( $name )`, or `null` (or `false`) when it isn't defined.
     fn value(&self, name: Value) -> Result<Value, PortError>;
+    /// `define( $name, $value )` when it isn't defined: whether it defined it.
+    fn define(&self, name: Value, value: Value) -> Result<Value, PortError>;
 }
 
 #[php_port(name = "SpeedySpec\\WpUsers\\Sites")]
@@ -135,6 +142,10 @@ pub trait SitesTwin {
     fn is_main_site(&self) -> Result<Value, PortError>;
     fn is_large_network_users(&self) -> Result<Value, PortError>;
     fn current_network_id(&self) -> Result<Value, PortError>;
+    fn is_user_spammy(&self, user: Value) -> Result<Value, PortError>;
+    /// `array( 'path' => …, 'domain' => …, 'cookie_domain' => … )`, or `null` without a network.
+    fn network(&self) -> Result<Value, PortError>;
+    fn is_subdomain_install(&self) -> Result<Value, PortError>;
 }
 
 #[php_port(name = "SpeedySpec\\WpUsers\\UserLookup")]
@@ -639,6 +650,10 @@ impl Constants for PhpBound {
     fn value(&self, name: &str) -> Result<Option<PhpValue>, UserError> {
         self.maybe("value", vec![Value::Str(name.into())])
     }
+
+    fn define(&self, name: &str, value: &PhpValue) -> Result<bool, UserError> {
+        self.yes("define", vec![Value::Str(name.into()), php(value)?])
+    }
 }
 
 impl Sites for PhpBound {
@@ -709,6 +724,32 @@ impl Sites for PhpBound {
 
     fn current_network_id(&self) -> Result<u64, UserError> {
         Ok(to_php_int(&self.call("current_network_id", Vec::new())?).max(0) as u64)
+    }
+
+    fn is_user_spammy(&self, user: &HookValue) -> Result<bool, UserError> {
+        self.yes("is_user_spammy", vec![user.clone()])
+    }
+
+    fn network(&self) -> Result<Option<speedyspec_wp_users_contracts::Network>, UserError> {
+        let Some(PhpValue::Array(items)) = self.maybe("network", Vec::new())? else {
+            return Ok(None);
+        };
+        let text = |name: &[u8]| {
+            items
+                .iter()
+                .find(|(k, _)| matches!(k, speedyspec_php_serialize::PhpKey::Str(s) if s == name))
+                .map(|(_, v)| String::from_utf8_lossy(&to_php_string(v)).into_owned())
+                .unwrap_or_default()
+        };
+        Ok(Some(speedyspec_wp_users_contracts::Network {
+            path: text(b"path"),
+            domain: text(b"domain"),
+            cookie_domain: text(b"cookie_domain"),
+        }))
+    }
+
+    fn is_subdomain_install(&self) -> Result<bool, UserError> {
+        self.yes("is_subdomain_install", Vec::new())
     }
 }
 
@@ -1500,6 +1541,8 @@ pub trait PasswordsTwin {
     fn hash(&self, password: Value) -> Result<Value, PortError>;
     fn generate(&self, length: Value, special: Value) -> Result<Value, PortError>;
     fn rand(&self) -> Result<Value, PortError>;
+    fn check(&self, password: Value, hash: Value, user_id: Value) -> Result<Value, PortError>;
+    fn needs_rehash(&self, hash: Value, user_id: Value) -> Result<Value, PortError>;
 }
 
 /// `wp_mail()`.
@@ -1543,6 +1586,8 @@ pub trait UrlsTwin {
     fn self_admin_url(&self, path: Value) -> Result<Value, PortError>;
     fn login_url(&self) -> Result<Value, PortError>;
     fn nonce_url(&self, url: Value, action: Value) -> Result<Value, PortError>;
+    fn lostpassword_url(&self) -> Result<Value, PortError>;
+    fn login_url_for(&self, redirect: Value, force_reauth: Value) -> Result<Value, PortError>;
 }
 
 /// `WP_Error` objects: `new_error()` answers one, the others take it.
@@ -1558,6 +1603,7 @@ pub trait ErrorObjectsTwin {
     ) -> Result<Value, PortError>;
     fn has_errors(&self, error: Value) -> Result<Value, PortError>;
     fn is_error(&self, value: Value) -> Result<Value, PortError>;
+    fn error_code(&self, error: Value) -> Result<Value, PortError>;
 }
 
 /// `$_POST`, `$_COOKIE` and `$GLOBALS`: `post()` and `cookie()` answer `array( $isset, $value )`.
@@ -1570,6 +1616,11 @@ pub trait RequestValuesTwin {
     fn set_global(&self, name: Value, value: Value) -> Result<Value, PortError>;
     /// `array( isset( $_REQUEST[ $key ] ), $_REQUEST[ $key ] ?? null )`.
     fn request(&self, key: Value) -> Result<Value, PortError>;
+    /// `array( isset( $_SERVER[ $name ] ), $_SERVER[ $name ] ?? null )`.
+    fn server(&self, name: Value) -> Result<Value, PortError>;
+    fn is_ssl(&self) -> Result<Value, PortError>;
+    fn is_blog_admin(&self) -> Result<Value, PortError>;
+    fn is_network_admin(&self) -> Result<Value, PortError>;
 }
 
 /// `wp_admin_notice()`.
@@ -1699,6 +1750,17 @@ impl Passwords for PhpBound {
     fn rand(&self) -> Result<PhpValue, UserError> {
         self.call("rand", Vec::new())
     }
+    fn check(
+        &self,
+        password: &PhpValue,
+        hash: &PhpValue,
+        user_id: &PhpValue,
+    ) -> Result<bool, UserError> {
+        self.yes("check", vec![php(password)?, php(hash)?, php(user_id)?])
+    }
+    fn needs_rehash(&self, hash: &PhpValue, user_id: &PhpValue) -> Result<bool, UserError> {
+        self.yes("needs_rehash", vec![php(hash)?, php(user_id)?])
+    }
 }
 
 impl Mailer for PhpBound {
@@ -1766,6 +1828,19 @@ impl Urls for PhpBound {
     fn nonce_url(&self, url: &PhpValue, action: &[u8]) -> Result<PhpValue, UserError> {
         self.call("nonce_url", vec![php(url)?, string(action)])
     }
+    fn lostpassword_url(&self) -> Result<PhpValue, UserError> {
+        self.call("lostpassword_url", Vec::new())
+    }
+    fn login_url_for(
+        &self,
+        redirect: &PhpValue,
+        force_reauth: bool,
+    ) -> Result<PhpValue, UserError> {
+        self.call(
+            "login_url_for",
+            vec![php(redirect)?, Value::Bool(force_reauth)],
+        )
+    }
 }
 
 impl ErrorObjects for PhpBound {
@@ -1794,6 +1869,9 @@ impl ErrorObjects for PhpBound {
     }
     fn is_error(&self, value: &HookValue) -> Result<bool, UserError> {
         self.yes("is_error", vec![value.clone()])
+    }
+    fn error_code(&self, error: &HookValue) -> Result<PhpValue, UserError> {
+        self.call("error_code", vec![error.clone()])
     }
 }
 
@@ -1831,6 +1909,20 @@ impl RequestValues for PhpBound {
         Ok(pair(
             self.call("request", vec![Value::Str(key.to_owned())])?,
         ))
+    }
+    fn server(&self, name: &str) -> Result<Option<PhpValue>, UserError> {
+        Ok(pair(
+            self.call("server", vec![Value::Str(name.to_owned())])?,
+        ))
+    }
+    fn is_ssl(&self) -> Result<bool, UserError> {
+        self.yes("is_ssl", Vec::new())
+    }
+    fn is_blog_admin(&self) -> Result<bool, UserError> {
+        self.yes("is_blog_admin", Vec::new())
+    }
+    fn is_network_admin(&self) -> Result<bool, UserError> {
+        self.yes("is_network_admin", Vec::new())
     }
 }
 
@@ -1998,6 +2090,11 @@ pub trait HashHmacTwin {
 pub trait RedirectsTwin {
     fn admin_url(&self) -> Result<Value, PortError>;
     fn referer(&self) -> Result<Value, PortError>;
+    /// `wp_redirect( $location ); exit;`: truthy once it stopped the request.
+    fn redirect(&self, location: Value) -> Result<Value, PortError>;
+    fn set_url_scheme(&self, url: Value, scheme: Value) -> Result<Value, PortError>;
+    fn nocache_headers(&self) -> Result<Value, PortError>;
+    fn force_ssl_admin(&self) -> Result<Value, PortError>;
 }
 
 /// `wp_nonce_ays()`, `wp_die()`, `die` and `wp_doing_ajax()`.
@@ -2104,6 +2201,27 @@ impl Redirects for PhpBound {
     fn referer(&self) -> Result<PhpValue, UserError> {
         self.call("referer", Vec::new())
     }
+
+    fn redirect(
+        &self,
+        location: &PhpValue,
+    ) -> Result<Option<speedyspec_wp_users_contracts::Stop>, UserError> {
+        Ok(self
+            .yes("redirect", vec![php(location)?])?
+            .then_some(speedyspec_wp_users_contracts::Stop))
+    }
+
+    fn set_url_scheme(&self, url: &PhpValue, scheme: &PhpValue) -> Result<PhpValue, UserError> {
+        self.call("set_url_scheme", vec![php(url)?, php(scheme)?])
+    }
+
+    fn nocache_headers(&self) -> Result<(), UserError> {
+        self.none("nocache_headers", Vec::new())
+    }
+
+    fn force_ssl_admin(&self) -> Result<bool, UserError> {
+        self.yes("force_ssl_admin", Vec::new())
+    }
 }
 
 impl Die for PhpBound {
@@ -2165,5 +2283,305 @@ pub(crate) fn redirects(object: PhpObject) -> Rc<dyn Redirects> {
 }
 
 pub(crate) fn die(object: PhpObject) -> Rc<dyn Die> {
+    Rc::new(PhpBound::new(object))
+}
+
+// ----- Sessions and sign-in (pluggable.php, user.php and the session token classes).
+
+/// `wp_authenticate()`.
+#[php_port(name = "SpeedySpec\\WpUsers\\Authenticator")]
+pub trait AuthenticatorTwin {
+    fn authenticate(&self, username: Value, password: Value) -> Result<Value, PortError>;
+}
+
+/// `wp_logout()`.
+#[php_port(name = "SpeedySpec\\WpUsers\\Logout")]
+pub trait LogoutTwin {
+    fn logout(&self) -> Result<Value, PortError>;
+}
+
+/// `wp_validate_auth_cookie()`.
+#[php_port(name = "SpeedySpec\\WpUsers\\AuthCookieValidator")]
+pub trait AuthCookieValidatorTwin {
+    fn validate(&self, cookie: Value, scheme: Value) -> Result<Value, PortError>;
+}
+
+/// `wp_generate_auth_cookie()`.
+#[php_port(name = "SpeedySpec\\WpUsers\\AuthCookieGenerator")]
+pub trait AuthCookieGeneratorTwin {
+    fn generate(
+        &self,
+        user_id: Value,
+        expiration: Value,
+        scheme: Value,
+        token: Value,
+    ) -> Result<Value, PortError>;
+}
+
+/// `wp_parse_auth_cookie()`.
+#[php_port(name = "SpeedySpec\\WpUsers\\AuthCookieParser")]
+pub trait AuthCookieParserTwin {
+    fn parse(&self, cookie: Value, scheme: Value) -> Result<Value, PortError>;
+}
+
+/// `wp_set_auth_cookie()`.
+#[php_port(name = "SpeedySpec\\WpUsers\\AuthCookieSetter")]
+pub trait AuthCookieSetterTwin {
+    fn set(
+        &self,
+        user_id: Value,
+        remember: Value,
+        secure: Value,
+        token: Value,
+    ) -> Result<Value, PortError>;
+}
+
+/// `wp_clear_auth_cookie()`.
+#[php_port(name = "SpeedySpec\\WpUsers\\AuthCookieClearer")]
+pub trait AuthCookieClearerTwin {
+    fn clear(&self) -> Result<Value, PortError>;
+}
+
+/// `auth_redirect()`.
+#[php_port(name = "SpeedySpec\\WpUsers\\AuthRedirect")]
+pub trait AuthRedirectTwin {
+    fn auth_redirect(&self) -> Result<Value, PortError>;
+}
+
+/// PHP's `setcookie()` with its seven arguments.
+#[php_port(name = "SpeedySpec\\WpUsers\\ResponseCookies")]
+pub trait ResponseCookiesTwin {
+    #[allow(clippy::too_many_arguments)]
+    fn set(
+        &self,
+        name: Value,
+        value: Value,
+        expires: Value,
+        path: Value,
+        domain: Value,
+        secure: Value,
+        httponly: Value,
+    ) -> Result<Value, PortError>;
+}
+
+/// Whether a user still has the application password a session was made for.
+#[php_port(name = "SpeedySpec\\WpUsers\\ApplicationPasswordLookup")]
+pub trait ApplicationPasswordLookupTwin {
+    fn exists(&self, user: Value, uuid: Value) -> Result<Value, PortError>;
+}
+
+/// The session store `WP_Session_Tokens`' storage methods reach: each method takes the user's id first.
+#[php_port(name = "SpeedySpec\\WpUsers\\SessionManager")]
+pub trait SessionManagerTwin {
+    fn get_sessions(&self, user: Value) -> Result<Value, PortError>;
+    /// The session, or `null` when there is none.
+    fn get_session(&self, user: Value, verifier: Value) -> Result<Value, PortError>;
+    fn update_session(
+        &self,
+        user: Value,
+        verifier: Value,
+        session: Value,
+    ) -> Result<Value, PortError>;
+    fn destroy_other_sessions(&self, user: Value, verifier: Value) -> Result<Value, PortError>;
+    fn destroy_all_sessions(&self, user: Value) -> Result<Value, PortError>;
+    fn drop_sessions(&self) -> Result<Value, PortError>;
+}
+
+impl Authenticator for PhpBound {
+    fn authenticate(
+        &self,
+        username: &HookValue,
+        password: &HookValue,
+    ) -> Result<HookValue, UserError> {
+        self.raw("authenticate", vec![username.clone(), password.clone()])
+    }
+}
+
+impl Logout for PhpBound {
+    fn logout(&self) -> Result<(), UserError> {
+        self.none("logout", Vec::new())
+    }
+}
+
+impl AuthCookieValidator for PhpBound {
+    fn validate(&self, cookie: &HookValue, scheme: &HookValue) -> Result<PhpValue, UserError> {
+        self.call("validate", vec![cookie.clone(), scheme.clone()])
+    }
+}
+
+impl AuthCookieGenerator for PhpBound {
+    fn generate(
+        &self,
+        user_id: &HookValue,
+        expiration: &HookValue,
+        scheme: &HookValue,
+        token: &HookValue,
+    ) -> Result<PhpValue, UserError> {
+        self.call(
+            "generate",
+            vec![
+                user_id.clone(),
+                expiration.clone(),
+                scheme.clone(),
+                token.clone(),
+            ],
+        )
+    }
+}
+
+impl AuthCookieParser for PhpBound {
+    fn parse(&self, cookie: &HookValue, scheme: &HookValue) -> Result<PhpValue, UserError> {
+        self.call("parse", vec![cookie.clone(), scheme.clone()])
+    }
+}
+
+impl AuthCookieSetter for PhpBound {
+    fn set(
+        &self,
+        user_id: &HookValue,
+        remember: &HookValue,
+        secure: &HookValue,
+        token: &HookValue,
+    ) -> Result<(), UserError> {
+        self.none(
+            "set",
+            vec![
+                user_id.clone(),
+                remember.clone(),
+                secure.clone(),
+                token.clone(),
+            ],
+        )
+    }
+}
+
+impl AuthCookieClearer for PhpBound {
+    fn clear(&self) -> Result<(), UserError> {
+        self.none("clear", Vec::new())
+    }
+}
+
+impl AuthRedirect for PhpBound {
+    fn auth_redirect(&self) -> Result<(), UserError> {
+        self.none("auth_redirect", Vec::new())
+    }
+}
+
+impl ResponseCookies for PhpBound {
+    fn set(&self, cookie: &SetCookie) -> Result<(), UserError> {
+        self.none(
+            "set",
+            vec![
+                string(&cookie.name),
+                string(&cookie.value),
+                Value::Int(cookie.expires),
+                string(&cookie.path),
+                string(&cookie.domain),
+                Value::Bool(cookie.secure),
+                Value::Bool(cookie.httponly),
+            ],
+        )
+    }
+}
+
+impl ApplicationPasswordLookup for PhpBound {
+    fn exists(&self, user: UserId, uuid: &str) -> Result<bool, UserError> {
+        self.yes(
+            "exists",
+            vec![Value::Int(user.0), Value::Str(uuid.to_owned())],
+        )
+    }
+}
+
+impl SessionManager for PhpBound {
+    fn get_sessions(&self, user: UserId) -> Result<PhpValue, UserError> {
+        self.call("get_sessions", vec![Value::Int(user.0)])
+    }
+
+    fn get_session(&self, user: UserId, verifier: &str) -> Result<Option<PhpValue>, UserError> {
+        Ok(
+            match self.call(
+                "get_session",
+                vec![Value::Int(user.0), Value::Str(verifier.to_owned())],
+            )? {
+                PhpValue::Null => None,
+                other => Some(other),
+            },
+        )
+    }
+
+    fn update_session(
+        &self,
+        user: UserId,
+        verifier: &str,
+        session: Option<PhpValue>,
+    ) -> Result<(), UserError> {
+        let session = match session {
+            Some(session) => php(&session)?,
+            None => Value::Null,
+        };
+        self.none(
+            "update_session",
+            vec![Value::Int(user.0), Value::Str(verifier.to_owned()), session],
+        )
+    }
+
+    fn destroy_other_sessions(&self, user: UserId, verifier: &str) -> Result<(), UserError> {
+        self.none(
+            "destroy_other_sessions",
+            vec![Value::Int(user.0), Value::Str(verifier.to_owned())],
+        )
+    }
+
+    fn destroy_all_sessions(&self, user: UserId) -> Result<(), UserError> {
+        self.none("destroy_all_sessions", vec![Value::Int(user.0)])
+    }
+
+    fn drop_sessions(&self) -> Result<(), UserError> {
+        self.none("drop_sessions", Vec::new())
+    }
+}
+
+pub(crate) fn authenticator(object: PhpObject) -> Rc<dyn Authenticator> {
+    Rc::new(PhpBound::new(object))
+}
+
+pub(crate) fn logout(object: PhpObject) -> Rc<dyn Logout> {
+    Rc::new(PhpBound::new(object))
+}
+
+pub(crate) fn auth_cookie_validator(object: PhpObject) -> Rc<dyn AuthCookieValidator> {
+    Rc::new(PhpBound::new(object))
+}
+
+pub(crate) fn auth_cookie_generator(object: PhpObject) -> Rc<dyn AuthCookieGenerator> {
+    Rc::new(PhpBound::new(object))
+}
+
+pub(crate) fn auth_cookie_parser(object: PhpObject) -> Rc<dyn AuthCookieParser> {
+    Rc::new(PhpBound::new(object))
+}
+
+pub(crate) fn auth_cookie_setter(object: PhpObject) -> Rc<dyn AuthCookieSetter> {
+    Rc::new(PhpBound::new(object))
+}
+
+pub(crate) fn auth_cookie_clearer(object: PhpObject) -> Rc<dyn AuthCookieClearer> {
+    Rc::new(PhpBound::new(object))
+}
+
+pub(crate) fn auth_redirect(object: PhpObject) -> Rc<dyn AuthRedirect> {
+    Rc::new(PhpBound::new(object))
+}
+
+pub(crate) fn response_cookies(object: PhpObject) -> Rc<dyn ResponseCookies> {
+    Rc::new(PhpBound::new(object))
+}
+
+pub(crate) fn application_password_lookup(object: PhpObject) -> Rc<dyn ApplicationPasswordLookup> {
+    Rc::new(PhpBound::new(object))
+}
+
+pub(crate) fn session_manager(object: PhpObject) -> Rc<dyn SessionManager> {
     Rc::new(PhpBound::new(object))
 }

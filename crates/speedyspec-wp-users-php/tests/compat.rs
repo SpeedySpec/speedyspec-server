@@ -1,9 +1,11 @@
 //! WordPress's roles and capabilities (`compat/users-capabilities`), its user reads (`compat/users-read`) and its
 //! current user (`compat/users-current`, whose `xmlrpc` scenario, which defines `XMLRPC_REQUEST`, comes last), its
 //! user queries and counts (`compat/users-query`, whose `plugins_loaded` and installing scenarios come last), and its
-//! user writes (`compat/users-write`: inserting, updating, deleting, registering and the profile email), and its keys,
-//! salts, nonces and referer checks (`compat/users-keys`), recorded from 7.2-RC2 single site and multisite, replayed
-//! through the native `WP_Roles`, `WP_Role`, `WP_User`, user, current-user, key and nonce functions. Every recorded step must be equal: the answer, the objects' properties, the stored roles and user
+//! user writes (`compat/users-write`: inserting, updating, deleting, registering and the profile email), its keys,
+//! salts, nonces and referer checks (`compat/users-keys`), and its sessions and sign-in (`compat/users-auth`: the auth
+//! cookies, `wp_signon()`, `wp_logout()`, `auth_redirect()`, the session tokens and the cookie constants), recorded
+//! from 7.2-RC2 single site and multisite, replayed through the native `WP_Roles`, `WP_Role`, `WP_User`, user,
+//! current-user, key, nonce, session and sign-in functions. Every recorded step must be equal: the answer, the objects' properties, the stored roles and user
 //! meta, the statements `$wpdb` ran, the user cache entries, and every hook and notice in order with its arguments.
 //!
 //! The areas run on one database (`<database>_users_read`): each scenario's setup drops and makes its own tables, and
@@ -33,9 +35,12 @@ fn without_php_errors(step: &StepResult) -> StepResult {
     step
 }
 
-/// The step with the `random_password` filter's entries taken out of its hook `log` (and the rest renumbered): RC2's
-/// `wp_generate_password()` fires it for each key it generates, the port draws from `getrandom` and fires none (a
-/// documented break). Every other entry of the log is still compared, in order.
+/// The step with the `random_password` filter's entries taken out of its hook `log` (and the rest renumbered). In
+/// `users-keys`, RC2's `wp_generate_password()` fires it for each key it generates, and the port draws from
+/// `getrandom` and fires none (a documented break). In `users-auth` it fires only inside `WP_Session_Tokens::create()`
+/// (`wp_generate_password( 43, false, false )`), whose answer is the session token: the recording reports it as a
+/// placeholder, the port's password area as its own draw, so the entry is left out of both. Every other entry of the
+/// log is still compared, in order.
 fn without_random_password(step: &StepResult) -> StepResult {
     let mut step = step.clone();
     let Some(Json::Array(fields)) = step.returned.get_mut("array") else {
@@ -59,6 +64,116 @@ fn without_random_password(step: &StepResult) -> StepResult {
     step
 }
 
+/// The step with the password area's default algorithm read as RC2's in its hook `log`: the first argument of
+/// `wp_hash_password_algorithm` and the second of `wp_hash_password_options`. SpeedySpec's password area defaults to
+/// `argon2id` on purpose (speedyspec-wp-password-php); RC2 passes `'2y'` (`PASSWORD_BCRYPT`). Each filter still has to
+/// fire, at the same place in the log, with the rest of its arguments as RC2's.
+fn with_rc2_algorithm(step: &StepResult) -> StepResult {
+    let mut step = step.clone();
+    let Some(Json::Array(fields)) = step.returned.get_mut("array") else {
+        return step;
+    };
+    for field in fields.iter_mut() {
+        if field.get(0).and_then(Json::as_str) != Some("log") {
+            continue;
+        }
+        let Some(Json::Array(entries)) = field.get_mut(1).and_then(|log| log.get_mut("array"))
+        else {
+            continue;
+        };
+        for entry in entries.iter_mut() {
+            let position = if is_hook(entry, "wp_hash_password_algorithm") {
+                0
+            } else if is_hook(entry, "wp_hash_password_options") {
+                1
+            } else {
+                continue;
+            };
+            let Some(Json::Array(pairs)) = entry.get_mut(1).and_then(|e| e.get_mut("array")) else {
+                continue;
+            };
+            for pair in pairs.iter_mut() {
+                if pair.get(0).and_then(Json::as_str) != Some("args") {
+                    continue;
+                }
+                let Some(Json::Array(args)) = pair.get_mut(1).and_then(|a| a.get_mut("array"))
+                else {
+                    continue;
+                };
+                if let Some(value) = args.get_mut(position).and_then(|arg| arg.get_mut(1))
+                    && value.as_str() == Some("argon2id")
+                {
+                    *value = Json::from("2y");
+                }
+            }
+        }
+    }
+    step
+}
+
+/// `text` with the tail of each argon2id hash the recording's redaction left folded into its `{hash}`. users-write's
+/// setup.php redacts a hash up to the first comma, which suits RC2's `$wp$2y$` hashes; the password area stores argon2id
+/// by default (on purpose), whose PHC string (`$argon2id$v=19$m=65536,t=4,p=1$<salt>$<digest>`) has commas in its
+/// parameters, so `,t=4,p=1$<salt>$<digest>` would be left after the placeholder. Nothing of a hash is compared.
+fn argon2_tail_folded(text: &str) -> String {
+    const PLACEHOLDER: &str = "{hash}";
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find(PLACEHOLDER) {
+        out.push_str(&rest[..at + PLACEHOLDER.len()]);
+        rest = &rest[at + PLACEHOLDER.len()..];
+        if let Some(tail) = argon2_tail(rest) {
+            rest = &rest[tail..];
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// The length of `,t=<n>,p=<n>$<salt>$<digest>` at the start of `text`, if it starts with one.
+fn argon2_tail(text: &str) -> Option<usize> {
+    let bytes = text.as_bytes();
+    let mut i = 0;
+    for (prefix, then) in [(&b",t="[..], b','), (&b"p="[..], b'$')] {
+        if !bytes[i..].starts_with(prefix) {
+            return None;
+        }
+        i += prefix.len();
+        let digits = bytes[i..].iter().take_while(|b| b.is_ascii_digit()).count();
+        if digits == 0 || bytes.get(i + digits) != Some(&then) {
+            return None;
+        }
+        i += digits + 1;
+    }
+    for last in [false, true] {
+        let run = bytes[i..]
+            .iter()
+            .take_while(|b| b.is_ascii_alphanumeric() || **b == b'+' || **b == b'/')
+            .count();
+        if run == 0 {
+            return None;
+        }
+        i += run;
+        if !last {
+            if bytes.get(i) != Some(&b'$') {
+                return None;
+            }
+            i += 1;
+        }
+    }
+    Some(i)
+}
+
+/// Every string of `value` with [`argon2_tail_folded`] applied.
+fn fold_argon2_tails(value: &mut Json) {
+    match value {
+        Json::String(text) if text.contains("{hash},t=") => *text = argon2_tail_folded(text),
+        Json::Array(items) => items.iter_mut().for_each(fold_argon2_tails),
+        Json::Object(map) => map.values_mut().for_each(fold_argon2_tails),
+        _ => {}
+    }
+}
+
 /// Whether a `log` entry (`[index, {"array": [["hook", name], ...]}]`) is a call of the hook `name`.
 fn is_hook(entry: &Json, name: &str) -> bool {
     entry
@@ -74,14 +189,24 @@ fn is_hook(entry: &Json, name: &str) -> bool {
 }
 
 /// What the replay compares of a step: without `php_errors`, without the fields `breaks.json` names for it, and for
-/// `users-keys`, without `random_password` in its log.
+/// `users-keys` and `users-auth`, without `random_password` in its log; for `users-auth`, with the password area's
+/// default algorithm read as RC2's ([`with_rc2_algorithm`]); for `users-write`, with each argon2id hash wholly redacted
+/// ([`argon2_tail_folded`]).
 fn compared(area: &str, step: &StepResult, fields: &[&str]) -> StepResult {
     let step = without_php_errors(step);
-    let step = if area == "users-keys" {
+    let step = if area == "users-keys" || area == "users-auth" {
         without_random_password(&step)
     } else {
         step
     };
+    let mut step = if area == "users-auth" {
+        with_rc2_algorithm(&step)
+    } else {
+        step
+    };
+    if area == "users-write" {
+        fold_argon2_tails(&mut step.returned);
+    }
     without_fields(&step, fields)
 }
 
@@ -104,6 +229,33 @@ fn keys_are_native(
             php.eval(
                 "speedyspec://users/keys_native",
                 "return (new ReflectionFunction('wp_salt'))->getFileName() === 'speedyspec://wp-users-keys';",
+            ),
+            Ok(speedyspec_php_ext::Value::Bool(true))
+        )
+}
+
+/// Whether `wp_signon()`, `wp_validate_auth_cookie()` and `WP_Session_Tokens` are the area's (auth.php and
+/// sessions.php), not user.php's, pluggable.php's and class-wp-session-tokens.php's, in a request with users-auth's
+/// setup: without them, the replay would pass against WordPress's own code.
+fn auth_is_native(
+    runner: &speedyspec_compat::PhpRunner,
+    root: &std::path::Path,
+    multisite: bool,
+) -> bool {
+    let php = runner.php();
+    php.restart_request().is_ok()
+        && php
+            .eval(
+                "speedyspec://users/auth_setup",
+                &support::area_fixture_code("users-auth", root, multisite),
+            )
+            .is_ok()
+        && matches!(
+            php.eval(
+                "speedyspec://users/auth_native",
+                "return (new ReflectionFunction('wp_signon'))->getFileName() === 'speedyspec://wp-users-auth' \
+                 && (new ReflectionFunction('wp_validate_auth_cookie'))->getFileName() === 'speedyspec://wp-users-auth' \
+                 && (new ReflectionClass('WP_Session_Tokens'))->getFileName() === 'speedyspec://wp-users-sessions';",
             ),
             Ok(speedyspec_php_ext::Value::Bool(true))
         )
@@ -135,6 +287,8 @@ fn main() {
         ("users-write", true),
         ("users-keys", false),
         ("users-keys", true),
+        ("users-auth", false),
+        ("users-auth", true),
     ] {
         if only_area.as_ref().is_some_and(|a| a != name) {
             continue;
@@ -146,6 +300,13 @@ fn main() {
         if name == "users-keys" && !keys_are_native(&runner, &root, network) {
             eprintln!(
                 "FAIL: {name}: wp_salt() is not the area's: the replay would run pluggable.php's"
+            );
+            failed += 1;
+            continue;
+        }
+        if name == "users-auth" && !auth_is_native(&runner, &root, network) {
+            eprintln!(
+                "FAIL: {name}: wp_signon() is not the area's: the replay would run WordPress's own sign-in"
             );
             failed += 1;
             continue;

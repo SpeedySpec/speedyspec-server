@@ -49,7 +49,7 @@ impl Shared {
 
 /// `$object->$name`, read by PHP (through `__get()`, with PHP's warnings for a value that isn't an object): the
 /// `(int) $user->ID` of the user `wp_get_current_user()` answers.
-struct PhpProperties;
+pub(crate) struct PhpProperties;
 
 impl PropertyReader for PhpProperties {
     fn prop(&self, object: &HookValue, name: &str) -> Result<PhpValue, UserError> {

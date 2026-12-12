@@ -15,7 +15,7 @@ use speedyspec_secrets_contracts::{
 use speedyspec_wp_hooks_contracts::HookValue;
 use speedyspec_wp_users_contracts::{
     AdminRefererCheck, AjaxRefererCheck, Die, HashHmac, KeyedHasher, Keys, NonceCreator, NonceTick,
-    NonceVerifier, Nonces, Redacted, Redirects, SaltSource, SessionTokenSource, UserError,
+    NonceVerifier, Nonces, Redacted, Redirects, SaltSource, SessionTokenSource, Stop, UserError,
 };
 
 use crate::adapters::{
@@ -85,6 +85,47 @@ impl Redirects for PhpRedirects {
 
     fn referer(&self) -> Result<PhpValue, UserError> {
         rust_value(&call_or("wp_get_referer", &[], Value::Bool(false))?)
+    }
+
+    /// `wp_redirect( $location ); exit;` through the private `SpeedySpec\WpUsers\Php\redirect_exit()`: the real
+    /// `wp_redirect()`, so its filters run and a callback that throws (as a test's `x_redirect_by` stop does) is
+    /// rethrown. `Some(Stop)` once PHP unwinds for the `exit`; `None` when `wp_redirect()` isn't declared.
+    fn redirect(&self, location: &PhpValue) -> Result<Option<Stop>, UserError> {
+        not_parked()?;
+        if !exists("wp_redirect") {
+            return Ok(None);
+        }
+        match crate::codec::php(
+            &format!("{}redirect_exit", crate::codec::HELPERS),
+            &[php_value(location)?],
+        ) {
+            Ok(_) => Ok(None),
+            Err(Thrown(None)) => Ok(Some(Stop)),
+            Err(thrown) => Err(failed(thrown)),
+        }
+    }
+
+    fn set_url_scheme(&self, url: &PhpValue, scheme: &PhpValue) -> Result<PhpValue, UserError> {
+        not_parked()?;
+        if !exists("set_url_scheme") {
+            return Ok(url.clone());
+        }
+        rust_value(&call_php(
+            "set_url_scheme",
+            &[php_value(url)?, php_value(scheme)?],
+        )?)
+    }
+
+    fn nocache_headers(&self) -> Result<(), UserError> {
+        call_or("nocache_headers", &[], Value::Null).map(|_| ())
+    }
+
+    fn force_ssl_admin(&self) -> Result<bool, UserError> {
+        Ok(truthy(&call_or(
+            "force_ssl_admin",
+            &[],
+            Value::Bool(false),
+        )?))
     }
 }
 
@@ -268,6 +309,22 @@ impl Redirects for Resolved<dyn Redirects> {
 
     fn referer(&self) -> Result<PhpValue, UserError> {
         self.port().referer()
+    }
+
+    fn redirect(&self, location: &PhpValue) -> Result<Option<Stop>, UserError> {
+        self.port().redirect(location)
+    }
+
+    fn set_url_scheme(&self, url: &PhpValue, scheme: &PhpValue) -> Result<PhpValue, UserError> {
+        self.port().set_url_scheme(url, scheme)
+    }
+
+    fn nocache_headers(&self) -> Result<(), UserError> {
+        self.port().nocache_headers()
+    }
+
+    fn force_ssl_admin(&self) -> Result<bool, UserError> {
+        self.port().force_ssl_admin()
     }
 }
 
