@@ -9,7 +9,7 @@ license.workspace = true
 
 [package.metadata.speedyspec]
 seam = "support"
-role = "implementation"
+role = "platform"
 
 [dependencies]
 regex.workspace = true
