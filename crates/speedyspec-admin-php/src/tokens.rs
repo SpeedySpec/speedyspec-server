@@ -21,7 +21,15 @@ pub(crate) fn registrar(container: Rc<Container>) -> Registrar {
                 .flatten(),
             is_super_admin: Rc::new(crate::members::is_super_admin),
             token_request: Rc::new(crate::auth::token_authenticated),
+            now: Rc::new(unix_now),
         };
         speedyspec_admin_members::tokens_registrar(ports)(pages, routes);
     })
+}
+
+/// Unix seconds now.
+fn unix_now() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
 }

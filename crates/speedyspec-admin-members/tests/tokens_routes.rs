@@ -395,6 +395,9 @@ impl ApiTokens for Tokens {
     }
 }
 
+/// The installation's clock, Unix seconds.
+const NOW: i64 = 1_500_000_000;
+
 struct Installation {
     routes: Vec<AdminRoute>,
     tokens: Rc<Tokens>,
@@ -406,6 +409,7 @@ fn installation(bound: bool, token_request: bool) -> Installation {
         tokens: bound.then(|| tokens.clone() as Rc<dyn ApiTokens>),
         is_super_admin: Rc::new(|user| user == SUPER),
         token_request: Rc::new(move || token_request),
+        now: Rc::new(|| NOW),
     };
     Installation {
         routes: routes_of(tokens_registrar(ports)),
@@ -587,6 +591,29 @@ fn a_token_needs_a_name_and_well_formed_scopes() {
     assert_eq!(reply.status, 201);
     assert_eq!(json(&reply.body)["expires"], serde_json::Value::Null);
     assert_eq!(json(&reply.body)["scopes"][0]["blogs"], "all");
+}
+
+#[test]
+fn a_token_cannot_expire_now_or_in_the_past() {
+    let i = installation(true, false);
+    let expiring = |expires: i64| {
+        let Value::Map(mut map) = new_token() else {
+            unreachable!()
+        };
+        map.insert("expires".into(), Value::Int(expires));
+        Value::Map(map)
+    };
+    for expires in [1, NOW - 1, NOW] {
+        let e = i
+            .call("ss-admin-api/tokens-create", OWNER, &[], expiring(expires))
+            .unwrap_err();
+        assert_eq!(code(e), ("rest_invalid_param".to_owned(), 400), "{expires}");
+    }
+    assert!(i.tokens.held.borrow().is_empty(), "nothing was issued");
+    let reply = i
+        .call("ss-admin-api/tokens-create", OWNER, &[], expiring(NOW + 1))
+        .unwrap();
+    assert_eq!(reply.status, 201);
 }
 
 #[test]
