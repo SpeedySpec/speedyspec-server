@@ -90,7 +90,7 @@ impl AppRuntime for RuntimeKindRuntime {
                 Err(err) => {
                     for started in apps {
                         if let Ok(ready) = started.payload.downcast::<Ready>() {
-                            ready.pool.drain();
+                            ready.upstream.drain();
                         }
                     }
                     return Err(format!(

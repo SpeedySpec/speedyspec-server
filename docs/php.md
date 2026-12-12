@@ -243,7 +243,7 @@ bindings = { "SpeedySpec\\WpHooks\\HookStore" = "App\\HookStore" }
 | `workers` | `{ min = 1, max = 4 }` | `min` always run; up to `max` start on demand; requests wait while all are busy |
 | `max_requests` | 1000 | a worker is recycled after this many requests |
 | `request_timeout` | 60 s | a longer request is a 504 and its worker is killed |
-| `memory_limit` | 256 MiB | a worker whose peak memory passes this after a request is recycled |
+| `memory_limit` | 256 MiB | a worker whose peak memory passes this after a request is recycled; at least 1 byte |
 | `idle_timeout` | 10 s | an idle worker above `min` exits after this |
 | `site_dir` | required in managed mode | the app's writable directory |
 | `bindings` | none | PHP classes bound to ports for every request, before any PHP runs |
@@ -342,6 +342,55 @@ migration, the cron path and `internal`) answer 404 to visitors and never reach 
 `.php` segment (`/migrate.php/x`, `/index.php/migrate.php`). Internal paths come from the live release: a release that
 still ships its migration script must keep declaring it. The release's health probes are public (a load balancer or a
 monitor may call them too); a release that wants one private lists it in `internal`.
+
+## The runtime's front
+
+An app with `php.front` on runs behind the PHP runtime's front (`speedyspec-php-runtime front`) instead of the server's
+own pool: one front per (app, release), started when the release is prepared, which starts the app's workers itself
+and routes a connected installation's member routes (`{rest root}ss-admin-api/v1/sites/{site}/…`) to that
+installation's own workers. On the server's own pool those routes answer 404 with `unavailable: ["members"]`.
+
+```toml
+[app.admin-api.php]
+front = true                       # default: on when the app's env has SPEEDYSPEC_APP_ROLE=admin-api, off otherwise
+members = { workers = { min = 0, max = 2 }, max_pools = 32, idle_timeout = "5m" }
+```
+
+| Key | Default | Meaning |
+|---|---|---|
+| `front` | on for admin-api apps only | run the app behind the runtime's front |
+| `members.workers` | the front's (`{ min = 0, max = 2 }`) | each connected installation's pool |
+| `members.max_pools` | the front's (32) | the most member pools at once; `0` turns members off |
+| `members.idle_timeout` | the front's (5 min) | how long an unused member pool runs |
+
+- **Everything before the exchange is the server's.** The script, static files, `PATH_INFO` and the gate's head hook
+  are decided as for any php app; only the FastCGI exchange goes to the front, one connection per request, many at
+  once.
+- **Sizing is set here, in one place.** The server writes the front's settings into its environment from
+  `app.<id>.php`: `workers` becomes `SPEEDYSPEC_FRONT_HUB_MIN`/`_MAX`, and `max_requests`, `request_timeout` and
+  `memory_limit` become `SPEEDYSPEC_FRONT_MAX_REQUESTS`, `SPEEDYSPEC_FRONT_TIMEOUT_SECS` and
+  `SPEEDYSPEC_FRONT_MEMORY_LIMIT`; `members` becomes `SPEEDYSPEC_FRONT_MEMBER_*`, `SPEEDYSPEC_FRONT_MAX_MEMBER_POOLS`
+  and `SPEEDYSPEC_FRONT_IDLE_SECS`. An app's own `env` value for any of these is replaced. `idle_timeout` has no
+  front equivalent: the front keeps its hub workers until they are recycled. None of these reach a worker's
+  environment: PHP's `getenv()` never sees the front's settings or its internal socket.
+- **The server's own calls have their own limit.** `request_timeout` bounds visitors' requests only. The server
+  writes `SPEEDYSPEC_FRONT_INTERNAL_TIMEOUT_SECS`, the longest of `[switch] migrate_timeout`, the app's
+  `cron.timeout`, `[gate] timeout` and `[health] timeout` (and never less than `request_timeout`), and the front
+  bounds every call on its internal socket by it, so a migration or a long cron run is not cut off.
+- **The server's own calls keep their lanes.** The front gets a second socket, `SPEEDYSPEC_FRONT_INTERNAL_LISTEN`,
+  beside its main one in the release's private socket directory, served by reserved hub workers per lane (probe,
+  calls, cron), as the pool's internal workers are. Each call names its lane in a param the front reads on that socket
+  alone; on the main socket it is stripped like every `SPEEDYSPEC_*` param, so a visitor can never reach a lane. A
+  front run by Nginx or Apache leaves the internal socket unset and runs no lane workers.
+- **Worker reports go through.** The front reads each hub worker's after-request report (recycling it past
+  `memory_limit` or with a poisoned engine) and passes it on, so the server's cron scheduler still hears `next_cron`.
+  A member's report stays in the front.
+- **Retiring drains it.** A retired release's front gets SIGTERM after the drain grace: it stops accepting, finishes
+  its open requests, stops its workers and exits (killed if it is still running the longer of the request and
+  internal timeouts later, so a migration under way finishes).
+
+Events: `php_front_started`, `php_front_drained`, and the front's own lines (`php_front_worker_recycled`,
+`php_front_draining`, …).
 
 ## Scheduled cron calls
 

@@ -132,6 +132,7 @@ max_requests = 1000                    # requests before a worker is recycled
 request_timeout = "60s"                # a longer request is a 504
 memory_limit = "256MiB"                # a worker past this after a request is recycled
 idle_timeout = "10s"                   # idle workers above min exit after this
+front = false                          # run behind the runtime's front; default on for admin-api apps (docs/php.md)
 site_dir = "/var/lib/speedyspec/sites/blog"  # the app's writable directory; required in managed mode
 bindings = {}                          # PHP classes bound to ports for every request
 env = { WP_ENVIRONMENT = "production" }  # merged last, after site_dir/.env and env_file

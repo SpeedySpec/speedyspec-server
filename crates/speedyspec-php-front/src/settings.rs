@@ -4,6 +4,8 @@ use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::time::Duration;
 
+use speedyspec_front_wire::server as wire;
+
 use crate::FrontError;
 
 /// Where the front accepts the web server's connections.
@@ -26,6 +28,9 @@ pub struct PoolSettings {
     pub max: usize,
     /// The requests a worker serves before it is replaced.
     pub max_requests: u64,
+    /// A worker whose after-request report names more peak memory than this, in bytes, is replaced
+    /// (`u64::MAX`: never).
+    pub memory_limit: u64,
 }
 
 /// The front's settings.
@@ -33,7 +38,12 @@ pub struct PoolSettings {
 pub struct FrontSettings {
     /// `SPEEDYSPEC_FRONT_LISTEN`: `unix:/path` or `tcp:host:port`; the spec's socket by default.
     pub listen: Listen,
-    /// `SPEEDYSPEC_FRONT_HUB_MIN` (1) and `SPEEDYSPEC_FRONT_HUB_MAX` (4).
+    /// `SPEEDYSPEC_FRONT_INTERNAL_LISTEN`: `unix:/path` of the second socket, for speedyspec-server's own calls
+    /// alone, served by reserved hub workers per lane (probe, calls, cron). Unset (the default, and always under Nginx
+    /// or Apache): no internal socket and no reserved workers.
+    pub internal_listen: Option<PathBuf>,
+    /// `SPEEDYSPEC_FRONT_HUB_MIN` (1) and `SPEEDYSPEC_FRONT_HUB_MAX` (4). Every pool's `max_requests` is
+    /// `SPEEDYSPEC_FRONT_MAX_REQUESTS` (1000), and its `memory_limit` `SPEEDYSPEC_FRONT_MEMORY_LIMIT` (none).
     pub hub: PoolSettings,
     /// `SPEEDYSPEC_FRONT_MEMBER_MIN` (0) and `SPEEDYSPEC_FRONT_MEMBER_MAX` (2), for each member's pool.
     pub member: PoolSettings,
@@ -46,6 +56,10 @@ pub struct FrontSettings {
     pub idle: Duration,
     /// `SPEEDYSPEC_FRONT_TIMEOUT_SECS`, default 60: the longest a request may take, waiting for a worker included.
     pub request_timeout: Duration,
+    /// `SPEEDYSPEC_FRONT_INTERNAL_TIMEOUT_SECS`, default the request timeout: the longest one of speedyspec-server's
+    /// own calls (on the internal socket) may take. The server writes the longest of its migration, cron, gate and
+    /// probe timeouts, so a migration is not cut off at the visitors' limit. Never less than the request timeout.
+    pub internal_timeout: Duration,
     /// `SPEEDYSPEC_FRONT_MAX_BUFFERED_BODY`, default 32 MiB: the largest body of one member request. The front holds
     /// a member request's body whole (admit sends it to the hub, then to the member), before anyone is signed in; a
     /// longer one answers 413 `ss_admin_request_too_large`. Keep the web server's own body limit (nginx
@@ -102,6 +116,8 @@ impl FrontSettings {
                 n => Ok(n),
             }
         };
+        let max_requests = positive(wire::MAX_REQUESTS_ENV, MAX_REQUESTS)?;
+        let memory_limit = positive(wire::MEMORY_LIMIT_ENV, u64::MAX)?;
         let pool = |min_name: &'static str,
                     min: usize,
                     max_name: &'static str,
@@ -124,13 +140,18 @@ impl FrontSettings {
             Ok(PoolSettings {
                 min,
                 max,
-                max_requests: MAX_REQUESTS,
+                max_requests,
+                memory_limit,
             })
         };
 
-        let listen = match get("SPEEDYSPEC_FRONT_LISTEN") {
+        let listen = match get(wire::LISTEN_ENV) {
             None => Listen::SpecSocket,
             Some(value) => parse_listen(value)?,
+        };
+        let internal_listen = match get(wire::INTERNAL_LISTEN_ENV) {
+            None => None,
+            Some(value) => Some(parse_internal_listen(value)?),
         };
         let installations_root =
             PathBuf::from(get("SPEEDYSPEC_INSTALLATIONS_ROOT").unwrap_or("/usr/speedyspec"));
@@ -140,32 +161,35 @@ impl FrontSettings {
                 why: "is not an absolute path",
             });
         }
-        let max_buffered_body = size("SPEEDYSPEC_FRONT_MAX_BUFFERED_BODY", MAX_BUFFERED_BODY)?;
+        let max_buffered_body = size(wire::MAX_BUFFERED_BODY_ENV, MAX_BUFFERED_BODY)?;
         if max_buffered_body == 0 {
             return Err(FrontError::Setting {
-                name: "SPEEDYSPEC_FRONT_MAX_BUFFERED_BODY",
+                name: wire::MAX_BUFFERED_BODY_ENV,
                 why: "must be at least 1",
             });
         }
-        let buffered_budget = size("SPEEDYSPEC_FRONT_BUFFERED_BUDGET", BUFFERED_BUDGET)?;
+        let buffered_budget = size(wire::BUFFERED_BUDGET_ENV, BUFFERED_BUDGET)?;
         if buffered_budget < max_buffered_body {
             return Err(FrontError::Setting {
-                name: "SPEEDYSPEC_FRONT_BUFFERED_BUDGET",
+                name: wire::BUFFERED_BUDGET_ENV,
                 why: "is less than SPEEDYSPEC_FRONT_MAX_BUFFERED_BODY",
             });
         }
+        let request_timeout = Duration::from_secs(positive(wire::TIMEOUT_SECS_ENV, 60)?);
+        let internal_timeout = match get(wire::INTERNAL_TIMEOUT_SECS_ENV) {
+            None => request_timeout,
+            Some(_) => Duration::from_secs(positive(wire::INTERNAL_TIMEOUT_SECS_ENV, 60)?)
+                .max(request_timeout),
+        };
         Ok(FrontSettings {
             listen,
-            hub: pool("SPEEDYSPEC_FRONT_HUB_MIN", 1, "SPEEDYSPEC_FRONT_HUB_MAX", 4)?,
-            member: pool(
-                "SPEEDYSPEC_FRONT_MEMBER_MIN",
-                0,
-                "SPEEDYSPEC_FRONT_MEMBER_MAX",
-                2,
-            )?,
-            max_member_pools: size("SPEEDYSPEC_FRONT_MAX_MEMBER_POOLS", 32)?,
-            idle: Duration::from_secs(positive("SPEEDYSPEC_FRONT_IDLE_SECS", 300)?),
-            request_timeout: Duration::from_secs(positive("SPEEDYSPEC_FRONT_TIMEOUT_SECS", 60)?),
+            internal_listen,
+            hub: pool(wire::HUB_MIN_ENV, 1, wire::HUB_MAX_ENV, 4)?,
+            member: pool(wire::MEMBER_MIN_ENV, 0, wire::MEMBER_MAX_ENV, 2)?,
+            max_member_pools: size(wire::MAX_MEMBER_POOLS_ENV, 32)?,
+            idle: Duration::from_secs(positive(wire::IDLE_SECS_ENV, 300)?),
+            request_timeout,
+            internal_timeout,
             max_buffered_body,
             buffered_budget,
             installations_root,
@@ -173,8 +197,20 @@ impl FrontSettings {
     }
 }
 
+/// The internal socket: a Unix socket only, so the file's mode and its directory's keep it to the server's user.
+fn parse_internal_listen(value: &str) -> Result<PathBuf, FrontError> {
+    const NAME: &str = wire::INTERNAL_LISTEN_ENV;
+    match value.strip_prefix("unix:").map(PathBuf::from) {
+        Some(path) if path.is_absolute() => Ok(path),
+        _ => Err(FrontError::Setting {
+            name: NAME,
+            why: "needs unix: and an absolute socket path",
+        }),
+    }
+}
+
 fn parse_listen(value: &str) -> Result<Listen, FrontError> {
-    const NAME: &str = "SPEEDYSPEC_FRONT_LISTEN";
+    const NAME: &str = wire::LISTEN_ENV;
     if let Some(path) = value.strip_prefix("unix:") {
         let path = PathBuf::from(path);
         if !path.is_absolute() {
@@ -220,12 +256,14 @@ mod tests {
     fn defaults() {
         let settings = FrontSettings::from_env(&[]).unwrap();
         assert_eq!(settings.listen, Listen::SpecSocket);
+        assert_eq!(settings.internal_listen, None);
         assert_eq!(
             settings.hub,
             PoolSettings {
                 min: 1,
                 max: 4,
-                max_requests: 1000
+                max_requests: 1000,
+                memory_limit: u64::MAX,
             }
         );
         assert_eq!(
@@ -233,12 +271,14 @@ mod tests {
             PoolSettings {
                 min: 0,
                 max: 2,
-                max_requests: 1000
+                max_requests: 1000,
+                memory_limit: u64::MAX,
             }
         );
         assert_eq!(settings.max_member_pools, 32);
         assert_eq!(settings.idle, Duration::from_secs(300));
         assert_eq!(settings.request_timeout, Duration::from_secs(60));
+        assert_eq!(settings.internal_timeout, Duration::from_secs(60));
         assert_eq!(settings.max_buffered_body, 32 * 1024 * 1024);
         assert_eq!(settings.buffered_budget, 256 * 1024 * 1024);
         assert_eq!(
@@ -261,8 +301,19 @@ mod tests {
             ("SPEEDYSPEC_FRONT_MAX_BUFFERED_BODY", "1024"),
             ("SPEEDYSPEC_FRONT_BUFFERED_BUDGET", "4096"),
             ("SPEEDYSPEC_INSTALLATIONS_ROOT", "/srv/installations"),
+            ("SPEEDYSPEC_FRONT_INTERNAL_LISTEN", "unix:/run/ss/i.sock"),
+            ("SPEEDYSPEC_FRONT_MAX_REQUESTS", "50"),
+            ("SPEEDYSPEC_FRONT_MEMORY_LIMIT", "16777216"),
+            ("SPEEDYSPEC_FRONT_INTERNAL_TIMEOUT_SECS", "1800"),
         ]))
         .unwrap();
+        assert_eq!(
+            settings.internal_listen,
+            Some(PathBuf::from("/run/ss/i.sock"))
+        );
+        for pool in [settings.hub, settings.member] {
+            assert_eq!((pool.max_requests, pool.memory_limit), (50, 16_777_216));
+        }
         assert_eq!(
             settings.listen,
             Listen::Tcp("127.0.0.1:9000".parse().unwrap())
@@ -272,6 +323,7 @@ mod tests {
         assert_eq!(settings.max_member_pools, 5);
         assert_eq!(settings.idle, Duration::from_secs(10));
         assert_eq!(settings.request_timeout, Duration::from_secs(7));
+        assert_eq!(settings.internal_timeout, Duration::from_secs(1800));
         assert_eq!(settings.max_buffered_body, 1024);
         assert_eq!(settings.buffered_budget, 4096);
         assert_eq!(
@@ -309,6 +361,12 @@ mod tests {
             ("SPEEDYSPEC_FRONT_BUFFERED_BUDGET", "1000"),
             ("SPEEDYSPEC_FRONT_BUFFERED_BUDGET", "lots"),
             ("SPEEDYSPEC_INSTALLATIONS_ROOT", "relative"),
+            ("SPEEDYSPEC_FRONT_INTERNAL_LISTEN", "tcp:127.0.0.1:9001"),
+            ("SPEEDYSPEC_FRONT_INTERNAL_LISTEN", "unix:relative.sock"),
+            ("SPEEDYSPEC_FRONT_MAX_REQUESTS", "0"),
+            ("SPEEDYSPEC_FRONT_MEMORY_LIMIT", "lots"),
+            ("SPEEDYSPEC_FRONT_INTERNAL_TIMEOUT_SECS", "0"),
+            ("SPEEDYSPEC_FRONT_INTERNAL_TIMEOUT_SECS", "later"),
         ] {
             let err = FrontSettings::from_env(&env(&[(name, value)])).unwrap_err();
             let shown = err.to_string();
@@ -330,6 +388,30 @@ mod tests {
                 .unwrap_err();
         assert!(err.to_string().contains("loopback"), "{err}");
         assert!(err.to_string().contains("SPEEDYSPEC_FRONT_LISTEN"), "{err}");
+    }
+
+    #[test]
+    fn an_internal_timeout_is_never_below_the_request_timeout() {
+        let settings = FrontSettings::from_env(&env(&[
+            ("SPEEDYSPEC_FRONT_TIMEOUT_SECS", "60"),
+            ("SPEEDYSPEC_FRONT_INTERNAL_TIMEOUT_SECS", "5"),
+        ]))
+        .unwrap();
+        assert_eq!(settings.internal_timeout, Duration::from_secs(60));
+    }
+
+    #[test]
+    fn every_name_is_the_wires() {
+        // The tests above spell each name out; this ties them to the wire, so a rename on either side fails.
+        for name in speedyspec_front_wire::server::SETTINGS {
+            let value = match name {
+                n if n.ends_with("LISTEN") => "udp:secret",
+                _ => "not-a-number",
+            };
+            let err = FrontSettings::from_env(&env(&[(name, value)]))
+                .expect_err(&format!("{name} is read"));
+            assert!(err.to_string().contains(name), "{err}");
+        }
     }
 
     #[test]
