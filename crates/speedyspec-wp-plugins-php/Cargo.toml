@@ -26,10 +26,14 @@ speedyspec-wp-object-cache-contracts.workspace = true
 speedyspec-wp-options-contracts.workspace = true
 speedyspec-wp-plugins = { path = "../speedyspec-wp-plugins" }
 speedyspec-wp-plugins-contracts.workspace = true
+speedyspec-wp-filesystem-contracts.workspace = true
 speedyspec-wp-text-contracts.workspace = true
 
 [dev-dependencies]
 speedyspec-admin-php = { path = "../speedyspec-admin-php" }
+# The extension guard the admin's routes run activation under (tests/guard.rs).
+speedyspec-admin-extensions = { path = "../speedyspec-admin-extensions" }
+speedyspec-operation-contracts.workspace = true
 speedyspec-data.workspace = true
 speedyspec-data-mysql = { path = "../speedyspec-data-mysql" }
 speedyspec-data-query = { path = "../speedyspec-data-query" }
@@ -53,4 +57,12 @@ harness = false
 
 [[test]]
 name = "wordpress"
+harness = false
+
+[[test]]
+name = "guard"
+harness = false
+
+[[test]]
+name = "bound"
 harness = false

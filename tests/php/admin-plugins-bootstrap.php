@@ -49,6 +49,11 @@ if (!function_exists('wp_insert_user'))
 define('WP_CONTENT_URL', 'http://example.org/wp-content');
 
 require dirname(__DIR__, 2) . '/compat/plugins/setup.php';
+// WordPress runs these tests over tests/phpunit/data/plugins, which has no `Site Wide Only` plugin; the compat
+// fixture's would make every test's first get_plugins() emit the get_plugin_data() deprecation that the activation
+// tests (test_is_plugin_active_true and the rest) fail on as unexpected.
+@unlink(speedyspec_compat_reads_base() . '/content/plugins/sitewide/sitewide.php');
+@rmdir(speedyspec_compat_reads_base() . '/content/plugins/sitewide');
 speedyspec_compat_reads_options_table();
 // wp-settings.php L520.
 $GLOBALS['wp_plugin_paths'] = array();

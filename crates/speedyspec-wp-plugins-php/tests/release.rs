@@ -45,10 +45,10 @@ fn main() {
         ("wp-includes/plugin.php", "function plugin_dir_url("),
         ("wp-includes/plugin.php", "function _wp_call_all_hook("),
         ("wp-includes/plugin.php", "function add_filter("),
-        ("wp-admin/includes/plugin.php", "function activate_plugin("),
+        ("wp-admin/includes/plugin.php", "function delete_plugins("),
         (
             "wp-admin/includes/plugin.php",
-            "function deactivate_plugins(",
+            "function is_uninstallable_plugin(",
         ),
         ("wp-admin/includes/file.php", "function list_files("),
     ];
