@@ -9,6 +9,8 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering as AtomicOrdering};
 
+use std::any::Any;
+
 use speedyspec_php_serialize::{PhpKey, PhpValue, from_hook_value, to_hook_value};
 use speedyspec_wp_hooks_contracts::{
     Callback, CallbackId, Count, HasFilterResult, HookApi, HookError, HookName, HookValue, Key,
@@ -18,13 +20,15 @@ use speedyspec_wp_object_cache_contracts::{ObjectCache, ObjectCacheError};
 use speedyspec_wp_options_contracts::{NetworkOptions, Options, OptionsError};
 use speedyspec_wp_plugins::{
     ActiveList, Catalog, CatalogDeps, NetworkMap, PluginPaths, Requirements, SiteList, State,
-    StateDeps, Throwables, is_php_version_compatible, is_wp_version_compatible, version_compare,
+    StateDeps, Throwables, WpErrors, is_php_version_compatible, is_wp_version_compatible,
+    version_compare,
 };
 use speedyspec_wp_plugins_contracts::testing::{
     FakeDependencies, FakeEnvironment, FakePausedPlugins, FakeTextDomains,
 };
 use speedyspec_wp_plugins_contracts::{
-    Dependency, Dirs, MessageContext, PHP_ERROR_CODE, PHP_EXCEPTION_CODE, PluginError,
+    Dependency, Dirs, PHP_ERROR_CODE, PHP_EXCEPTION_CODE, PluginEnvironment, PluginError,
+    PluginFile, PluginState,
 };
 use speedyspec_wp_text_contracts::{Diagnostics, ErrorLevel, TextError};
 
@@ -433,6 +437,104 @@ impl NetworkOptions for FakeOptions {
     }
 }
 
+/// Each environment call that can fire a filter or translate, in order.
+type EnvLog = Rc<RefCell<Vec<String>>>;
+
+/// [`FakeEnvironment`], logging translation and the lazy message accessors.
+struct RecordingEnv {
+    inner: FakeEnvironment,
+    log: EnvLog,
+}
+
+impl RecordingEnv {
+    fn record(&self, entry: impl Into<String>) {
+        self.log.borrow_mut().push(entry.into());
+    }
+}
+
+impl PluginEnvironment for RecordingEnv {
+    fn dirs(&self) -> Dirs {
+        self.inner.dirs()
+    }
+    fn is_multisite(&self) -> bool {
+        self.inner.is_multisite()
+    }
+    fn can_manage_network_plugins(&self) -> bool {
+        self.inner.can_manage_network_plugins()
+    }
+    fn wp_version(&self) -> String {
+        self.inner.wp_version()
+    }
+    fn php_version(&self) -> String {
+        self.inner.php_version()
+    }
+    fn redirect_on_error(&self, redirect: &str, nonce_action: &str) {
+        self.inner.redirect_on_error(redirect, nonce_action);
+    }
+    fn mark_network_request(&self) {
+        self.inner.mark_network_request();
+    }
+    fn now(&self) -> i64 {
+        self.inner.now()
+    }
+    fn translate(&self, text: &str, domain: &str) -> String {
+        if domain == "default" {
+            self.record(format!("__ {text}"));
+        }
+        self.inner.translate(text, domain)
+    }
+    fn translate_with_context(&self, text: &str, context: &str, domain: &str) -> String {
+        self.record(format!("_x {context}"));
+        self.inner.translate_with_context(text, context, domain)
+    }
+    fn translate_plural(&self, single: &str, plural: &str, n: i64, domain: &str) -> String {
+        self.record(format!("_n {n}"));
+        self.inner.translate_plural(single, plural, n, domain)
+    }
+    fn esc_url(&self, url: &str) -> String {
+        self.inner.esc_url(url)
+    }
+    fn texturize(&self, text: &str) -> String {
+        self.inner.texturize(text)
+    }
+    fn clear_update_cache(&self) {
+        self.inner.clear_update_cache();
+    }
+    fn update_php_url(&self) -> String {
+        self.record("update_php_url");
+        self.inner.update_php_url()
+    }
+    fn update_php_annotation(&self) -> Option<String> {
+        self.record("update_php_annotation");
+        self.inner.update_php_annotation()
+    }
+    fn plugins_admin_url(&self) -> String {
+        self.record("plugins_admin_url");
+        self.inner.plugins_admin_url()
+    }
+    fn network_plugins_admin_url(&self) -> String {
+        self.record("network_plugins_admin_url");
+        self.inner.network_plugins_admin_url()
+    }
+    fn list_item_separator(&self) -> String {
+        self.record("list_item_separator");
+        self.inner.list_item_separator()
+    }
+}
+
+/// A `WP_Error` object as the fakes carry it through a hook.
+#[derive(Debug, Clone)]
+struct FakeWpError(PluginError);
+
+/// `is_wp_error()` over [`FakeWpError`] payloads.
+struct FakeWpErrors;
+
+impl WpErrors for FakeWpErrors {
+    fn wp_error(&self, value: &dyn Any) -> Option<PluginError> {
+        value.downcast_ref::<FakeWpError>().map(|e| e.0.clone())
+    }
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // Fixtures.
 // ---------------------------------------------------------------------------------------------------------------
@@ -486,6 +588,7 @@ const NETWORK_ADMIN: &str = "http://example.org/wp-admin/network/plugins.php";
 
 struct World {
     _site: Site,
+    env_log: EnvLog,
     hooks: Rc<FakeHooks>,
     options: Rc<FakeOptions>,
     paused: Rc<FakePausedPlugins>,
@@ -503,23 +606,29 @@ struct Setup {
     unmet: Unmet,
     paused: Option<Vec<(String, PhpValue)>>,
     recovery_mode: bool,
+    paused_error: Option<PluginError>,
+    delete_error: Option<PluginError>,
+    unmet_error: Option<PluginError>,
 }
 
 fn world(site: Site, setup: Setup) -> World {
-    let env = Rc::new(FakeEnvironment {
+    let env = FakeEnvironment {
         dirs: site.dirs(),
         multisite: setup.multisite,
         can_manage_network_plugins: setup.can_manage_network,
         wp_version: "7.2-RC2".to_owned(),
         php_version: "8.5.12".to_owned(),
-        messages: MessageContext {
-            update_php_url: UPDATE_PHP.to_owned(),
-            update_php_annotation: setup.annotation.clone(),
-            plugins_admin_url: ADMIN.to_owned(),
-            network_plugins_admin_url: NETWORK_ADMIN.to_owned(),
-            list_item_separator: ", ".to_owned(),
-        },
+        update_php_url: UPDATE_PHP.to_owned(),
+        update_php_annotation: setup.annotation.clone(),
+        plugins_admin_url: ADMIN.to_owned(),
+        network_plugins_admin_url: NETWORK_ADMIN.to_owned(),
+        list_item_separator: ", ".to_owned(),
         ..FakeEnvironment::default()
+    };
+    let env_log: EnvLog = Rc::default();
+    let env = Rc::new(RecordingEnv {
+        inner: env,
+        log: env_log.clone(),
     });
     let hooks = Rc::new(FakeHooks::default());
     let paths = Rc::new(RefCell::new(PluginPaths::new(
@@ -544,6 +653,8 @@ fn world(site: Site, setup: Setup) -> World {
     let paused = Rc::new(FakePausedPlugins {
         recovery_mode: setup.recovery_mode,
         paused: RefCell::new(setup.paused),
+        paused_error: setup.paused_error,
+        delete_error: setup.delete_error,
     });
     let state = State::new(StateDeps {
         env,
@@ -551,13 +662,18 @@ fn world(site: Site, setup: Setup) -> World {
         network: options.clone(),
         hooks: hooks.clone(),
         paused: paused.clone(),
-        dependencies: Rc::new(FakeDependencies { unmet: setup.unmet }),
+        dependencies: Rc::new(FakeDependencies {
+            unmet: setup.unmet,
+            unmet_error: setup.unmet_error,
+        }),
         paths,
         throwables: Rc::new(FakeThrowables),
+        wp_errors: Rc::new(FakeWpErrors),
         catalog,
     });
     World {
         _site: site,
+        env_log,
         hooks,
         options,
         paused,
@@ -1211,13 +1327,13 @@ fn paused_plugins_are_read_by_slug() {
     );
     assert!(w.state.is_paused("hello/hello.php").unwrap());
     assert!(!w.state.is_paused("dep/dep.php").unwrap());
-    assert_eq!(w.state.error("hello/other.php"), Some(fatal));
-    assert_eq!(w.state.error("dep/dep.php"), None);
+    assert_eq!(w.state.error("hello/other.php").unwrap(), Some(fatal));
+    assert_eq!(w.state.error("dep/dep.php").unwrap(), None);
 
     // Inactive: not paused, though the error is still there.
     FakeOptions::put(&w.options.site, "active_plugins", list(&[]));
     assert!(!w.state.is_paused("hello/hello.php").unwrap());
-    assert!(w.state.error("hello/hello.php").is_some());
+    assert!(w.state.error("hello/hello.php").unwrap().is_some());
 }
 
 #[test]
@@ -1229,7 +1345,7 @@ fn nothing_is_paused_without_the_global() {
         list(&["hello/hello.php"]),
     );
     assert!(!w.state.is_paused("hello/hello.php").unwrap());
-    assert_eq!(w.state.error("hello/hello.php"), None);
+    assert_eq!(w.state.error("hello/hello.php").unwrap(), None);
     // The global is checked before the option is read.
     assert!(w.hooks.log.borrow().is_empty());
 }
@@ -1294,4 +1410,236 @@ fn state_values_convert_back_to_hooks() {
         to_hook_value(NetworkMap::new(value).value()),
         map(&[("a.php", 1)])
     );
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Round 2: the lazy message accessors, the ports' throws, and PluginState.
+// ---------------------------------------------------------------------------------------------------------------
+
+/// The env log from the first translation on: what `validate_plugin_requirements()` asked for, in order.
+fn requirement_calls(w: &World) -> Vec<String> {
+    let log = w.env_log.borrow();
+    let start = log
+        .iter()
+        .position(|e| e.starts_with("__ <a href=\"%s\">Learn more"))
+        .expect("the Learn more link is translated");
+    log[start..]
+        .iter()
+        .map(|e| {
+            if e.starts_with("__ ") {
+                e[..e.len().min(19)].to_owned()
+            } else {
+                e.clone()
+            }
+        })
+        .collect()
+}
+
+#[test]
+fn message_values_are_asked_for_where_rc2_computes_them() {
+    let site = site_with_plugins();
+    site.write("php/php.php", &plugin("Needs PHP", " * Requires PHP: 99\n"));
+    site.write("ok/ok.php", &plugin("Ok", ""));
+    site.write("needy/needy.php", &plugin("Needy", ""));
+    let deps = vec![("dep".to_owned(), "Dep".to_owned(), Dependency::Inactive)];
+    let w = world(
+        site,
+        Setup {
+            unmet: vec![("needy/needy.php".to_owned(), deps.clone())],
+            ..Setup::default()
+        },
+    );
+
+    // A version failure: the update-PHP values before the checks, no admin URL, no separator.
+    w.state.validate_requirements("php/php.php").unwrap();
+    assert_eq!(
+        requirement_calls(&w),
+        vec![
+            "__ <a href=\"%s\">Lea",
+            "update_php_url",
+            "update_php_annotation",
+            "_x plugin"
+        ]
+    );
+
+    // Requirements met: the same three, and nothing more.
+    w.env_log.borrow_mut().clear();
+    w.state.validate_requirements("ok/ok.php").unwrap();
+    assert_eq!(
+        requirement_calls(&w),
+        vec![
+            "__ <a href=\"%s\">Lea",
+            "update_php_url",
+            "update_php_annotation"
+        ]
+    );
+
+    // A single site's unmet dependency: _n, then the separator, then the link text, then admin_url.
+    w.env_log.borrow_mut().clear();
+    w.state.validate_requirements("needy/needy.php").unwrap();
+    assert_eq!(
+        requirement_calls(&w),
+        vec![
+            "__ <a href=\"%s\">Lea",
+            "update_php_url",
+            "update_php_annotation",
+            "_n 1",
+            "list_item_separator",
+            "__ <a href=\"%s\">Man",
+            "plugins_admin_url",
+        ]
+    );
+
+    // A network administrator gets network_admin_url; anyone else no URL at all.
+    for (can_manage, tail) in [
+        (
+            true,
+            vec!["__ <a href=\"%s\">Man", "network_plugins_admin_url"],
+        ),
+        (false, vec!["__ Please contact y"]),
+    ] {
+        let site = site_with_plugins();
+        site.write("needy/needy.php", &plugin("Needy", ""));
+        let w = world(
+            site,
+            Setup {
+                multisite: true,
+                can_manage_network: can_manage,
+                unmet: vec![("needy/needy.php".to_owned(), deps.clone())],
+                ..Setup::default()
+            },
+        );
+        w.state.validate_requirements("needy/needy.php").unwrap();
+        let calls = requirement_calls(&w);
+        assert_eq!(&calls[3..5], ["_n 1", "list_item_separator"]);
+        assert_eq!(calls[5..].to_vec(), tail);
+    }
+}
+
+fn port_error(message: &str) -> PluginError {
+    error(PHP_EXCEPTION_CODE, message)
+}
+
+#[test]
+fn port_throws_come_back() {
+    let site = site_with_plugins();
+    site.write("needy/needy.php", &plugin("Needy", ""));
+    let w = world(
+        site,
+        Setup {
+            unmet_error: Some(port_error("deps")),
+            paused_error: Some(port_error("paused")),
+            ..Setup::default()
+        },
+    );
+    let thrown = w
+        .state
+        .validate_requirements("needy/needy.php")
+        .unwrap_err();
+    assert_eq!(w.state.plugin_error(&thrown), port_error("deps"));
+    let thrown = w.state.is_paused("hello/hello.php").unwrap_err();
+    assert_eq!(w.state.plugin_error(&thrown), port_error("paused"));
+    assert_eq!(
+        PluginState::is_paused(&w.state, "hello/hello.php").unwrap_err(),
+        port_error("paused")
+    );
+
+    // wp_paused_plugins()->delete() during validate_active_plugins() in recovery mode.
+    let w = world(
+        site_with_plugins(),
+        Setup {
+            recovery_mode: true,
+            delete_error: Some(port_error("delete")),
+            ..Setup::default()
+        },
+    );
+    FakeOptions::put(&w.options.site, "active_plugins", list(&["gone/gone.php"]));
+    assert_eq!(
+        PluginState::validate_active(&w.state).unwrap_err(),
+        port_error("delete")
+    );
+    // The throw ended deactivate_plugins() before its write.
+    assert_eq!(
+        w.options.site("active_plugins"),
+        Some(str_list(&[(0, "gone/gone.php")]))
+    );
+}
+
+#[test]
+fn plugin_state_maps_the_domain() {
+    let site = site_with_plugins();
+    site.write("php/php.php", &plugin("Needs PHP", " * Requires PHP: 99\n"));
+    let w = world(
+        site,
+        Setup {
+            paused: Some(vec![("hello".to_owned(), PhpValue::Str(b"fatal".to_vec()))]),
+            ..Setup::default()
+        },
+    );
+    let port: &dyn PluginState = &w.state;
+
+    assert_eq!(
+        port.validate_requirements(&PluginFile::for_tests("php/php.php"))
+            .unwrap_err()
+            .code,
+        "plugin_php_incompatible"
+    );
+    assert_eq!(
+        port.validate_requirements(&PluginFile::for_tests("hello/hello.php")),
+        Ok(())
+    );
+
+    // A filter's false still lets the plugin run (activate_plugin() only tests is_wp_error()); its WP_Error doesn't.
+    w.hooks.on("validate_plugin_requirements", |_, _| {
+        HookValue::Bool(false)
+    });
+    assert_eq!(
+        port.validate_requirements(&PluginFile::for_tests("hello/hello.php")),
+        Ok(())
+    );
+    let refused = error("site_policy", "Not here.");
+    let thrown = refused.clone();
+    w.hooks.filters.borrow_mut().clear();
+    w.hooks.on("validate_plugin_requirements", move |_, _| {
+        HookValue::Opaque(Rc::new(FakeWpError(thrown.clone())))
+    });
+    assert_eq!(
+        port.validate_requirements(&PluginFile::for_tests("hello/hello.php")),
+        Err(refused)
+    );
+    w.hooks
+        .throw_on("validate_plugin_requirements", true, "fatal");
+    assert_eq!(
+        port.validate_requirements(&PluginFile::for_tests("hello/hello.php")),
+        Err(error(PHP_ERROR_CODE, "fatal"))
+    );
+
+    // validate_active(): keys as text, an int key in decimal.
+    FakeOptions::put(
+        &w.options.site,
+        "active_plugins",
+        HookValue::Array(vec![
+            (Key::Int(0), HookValue::Str("gone/gone.php".to_owned())),
+            (Key::Int(1), HookValue::Int(7)),
+            (Key::Int(2), HookValue::Str("hello/hello.php".to_owned())),
+        ]),
+    );
+    let invalid = port.validate_active().unwrap();
+    assert_eq!(
+        invalid
+            .iter()
+            .map(|(k, e)| (k.as_str(), e.code.as_str()))
+            .collect::<Vec<_>>(),
+        vec![
+            ("gone/gone.php", "plugin_not_found"),
+            ("7", "plugin_not_found")
+        ]
+    );
+
+    assert!(port.is_paused("hello/hello.php").unwrap());
+    assert_eq!(
+        port.error("hello/x.php"),
+        Some(PhpValue::Str(b"fatal".to_vec()))
+    );
+    assert_eq!(port.error("dep/dep.php"), None);
 }

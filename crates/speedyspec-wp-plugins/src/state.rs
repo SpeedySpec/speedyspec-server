@@ -23,12 +23,13 @@ use speedyspec_php_serialize::{PhpKey, PhpValue, from_hook_value, to_hook_value}
 use speedyspec_wp_hooks_contracts::{HookApi, HookError, HookValue};
 use speedyspec_wp_options_contracts::{NetworkOptions, Options, OptionsError};
 use speedyspec_wp_plugins_contracts::{
-    PausedPlugins, PluginDependencies, PluginEnvironment, PluginError, PluginFile,
+    PausedPlugins, PluginDependencies, PluginEnvironment, PluginError, PluginFile, PluginState,
 };
 
 use crate::catalog::{Basenames, Catalog, CatalogError, Throwables, thrown_error};
 use crate::headers::{string_key, type_name};
 use crate::paths::normalize_path;
+use crate::requirements::Requirements;
 use crate::version::php_trim;
 
 const ACTIVE_PLUGINS: &str = "active_plugins";
@@ -51,6 +52,9 @@ pub enum StateError {
     ArgumentCount(String),
     /// A value Rust can't read (a live PHP object).
     Foreign(String),
+    /// A driven port (`PausedPlugins`, `PluginDependencies`) reported a throw, already as the driving ports report
+    /// it.
+    Port(PluginError),
 }
 
 impl fmt::Display for StateError {
@@ -63,6 +67,7 @@ impl fmt::Display for StateError {
             | StateError::Error(m)
             | StateError::ArgumentCount(m)
             | StateError::Foreign(m) => f.write_str(m),
+            StateError::Port(e) => f.write_str(&e.message),
         }
     }
 }
@@ -105,8 +110,18 @@ pub struct StateDeps {
     pub paths: Rc<dyn Basenames>,
     /// Which throwables are PHP `Error`s.
     pub throwables: Rc<dyn Throwables>,
+    /// `is_wp_error()` on what the `validate_plugin_requirements` filter answers.
+    pub wp_errors: Rc<dyn WpErrors>,
     /// `get_plugins()` and `get_plugin_data()`.
     pub catalog: Rc<Catalog>,
+}
+
+/// Reads a `WP_Error` that a hook answered, so the driving port can report it (a domain-local port, as
+/// [`Throwables`] is). The domain sees PHP objects only as opaque payloads; the PHP layer answers `is_wp_error()`.
+pub trait WpErrors {
+    /// The `WP_Error`'s first code, its message and its data when `value` (the payload of a
+    /// `HookValue::Opaque`) is a `WP_Error`; `None` for any other object.
+    fn wp_error(&self, value: &dyn Any) -> Option<PluginError>;
 }
 
 /// The plugins' state: which are active, valid, able to run, and paused.
@@ -291,8 +306,10 @@ impl State {
     /// by [`Throwables`], with the throwable's message and no data.
     #[must_use]
     pub fn plugin_error(&self, error: &StateError) -> PluginError {
-        if let StateError::Catalog(e) = error {
-            return self.deps.catalog.plugin_error(e);
+        match error {
+            StateError::Catalog(e) => return self.deps.catalog.plugin_error(e),
+            StateError::Port(e) => return e.clone(),
+            _ => {}
         }
         let (payload, message): (Option<&dyn Any>, String) = match error {
             StateError::Hook(e) => (e.payload.as_deref(), e.message.clone()),
@@ -526,7 +543,10 @@ impl State {
                 do_blog = true;
             }
             if do_blog && self.deps.paused.is_recovery_mode() {
-                self.deps.paused.delete(slug(&plugin));
+                self.deps
+                    .paused
+                    .delete(slug(&plugin))
+                    .map_err(StateError::Port)?;
             }
         }
 
@@ -550,9 +570,10 @@ impl State {
     /// `is_plugin_paused( $plugin )`: the `_paused_plugins` global is set, the plugin is active, and its slug (the
     /// path up to the first `/`) is a key of the global.
     ///
-    /// Hooks inside: the option hooks of `is_plugin_active()`'s reads, once the global is set.
+    /// Hooks inside: the option hooks of `is_plugin_active()`'s reads (`active_plugins`, and on a multisite
+    /// `active_sitewide_plugins` when the site list doesn't have it), once the global is set.
     pub fn is_paused(&self, plugin: &str) -> Result<bool, StateError> {
-        let Some(paused) = self.deps.paused.paused() else {
+        let Some(paused) = self.deps.paused.paused().map_err(StateError::Port)? else {
             return Ok(false);
         };
         if !self.is_active(plugin)? {
@@ -563,14 +584,56 @@ impl State {
     }
 
     /// `wp_get_plugin_error( $plugin )`: the error the `_paused_plugins` global holds under the plugin's slug, or
-    /// `None` (`false`). Fires no hook.
-    #[must_use]
-    pub fn error(&self, plugin: &str) -> Option<PhpValue> {
-        let paused = self.deps.paused.paused()?;
+    /// `None` (`false`). Fires no hook of its own; `Err` only when the [`PausedPlugins`] port reports a throw.
+    pub fn error(&self, plugin: &str) -> Result<Option<PhpValue>, StateError> {
+        let Some(paused) = self.deps.paused.paused().map_err(StateError::Port)? else {
+            return Ok(None);
+        };
         let slug = slug(plugin);
-        paused
+        Ok(paused
             .into_iter()
             .find(|(s, _)| s == slug)
-            .map(|(_, error)| error)
+            .map(|(_, error)| error))
+    }
+}
+
+impl PluginState for State {
+    /// [`State::validate_requirements`]: an unmet core check is its `WP_Error`; the filter's answer is `Err` only when
+    /// it is a `WP_Error` ([`WpErrors`]), as `activate_plugin()` tests `is_wp_error()` alone; a throw is coded by
+    /// [`State::plugin_error`].
+    fn validate_requirements(&self, file: &PluginFile) -> Result<(), PluginError> {
+        match State::validate_requirements(self, file.as_str()) {
+            Err(thrown) => Err(self.plugin_error(&thrown)),
+            Ok(Requirements::Unmet(error)) => Err(error),
+            Ok(Requirements::Filtered(HookValue::Opaque(object))) => {
+                match self.deps.wp_errors.wp_error(&*object) {
+                    Some(error) => Err(error),
+                    None => Ok(()),
+                }
+            }
+            Ok(Requirements::Filtered(_)) => Ok(()),
+        }
+    }
+
+    /// [`State::validate_active`], each key as PHP prints it (an int key in decimal).
+    fn validate_active(&self) -> Result<Vec<(String, PluginError)>, PluginError> {
+        State::validate_active(self)
+            .map(|invalid| {
+                invalid
+                    .into_iter()
+                    .map(|(key, error)| (key_to_string(&key), error))
+                    .collect()
+            })
+            .map_err(|thrown| self.plugin_error(&thrown))
+    }
+
+    fn is_paused(&self, file: &str) -> Result<bool, PluginError> {
+        State::is_paused(self, file).map_err(|thrown| self.plugin_error(&thrown))
+    }
+
+    /// [`State::error`]. The port answers `Option`, so a throw the [`PausedPlugins`] port reports reads as `None`
+    /// here; RC2 reads a plain global, so the PHP adapter never reports one.
+    fn error(&self, file: &str) -> Option<PhpValue> {
+        State::error(self, file).ok().flatten()
     }
 }

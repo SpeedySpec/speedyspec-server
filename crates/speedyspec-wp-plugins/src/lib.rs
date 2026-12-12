@@ -26,7 +26,7 @@ pub use headers::PluginHeaders;
 pub use paths::{PluginPaths, dir_path, normalize_path};
 pub use requirements::Requirements;
 pub use sort::strnatcasecmp;
-pub use state::{ActiveList, NetworkMap, SiteList, State, StateDeps, StateError};
+pub use state::{ActiveList, NetworkMap, SiteList, State, StateDeps, StateError, WpErrors};
 pub use version::{
     is_php_version_compatible, is_version_compatible, is_wp_version_compatible, version_compare,
 };

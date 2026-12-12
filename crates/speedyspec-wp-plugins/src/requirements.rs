@@ -5,7 +5,7 @@
 use speedyspec_php_serialize::semantics::{bytes_truthy, is_empty, to_php_string};
 use speedyspec_php_serialize::{PhpKey, PhpValue};
 use speedyspec_wp_hooks_contracts::{HookName, HookValue};
-use speedyspec_wp_plugins_contracts::{Dependency, MessageContext, PluginError, PluginFile};
+use speedyspec_wp_plugins_contracts::{Dependency, PluginError, PluginFile};
 
 use crate::catalog::try_sprintf;
 use crate::headers::string_key;
@@ -49,11 +49,12 @@ impl State {
     /// translation on), the WordPress and PHP versions it requires, then its unmet dependencies; when every check
     /// passes, the `validate_plugin_requirements` filter's answer for `true`.
     ///
-    /// Hooks inside, in RC2's order: `get_plugin_data()`'s, `gettext` for the "Learn more about updating PHP" link,
-    /// the update-PHP URL and annotation filters (through [`PluginEnvironment::messages`]), `WP_Plugin_Dependencies`'
-    /// own, then `validate_plugin_requirements` with `( true, $plugin )`.
-    ///
-    /// [`PluginEnvironment::messages`]: speedyspec_wp_plugins_contracts::PluginEnvironment::messages
+    /// Hooks inside, in RC2's order: `get_plugin_data()`'s; `gettext` for the "Learn more about updating PHP" link,
+    /// then `wp_update_php_url` and `wp_update_php_annotation` (asked for lazily, before the checks, as RC2 computes
+    /// them); on a version failure the `_x()` message; for unmet dependencies `WP_Plugin_Dependencies`' own, `_n()`,
+    /// `wp_get_list_item_separator()`, then the link text and `admin_url`/`network_admin_url` (or the "contact your
+    /// network administrator" text); when every check passes, `validate_plugin_requirements` with
+    /// `( true, $plugin )`.
     pub fn validate_requirements(&self, plugin: &str) -> Result<Requirements, StateError> {
         let headers = self
             .deps
@@ -70,14 +71,10 @@ impl State {
         let compatible_php = is_php_version_compatible(&requires_php, &php_version);
 
         let learn_more = self.translate("<a href=\"%s\">Learn more about updating PHP</a>.");
-        let messages = env.messages();
-        let mut php_update_message = format!(
-            "</p><p>{}",
-            format(&learn_more, &[&messages.update_php_url])?
-        );
-        if let Some(annotation) = messages
-            .update_php_annotation
-            .as_deref()
+        let mut php_update_message =
+            format!("</p><p>{}", format(&learn_more, &[&env.update_php_url()])?);
+        if let Some(annotation) = env
+            .update_php_annotation()
             .filter(|a| bytes_truthy(a.as_bytes()))
         {
             php_update_message.push_str(&format!("</p><p><em>{annotation}</em>"));
@@ -123,13 +120,15 @@ impl State {
         }
 
         let file = PluginFile::from_validated(plugin.to_owned());
-        let dependencies = self.deps.dependencies.unmet(&file);
+        let dependencies = self
+            .deps
+            .dependencies
+            .unmet(&file)
+            .map_err(StateError::Port)?;
         if !dependencies.is_empty() {
-            return Ok(Requirements::Unmet(self.missing_dependencies(
-                &name,
-                dependencies,
-                &messages,
-            )?));
+            return Ok(Requirements::Unmet(
+                self.missing_dependencies(&name, dependencies)?,
+            ));
         }
 
         let answer = self.deps.hooks.apply_filters(
@@ -147,7 +146,6 @@ impl State {
         &self,
         name: &str,
         dependencies: Vec<(String, String, Dependency)>,
-        messages: &MessageContext,
     ) -> Result<PluginError, StateError> {
         let mut groups: Vec<(PhpKey, PhpValue)> = Vec::new();
         let mut names: Vec<String> = Vec::new();
@@ -183,14 +181,14 @@ impl State {
             count,
             "default",
         );
-        let list = names.join(&messages.list_item_separator);
+        let list = names.join(&env.list_item_separator());
         let mut error_message = format(&text, &[name, &count.to_string(), &list])?;
 
         if env.is_multisite() {
             if env.can_manage_network_plugins() {
                 let link = self.translate("<a href=\"%s\">Manage plugins</a>.");
                 error_message.push(' ');
-                error_message.push_str(&format(&link, &[&messages.network_plugins_admin_url])?);
+                error_message.push_str(&format(&link, &[&env.network_plugins_admin_url()])?);
             } else {
                 error_message.push(' ');
                 error_message
@@ -199,7 +197,7 @@ impl State {
         } else {
             let link = self.translate("<a href=\"%s\">Manage plugins</a>.");
             error_message.push(' ');
-            error_message.push_str(&format(&link, &[&messages.plugins_admin_url])?);
+            error_message.push_str(&format(&link, &[&env.plugins_admin_url()])?);
         }
 
         Ok(PluginError {

@@ -21,8 +21,7 @@ use speedyspec_wp_plugins::{
 };
 use speedyspec_wp_plugins_contracts::testing::{FakeEnvironment, FakeTextDomains};
 use speedyspec_wp_plugins_contracts::{
-    Dirs, MessageContext, PHP_ERROR_CODE, PHP_EXCEPTION_CODE, PluginCatalog, PluginEnvironment,
-    PluginFile,
+    Dirs, PHP_ERROR_CODE, PHP_EXCEPTION_CODE, PluginCatalog, PluginEnvironment, PluginFile,
 };
 use speedyspec_wp_text_contracts::{Diagnostics, ErrorLevel, TextError};
 
@@ -435,8 +434,20 @@ impl PluginEnvironment for TaggingEnv {
     fn clear_update_cache(&self) {
         self.inner.clear_update_cache();
     }
-    fn messages(&self) -> MessageContext {
-        self.inner.messages()
+    fn update_php_url(&self) -> String {
+        self.inner.update_php_url()
+    }
+    fn update_php_annotation(&self) -> Option<String> {
+        self.inner.update_php_annotation()
+    }
+    fn plugins_admin_url(&self) -> String {
+        self.inner.plugins_admin_url()
+    }
+    fn network_plugins_admin_url(&self) -> String {
+        self.inner.network_plugins_admin_url()
+    }
+    fn list_item_separator(&self) -> String {
+        self.inner.list_item_separator()
     }
 }
 
