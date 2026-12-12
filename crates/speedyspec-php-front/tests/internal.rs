@@ -354,6 +354,10 @@ async fn only_the_internal_socket_carries_an_empty_remote_addr() {
     }
     let answer = send(&front.socket, &[("REMOTE_ADDR", "203.0.113.9")]).await;
     assert_eq!(answer.params_named("REMOTE_ADDR"), ["203.0.113.9"]);
-    let answer = send(&front.internal, &[(LANE_PARAM, "calls"), ("REMOTE_ADDR", "")]).await;
+    let answer = send(
+        &front.internal,
+        &[(LANE_PARAM, "calls"), ("REMOTE_ADDR", "")],
+    )
+    .await;
     assert_eq!(answer.params_named("REMOTE_ADDR"), [""]);
 }

@@ -186,7 +186,10 @@ mod tests {
         };
         assert_eq!(of(&[]), [PLACEHOLDER_REMOTE_ADDR]);
         assert_eq!(of(&[("REMOTE_ADDR", "")]), [PLACEHOLDER_REMOTE_ADDR]);
-        assert_eq!(of(&[("REMOTE_ADDR", ""), ("REMOTE_ADDR", "")]), [PLACEHOLDER_REMOTE_ADDR]);
+        assert_eq!(
+            of(&[("REMOTE_ADDR", ""), ("REMOTE_ADDR", "")]),
+            [PLACEHOLDER_REMOTE_ADDR]
+        );
         assert_eq!(of(&[("REMOTE_ADDR", "198.51.100.4")]), ["198.51.100.4"]);
         assert_eq!(of(&[("REMOTE_ADDR", ""), ("REMOTE_ADDR", "::1")]), ["::1"]);
     }
