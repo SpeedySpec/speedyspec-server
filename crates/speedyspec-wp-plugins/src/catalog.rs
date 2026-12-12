@@ -15,7 +15,9 @@ use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-use speedyspec_php_serialize::semantics::{is_empty, set, to_array, to_php_string, unset};
+use speedyspec_php_serialize::semantics::{
+    is_empty, set, to_array, to_php_int, to_php_string, unset,
+};
 use speedyspec_php_serialize::{PhpKey, PhpValue, from_hook_value, to_hook_value};
 use speedyspec_wp_file_header::read_head;
 use speedyspec_wp_hooks_contracts::{HookApi, HookError, HookName, HookValue, Key};
@@ -171,6 +173,27 @@ pub trait Throwables {
     /// Whether `payload` (the thrown object a port's failure carries, as `HookError::payload` holds it) is a PHP
     /// `Error` (`$thrown instanceof Error`); false for any other throwable.
     fn is_error(&self, payload: &dyn Any) -> bool;
+}
+
+/// A throw as the driving ports report it: a `WP_Error`-shaped [`PluginError`] coded [`PHP_ERROR_CODE`] for a PHP
+/// `Error` or [`PHP_EXCEPTION_CODE`] for any other throwable, with the throwable's message and no data. A failure
+/// without a thrown object is an engine-level failure, so it is coded as an `Error`.
+pub(crate) fn thrown_error(
+    throwables: &dyn Throwables,
+    payload: Option<&dyn Any>,
+    message: String,
+) -> PluginError {
+    let is_error = payload.is_none_or(|p| throwables.is_error(p));
+    PluginError {
+        code: if is_error {
+            PHP_ERROR_CODE
+        } else {
+            PHP_EXCEPTION_CODE
+        }
+        .to_owned(),
+        message,
+        data: PhpValue::Null,
+    }
 }
 
 /// The plugin catalog.
@@ -331,28 +354,62 @@ fn lossy(b: &[u8]) -> String {
     String::from_utf8_lossy(b).into_owned()
 }
 
-/// `sprintf()` for `%s`, `%N$s` and `%%`, which is all `get_plugin_data()`'s message uses.
+/// `sprintf()` for `%s`, `%N$s` and `%%`, which is all `get_plugin_data()`'s message uses; a missing argument reads
+/// as `""`.
 pub(crate) fn sprintf(format: &str, args: &[&str]) -> String {
+    render(format, args).0
+}
+
+/// PHP's `sprintf()` for `%s`, `%d`, their positional forms (`%1$s`, `%2$d`) and `%%`, failing as PHP does when an
+/// argument is missing: the `ArgumentCountError` message (`3 arguments are required, 2 given`).
+///
+/// `%d` reads its argument as `(int)` reads a string (`"12abc"` is 12).
+pub(crate) fn try_sprintf(format: &str, args: &[&str]) -> Result<String, String> {
+    match render(format, args) {
+        (out, None) => Ok(out),
+        (_, Some(argnum)) => Err(format!(
+            "{} arguments are required, {} given",
+            argnum + 2,
+            args.len() + 1
+        )),
+    }
+}
+
+/// The formatted string, a missing argument as `""`, and the first missing argument's index.
+fn render(format: &str, args: &[&str]) -> (String, Option<usize>) {
     let mut out = String::with_capacity(format.len());
+    let mut missing = None;
     let mut next = 0usize;
     let mut rest = format;
+    let mut put = |out: &mut String, at: usize, conversion: u8| match args.get(at) {
+        Some(arg) if conversion == b'd' => {
+            out.push_str(&to_php_int(&PhpValue::Str(arg.as_bytes().to_vec())).to_string());
+        }
+        Some(arg) => out.push_str(arg),
+        None => {
+            missing.get_or_insert(at);
+        }
+    };
     while let Some(at) = rest.find('%') {
         out.push_str(&rest[..at]);
         let spec = &rest[at + 1..];
         if let Some(after) = spec.strip_prefix('%') {
             out.push('%');
             rest = after;
-        } else if let Some(after) = spec.strip_prefix('s') {
-            out.push_str(args.get(next).copied().unwrap_or(""));
+        } else if let Some(c @ (b's' | b'd')) = spec.bytes().next() {
+            put(&mut out, next, c);
             next += 1;
-            rest = after;
+            rest = &spec[1..];
         } else {
             let digits = spec.bytes().take_while(u8::is_ascii_digit).count();
-            match spec[digits..].strip_prefix("$s") {
-                Some(after) if digits > 0 => {
+            let conversion = spec[digits..]
+                .strip_prefix('$')
+                .and_then(|s| s.bytes().next().filter(|c| matches!(c, b's' | b'd')));
+            match conversion {
+                Some(c) if digits > 0 => {
                     let n: usize = spec[..digits].parse().unwrap_or(0);
-                    out.push_str(args.get(n.wrapping_sub(1)).copied().unwrap_or(""));
-                    rest = after;
+                    put(&mut out, n.wrapping_sub(1), c);
+                    rest = &spec[digits + 2..];
                 }
                 _ => {
                     out.push('%');
@@ -362,7 +419,7 @@ pub(crate) fn sprintf(format: &str, args: &[&str]) -> String {
         }
     }
     out.push_str(rest);
-    out
+    (out, missing)
 }
 
 /// `uasort( $list, '_sort_uname_callback' )`: stable, by `Name` with `strnatcasecmp()`.
@@ -429,23 +486,13 @@ impl Catalog {
             CatalogError::Kses(KsesError::Foreign { payload, .. }) => Some(&*payload.0),
             _ => None,
         };
-        let is_error = payload.is_none_or(|p| self.deps.throwables.is_error(p));
         let message = match error {
             CatalogError::Hook(e) => e.message.clone(),
             CatalogError::Diagnostics(e) => e.message.clone(),
             CatalogError::Kses(KsesError::Foreign { message, .. }) => message.clone(),
             other => other.to_string(),
         };
-        PluginError {
-            code: if is_error {
-                PHP_ERROR_CODE
-            } else {
-                PHP_EXCEPTION_CODE
-            }
-            .to_owned(),
-            message,
-            data: PhpValue::Null,
-        }
+        thrown_error(&*self.deps.throwables, payload, message)
     }
 
     /// `apply_filters( $hook, $value, ...$args )` over PHP values.
@@ -870,5 +917,35 @@ impl PluginCatalog for Catalog {
                 constant: constant.map(str::to_owned),
             })
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{sprintf, try_sprintf};
+
+    #[test]
+    fn sprintf_formats_as_php_does() {
+        assert_eq!(
+            try_sprintf(
+                "%1$s requires %2$d plugins: %3$s. 100%%",
+                &["A", "2", "B, C"]
+            )
+            .unwrap(),
+            "A requires 2 plugins: B, C. 100%"
+        );
+        // %d reads a string as (int) does.
+        assert_eq!(try_sprintf("%d|%s", &["12abc", "x"]).unwrap(), "12|x");
+        // A missing argument is PHP's ArgumentCountError.
+        assert_eq!(
+            try_sprintf("%2$d|%1$s", &["a"]).unwrap_err(),
+            "3 arguments are required, 2 given"
+        );
+        assert_eq!(
+            try_sprintf("%s %s", &["a"]).unwrap_err(),
+            "3 arguments are required, 2 given"
+        );
+        // The catalog's lenient form reads a missing argument as "".
+        assert_eq!(sprintf("%s-%s", &["a"]), "a-");
     }
 }
