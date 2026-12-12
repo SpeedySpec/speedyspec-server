@@ -14,7 +14,7 @@
 mod hop;
 mod seal;
 
-pub use hop::{FRONT_HOP_CONTEXT, HopKey};
+pub use hop::{FRONT_HOP_CONTEXT, FRONT_INTERNAL_CONTEXT, HopKey};
 pub use seal::{SealRejected, Sealer};
 
 use std::fmt;

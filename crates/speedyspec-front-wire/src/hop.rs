@@ -20,6 +20,9 @@
 //! streams after the params, and a member that cannot make a tag cannot send a request for it to ride on.
 //!
 //! speedyspec-server's own worker pool has no front: its workers hold no front key and are not asked for a tag.
+//!
+//! The same construction guards the front's internal socket, one hop earlier: speedyspec-server tags each of its own
+//! calls there ([`INTERNAL_TAG_PARAM`], [`internal_message`]) under a key it gave that front alone.
 
 /// The param that carries a request's hop tag, `{counter}.{tag}`. `strip_reserved` removes it from every client
 /// request (it is a `SPEEDYSPEC_*` param), and a hub worker removes it before PHP runs.
@@ -72,14 +75,49 @@ impl Hop {
 /// bytes, the worker's socket path, the counter (8 bytes, big-endian), and every param but [`HOP_PARAM`], in order,
 /// name then value. Every part is length-prefixed, so no two requests share a message.
 pub fn hop_message(socket: &[u8], counter: u64, params: &[(String, String)]) -> Vec<u8> {
-    let mut out = b"ss-front hop v1\0".to_vec();
+    message(b"ss-front hop v1\0", socket, counter, params, HOP_PARAM)
+}
+
+/// The param that carries the tag of one of speedyspec-server's calls on a front's internal socket,
+/// `{counter}.{tag}` (as [`Hop`]). The front reads it on the internal socket alone, before anything else, and removes
+/// it; on the main socket it is a client's, and `strip_reserved` drops it unread.
+///
+/// The tag is a MAC under the internal-door key (`speedyspec_jws::HopKey::derive_internal`, context
+/// `ss-front internal v1`), derived from the per-front key speedyspec-server gave that front alone on its spec's
+/// standard input ([`crate::server::INTERNAL_KEY_ENV`]); the front gives it to no worker. It covers
+/// [`internal_message`]: the lane, a counter and every other param. The server's counter is per front and increases;
+/// the front accepts each counter once, within a window of the newest it has seen (the server's calls run
+/// concurrently, so they may arrive out of order).
+pub const INTERNAL_TAG_PARAM: &str = "SPEEDYSPEC_FRONT_CALL";
+
+/// The bytes an internal call's tag covers: `ss-front internal v1`, a `0x00`, then, each length-prefixed as in
+/// [`hop_message`], the lane the call names ([`crate::server::LANE_PARAM`]'s value, empty when none), the counter (8
+/// bytes, big-endian), and every param but [`INTERNAL_TAG_PARAM`], in order, name then value.
+pub fn internal_message(lane: &str, counter: u64, params: &[(String, String)]) -> Vec<u8> {
+    message(
+        b"ss-front internal v1\0",
+        lane.as_bytes(),
+        counter,
+        params,
+        INTERNAL_TAG_PARAM,
+    )
+}
+
+fn message(
+    context: &[u8],
+    target: &[u8],
+    counter: u64,
+    params: &[(String, String)],
+    tag_param: &str,
+) -> Vec<u8> {
+    let mut out = context.to_vec();
     let mut part = |bytes: &[u8]| {
         out.extend_from_slice(&(bytes.len() as u64).to_be_bytes());
         out.extend_from_slice(bytes);
     };
-    part(socket);
+    part(target);
     part(&counter.to_be_bytes());
-    for (name, value) in params.iter().filter(|(name, _)| name != HOP_PARAM) {
+    for (name, value) in params.iter().filter(|(name, _)| name != tag_param) {
         part(name.as_bytes());
         part(value.as_bytes());
     }
@@ -148,5 +186,22 @@ mod tests {
     #[test]
     fn the_hop_param_is_one_the_front_strips_from_clients() {
         assert!(HOP_PARAM.starts_with("SPEEDYSPEC_"));
+    }
+
+    #[test]
+    fn an_internal_message_binds_the_lane_and_is_never_a_hops() {
+        let p = params(&[("A", "1")]);
+        let base = internal_message("calls", 3, &p);
+        assert_ne!(base, internal_message("cron", 3, &p));
+        assert_ne!(base, internal_message("calls", 4, &p));
+        assert_ne!(base, hop_message(b"calls", 3, &p));
+        assert_eq!(
+            base,
+            internal_message(
+                "calls",
+                3,
+                &params(&[("A", "1"), (INTERNAL_TAG_PARAM, "3.x")])
+            )
+        );
     }
 }

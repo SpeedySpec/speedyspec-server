@@ -8,8 +8,9 @@ use std::time::{Duration, Instant};
 
 use bytes::Bytes;
 use speedyspec_fastcgi::{Client, Event};
-use speedyspec_front_wire::server::LANE_PARAM;
-use speedyspec_php_front::{FrontSettings, run_front_until};
+use speedyspec_front_wire::hop::INTERNAL_TAG_PARAM;
+use speedyspec_front_wire::server::{INTERNAL_KEY_ENV, LANE_PARAM};
+use speedyspec_php_front::{FrontSettings, InternalSigner, run_front_until};
 use speedyspec_runtime_contract::{CONTRACT_MAJOR, WorkerReport, WorkerSpec};
 
 /// The `echo_worker` test binary, built beside this one.
@@ -36,6 +37,8 @@ struct Front {
     dir: tempfile::TempDir,
     socket: PathBuf,
     internal: PathBuf,
+    /// How the test, standing in for speedyspec-server, tags its calls on the internal socket.
+    signer: Option<InternalSigner>,
     stop: Option<tokio::sync::oneshot::Sender<()>>,
     task: Option<tokio::task::JoinHandle<()>>,
 }
@@ -70,11 +73,15 @@ async fn start(internal: bool, env: &[(&str, &str)]) -> Front {
         .iter()
         .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
         .collect();
+    let mut signer = None;
     if internal {
         env.push((
             "SPEEDYSPEC_FRONT_INTERNAL_LISTEN".into(),
             format!("unix:{}", internal_socket.display()),
         ));
+        let (made, key) = InternalSigner::generate().expect("a key");
+        env.push((INTERNAL_KEY_ENV.into(), key.to_string()));
+        signer = Some(made);
     }
     let spec = WorkerSpec {
         contract: CONTRACT_MAJOR,
@@ -103,6 +110,7 @@ async fn start(internal: bool, env: &[(&str, &str)]) -> Front {
         dir,
         socket,
         internal: internal_socket,
+        signer,
         stop: Some(stop),
         task: Some(task),
     }
@@ -143,7 +151,8 @@ impl Answer {
     }
 }
 
-async fn send(socket: &Path, params: &[(&str, &str)]) -> Answer {
+/// A request's params: a GET of `/wp-json/`, then `params`.
+fn request(params: &[(&str, &str)]) -> Vec<(Vec<u8>, Vec<u8>)> {
     let mut all: Vec<(Vec<u8>, Vec<u8>)> = vec![
         (b"REQUEST_METHOD".to_vec(), b"GET".to_vec()),
         (b"REQUEST_URI".to_vec(), b"/wp-json/".to_vec()),
@@ -153,6 +162,32 @@ async fn send(socket: &Path, params: &[(&str, &str)]) -> Answer {
             .iter()
             .map(|(k, v)| (k.as_bytes().to_vec(), v.as_bytes().to_vec())),
     );
+    all
+}
+
+async fn send(socket: &Path, params: &[(&str, &str)]) -> Answer {
+    answer_of(&exchange(socket, request(params)).await)
+}
+
+impl Front {
+    /// One of the server's own calls: `params`, tagged as speedyspec-server tags them.
+    fn tagged(&self, params: &[(&str, &str)]) -> Vec<(Vec<u8>, Vec<u8>)> {
+        let mut all = request(params);
+        self.signer
+            .as_ref()
+            .expect("an internal socket")
+            .tag_bytes(&mut all);
+        all
+    }
+
+    /// [`Front::tagged`], sent on the internal socket.
+    async fn call(&self, params: &[(&str, &str)]) -> Answer {
+        answer_of(&exchange(&self.internal, self.tagged(params)).await)
+    }
+}
+
+/// The whole CGI answer to `params` on `socket`, and its stderr records.
+async fn exchange(socket: &Path, all: Vec<(Vec<u8>, Vec<u8>)>) -> (String, Vec<Vec<u8>>) {
     let no_body: Vec<std::io::Result<Bytes>> = Vec::new();
     let mut response = Client::request(socket, all, futures_util::stream::iter(no_body))
         .await
@@ -166,18 +201,31 @@ async fn send(socket: &Path, params: &[(&str, &str)]) -> Answer {
             Event::End(_) => break,
         }
     }
-    let text = String::from_utf8(stdout).expect("UTF-8");
+    (String::from_utf8(stdout).expect("UTF-8"), stderr)
+}
+
+fn answer_of((text, stderr): &(String, Vec<Vec<u8>>)) -> Answer {
     let (_, body) = text.split_once("\r\n\r\n").expect("a CGI answer");
     let echo = serde_json::from_str(body.lines().next().expect("the echo line"))
         .unwrap_or_else(|_| panic!("an echo: {text}"));
-    Answer { echo, stderr }
+    Answer {
+        echo,
+        stderr: stderr.clone(),
+    }
+}
+
+/// Whether `text` is the front's refusal of an untagged internal call, and no worker's answer.
+fn refused((text, _): &(String, Vec<Vec<u8>>)) -> bool {
+    text.starts_with("Status: 403")
+        && text.contains("ss_front_internal_refused")
+        && !text.contains("\"pid\"")
 }
 
 #[tokio::test]
 async fn each_internal_call_goes_to_its_lanes_reserved_worker() {
     let front = start(true, &[("SPEEDYSPEC_FRONT_HUB_MAX", "1")]).await;
     for (lane, prefix) in [("probe", "probe-"), ("calls", "calls-"), ("cron", "cron-")] {
-        let answer = send(&front.internal, &[(LANE_PARAM, lane)]).await;
+        let answer = front.call(&[(LANE_PARAM, lane)]).await;
         assert!(
             answer.worker().starts_with(prefix),
             "{lane}: {}",
@@ -188,7 +236,7 @@ async fn each_internal_call_goes_to_its_lanes_reserved_worker() {
             "the lane param is the front's"
         );
     }
-    let unnamed = send(&front.internal, &[]).await;
+    let unnamed = front.call(&[]).await;
     assert!(
         unnamed.worker().starts_with("calls-"),
         "{}",
@@ -214,7 +262,7 @@ async fn a_busy_hub_never_starves_a_probe() {
     let busy = tokio::spawn(async move { send(&socket, &[("ECHO_SLEEP_MS", "1500")]).await });
     tokio::time::sleep(Duration::from_millis(200)).await;
     let started = Instant::now();
-    let probe = send(&front.internal, &[(LANE_PARAM, "probe")]).await;
+    let probe = front.call(&[(LANE_PARAM, "probe")]).await;
     assert!(
         started.elapsed() < Duration::from_millis(1000),
         "the probe waited for the hub ({:?})",
@@ -254,10 +302,12 @@ async fn a_hub_workers_report_goes_on_to_the_client_on_either_socket() {
         "ECHO_REPORT",
         "memory=10 requests=1 poisoned=0 next_cron=4242",
     );
-    for socket in [&front.socket, &front.internal] {
-        let answer = send(socket, &[report]).await;
+    for answer in [
+        send(&front.socket, &[report]).await,
+        front.call(&[report]).await,
+    ] {
         let reports = answer.reports();
-        assert_eq!(reports.len(), 1, "{}", socket.display());
+        assert_eq!(reports.len(), 1);
         assert_eq!(reports[0].next_cron, Some(4242));
         assert_eq!(reports[0].memory, 10);
     }
@@ -273,23 +323,19 @@ async fn a_worker_past_memory_limit_is_replaced() {
         ],
     )
     .await;
-    for socket in [&front.socket, &front.internal] {
-        let under = send(
-            socket,
-            &[("ECHO_REPORT", "memory=999 requests=1 poisoned=0")],
-        )
-        .await;
-        let kept = send(
-            socket,
-            &[("ECHO_REPORT", "memory=5000 requests=2 poisoned=0")],
-        )
-        .await;
+    for internal in [false, true] {
+        let send = async |params: &[(&str, &str)]| match internal {
+            false => send(&front.socket, params).await,
+            true => front.call(params).await,
+        };
+        let under = send(&[("ECHO_REPORT", "memory=999 requests=1 poisoned=0")]).await;
+        let kept = send(&[("ECHO_REPORT", "memory=5000 requests=2 poisoned=0")]).await;
         assert_eq!(
             under.pid(),
             kept.pid(),
             "under the limit, the worker is kept"
         );
-        let after = send(socket, &[]).await;
+        let after = send(&[]).await;
         assert_ne!(kept.pid(), after.pid(), "past the limit, it is replaced");
     }
 }
@@ -354,10 +400,162 @@ async fn only_the_internal_socket_carries_an_empty_remote_addr() {
     }
     let answer = send(&front.socket, &[("REMOTE_ADDR", "203.0.113.9")]).await;
     assert_eq!(answer.params_named("REMOTE_ADDR"), ["203.0.113.9"]);
-    let answer = send(
-        &front.internal,
-        &[(LANE_PARAM, "calls"), ("REMOTE_ADDR", "")],
-    )
-    .await;
+    let answer = front
+        .call(&[(LANE_PARAM, "calls"), ("REMOTE_ADDR", "")])
+        .await;
     assert_eq!(answer.params_named("REMOTE_ADDR"), [""]);
+}
+
+/// Same-user code can open the internal socket: without speedyspec-server's tag it reaches no lane, no worker and no
+/// empty `REMOTE_ADDR`.
+#[tokio::test]
+async fn an_untagged_internal_call_reaches_no_lane() {
+    let front = start(true, &[]).await;
+    for lane in ["probe", "calls", "cron", "other"] {
+        for extra in [&[][..], &[("REMOTE_ADDR", "")][..]] {
+            let mut params = vec![(LANE_PARAM, lane)];
+            params.extend_from_slice(extra);
+            let answer = exchange(&front.internal, request(&params)).await;
+            assert!(refused(&answer), "{lane} {extra:?}: {}", answer.0);
+        }
+    }
+    let unnamed = exchange(&front.internal, request(&[])).await;
+    assert!(refused(&unnamed), "{}", unnamed.0);
+    for forged in [
+        "1.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "garbage",
+        "",
+    ] {
+        let answer = exchange(
+            &front.internal,
+            request(&[(LANE_PARAM, "calls"), (INTERNAL_TAG_PARAM, forged)]),
+        )
+        .await;
+        assert!(refused(&answer), "{forged}: {}", answer.0);
+    }
+    // The server's own call still goes through.
+    assert!(
+        front
+            .call(&[(LANE_PARAM, "calls")])
+            .await
+            .worker()
+            .starts_with("calls-")
+    );
+}
+
+#[tokio::test]
+async fn a_replayed_or_altered_tag_is_refused() {
+    let front = start(true, &[]).await;
+    let tagged = front.tagged(&[(LANE_PARAM, "calls"), ("REMOTE_ADDR", "")]);
+    let first = exchange(&front.internal, tagged.clone()).await;
+    assert!(answer_of(&first).worker().starts_with("calls-"));
+    let replayed = exchange(&front.internal, tagged.clone()).await;
+    assert!(refused(&replayed), "{}", replayed.0);
+
+    // The tag binds the lane and every param: moving it to another lane, or adding a param, breaks it.
+    let fresh = front.tagged(&[(LANE_PARAM, "calls")]);
+    let mut moved = fresh.clone();
+    moved[2].1 = b"cron".to_vec();
+    assert!(refused(&exchange(&front.internal, moved).await));
+    let mut added = fresh.clone();
+    added.insert(0, (b"HTTP_X".to_vec(), b"1".to_vec()));
+    assert!(refused(&exchange(&front.internal, added).await));
+    // Two tags: refused, whatever they are.
+    let mut twice = fresh.clone();
+    twice.push(fresh.last().unwrap().clone());
+    assert!(refused(&exchange(&front.internal, twice).await));
+    // A tag under another front's key: refused.
+    let (other, _) = InternalSigner::generate().unwrap();
+    let mut foreign = request(&[(LANE_PARAM, "calls")]);
+    other.tag_bytes(&mut foreign);
+    assert!(refused(&exchange(&front.internal, foreign).await));
+    // The untouched call still goes through once: the refusals above remembered nothing.
+    assert!(
+        answer_of(&exchange(&front.internal, fresh).await)
+            .worker()
+            .starts_with("calls-")
+    );
+}
+
+/// The server's calls run concurrently: a call tagged earlier may arrive after a later one.
+#[tokio::test]
+async fn calls_tagged_in_one_order_may_arrive_in_another() {
+    let front = start(true, &[]).await;
+    let early = front.tagged(&[(LANE_PARAM, "probe")]);
+    let late = front.tagged(&[(LANE_PARAM, "probe")]);
+    assert!(
+        answer_of(&exchange(&front.internal, late).await)
+            .worker()
+            .starts_with("probe-")
+    );
+    assert!(
+        answer_of(&exchange(&front.internal, early.clone()).await)
+            .worker()
+            .starts_with("probe-")
+    );
+    assert!(refused(&exchange(&front.internal, early).await));
+}
+
+/// The internal key is the server's and the front's alone: no worker's environment carries it, and the tag is gone
+/// before a worker sees the params.
+#[tokio::test]
+async fn no_worker_gets_the_internal_key_or_the_tag() {
+    let front = start(true, &[("SPEEDYSPEC_FRONT_HUB_MAX", "1")]).await;
+    let mut answers = vec![send(&front.socket, &[]).await];
+    for lane in ["probe", "calls", "cron"] {
+        answers.push(front.call(&[(LANE_PARAM, lane)]).await);
+    }
+    for answer in answers {
+        let env = answer.echo["env"].as_array().expect("env");
+        assert!(
+            env.iter().all(|pair| pair[0] != INTERNAL_KEY_ENV),
+            "{}: the internal key reached a worker",
+            answer.worker()
+        );
+        assert!(!answer.has_param(INTERNAL_TAG_PARAM), "{}", answer.worker());
+    }
+}
+
+/// A client of the main socket that sends a tag gets it stripped: the tag is the internal socket's alone.
+#[tokio::test]
+async fn the_main_socket_strips_a_tag() {
+    let front = start(true, &[]).await;
+    let mut tagged = front.tagged(&[]);
+    tagged.retain(|(name, _)| name.as_slice() != LANE_PARAM.as_bytes());
+    let answer = answer_of(&exchange(&front.socket, tagged).await);
+    assert!(answer.worker().starts_with("hub-"));
+    assert!(!answer.has_param(INTERNAL_TAG_PARAM));
+}
+
+/// An internal socket without a key would serve anyone who opens it: the front refuses to start.
+#[tokio::test]
+async fn an_internal_socket_without_a_key_does_not_start() {
+    let dir = tempfile::Builder::new()
+        .prefix("ssi")
+        .tempdir_in("/tmp")
+        .unwrap();
+    let env = vec![(
+        "SPEEDYSPEC_FRONT_INTERNAL_LISTEN".to_string(),
+        format!("unix:{}", dir.path().join("i.sock").display()),
+    )];
+    let spec = WorkerSpec {
+        contract: CONTRACT_MAJOR,
+        app: "hub".into(),
+        socket: dir.path().join("f.sock"),
+        release_dir: dir.path().to_path_buf(),
+        site_dir: None,
+        ini: BTreeMap::new(),
+        bindings: Vec::new(),
+        env: env.clone(),
+    };
+    let settings = FrontSettings::from_env(&env).unwrap();
+    let err = tokio::time::timeout(
+        Duration::from_secs(10),
+        run_front_until(spec, settings, echo_worker(), None, std::future::pending()),
+    )
+    .await
+    .expect("the front gives up at once")
+    .expect_err("no internal socket without a key");
+    assert!(err.to_string().contains(INTERNAL_KEY_ENV), "{err}");
+    assert!(!dir.path().join("i.sock").exists());
 }

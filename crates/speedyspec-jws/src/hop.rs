@@ -1,5 +1,6 @@
-//! The front's per-request hop MAC: how a hub worker knows a request on its socket came from the front that started
-//! it, and from nothing else running as the same OS user.
+//! The front's per-request MACs: how a hub worker knows a request on its socket came from the front that started it
+//! ([`HopKey::derive`]), and how the front knows a request on its internal socket came from the speedyspec-server
+//! that started it ([`HopKey::derive_internal`]), and from nothing else running as the same OS user.
 
 use std::fmt;
 
@@ -10,6 +11,8 @@ use crate::{encode, mac};
 
 /// The context of the hop key.
 pub const FRONT_HOP_CONTEXT: &str = "ss-front hop v1";
+/// The context of the internal-door key.
+pub const FRONT_INTERNAL_CONTEXT: &str = "ss-front internal v1";
 
 /// The longest tag [`HopKey::verify`] reads: a 32-byte MAC as unpadded base64url is 43 characters.
 const TAG_LEN: usize = 43;
@@ -33,6 +36,15 @@ impl HopKey {
     pub fn derive(front_key: &[u8]) -> HopKey {
         HopKey {
             key: mac(front_key, FRONT_HOP_CONTEXT.as_bytes()),
+        }
+    }
+
+    /// The key speedyspec-server tags its calls on a front's internal socket with: HMAC-SHA256 with key
+    /// `internal_key` (the per-front key the server gave that front alone) over the bytes of
+    /// [`FRONT_INTERNAL_CONTEXT`]. The caller must not pass an empty key.
+    pub fn derive_internal(internal_key: &[u8]) -> HopKey {
+        HopKey {
+            key: mac(internal_key, FRONT_INTERNAL_CONTEXT.as_bytes()),
         }
     }
 
@@ -81,6 +93,16 @@ mod tests {
         let proof_key = mac(&front, crate::FRONT_PROOF_CONTEXT.as_bytes());
         let other = encode(mac(proof_key.as_slice(), b"m").as_ref());
         assert!(!hop.verify(b"m", &other));
+    }
+
+    #[test]
+    fn the_internal_key_is_neither_the_hop_key_nor_another_fronts() {
+        let key = [9u8; 32];
+        let internal = HopKey::derive_internal(&key);
+        let tag = internal.tag(b"m");
+        assert!(internal.verify(b"m", &tag));
+        assert!(!HopKey::derive(&key).verify(b"m", &tag));
+        assert!(!HopKey::derive_internal(&[8u8; 32]).verify(b"m", &tag));
     }
 
     #[test]

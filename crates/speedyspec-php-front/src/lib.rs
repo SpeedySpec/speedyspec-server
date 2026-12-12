@@ -60,6 +60,7 @@ pub use pool::{Fate, Lease};
 pub use proof::{Minted, mint_proof};
 pub use route::{DEFAULT_REST_PREFIX, FrontRoute, RewrittenRequest, route};
 pub use settings::{FrontSettings, Listen, PoolSettings};
+pub use speedyspec_front_wire::internal::InternalSigner;
 pub use supervisor::{PoolKey, PoolSupervisor};
 
 use crate::admit::HubAdmit;
@@ -227,7 +228,22 @@ pub async fn run_front_until(
     directory: Option<Arc<dyn MemberDirectory>>,
     shutdown: impl std::future::Future<Output = ()>,
 ) -> Result<(), FrontError> {
+    let mut spec = spec;
     spec.check().map_err(FrontError::Spec)?;
+    // Out of the spec before anything else reads it: no worker's spec ever carries the internal key.
+    let guard = hop::InternalGuard::take_from(&mut spec.env).map_err(FrontError::Spec)?;
+    let guard = match (&settings.internal_listen, guard) {
+        (Some(_), None) => {
+            return Err(FrontError::Spec(format!(
+                "{} needs {}: an internal socket without it would serve anyone who opens it",
+                speedyspec_front_wire::server::INTERNAL_LISTEN_ENV,
+                speedyspec_front_wire::server::INTERNAL_KEY_ENV,
+            )));
+        }
+        (Some(_), Some(guard)) => Some(Arc::new(guard)),
+        // A key without an internal socket guards nothing: dropped.
+        (None, _) => None,
+    };
     // First, so a front whose starter dies while it starts its workers does not outlive it.
     exit_with_parent();
     let key = Arc::new(FrontKey::generate()?);
@@ -286,7 +302,13 @@ pub async fn run_front_until(
         };
         match accepted {
             Ok((reader, writer)) => {
-                connections.spawn(listen::serve(reader, writer, proxy.clone(), door));
+                connections.spawn(listen::serve(
+                    reader,
+                    writer,
+                    proxy.clone(),
+                    door,
+                    guard.clone(),
+                ));
             }
             Err(err) => {
                 // Out of descriptors, most likely: wait for connections to close.

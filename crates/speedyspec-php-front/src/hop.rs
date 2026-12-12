@@ -6,15 +6,26 @@
 //! boundary against member code: the tag is. Member workers never hold the front key, from which the hop key is
 //! derived, so member code can make no tag.
 //!
+//! The internal socket is guarded the same way, one hop earlier: speedyspec-server tags each of its own calls
+//! ([`speedyspec_front_wire::internal::InternalSigner`], under a per-front key it gives the front alone, on the
+//! spec's standard input), and the front checks the tag before it reads the lane or lets an empty `REMOTE_ADDR`
+//! through ([`InternalGuard`]).
+//!
 //! Patterns: Value Object ([`HopKey`], the derived key), Guard ([`HopGuard`], in front of everything a hub worker
-//! does).
+//! does; [`InternalGuard`], in front of everything the internal socket does).
 
+use std::collections::BTreeSet;
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use speedyspec_front_wire::FRONT_KEY_ENV;
-use speedyspec_front_wire::hop::{HOP_PARAM, Hop, hop_message};
+use speedyspec_front_wire::hop::{
+    HOP_PARAM, Hop, INTERNAL_TAG_PARAM, hop_message, internal_message,
+};
+use speedyspec_front_wire::internal::tagged_lane;
+use speedyspec_front_wire::server::INTERNAL_KEY_ENV;
 use speedyspec_jws::HopKey;
 use zeroize::Zeroizing;
 
@@ -114,6 +125,98 @@ impl HopGuard {
             return false;
         }
         self.last = hop.counter;
+        true
+    }
+}
+
+/// How many counters behind the newest one the front still accepts once: the server's calls on one front run
+/// concurrently (probes, gate calls, a migration, cron), so they may arrive out of the order they were tagged in.
+const INTERNAL_WINDOW: u64 = 4096;
+
+/// The counters an [`InternalGuard`] has accepted.
+#[derive(Default)]
+struct Seen {
+    newest: u64,
+    /// Accepted counters within [`INTERNAL_WINDOW`] of `newest`.
+    recent: BTreeSet<u64>,
+}
+
+/// The front's check of a call on its internal socket: it is served only with exactly one [`INTERNAL_TAG_PARAM`]
+/// whose tag verifies under the per-front key for the call's lane and params, and whose counter the front has not
+/// accepted before and is within [`INTERNAL_WINDOW`] of the newest it has. The tag param is removed before anything
+/// else reads the params.
+pub(crate) struct InternalGuard {
+    key: HopKey,
+    seen: Mutex<Seen>,
+}
+
+impl std::fmt::Debug for InternalGuard {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("InternalGuard(<redacted>)")
+    }
+}
+
+impl InternalGuard {
+    /// Takes [`INTERNAL_KEY_ENV`] out of `env` (every copy), and the guard of the key it held: `None` when it was
+    /// unset or empty.
+    ///
+    /// # Errors
+    ///
+    /// A message naming [`INTERNAL_KEY_ENV`], never its value, when it is set but not 64 hex characters.
+    pub(crate) fn take_from(
+        env: &mut Vec<(String, String)>,
+    ) -> Result<Option<InternalGuard>, String> {
+        let hex = env
+            .iter()
+            .rev()
+            .find(|(name, value)| name == INTERNAL_KEY_ENV && !value.is_empty())
+            .map(|(_, value)| Zeroizing::new(value.clone()));
+        for (name, value) in env.iter_mut() {
+            if name == INTERNAL_KEY_ENV {
+                zeroize::Zeroize::zeroize(value);
+            }
+        }
+        env.retain(|(name, _)| name != INTERNAL_KEY_ENV);
+        let Some(hex) = hex else {
+            return Ok(None);
+        };
+        let key = decode_key(&hex)
+            .ok_or_else(|| format!("{INTERNAL_KEY_ENV} must be 64 hex characters"))?;
+        Ok(Some(InternalGuard {
+            key: HopKey::derive_internal(key.as_slice()),
+            seen: Mutex::new(Seen::default()),
+        }))
+    }
+
+    /// Whether the call with `params` came from the server: on `true` its tag param is gone and its counter is
+    /// remembered; on `false` nothing is.
+    pub(crate) fn admit(&self, params: &mut Vec<(String, String)>) -> bool {
+        let mut tags = params.iter().filter(|(name, _)| name == INTERNAL_TAG_PARAM);
+        let (Some((_, value)), None) = (tags.next(), tags.next()) else {
+            return false;
+        };
+        let Some(hop) = Hop::parse(value) else {
+            return false;
+        };
+        params.retain(|(name, _)| name != INTERNAL_TAG_PARAM);
+        let message = internal_message(tagged_lane(params), hop.counter, params);
+        // Verified before the counter is looked at: a forged counter never moves the window.
+        if !self.key.verify(&message, &hop.tag) {
+            return false;
+        }
+        let mut seen = self
+            .seen
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let floor = seen.newest.saturating_sub(INTERNAL_WINDOW);
+        if hop.counter <= floor || !seen.recent.insert(hop.counter) {
+            return false;
+        }
+        if hop.counter > seen.newest {
+            seen.newest = hop.counter;
+            let floor = seen.newest.saturating_sub(INTERNAL_WINDOW);
+            seen.recent = seen.recent.split_off(&(floor + 1));
+        }
         true
     }
 }

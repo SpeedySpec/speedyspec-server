@@ -6061,9 +6061,12 @@ dependencies = [
 name = "speedyspec-front-wire"
 version = "0.2.0"
 dependencies = [
+ "getrandom 0.4.3",
  "serde",
  "serde_json",
  "speedyspec-admin-members-contracts",
+ "speedyspec-jws",
+ "zeroize",
 ]
 
 [[package]]
@@ -6677,6 +6680,7 @@ dependencies = [
  "toml",
  "tracing",
  "tracing-subscriber",
+ "zeroize",
 ]
 
 [[package]]

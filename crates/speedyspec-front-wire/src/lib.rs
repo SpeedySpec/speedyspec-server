@@ -16,6 +16,7 @@
 //! Patterns: Published Language (one shared model of the front↔hub exchange), Value Objects (every type here).
 
 pub mod hop;
+pub mod internal;
 pub mod process;
 pub mod server;
 
