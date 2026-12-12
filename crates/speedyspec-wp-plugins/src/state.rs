@@ -21,7 +21,7 @@ use std::rc::Rc;
 use speedyspec_php_serialize::semantics::{
     array_merge, is_integer_key, key_to_string, to_array, to_array_key, to_php_string,
 };
-use speedyspec_php_serialize::{PhpKey, PhpValue, from_hook_value};
+use speedyspec_php_serialize::{PhpKey, PhpValue, from_hook_value, to_hook_value};
 use speedyspec_wp_hooks_contracts::{HookApi, HookError, HookValue};
 use speedyspec_wp_options_contracts::{NetworkOptions, Options, OptionsError};
 use speedyspec_wp_plugins_contracts::{
@@ -138,6 +138,21 @@ pub trait WpErrors {
         message: &str,
         data: Option<HookValue>,
     ) -> Result<HookValue, PluginError>;
+
+    /// `is_wp_error( $thing )`: whether `value` is a `WP_Error`.
+    ///
+    /// Hooks inside: `is_wp_error_instance` with `( $thing )` when it is one. A throw from a callback comes back as
+    /// `Err`, coded as the driving ports report it.
+    fn is_wp_error(&self, value: &HookValue) -> Result<bool, PluginError>;
+}
+
+/// A plugin `validate_active_plugins()` deactivated: its `WP_Error`, as data and as the object RC2 built.
+#[derive(Debug, Clone)]
+pub struct InvalidPlugin {
+    /// What `validate_plugin()` refused it with.
+    pub error: PluginError,
+    /// The `WP_Error` object, built where `validate_plugin()` constructs it ([`WpErrors::build`]).
+    pub object: HookValue,
 }
 
 /// The plugins' state: which are active, valid, able to run, and paused.
@@ -578,8 +593,10 @@ impl State {
     /// network plugins, the network map's keys too) that `validate_plugin()` refuses is deactivated silently and
     /// answered with its error, keyed as PHP keys it. A site list that isn't an array is reset to `array()` first.
     ///
-    /// Hooks inside: the option hooks of the reads and writes, and `get_plugins()`'s. No deactivation action fires.
-    pub fn validate_active(&self) -> Result<Vec<(PhpKey, PluginError)>, StateError> {
+    /// Hooks inside: the option hooks of the reads and writes, and `get_plugins()`'s; for each refusal,
+    /// `wp_error_added` (`validate_plugin()` constructs the `WP_Error`) then `is_wp_error_instance` (line 1100's
+    /// `is_wp_error( $result )`), before its silent deactivation. No deactivation action fires.
+    pub fn validate_active(&self) -> Result<Vec<(PhpKey, InvalidPlugin)>, StateError> {
         let plugins = match self.site_list()?.0 {
             PhpValue::Array(items) => items,
             _ => {
@@ -609,9 +626,14 @@ impl State {
             plugins
         };
 
-        let mut invalid: Vec<(PhpKey, PluginError)> = Vec::new();
+        let mut invalid: Vec<(PhpKey, InvalidPlugin)> = Vec::new();
         for (_, plugin) in plugins {
             if let Err(error) = self.validate_value(&plugin)? {
+                let object = self.build_wp_error(&error)?;
+                if !self.is_wp_error(&object)? {
+                    continue;
+                }
+                let error = InvalidPlugin { error, object };
                 let Some(key) = to_array_key(&plugin) else {
                     return Err(StateError::Type(format!(
                         "Cannot access offset of type {} on array",
@@ -626,6 +648,24 @@ impl State {
             }
         }
         Ok(invalid)
+    }
+
+    /// `new WP_Error( $code, $message[, $data] )` for an error the domain describes: `null` data is left out, as
+    /// WordPress's two-argument calls do.
+    pub(crate) fn build_wp_error(&self, error: &PluginError) -> Result<HookValue, StateError> {
+        let data = (!matches!(error.data, PhpValue::Null)).then(|| to_hook_value(&error.data));
+        self.deps
+            .wp_errors
+            .build(&error.code, &error.message, data)
+            .map_err(StateError::Port)
+    }
+
+    /// `is_wp_error( $thing )`, which fires `is_wp_error_instance` for a `WP_Error`.
+    pub(crate) fn is_wp_error(&self, value: &HookValue) -> Result<bool, StateError> {
+        self.deps
+            .wp_errors
+            .is_wp_error(value)
+            .map_err(StateError::Port)
     }
 
     /// `is_wp_error( validate_plugin_requirements( $plugin ) )`, as `activate_plugin()` tests it: an unmet core
@@ -690,7 +730,7 @@ impl PluginState for State {
             .map(|invalid| {
                 invalid
                     .into_iter()
-                    .map(|(key, error)| (key_to_string(&key), error))
+                    .map(|(key, invalid)| (key_to_string(&key), invalid.error))
                     .collect()
             })
             .map_err(|thrown| self.plugin_error(&thrown))

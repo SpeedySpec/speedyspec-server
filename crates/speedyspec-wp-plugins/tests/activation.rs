@@ -8,7 +8,7 @@ use speedyspec_php_serialize::{PhpKey, PhpValue, from_hook_value};
 use speedyspec_wp_hooks_contracts::{HookValue, Key};
 use speedyspec_wp_plugins::{
     Activation, ActivationDeps, ActivationError, ActiveList, Catalog, CatalogDeps, NetworkMap,
-    PluginPaths, QueryArgs, SiteList, State, StateDeps,
+    PluginPaths, QueryArgs, SiteList, State, StateDeps, WpErrors,
 };
 use speedyspec_wp_plugins_contracts::testing::{
     FakeDependencies, FakeEnvironment, FakePausedPlugins, FakePluginCode, FakeTextDomains,
@@ -274,11 +274,47 @@ fn failure(kind: CodeFailureKind) -> CodeFailure {
     }
 }
 
-fn wp_error(result: Result<(), ActivationError>) -> PluginError {
+/// A throw, coded as the driving ports report it.
+fn thrown(result: Result<(), ActivationError>) -> PluginError {
     match result {
         Err(ActivationError::Plugin(e)) => e,
-        other => panic!("expected a WP_Error, got {other:?}"),
+        other => panic!("expected a throw, got {other:?}"),
     }
+}
+
+/// A `WP_Error` object the activation returned, read back.
+fn refused(result: Result<(), ActivationError>) -> PluginError {
+    let object = wp_object(result);
+    FakeWpErrors::default()
+        .wp_error(&object)
+        .expect("a WP_Error object")
+}
+
+/// The `wp_error_added` and `is_wp_error_instance` actions (with the code they carry), and the plugin code's
+/// captures, in order.
+fn error_trail(w: &World) -> Vec<String> {
+    let mut fired = w.hooks.fired.borrow().clone().into_iter();
+    w.hooks
+        .log
+        .borrow()
+        .iter()
+        .filter_map(|e| match e.as_str() {
+            "action wp_error_added" => {
+                let (_, args) = fired.find(|(h, _)| h == "wp_error_added").unwrap();
+                Some(format!("build {}", common::text(&args[0])))
+            }
+            "action is_wp_error_instance" => {
+                let (_, args) = fired.find(|(h, _)| h == "is_wp_error_instance").unwrap();
+                let code = FakeWpErrors::default()
+                    .wp_error(&args[0])
+                    .map(|e| e.code)
+                    .unwrap_or_default();
+                Some(format!("check {code}"))
+            }
+            "code start_capture" => Some("start_capture".to_owned()),
+            _ => None,
+        })
+        .collect()
 }
 
 fn wp_object(result: Result<(), ActivationError>) -> HookValue {
@@ -567,7 +603,7 @@ fn activate_reports_unexpected_output_bytes_exactly() {
         output: vec![0xff, b'x'],
         ..Setup::default()
     });
-    let e = wp_error(w.activation.activate("hello/hello.php", "", false, false));
+    let e = refused(w.activation.activate("hello/hello.php", "", false, false));
     assert_eq!(e.data, PhpValue::Str(vec![0xff, b'x']));
 }
 
@@ -577,7 +613,7 @@ fn activate_reports_unexpected_output_after_writing() {
         output: b"x".to_vec(),
         ..Setup::default()
     });
-    let e = wp_error(w.activation.activate("hello/hello.php", "", false, false));
+    let e = refused(w.activation.activate("hello/hello.php", "", false, false));
     assert_eq!(
         e,
         PluginError {
@@ -600,12 +636,12 @@ fn activate_reports_unexpected_output_after_writing() {
 #[test]
 fn activate_returns_validation_and_requirement_errors_before_running_anything() {
     let w = world(Setup::default());
-    let e = wp_error(
+    let e = refused(
         w.activation
             .activate("missing/missing.php", "", false, false),
     );
     assert_eq!(e.code, "plugin_not_found");
-    let e = wp_error(w.activation.activate("old/old.php", "", false, false));
+    let e = refused(w.activation.activate("old/old.php", "", false, false));
     assert_eq!(e.code, "plugin_php_incompatible");
     assert!(w.code.calls().is_empty());
     assert!(w.writes().is_empty());
@@ -616,7 +652,7 @@ fn activate_returns_an_option_hook_throw() {
     let w = world(Setup::default());
     w.hooks
         .throw_on("option_active_plugins", Thrown { error: false }, "boom");
-    let e = wp_error(w.activation.activate("hello/hello.php", "", false, false));
+    let e = thrown(w.activation.activate("hello/hello.php", "", false, false));
     assert_eq!(e.code, PHP_EXCEPTION_CODE);
     assert_eq!(e.message, "boom");
     assert!(w.code.calls().is_empty());
@@ -628,7 +664,7 @@ fn activate_refuses_a_site_list_that_is_not_an_array_as_in_array_does() {
         site: vec![("active_plugins", HookValue::Str("oops".to_owned()))],
         ..Setup::default()
     });
-    let e = wp_error(w.activation.activate("hello/hello.php", "", false, false));
+    let e = thrown(w.activation.activate("hello/hello.php", "", false, false));
     assert_eq!(
         e.message,
         "in_array(): Argument #2 ($haystack) must be of type array, string given"
@@ -769,7 +805,7 @@ fn activate_many_returns_a_wp_error_added_throw() {
     let w = world(Setup::default());
     w.hooks
         .throw_on("wp_error_added", Thrown { error: false }, "added");
-    let e = wp_error(w.activation.activate_many(
+    let e = thrown(w.activation.activate_many(
         &strings(&["missing/missing.php", "hello/hello.php"]),
         "",
         false,
@@ -866,7 +902,7 @@ fn activate_many_stops_at_a_throw() {
     let w = world(Setup::default());
     w.hooks
         .throw_on("option_active_plugins", Thrown { error: true }, "bad");
-    let e = wp_error(w.activation.activate_many(
+    let e = thrown(w.activation.activate_many(
         &strings(&["hello/hello.php", "dep/dep.php"]),
         "",
         false,
@@ -1083,7 +1119,9 @@ fn validate_active_deactivates_silently_through_deactivate() {
     assert_eq!(invalid.len(), 1);
     assert_eq!(invalid[0].0, "gone/gone.php");
     assert_eq!(invalid[0].1.code, "plugin_not_found");
-    assert!(w.actions().is_empty());
+    // Silent: no deactivation action, only the WP_Error's own.
+    let hooks: Vec<_> = w.actions().into_iter().map(|(h, _)| h).collect();
+    assert_eq!(hooks, ["wp_error_added", "is_wp_error_instance"]);
     assert_eq!(
         w.options.site("active_plugins").unwrap(),
         php_list(&["hello/hello.php"])
@@ -1151,7 +1189,7 @@ fn resume_stops_at_a_fatal_scrape() {
 #[test]
 fn resume_reports_could_not_resume_outside_recovery_mode() {
     let w = world(Setup::default());
-    let e = wp_error(w.activation.resume("hello/hello.php", ""));
+    let e = refused(w.activation.resume("hello/hello.php", ""));
     assert_eq!(
         e,
         PluginError {
@@ -1164,17 +1202,17 @@ fn resume_reports_could_not_resume_outside_recovery_mode() {
 
 #[test]
 fn resume_returns_a_delete_throw() {
-    let thrown = PluginError {
+    let storage = PluginError {
         code: PHP_EXCEPTION_CODE.to_owned(),
         message: "storage".to_owned(),
         data: PhpValue::Null,
     };
     let w = world(Setup {
         recovery_mode: true,
-        delete_error: Some(thrown.clone()),
+        delete_error: Some(storage.clone()),
         ..Setup::default()
     });
-    assert_eq!(wp_error(w.activation.resume("hello/hello.php", "")), thrown);
+    assert_eq!(thrown(w.activation.resume("hello/hello.php", "")), storage);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -1366,4 +1404,175 @@ fn the_site_list_sorts_a_non_transitive_list_as_zend_sort_does() {
     let mut small = SiteList::new(php_list(&["1a", "10", "9", "a.php"]));
     small.add(b"2b", NOW).unwrap();
     assert_eq!(small.value(), &php_list(&["9", "10", "1a", "2b", "a.php"]));
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// is_wp_error() and new WP_Error(), in RC2's order.
+// ---------------------------------------------------------------------------------------------------------------
+
+#[test]
+fn activate_builds_then_checks_a_validation_error() {
+    // validate_plugin() constructs it; activate_plugin() line 659 tests it.
+    let w = world(Setup::default());
+    let e = refused(
+        w.activation
+            .activate("missing/missing.php", "", false, false),
+    );
+    assert_eq!(e.code, "plugin_not_found");
+    assert_eq!(
+        error_trail(&w),
+        ["build plugin_not_found", "check plugin_not_found"]
+    );
+}
+
+#[test]
+fn activate_builds_then_checks_a_requirement_error() {
+    // validate_plugin_requirements() constructs it; line 664 tests it.
+    let w = world(Setup::default());
+    let e = refused(w.activation.activate("old/old.php", "", false, false));
+    assert_eq!(e.code, "plugin_php_incompatible");
+    assert_eq!(
+        error_trail(&w),
+        [
+            "build plugin_php_incompatible",
+            "check plugin_php_incompatible"
+        ]
+    );
+}
+
+#[test]
+fn activate_checks_the_filters_wp_error_once_without_building() {
+    let w = world(Setup::default());
+    w.hooks.on("validate_plugin_requirements", |_, _| {
+        HookValue::Opaque(Rc::new(FakeWpError(PluginError {
+            code: "too_old".to_owned(),
+            message: "No.".to_owned(),
+            data: PhpValue::Null,
+        })))
+    });
+    refused(w.activation.activate("hello/hello.php", "", false, false));
+    assert_eq!(error_trail(&w), ["check too_old"]);
+}
+
+#[test]
+fn activate_ignores_a_filter_object_that_is_not_a_wp_error() {
+    let w = world(Setup::default());
+    w.hooks.on("validate_plugin_requirements", |_, _| {
+        HookValue::Opaque(Rc::new(42_u8))
+    });
+    w.activation
+        .activate("hello/hello.php", "", false, true)
+        .unwrap();
+    assert_eq!(error_trail(&w), ["start_capture"]);
+}
+
+#[test]
+fn activate_builds_unexpected_output_at_the_return_without_a_check() {
+    let w = world(Setup {
+        output: b"x".to_vec(),
+        ..Setup::default()
+    });
+    refused(w.activation.activate("hello/hello.php", "", false, false));
+    assert_eq!(
+        error_trail(&w),
+        ["start_capture", "build unexpected_output"]
+    );
+}
+
+#[test]
+fn activate_many_checks_each_refusal_twice() {
+    // Each refusal: built in validate_plugin(), checked at line 659, checked again at line 886. unexpected_output is
+    // built at line 742 and checked only at 886. plugins_invalid is built last, with no check.
+    let w = world(Setup {
+        output: b"x".to_vec(),
+        ..Setup::default()
+    });
+    let _ = w.activation.activate_many(
+        &strings(&["missing/missing.php", "hello/hello.php", "old/old.php"]),
+        "",
+        false,
+        false,
+    );
+    assert_eq!(
+        error_trail(&w),
+        [
+            "build plugin_not_found",
+            "check plugin_not_found",
+            "check plugin_not_found",
+            "start_capture",
+            "build unexpected_output",
+            "check unexpected_output",
+            "build plugin_php_incompatible",
+            "check plugin_php_incompatible",
+            "check plugin_php_incompatible",
+            "build plugins_invalid",
+        ]
+    );
+}
+
+#[test]
+fn activate_many_checks_the_filters_wp_error_twice() {
+    let w = world(Setup::default());
+    w.hooks.on("validate_plugin_requirements", |_, _| {
+        HookValue::Opaque(Rc::new(FakeWpError(PluginError {
+            code: "too_old".to_owned(),
+            message: "No.".to_owned(),
+            data: PhpValue::Null,
+        })))
+    });
+    let _ = w
+        .activation
+        .activate_many(&strings(&["hello/hello.php"]), "", false, false);
+    assert_eq!(
+        error_trail(&w),
+        ["check too_old", "check too_old", "build plugins_invalid"]
+    );
+}
+
+#[test]
+fn activate_returns_an_is_wp_error_instance_throw() {
+    let w = world(Setup::default());
+    w.hooks
+        .throw_on("is_wp_error_instance", Thrown { error: true }, "checked");
+    let e = thrown(
+        w.activation
+            .activate("missing/missing.php", "", false, false),
+    );
+    // The fake port codes every throw as an exception.
+    assert_eq!(e.code, PHP_EXCEPTION_CODE);
+    assert_eq!(e.message, "checked");
+}
+
+#[test]
+fn resume_builds_could_not_resume_without_a_check() {
+    let w = world(Setup::default());
+    let e = refused(w.activation.resume("hello/hello.php", ""));
+    assert_eq!(e.code, "could_not_resume_plugin");
+    assert_eq!(error_trail(&w), ["build could_not_resume_plugin"]);
+}
+
+#[test]
+fn validate_active_builds_and_checks_each_invalid_plugin_before_deactivating_it() {
+    // validate_plugin() constructs it, line 1100 tests it, then deactivate_plugins( $plugin, true ) writes.
+    let w = world(Setup {
+        site: vec![(
+            "active_plugins",
+            list(&["gone/gone.php", "hello/hello.php"]),
+        )],
+        ..Setup::default()
+    });
+    w.activation.validate_active().unwrap();
+    let trail: Vec<_> = w
+        .trail()
+        .into_iter()
+        .filter(|e| e.starts_with("action ") || e.starts_with("update"))
+        .collect();
+    assert_eq!(
+        trail,
+        [
+            "action wp_error_added",
+            "action is_wp_error_instance",
+            "update active_plugins",
+        ]
+    );
 }

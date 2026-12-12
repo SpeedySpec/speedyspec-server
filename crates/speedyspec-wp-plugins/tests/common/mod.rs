@@ -495,8 +495,9 @@ pub struct FakeBuiltWpError {
     pub data: Option<HookValue>,
 }
 
-/// `is_wp_error()` over [`FakeWpError`] and [`FakeBuiltWpError`] payloads, and `new WP_Error()`, which fires
-/// `wp_error_added` with `( $code, $message, $data )` on `hooks` when set (the `''` default when there is no data).
+/// `is_wp_error()` over [`FakeWpError`] and [`FakeBuiltWpError`] payloads (firing `is_wp_error_instance` on `hooks`
+/// when set, for a `WP_Error`), and `new WP_Error()`, which fires `wp_error_added` with `( $code, $message, $data )`
+/// on `hooks` when set (the `''` default when there is no data).
 #[derive(Default)]
 pub struct FakeWpErrors {
     pub hooks: Option<Rc<FakeHooks>>,
@@ -552,6 +553,23 @@ impl WpErrors for FakeWpErrors {
             message: message.to_owned(),
             data,
         })))
+    }
+
+    fn is_wp_error(&self, value: &HookValue) -> Result<bool, PluginError> {
+        let is = match value {
+            HookValue::Opaque(o) => o.is::<FakeWpError>() || o.is::<FakeBuiltWpError>(),
+            _ => false,
+        };
+        if is && let Some(hooks) = &self.hooks {
+            hooks
+                .do_action(&HookName::from("is_wp_error_instance"), vec![value.clone()])
+                .map_err(|e| PluginError {
+                    code: speedyspec_wp_plugins_contracts::PHP_EXCEPTION_CODE.to_owned(),
+                    message: e.message,
+                    data: PhpValue::Null,
+                })?;
+        }
+        Ok(is)
     }
 }
 

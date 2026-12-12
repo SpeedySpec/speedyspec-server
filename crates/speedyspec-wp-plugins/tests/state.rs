@@ -738,7 +738,13 @@ fn validate_active_deactivates_a_removed_plugin_silently() {
         "active_plugins",
         list(&["gone/gone.php", "hello/hello.php"]),
     );
-    let invalid = w.state.validate_active().unwrap();
+    let invalid: Vec<_> = w
+        .state
+        .validate_active()
+        .unwrap()
+        .into_iter()
+        .map(|(k, i)| (k, i.error))
+        .collect();
     assert_eq!(
         invalid,
         vec![(
@@ -792,7 +798,13 @@ fn validate_active_checks_network_plugins_for_a_network_administrator() {
         "active_sitewide_plugins",
         map(&[("headerless/headerless.php", 10), ("dep/dep.php", 11)]),
     );
-    let invalid = w.state.validate_active().unwrap();
+    let invalid: Vec<_> = w
+        .state
+        .validate_active()
+        .unwrap()
+        .into_iter()
+        .map(|(k, i)| (k, i.error))
+        .collect();
     assert_eq!(
         invalid,
         vec![(

@@ -689,6 +689,11 @@ impl WpErrors for PhpWpErrors {
             }
         }
     }
+    fn is_wp_error(&self, value: &Value) -> Result<bool, PluginError> {
+        call("is_wp_error", std::slice::from_ref(value))
+            .map(|v| truthy(&v))
+            .map_err(port_failure)
+    }
 }
 
 #[cfg(test)]
