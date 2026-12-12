@@ -21,6 +21,7 @@ use speedyspec_wp_hooks_php::{HOOK_STORE, PhpHookStore, WpHooksArea};
 use speedyspec_wp_media_php::MediaArea;
 use speedyspec_wp_meta_php::MetaArea;
 use speedyspec_wp_password_php::PasswordArea;
+use speedyspec_wp_plugins_php::PluginsArea;
 use speedyspec_wp_posts_php::PostsArea;
 use speedyspec_wp_query_php::QueryArea;
 use speedyspec_wp_taxonomy_php::TaxonomyArea;
@@ -364,11 +365,11 @@ pub fn run_worker(spec: WorkerSpec) -> i32 {
         .bindings(spec.bindings.clone());
     let hook_api = hooks.api();
     let media = media_area(hook_api.clone(), &container, &spec);
-    let container_area = UsersArea::ports(TaxonomyArea::ports(QueryArea::ports(PostsArea::ports(
-        MetaArea::ports(media.ports(TextDiffArea::ports(PasswordArea::ports(
-            SecretsArea::ports(container_area),
+    let container_area = PluginsArea::ports(UsersArea::ports(TaxonomyArea::ports(
+        QueryArea::ports(PostsArea::ports(MetaArea::ports(media.ports(
+            TextDiffArea::ports(PasswordArea::ports(SecretsArea::ports(container_area))),
         )))),
-    ))));
+    )));
     // When the app wants its scheduled call next: reported to the server after each request.
     let next_wake = crate::wake::NextWake::new();
     let crypto = CryptoArea::new(hook_api.clone(), sodium);

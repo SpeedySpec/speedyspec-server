@@ -1,0 +1,168 @@
+//! Boots PHP with the native areas the plugin functions run beside (the Hook API, `wpdb`, the object cache and the
+//! options API), over a MySQL database of the test's own, and prepares the release they run over: the admin's, the
+//! options area's and this crate's preparations in one copy, as the runtime chains them.
+
+#![allow(dead_code)]
+
+use std::cell::Cell;
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::rc::Rc;
+
+use speedyspec_container::Container;
+use speedyspec_container_php::ContainerArea;
+use speedyspec_data::EngineConfig;
+use speedyspec_data_mysql::MySqlEngineFactory;
+use speedyspec_data_query::{EngineRegistry, parse_one};
+use speedyspec_hooks_memory::MemoryHooks;
+use speedyspec_php::{BootOptions, NativeArea, Php};
+use speedyspec_php_ext::twins_area;
+use speedyspec_wp_db::WpDbConfig;
+use speedyspec_wp_db_php::WpDbArea;
+use speedyspec_wp_hooks_memory::MemoryHookStore;
+use speedyspec_wp_hooks_php::WpHooksArea;
+use speedyspec_wp_object_cache_php::ObjectCacheArea;
+use speedyspec_wp_options_php::OptionsArea;
+use speedyspec_wp_plugins_php::PluginsArea;
+
+/// `url` with its database replaced by `<database>_<suffix>`, which is made when missing.
+fn own_database(url: &str, suffix: &str) -> String {
+    let (base, name) = url.rsplit_once('/').expect("the URL names a database");
+    let registry = EngineRegistry::new();
+    registry.register_factory(Rc::new(MySqlEngineFactory));
+    registry
+        .configure(EngineConfig {
+            name: "default".into(),
+            url: url.to_owned(),
+            options: BTreeMap::new(),
+        })
+        .expect("MySQL is reachable");
+    let statement = parse_one(&format!("CREATE DATABASE IF NOT EXISTS {name}_{suffix}")).unwrap();
+    registry
+        .sql("default")
+        .and_then(|sql| sql.execute(&statement))
+        .expect("the test database is made");
+    format!("{base}/{name}_{suffix}")
+}
+
+/// The MySQL URL of the test's own database, `None` (and a skip notice) without `SPEEDYSPEC_TEST_MYSQL_URL`.
+pub fn mysql(suffix: &str) -> Option<String> {
+    let Ok(url) = std::env::var("SPEEDYSPEC_TEST_MYSQL_URL") else {
+        println!("skipped: needs MySQL: set SPEEDYSPEC_TEST_MYSQL_URL");
+        return None;
+    };
+    let own = own_database(&url, suffix);
+    // The compat setup files connect through this variable.
+    // SAFETY: no other thread runs yet.
+    unsafe { std::env::set_var("SPEEDYSPEC_TEST_MYSQL_URL", &own) };
+    Some(own)
+}
+
+/// The pinned release, prepared in `<release>-plugins-port`: the admin's strip, then option.php's, then this
+/// crate's.
+pub fn prepared() -> PathBuf {
+    let release =
+        speedyspec_compat::wordpress_release(&speedyspec_compat::area_wordpress("plugin-headers"))
+            .expect("the pinned release");
+    let out = release.with_file_name("wordpress-plugins-port");
+    speedyspec_admin_php::prepare_release(&release, &out).expect("the admin prepares");
+    speedyspec_wp_options_php::prepare_release(&release, &out).expect("option.php prepares");
+    speedyspec_wp_plugins_php::prepare_release(&release, &out)
+        .expect("the plugin functions prepare")
+}
+
+/// Boots PHP with the twins, the container, the Hook API (with its testing class for WordPress's suites when
+/// `testing`), `wpdb`, the object cache, the options API and the plugins area, over `url`.
+pub fn boot(url: &str, testing: bool) -> Php {
+    let container = Rc::new(Container::new());
+    let mut hooks = WpHooksArea::new(container.clone(), Rc::new(MemoryHookStore::new()));
+    if testing {
+        hooks = hooks.with_testing();
+    }
+    let registry = Rc::new(EngineRegistry::new());
+    registry.register_factory(Rc::new(MySqlEngineFactory));
+    registry
+        .configure(EngineConfig {
+            name: "default".into(),
+            url: url.to_owned(),
+            options: BTreeMap::new(),
+        })
+        .unwrap();
+    let rest = url.trim_start_matches("mysql://");
+    let (auth, host_db) = rest.split_once('@').expect("user@host");
+    let (user, password) = auth.split_once(':').unwrap_or((auth, ""));
+    let (host, name) = host_db.split_once('/').expect("host/database");
+    let config = WpDbConfig {
+        user: user.into(),
+        password: password.into(),
+        name: name.into(),
+        host: host.into(),
+        charset: Some("utf8mb4".into()),
+        collate: Some(String::new()),
+        table_prefix: "wp_".into(),
+    };
+    let wpdb = WpDbArea::new(container.clone(), hooks.api(), registry, config);
+    let cache = ObjectCacheArea::new(container.clone(), None);
+    let options = OptionsArea::new(container.clone(), hooks.api(), cache.api(), wpdb.api());
+    let plugins = PluginsArea::new(
+        container.clone(),
+        hooks.api(),
+        options.api(),
+        options.network_api(),
+        cache.api(),
+    );
+    let areas: Vec<Rc<dyn NativeArea>> = vec![
+        twins_area(),
+        Rc::new(PluginsArea::ports(ContainerArea::new(
+            "tests",
+            container.clone(),
+        ))),
+        Rc::new(hooks),
+        Rc::new(wpdb),
+        Rc::new(cache),
+        Rc::new(options),
+        Rc::new(plugins),
+    ];
+    Php::boot(BootOptions {
+        hooks: Rc::new(MemoryHooks::new()),
+        preload: &[],
+        areas,
+    })
+    .expect("PHP boots")
+}
+
+pub fn literal(text: &str) -> String {
+    format!("'{}'", text.replace('\\', "\\\\").replace('\'', "\\'"))
+}
+
+/// The code that loads `compat/<area>/setup.php` over `root`, single site or multisite.
+pub fn setup_code(area: &str, root: &std::path::Path, multisite: bool) -> String {
+    format!(
+        "define('SPEEDYSPEC_COMPAT_WP_ROOT', {}); define('SPEEDYSPEC_COMPAT_PORT', true); \
+         define('SPEEDYSPEC_COMPAT_MULTISITE', {multisite}); require {};",
+        literal(&format!("{}/", root.display())),
+        literal(
+            &speedyspec_compat::compat_dir()
+                .join(area)
+                .join("setup.php")
+                .display()
+                .to_string()
+        )
+    )
+}
+
+/// A runner of the scenarios through the native functions: those of `area`, single site while `multisite` holds
+/// false.
+pub fn runner(
+    php: Php,
+    root: PathBuf,
+    area: Rc<Cell<&'static str>>,
+    multisite: Rc<Cell<bool>>,
+) -> speedyspec_compat::PhpRunner {
+    speedyspec_compat::PhpRunner::new(php, move |php| {
+        let code = setup_code(area.get(), &root, multisite.get());
+        php.eval("speedyspec://compat/plugins-setup", &code)
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    })
+}
