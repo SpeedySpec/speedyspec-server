@@ -2,7 +2,7 @@
 name = "speedyspec-front-wire"
 version = "0.2.0"
 publish = false
-description = "Contracts only: the wire between the PHP runtime's front and its hub worker (param and header names, the purpose-bound proof claims, the admit decision, the sealed launch answer)."
+description = "Contracts only: the wire between the PHP runtime's front and its hub worker (param and header names, the purpose-bound proof claims, the admit decision, the sealed launch answer), and the server↔front settings and lanes."
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

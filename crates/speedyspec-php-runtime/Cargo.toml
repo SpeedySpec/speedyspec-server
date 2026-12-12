@@ -150,7 +150,7 @@ speedyspec-php-front = { path = "../speedyspec-php-front" }
 # The front's key names, which a worker never exports to PHP's environment.
 speedyspec-front-wire = { path = "../speedyspec-front-wire" }
 speedyspec-admin-members = { path = "../speedyspec-admin-members" }
-tokio = { version = "1", features = ["rt"] }
+tokio = { version = "1", features = ["rt", "signal"] }
 
 [dev-dependencies]
 criterion = { version = "0.8", default-features = false }

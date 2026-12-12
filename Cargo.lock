@@ -6653,6 +6653,8 @@ dependencies = [
  "serde_json",
  "sha2 0.11.3",
  "speedyspec-fastcgi",
+ "speedyspec-front-wire",
+ "speedyspec-php-front",
  "speedyspec-runtime-contract",
  "speedyspec-server-app",
  "speedyspec-server-domain",
@@ -7841,6 +7843,16 @@ dependencies = [
 [[package]]
 name = "speedyspec-wp-plugins"
 version = "0.1.0"
+dependencies = [
+ "speedyspec-php-serialize",
+ "speedyspec-wp-file-header",
+ "speedyspec-wp-hooks-contracts",
+ "speedyspec-wp-kses-contracts",
+ "speedyspec-wp-object-cache-contracts",
+ "speedyspec-wp-options-contracts",
+ "speedyspec-wp-plugins-contracts",
+ "speedyspec-wp-text-contracts",
+]
 
 [[package]]
 name = "speedyspec-wp-plugins-contracts"

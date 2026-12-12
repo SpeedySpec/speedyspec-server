@@ -2,9 +2,10 @@
 //!
 //! A path names an existing `.php` file under the document root (`PATH_INFO` is what follows it), a directory with
 //! an `index.php`, or a static file (from `site_dir` first, then the release); everything else goes to the entry
-//! (the front controller). PHP requests go through a leased worker over FastCGI: the request body is sent as it
-//! arrives and the response is passed on as it is produced, each held back by the other side, and the whole request
-//! is bounded by `request_timeout`.
+//! (the front controller). PHP requests go over FastCGI to the handler's [`Upstream`] (Strategy): a worker leased from
+//! the release's own pool, or the PHP runtime's front. Everything before the exchange is the same for both. The
+//! request body is sent as it arrives and the response is passed on as it is produced, each held back by the other
+//! side, and the whole request is bounded by `request_timeout`.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -18,6 +19,7 @@ use speedyspec_fastcgi::{Client, Event};
 use speedyspec_server_presentation::{LiveRequest, PhpCall, PhpEndpoint};
 
 use super::pool::{EmbeddedPhpPool, Fate};
+use super::upstream::{Conn, Upstream};
 use speedyspec_runtime_contract::WorkerReport;
 
 /// The most a server's own call may answer with.
@@ -63,7 +65,7 @@ struct Facts<'a> {
 
 /// See the module docs.
 pub struct PhpRequestHandler {
-    pool: EmbeddedPhpPool,
+    upstream: Upstream,
     /// The release's document root, canonical.
     document_root: PathBuf,
     /// The front controller, under the document root.
@@ -81,7 +83,7 @@ pub type WakeSink = std::sync::Arc<dyn Fn(u64) + Send + Sync>;
 impl std::fmt::Debug for PhpRequestHandler {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("PhpRequestHandler")
-            .field("pool", &self.pool)
+            .field("upstream", &self.upstream)
             .field("document_root", &self.document_root)
             .field("entry", &self.entry)
             .field("site_dir", &self.site_dir)
@@ -112,8 +114,9 @@ fn is_php(path: &Path) -> bool {
 }
 
 impl PhpRequestHandler {
+    /// A handler whose exchanges go to `upstream`: an [`EmbeddedPhpPool`] or a [`super::front::PhpFront`].
     pub fn new(
-        pool: EmbeddedPhpPool,
+        upstream: impl Into<Upstream>,
         document_root: &Path,
         entry: &str,
         site_dir: Option<PathBuf>,
@@ -121,7 +124,7 @@ impl PhpRequestHandler {
         let document_root = std::fs::canonicalize(document_root)?;
         let entry = document_root.join(entry);
         Ok(PhpRequestHandler {
-            pool,
+            upstream: upstream.into(),
             document_root,
             entry,
             site_dir,
@@ -144,8 +147,14 @@ impl PhpRequestHandler {
         self
     }
 
-    pub fn pool(&self) -> &EmbeddedPhpPool {
-        &self.pool
+    /// The release's own worker pool, when its requests do not go through a front.
+    pub fn pool(&self) -> Option<&EmbeddedPhpPool> {
+        self.upstream.pool()
+    }
+
+    /// Where the handler's exchanges go.
+    pub fn upstream(&self) -> &Upstream {
+        &self.upstream
     }
 
     /// One of the server's own calls (a health probe, a gate question, a migration) on the pool's internal worker,
@@ -199,12 +208,12 @@ impl PhpRequestHandler {
         };
         let params = self.params_from(&facts, &script, &script_name, &path_info);
         let deadline = tokio::time::Instant::now() + timeout;
-        let lease = match tokio::time::timeout_at(deadline, self.pool.acquire_internal(lane)).await
-        {
-            Ok(Ok(lease)) => lease,
-            Ok(Err(why)) => return Err(InternalError::Unavailable(why)),
-            Err(_) => return Err(InternalError::Timeout),
-        };
+        let lease =
+            match tokio::time::timeout_at(deadline, self.upstream.acquire_internal(lane)).await {
+                Ok(Ok(lease)) => lease,
+                Ok(Err(why)) => return Err(InternalError::Unavailable(why)),
+                Err(_) => return Err(InternalError::Timeout),
+            };
         let response = self
             .whole(lease, params, body, deadline, INTERNAL_RESPONSE_LIMIT)
             .await?;
@@ -259,8 +268,8 @@ impl PhpRequestHandler {
             mount: &call.mount_prefix,
         };
         let params = self.params_from(&facts, &script, &script_name, &path_info);
-        let deadline = tokio::time::Instant::now() + self.pool.request_timeout();
-        let lease = match tokio::time::timeout_at(deadline, self.pool.acquire()).await {
+        let deadline = tokio::time::Instant::now() + self.upstream.request_timeout();
+        let lease = match tokio::time::timeout_at(deadline, self.upstream.acquire()).await {
             Ok(Ok(lease)) => lease,
             Ok(Err(why)) => return Err(InternalError::Unavailable(why)),
             Err(_) => return Err(InternalError::Timeout),
@@ -271,7 +280,7 @@ impl PhpRequestHandler {
     /// Runs one exchange on `lease` and reads its whole answer, up to one byte past `limit`, by `deadline`.
     async fn whole(
         &self,
-        lease: super::pool::Lease,
+        lease: Conn,
         params: Vec<(Vec<u8>, Vec<u8>)>,
         body: Bytes,
         deadline: tokio::time::Instant,
@@ -281,7 +290,6 @@ impl PhpRequestHandler {
         let (tx, mut rx) = tokio::sync::mpsc::channel::<Result<Bytes, io::Error>>(4);
         let body: BodyStream = Box::pin(futures_util::stream::once(async move { Ok(body) }));
         tokio::spawn(exchange(
-            self.pool.clone(),
             lease,
             params,
             body,
@@ -655,8 +663,7 @@ type Head = (StatusCode, Vec<(HeaderName, HeaderValue)>, Vec<u8>);
 /// dropped until the worker ends the request, all within `deadline`. The worker is always given back before the
 /// client is told anything, so a client that stops reading never holds it.
 async fn exchange(
-    pool: EmbeddedPhpPool,
-    lease: super::pool::Lease,
+    lease: Conn,
     params: Vec<(Vec<u8>, Vec<u8>)>,
     body: BodyStream,
     deadline: tokio::time::Instant,
@@ -665,16 +672,17 @@ async fn exchange(
     wake: Option<WakeSink>,
 ) {
     let socket = lease.socket().to_path_buf();
+    let params = lease.params(params);
     let mut response =
         match tokio::time::timeout_at(deadline, Client::request(&socket, params, body)).await {
             Ok(Ok(response)) => response,
             Ok(Err(err)) => {
-                pool.release(lease, Fate::Crashed(err.to_string()));
+                lease.finish(Fate::Crashed(err.to_string()));
                 let _ = head.send(Err(NoHead::BadGateway));
                 return;
             }
             Err(_) => {
-                pool.release(lease, Fate::TimedOut);
+                lease.finish(Fate::TimedOut);
                 let _ = head.send(Err(NoHead::Timeout));
                 return;
             }
@@ -688,7 +696,7 @@ async fn exchange(
         let event = match next {
             Err(_) => {
                 drop(response);
-                pool.release(lease, Fate::TimedOut);
+                lease.finish(Fate::TimedOut);
                 if let Some(head) = head.take() {
                     let _ = head.send(Err(NoHead::Timeout));
                 } else {
@@ -707,14 +715,11 @@ async fn exchange(
                 }
                 let (memory, requests, poisoned) =
                     report.map_or((0, 0, false), |r| (r.memory, r.requests, r.poisoned));
-                pool.release(
-                    lease,
-                    Fate::Answered {
-                        memory,
-                        requests,
-                        poisoned,
-                    },
-                );
+                lease.finish(Fate::Answered {
+                    memory,
+                    requests,
+                    poisoned,
+                });
                 if let Some(head) = head.take() {
                     // Output with no head at all: PHP always sends one, so the worker is broken.
                     let _ = head.send(Err(NoHead::BadGateway));
@@ -722,10 +727,9 @@ async fn exchange(
                 return;
             }
             Ok(Some(Err(err))) => {
-                pool.release(
-                    lease,
-                    Fate::Crashed("the worker closed the connection mid-request".into()),
-                );
+                lease.finish(Fate::Crashed(
+                    "the worker closed the connection mid-request".into(),
+                ));
                 if let Some(head) = head.take() {
                     let _ = head.send(Err(NoHead::BadGateway));
                 } else {
@@ -771,7 +775,7 @@ async fn exchange(
             // The client stopped reading: the deadline applies as to any request.
             Err(_) => {
                 drop(response);
-                pool.release(lease, Fate::TimedOut);
+                lease.finish(Fate::TimedOut);
                 return;
             }
         }
@@ -800,8 +804,8 @@ impl PhpEndpoint for PhpRequestHandler {
                 } => (script, script_name, path_info),
             };
         let params = self.params(&call, req, &script, &script_name, &path_info);
-        let deadline = tokio::time::Instant::now() + self.pool.request_timeout();
-        let lease = match tokio::time::timeout_at(deadline, self.pool.acquire()).await {
+        let deadline = tokio::time::Instant::now() + self.upstream.request_timeout();
+        let lease = match tokio::time::timeout_at(deadline, self.upstream.acquire()).await {
             Ok(Ok(lease)) => lease,
             Ok(Err(why)) => {
                 tracing::warn!(event = "php_unavailable", reason = %why);
@@ -825,7 +829,6 @@ impl PhpEndpoint for PhpRequestHandler {
             }
         });
         tokio::spawn(exchange(
-            self.pool.clone(),
             lease,
             params,
             Box::pin(body),

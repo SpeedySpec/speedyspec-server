@@ -3,20 +3,27 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use semver::Version;
 use speedyspec_server_domain::{AppId, AppRuntime, Prepared, ReleaseManifest};
 use speedyspec_server_presentation::{AppHandle, LiveApps, LiveEndpoint};
 
+use super::front::{LONGEST_FRONT_SOCKET, PhpFront};
 use super::handler::PhpRequestHandler;
 use super::live::FastCgiLiveRelay;
-use super::pool::{EmbeddedPhpPool, PoolSettings, prepare_socket_dir};
+use super::pool::{EmbeddedPhpPool, PoolSettings, prepare_socket_dir, prepare_socket_dir_for};
 use super::runtime_kind::{RuntimeBinaries, check_contracts};
+use super::upstream::Upstream;
 use crate::config::PhpConfig;
 use speedyspec_runtime_contract::WorkerSpec;
 
-/// Starts each release's worker pool when it is prepared, puts its handler live when it is activated, and drains
-/// it when it is retired: a request already running on the old release finishes there.
+/// Starts each release's upstream when it is prepared, puts its handler live when it is activated, and drains it
+/// when it is retired: a request already running on the old release finishes there.
+///
+/// The upstream (Strategy, [`Upstream`]) is the server's own worker pool for a public app, and the PHP runtime's front
+/// for an app with `php.front` on (by default, an admin-api app: `SPEEDYSPEC_APP_ROLE=admin-api`), one front per
+/// (app, release).
 ///
 /// Every pool runs the binary of the app's runtime app that is live when the pool is prepared. Switching the runtime
 /// prepares new pools for the live releases ([`PhpRuntime::prepare_with`]).
@@ -27,7 +34,7 @@ pub struct PhpRuntime {
     configs: HashMap<AppId, PhpConfig>,
     /// Each php app's runtime app.
     runtimes: HashMap<AppId, AppId>,
-    pools: Mutex<HashMap<(AppId, Version), EmbeddedPhpPool>>,
+    pools: Mutex<HashMap<(AppId, Version), Upstream>>,
     /// Each app's live release, so a runtime switch can start it again on the new binary.
     releases: Mutex<HashMap<AppId, (ReleaseManifest, PathBuf)>>,
     /// Each app's live handler, for the server's own calls to it.
@@ -38,6 +45,9 @@ pub struct PhpRuntime {
     sign_out: Arc<std::sync::OnceLock<super::handler::HeadHook>>,
     /// Each app's cron scheduler, told every `next_cron` its workers report.
     wake_sinks: Arc<Mutex<HashMap<AppId, super::handler::WakeSink>>>,
+    /// The longest of the server's own calls to any app (migrations, the gate, health probes): a front gets the
+    /// longer of this, its app's cron timeout and its request timeout for its internal socket.
+    internal_calls_timeout: Duration,
 }
 
 /// The paths of a php release only the server calls: a gate app's revocation feed, its migration, its cron path, and
@@ -56,7 +66,7 @@ fn internal_paths(manifest: &ReleaseManifest) -> Vec<String> {
 }
 
 pub(crate) struct Ready {
-    pub(crate) pool: EmbeddedPhpPool,
+    pub(crate) upstream: Upstream,
     pub(crate) handler: PhpRequestHandler,
     manifest: ReleaseManifest,
     dir: PathBuf,
@@ -82,7 +92,16 @@ impl PhpRuntime {
             gate_app: None,
             sign_out: Arc::new(std::sync::OnceLock::new()),
             wake_sinks: Arc::new(Mutex::new(HashMap::new())),
+            internal_calls_timeout: Duration::ZERO,
         }
+    }
+
+    /// The longest of the server's own calls to any app, but its cron calls ([`Config::internal_calls_timeout`]).
+    ///
+    /// [`Config::internal_calls_timeout`]: crate::config::Config::internal_calls_timeout
+    pub fn with_internal_calls_timeout(mut self, timeout: Duration) -> PhpRuntime {
+        self.internal_calls_timeout = timeout;
+        self
     }
 
     /// Where `app`'s workers' `next_cron` reports go (its cron scheduler). Every handler of the app reads it at each
@@ -206,6 +225,8 @@ impl PhpRuntime {
             env: Vec::new(),
             env_file: None,
             cron: crate::config::CronConfig::default(),
+            front: None,
+            members: Default::default(),
         })
     }
 
@@ -230,9 +251,11 @@ impl PhpRuntime {
                 section.document_root, section.entry
             ));
         }
+        let env = config.worker_env()?;
+        let front = config.front_enabled(&env);
         let spec = WorkerSpec {
             contract: speedyspec_runtime_contract::CONTRACT_MAJOR,
-            env: config.worker_env()?,
+            env,
             app: app.to_string(),
             socket: PathBuf::new(),
             release_dir: release_dir.clone(),
@@ -241,16 +264,30 @@ impl PhpRuntime {
             bindings: config.bindings.clone(),
         };
         let version = manifest.version.to_string();
-        let sockets = prepare_socket_dir(&self.run_dir, app.as_str(), &version)?;
-        let pool = EmbeddedPhpPool::start(
-            binary.to_path_buf(),
-            spec,
-            sockets,
-            PoolSettings::from_config(&config),
-            version,
-        )?;
+        let settings = PoolSettings::from_config(&config);
+        let upstream: Upstream = if front {
+            let sockets = prepare_socket_dir_for(
+                &self.run_dir,
+                app.as_str(),
+                &version,
+                LONGEST_FRONT_SOCKET,
+            )?;
+            PhpFront::start(
+                binary.to_path_buf(),
+                spec,
+                sockets,
+                &settings,
+                &config.members,
+                self.internal_calls_timeout.max(config.cron.timeout),
+                version,
+            )?
+            .into()
+        } else {
+            let sockets = prepare_socket_dir(&self.run_dir, app.as_str(), &version)?;
+            EmbeddedPhpPool::start(binary.to_path_buf(), spec, sockets, settings, version)?.into()
+        };
         let handler = PhpRequestHandler::new(
-            pool.clone(),
+            upstream.clone(),
             &document_root,
             &section.entry,
             config.site_dir.clone(),
@@ -275,7 +312,7 @@ impl PhpRuntime {
             handler
         };
         Ok(Ready {
-            pool,
+            upstream,
             handler,
             manifest: manifest.clone(),
             dir: dir.to_path_buf(),
@@ -304,11 +341,10 @@ impl AppRuntime for PhpRuntime {
             .payload
             .downcast::<Ready>()
             .expect("prepared by PhpRuntime");
-        let replaced = self
-            .pools
-            .lock()
-            .unwrap()
-            .insert((prepared.app.clone(), prepared.version.clone()), ready.pool);
+        let replaced = self.pools.lock().unwrap().insert(
+            (prepared.app.clone(), prepared.version.clone()),
+            ready.upstream,
+        );
         self.live
             .set_internal_paths(&prepared.app, internal_paths(&ready.manifest));
         let section = ready.manifest.php_section().unwrap_or_default();
@@ -335,21 +371,21 @@ impl AppRuntime for PhpRuntime {
                 live,
             },
         );
-        // A reactivation of the live version (or a runtime switch) replaces its pool: the old one drains, only once
-        // new requests already go to the new one.
+        // A reactivation of the live version (or a runtime switch) replaces its upstream: the old one drains, only
+        // once new requests already go to the new one.
         if let Some(old) = replaced {
             old.drain();
         }
     }
 
     fn retire(&self, app: &AppId, version: &Version) {
-        if let Some(pool) = self
+        if let Some(upstream) = self
             .pools
             .lock()
             .unwrap()
             .remove(&(app.clone(), version.clone()))
         {
-            pool.drain();
+            upstream.drain();
         }
     }
 }

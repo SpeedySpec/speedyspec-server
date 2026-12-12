@@ -126,7 +126,8 @@ pub fn prepare(config: &Config) -> Result<Booted, BootError> {
             crate::php::php_configs(config),
             config.php_runtimes().into_iter().collect(),
         )
-        .with_gate_app(config.gate.as_ref().map(|gate| gate.app.clone())),
+        .with_gate_app(config.gate.as_ref().map(|gate| gate.app.clone()))
+        .with_internal_calls_timeout(config.internal_calls_timeout()),
     );
     if config.mode == Mode::Managed {
         let (state, revocation) = serve_state(config, live, &php);

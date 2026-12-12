@@ -8,7 +8,12 @@
 //! - At most `max_member_pools` member pools run. A new one stops the least recently used idle pool first; with none
 //!   idle, it is refused ([`FrontError::PoolsFull`], a 503). `0` turns members off ([`FrontError::MembersOff`], a
 //!   503 for every member route) while the hub works as before.
-//! - A worker is replaced after `max_requests`; a worker that exits while it boots closes its pool's restart gate
+//! - With an internal socket (`SPEEDYSPEC_FRONT_INTERNAL_LISTEN`, set by speedyspec-server alone), three more hub
+//!   pools of one worker each serve the server's own calls, one per [`Lane`] (probe, calls, cron), so a busy hub
+//!   never starves a probe and a long cron run never holds the gate's calls. The probe and calls workers start with
+//!   the front; the cron worker on first use. Without an internal socket none runs.
+//! - A worker is replaced after `max_requests`, or when its report names more memory than `memory_limit` or a
+//!   poisoned engine; a worker that exits while it boots closes its pool's restart gate
 //!   (1 s, 2 s, 4 s … 60 s), and the pool answers [`FrontError::BackingOff`] (a 502) meanwhile.
 
 use std::collections::HashMap;
@@ -18,12 +23,13 @@ use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
 use speedyspec_admin_members_contracts::InstallationId;
+use speedyspec_front_wire::server::Lane;
 use speedyspec_runtime_contract::WorkerSpec;
 use tokio::time::Instant;
 
 use crate::member_spec::{MemberLaunch, hub_spec, member_spec};
 use crate::pool::{Fate, Lease, PoolConfig, WorkerPool};
-use crate::settings::FrontSettings;
+use crate::settings::{FrontSettings, PoolSettings};
 use crate::{FrontError, FrontKey, log};
 
 /// The longest pause between two looks for idle member pools.
@@ -34,6 +40,8 @@ const MAX_SWEEP: Duration = Duration::from_secs(5);
 pub enum PoolKey {
     Hub,
     Member(InstallationId),
+    /// One of the hub's reserved workers for the server's own calls (internal socket only).
+    Lane(Lane),
 }
 
 /// The front's pools.
@@ -44,6 +52,8 @@ pub struct PoolSupervisor {
 
 struct Inner {
     hub: WorkerPool,
+    /// The reserved hub pools, in [`Lane::ALL`] order; `None` without an internal socket.
+    lanes: Option<[WorkerPool; 3]>,
     members: Mutex<HashMap<InstallationId, MemberPool>>,
     settings: FrontSettings,
     key: Arc<FrontKey>,
@@ -90,8 +100,33 @@ impl PoolSupervisor {
             settings: settings.hub,
         });
         pool.fill().await?;
+        let lanes = match settings.internal_listen {
+            None => None,
+            Some(_) => {
+                let lane = |lane: Lane| {
+                    WorkerPool::new(PoolConfig {
+                        name: lane.as_str().into(),
+                        exe: exe.clone(),
+                        spec: hub_spec(hub.clone(), key.bytes()),
+                        dir: dir.clone(),
+                        settings: PoolSettings {
+                            // The cron worker starts on first use, as the server's own cron lane does.
+                            min: usize::from(lane != Lane::Cron),
+                            max: 1,
+                            ..settings.hub
+                        },
+                    })
+                };
+                let lanes = Lane::ALL.map(lane);
+                for pool in &lanes {
+                    pool.fill().await?;
+                }
+                Some(lanes)
+            }
+        };
         let inner = Arc::new(Inner {
             hub: pool,
+            lanes,
             members: Mutex::new(HashMap::new()),
             settings,
             key,
@@ -114,6 +149,7 @@ impl PoolSupervisor {
     pub async fn acquire(&self, key: &PoolKey) -> Result<Lease, FrontError> {
         let installation = match key {
             PoolKey::Hub => return self.inner.hub.acquire().await,
+            PoolKey::Lane(lane) => return self.lane(*lane)?.acquire().await,
             PoolKey::Member(installation) => installation,
         };
         if !self.members_enabled() {
@@ -221,6 +257,38 @@ impl PoolSupervisor {
     /// Gives a leased worker back.
     pub fn release(&self, lease: Lease, fate: Fate) {
         lease.finish(fate);
+    }
+
+    /// `lane`'s reserved pool, when the front has an internal socket.
+    fn lane(&self, lane: Lane) -> Result<&WorkerPool, FrontError> {
+        let index = Lane::ALL
+            .iter()
+            .position(|each| *each == lane)
+            .expect("every lane is in Lane::ALL");
+        self.inner
+            .lanes
+            .as_ref()
+            .map(|lanes| &lanes[index])
+            .ok_or(FrontError::Hub("the front has no internal socket"))
+    }
+
+    /// Stops every pool (the front is draining): idle workers now, leased ones as their requests end.
+    pub fn retire_all(&self) {
+        self.inner.hub.retire();
+        for pool in self.inner.lanes.iter().flatten() {
+            pool.retire();
+        }
+        let members: Vec<MemberPool> = self
+            .inner
+            .members
+            .lock()
+            .unwrap()
+            .drain()
+            .map(|(_, member)| member)
+            .collect();
+        for member in members {
+            member.pool.retire();
+        }
     }
 
     /// Stops the least recently used idle member pool when `max_member_pools` run; refuses when none is idle.

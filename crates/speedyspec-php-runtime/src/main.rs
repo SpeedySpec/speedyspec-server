@@ -1,7 +1,8 @@
 //! `speedyspec-php-runtime`: the PHP runtime the server starts for every PHP app's workers.
 //!
 //! - `worker --spec <json>` serves FastCGI on the spec's socket until the server goes away.
-//! - `front --spec <json>` stands on the spec's socket instead, and proxies each request to a worker it starts.
+//! - `front --spec <json>` stands on the spec's socket instead, and proxies each request to a worker it starts. On
+//!   SIGTERM it drains: it stops accepting, finishes its open requests, stops its workers, and exits.
 //! - `manifest` prints the [`RuntimeManifest`] the server reads before using this binary.
 
 mod admin_operations;
@@ -85,7 +86,8 @@ fn read_spec(spec: Option<String>, from_stdin: bool) -> Result<String, String> {
     }
 }
 
-/// Serves as the front until the server goes away, on a single-threaded runtime: the front only moves bytes.
+/// Serves as the front until the server goes away or sends SIGTERM (a retired release), on a single-threaded runtime:
+/// the front only moves bytes.
 fn run_front(spec: WorkerSpec) -> ExitCode {
     let settings = match speedyspec_php_front::FrontSettings::from_env(&spec.env) {
         Ok(settings) => settings,
@@ -101,9 +103,17 @@ fn run_front(spec: WorkerSpec) -> ExitCode {
                 .enable_all()
                 .build()
                 .map_err(|err| format!("starting the async runtime: {err}"))?;
-            runtime
-                .block_on(speedyspec_php_front::run_front(spec, settings, exe))
+            runtime.block_on(async {
+                // Installed before the front binds, so a SIGTERM from the moment it is reachable drains it.
+                let mut terminate =
+                    tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+                        .map_err(|err| format!("watching for SIGTERM: {err}"))?;
+                speedyspec_php_front::run_front_until(spec, settings, exe, None, async move {
+                    terminate.recv().await;
+                })
+                .await
                 .map_err(|err| err.to_string())
+            })
         });
     match served {
         Ok(()) => ExitCode::SUCCESS,

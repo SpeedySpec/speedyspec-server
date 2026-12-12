@@ -130,6 +130,24 @@ pub struct PhpConfig {
     pub env_file: Option<PathBuf>,
     /// `app.<id>.php.cron`: the scheduled call to the release's `php.cron` path, if it declares one.
     pub cron: CronConfig,
+    /// `app.<id>.php.front`: whether the app's requests go through the PHP runtime's front
+    /// (`speedyspec-php-runtime front`) rather than the server's own worker pool. Unset: on when the app's worker
+    /// environment has `SPEEDYSPEC_APP_ROLE=admin-api` ([`PhpConfig::front_enabled`]), so admin-api apps can serve
+    /// their connected installations.
+    pub front: Option<bool>,
+    /// `app.<id>.php.members`: the front's member pools; unset fields keep the front's defaults.
+    pub members: MemberPools,
+}
+
+/// `app.<id>.php.members`: a front app's pools for its connected installations, one per installation.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct MemberPools {
+    /// Each member pool's fewest and most workers.
+    pub workers: Option<WorkerRange>,
+    /// The most member pools running at once; `0` turns members off.
+    pub max_pools: Option<u32>,
+    /// How long an unused member pool runs.
+    pub idle_timeout: Option<Duration>,
 }
 
 /// How the server's scheduler calls an app's cron path.
@@ -175,6 +193,17 @@ impl PhpConfig {
         }
         env.extend(self.env.iter().cloned());
         Ok(env.into_iter().collect())
+    }
+
+    /// Whether the app runs behind the PHP runtime's front: `front` when set, otherwise whether `env` (its worker
+    /// environment, [`PhpConfig::worker_env`]) names it an admin-api app (`SPEEDYSPEC_APP_ROLE=admin-api`).
+    pub fn front_enabled(&self, env: &[(String, String)]) -> bool {
+        self.front.unwrap_or_else(|| {
+            env.iter()
+                .rev()
+                .find(|(key, _)| key == "SPEEDYSPEC_APP_ROLE")
+                .is_some_and(|(_, role)| role == "admin-api")
+        })
     }
 }
 
@@ -597,6 +626,16 @@ struct RawPhp {
     env: BTreeMap<String, String>,
     env_file: Option<PathBuf>,
     cron: Option<RawCron>,
+    front: Option<bool>,
+    members: Option<RawMembers>,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+struct RawMembers {
+    workers: Option<RawWorkers>,
+    max_pools: Option<u32>,
+    idle_timeout: Option<String>,
 }
 
 #[derive(Deserialize, Default)]
@@ -678,6 +717,13 @@ fn php_config(mode: Mode, id: &AppId, raw: Option<RawPhp>) -> Result<PhpConfig, 
         None => DEFAULT_PHP_MEMORY_LIMIT,
         Some(value) => bytes(&key("memory_limit"), value)?,
     };
+    // A worker would be recycled after every request, and the front refuses it.
+    if memory_limit == 0 {
+        return Err(invalid(format!(
+            "{} must be at least 1 byte",
+            key("memory_limit")
+        )));
+    }
     if mode == Mode::Managed && raw.site_dir.is_none() {
         return Err(invalid(format!(
             "{} is required with mode = \"managed\": it is the app's writable directory",
@@ -718,6 +764,30 @@ fn php_config(mode: Mode, id: &AppId, raw: Option<RawPhp>) -> Result<PhpConfig, 
                     DEFAULT_CRON_TIMEOUT,
                 )?,
                 budget: duration(&key("budget"), cron.budget.as_deref(), DEFAULT_CRON_BUDGET)?,
+            }
+        },
+        front: raw.front,
+        members: {
+            let members = raw.members.unwrap_or_default();
+            let key = |field: &str| format!("app.{id}.php.members.{field}");
+            MemberPools {
+                workers: match members.workers {
+                    None => None,
+                    Some(RawWorkers { min, max }) if max == 0 || min > max => {
+                        return Err(invalid(format!(
+                            "{} = {{ min = {min}, max = {max} }}: max must be at least 1 and at least min",
+                            key("workers")
+                        )));
+                    }
+                    Some(RawWorkers { min, max }) => Some(WorkerRange { min, max }),
+                },
+                max_pools: members.max_pools,
+                idle_timeout: match members.idle_timeout.as_deref() {
+                    None => None,
+                    Some(value) => {
+                        Some(duration(&key("idle_timeout"), Some(value), Duration::ZERO)?)
+                    }
+                },
             }
         },
     })
@@ -1145,6 +1215,18 @@ fn resolve_runtimes(apps: &mut BTreeMap<AppId, AppConfig>) -> Result<(), ConfigE
 }
 
 impl Config {
+    /// The longest one of the server's own calls to a PHP app may take, whatever the app: a migration
+    /// (`[switch] migrate_timeout`), a gate call (`[gate] timeout`) or a health probe (`[health] timeout`). An app's
+    /// cron calls add its own `app.<id>.php.cron.timeout`. A front is told the longer of this and those, so it does
+    /// not cut these calls off at its visitors' `request_timeout`.
+    pub fn internal_calls_timeout(&self) -> Duration {
+        let gate = self
+            .gate
+            .as_ref()
+            .map_or(Duration::ZERO, |gate| gate.timeout);
+        self.migrate_timeout.max(self.health.timeout).max(gate)
+    }
+
     /// Each php app's runtime app.
     pub fn php_runtimes(&self) -> BTreeMap<AppId, AppId> {
         self.apps
@@ -1747,6 +1829,58 @@ app = "blog"
     }
 
     #[test]
+    fn php_front_defaults_to_admin_api_apps_only() {
+        let config = Config::parse(IMMUTABLE).unwrap();
+        let php = config.apps[&id("blog")].php.clone().unwrap();
+        assert_eq!(php.front, None);
+        assert_eq!(php.members, MemberPools::default());
+        let env = |role: &str| vec![("SPEEDYSPEC_APP_ROLE".to_string(), role.to_string())];
+        assert!(
+            !php.front_enabled(&[]),
+            "a public app keeps the server's pool"
+        );
+        assert!(!php.front_enabled(&env("site")));
+        assert!(
+            php.front_enabled(&env("admin-api")),
+            "admin-api apps run the front"
+        );
+        let forced_off = PhpConfig {
+            front: Some(false),
+            ..php.clone()
+        };
+        assert!(!forced_off.front_enabled(&env("admin-api")));
+        let forced_on = PhpConfig {
+            front: Some(true),
+            ..php
+        };
+        assert!(forced_on.front_enabled(&[]));
+    }
+
+    #[test]
+    fn php_front_and_members_parse() {
+        let config = Config::parse(&format!(
+            "{SPEC_EXAMPLE}{RUNTIME}{MANAGED_BLOG}[app.blog.php]\nsite_dir = \"/s\"\nfront = true\n[app.blog.php.members]\nworkers = {{ min = 1, max = 3 }}\nmax_pools = 8\nidle_timeout = \"2m\"\n"
+        ))
+        .unwrap();
+        let php = config.apps[&id("blog")].php.clone().unwrap();
+        assert_eq!(php.front, Some(true));
+        assert_eq!(
+            php.members,
+            MemberPools {
+                workers: Some(WorkerRange { min: 1, max: 3 }),
+                max_pools: Some(8),
+                idle_timeout: Some(std::time::Duration::from_secs(120)),
+            }
+        );
+        rejects(
+            &format!(
+                "{SPEC_EXAMPLE}{RUNTIME}{MANAGED_BLOG}[app.blog.php]\nsite_dir = \"/s\"\n[app.blog.php.members]\nworkers = {{ min = 3, max = 1 }}\n"
+            ),
+            "app.blog.php.members.workers",
+        );
+    }
+
+    #[test]
     fn cron_bad_duration_names_key() {
         rejects(
             &format!(
@@ -1814,6 +1948,14 @@ app = "blog"
             ),
             "app.blog.php.memory_limit",
         );
+        for zero in ["0", "\"0MiB\""] {
+            rejects(
+                &format!(
+                    "{SPEC_EXAMPLE}{RUNTIME}{MANAGED_BLOG}[app.blog.php]\nsite_dir = \"/s\"\nmemory_limit = {zero}\n"
+                ),
+                "app.blog.php.memory_limit",
+            );
+        }
         rejects(
             &IMMUTABLE.replace(
                 "kind = \"static\"\npath = \"/srv/admin\"",
