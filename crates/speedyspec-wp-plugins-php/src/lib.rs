@@ -14,9 +14,11 @@
 //! Patterns: Facade (the native functions), Adapter (PHP values to the domain's, [`codec`]), Proxy (`PathsGlobal`
 //! over the Rust map).
 
+mod adapters;
 mod codec;
 mod headers_native;
 mod paths_native;
+mod reads_native;
 mod release;
 
 use std::cell::RefCell;
@@ -31,8 +33,17 @@ use speedyspec_php_ext::Value;
 use speedyspec_wp_hooks_contracts::HookApi;
 use speedyspec_wp_object_cache_contracts::ObjectCache;
 use speedyspec_wp_options_contracts::{NetworkOptions, Options};
+use speedyspec_wp_plugins::{Catalog, CatalogDeps, State, StateDeps};
 
-pub use release::{FUNCTIONS_FILE, PLUGIN_FILE, PORTED_FUNCTIONS, prepare_release, strip_ported};
+use crate::adapters::{
+    PhpBasenames, PhpDiagnostics, PhpKses, PhpPausedPlugins, PhpPluginDependencies,
+    PhpPluginEnvironment, PhpPluginTextDomains, PhpThrowables, PhpWpErrors,
+};
+
+pub use release::{
+    ADMIN_FILE_FILE, ADMIN_PLUGIN_FILE, FUNCTIONS_FILE, PLUGIN_FILE, PORTED_FUNCTIONS,
+    prepare_release, strip_ported,
+};
 
 const PATHS_GLOBAL: &str = include_str!("paths_global.php");
 
@@ -43,12 +54,10 @@ const NATIVE: &str = "SpeedySpec\\WpPlugins\\Native\\";
 pub(crate) struct Shared {
     pub(crate) hooks: Rc<dyn HookApi>,
     pub(crate) options: Rc<dyn Options>,
-    /// For the reads and activation (network-wide active plugins); unused by the header and path functions.
-    #[allow(dead_code)]
-    pub(crate) network: Rc<dyn NetworkOptions>,
-    /// For the reads (the `plugins` cache); unused by the header and path functions.
-    #[allow(dead_code)]
-    pub(crate) cache: Rc<dyn ObjectCache>,
+    /// The plugin catalog the reads run (`get_plugins()`, `get_plugin_data()` and the rest).
+    pub(crate) catalog: Rc<Catalog>,
+    /// The plugins' state the reads run (`is_plugin_active()`, `validate_plugin()` and the rest).
+    pub(crate) state: Rc<State>,
 }
 
 thread_local! {
@@ -89,6 +98,42 @@ const FUNCTIONS: &[(&str, Native)] = &[
         "register_uninstall_hook",
         paths_native::register_uninstall_hook,
     ),
+    ("get_plugin_data", reads_native::get_plugin_data),
+    (
+        "_get_plugin_data_markup_translate",
+        reads_native::get_plugin_data_markup_translate,
+    ),
+    ("get_plugin_files", reads_native::get_plugin_files),
+    ("get_plugins", reads_native::get_plugins),
+    ("get_mu_plugins", reads_native::get_mu_plugins),
+    ("_sort_uname_callback", reads_native::sort_uname_callback),
+    ("get_dropins", reads_native::get_dropins),
+    ("_get_dropins", reads_native::get_dropins_table),
+    ("is_plugin_active", reads_native::is_plugin_active),
+    ("is_plugin_inactive", reads_native::is_plugin_inactive),
+    (
+        "is_plugin_active_for_network",
+        reads_native::is_plugin_active_for_network,
+    ),
+    (
+        "is_network_only_plugin",
+        reads_native::is_network_only_plugin,
+    ),
+    ("validate_plugin", reads_native::validate_plugin),
+    (
+        "validate_plugin_requirements",
+        reads_native::validate_plugin_requirements,
+    ),
+    ("is_plugin_paused", reads_native::is_plugin_paused),
+    ("wp_get_plugin_error", reads_native::wp_get_plugin_error),
+    (
+        "wp_clean_plugins_cache",
+        reads_native::wp_clean_plugins_cache,
+    ),
+    (
+        "wp_get_plugin_file_editable_extensions",
+        reads_native::wp_get_plugin_file_editable_extensions,
+    ),
 ];
 
 /// `PathsGlobal`'s natives, under [`NATIVE`].
@@ -112,11 +157,36 @@ impl PluginsArea {
         network: Rc<dyn NetworkOptions>,
         cache: Rc<dyn ObjectCache>,
     ) -> PluginsArea {
+        let env = Rc::new(PhpPluginEnvironment);
+        let paths = Rc::new(PhpBasenames);
+        let throwables = Rc::new(PhpThrowables);
+        let catalog = Rc::new(Catalog::new(CatalogDeps {
+            env: env.clone(),
+            cache,
+            hooks: hooks.clone(),
+            diagnostics: Rc::new(PhpDiagnostics),
+            paths: paths.clone(),
+            kses: Rc::new(PhpKses),
+            text_domains: Rc::new(PhpPluginTextDomains),
+            throwables: throwables.clone(),
+        }));
+        let state = Rc::new(State::new(StateDeps {
+            env,
+            options: options.clone(),
+            network,
+            hooks: hooks.clone(),
+            paused: Rc::new(PhpPausedPlugins),
+            dependencies: Rc::new(PhpPluginDependencies),
+            paths,
+            throwables,
+            wp_errors: Rc::new(PhpWpErrors),
+            catalog: catalog.clone(),
+        }));
         let shared = Rc::new(Shared {
             hooks,
             options,
-            network,
-            cache,
+            catalog,
+            state,
         });
         SHARED.with(|s| *s.borrow_mut() = Some(shared));
         PluginsArea

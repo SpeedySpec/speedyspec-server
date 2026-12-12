@@ -285,7 +285,12 @@ struct FakeWpErrors;
 
 impl WpErrors for FakeWpErrors {
     fn wp_error(&self, value: &dyn Any) -> Option<PluginError> {
-        value.downcast_ref::<FakeWpError>().map(|e| e.0.clone())
+        match value.downcast_ref::<HookValue>() {
+            Some(HookValue::Opaque(object)) => {
+                object.downcast_ref::<FakeWpError>().map(|e| e.0.clone())
+            }
+            _ => None,
+        }
     }
 }
 

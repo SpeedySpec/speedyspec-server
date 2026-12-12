@@ -170,8 +170,9 @@ pub struct CatalogDeps {
 /// Tells a PHP `Error` from any other throwable, so [`PluginCatalog`] failures get the right `WP_Error` code. The
 /// domain sees thrown objects only as opaque payloads; the PHP layer answers `instanceof Error`.
 pub trait Throwables {
-    /// Whether `payload` (the thrown object a port's failure carries, as `HookError::payload` holds it) is a PHP
-    /// `Error` (`$thrown instanceof Error`); false for any other throwable.
+    /// Whether `payload` (the thrown object a port's failure carries, as `HookError::payload` holds it: the thrown
+    /// value itself, a `HookValue`, for a PHP bridge) is a PHP `Error` (`$thrown instanceof Error`); false for any
+    /// other throwable.
     fn is_error(&self, payload: &dyn Any) -> bool;
 }
 
@@ -684,6 +685,19 @@ impl Catalog {
             set(&mut fields, "Title", name);
             set(&mut fields, "AuthorName", author);
         }
+        Ok(PluginHeaders { fields })
+    }
+
+    /// `_get_plugin_data_markup_translate( $plugin_file, $plugin_data, $markup, $translate )` over a header array
+    /// the caller already holds (see [`Catalog::data`] for what it does and the hooks inside).
+    pub fn markup_translate(
+        &self,
+        plugin_file: &str,
+        headers: PluginHeaders,
+        markup: bool,
+        translate: bool,
+    ) -> Result<PluginHeaders, CatalogError> {
+        let fields = markup_translate(&self.deps, plugin_file, headers.fields, markup, translate)?;
         Ok(PluginHeaders { fields })
     }
 

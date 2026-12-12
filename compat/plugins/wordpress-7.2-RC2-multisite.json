@@ -1,0 +1,1448 @@
+{
+  "wordpress": "7.2-RC2",
+  "results": {
+    "ms-active-state": [
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              false
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              true
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [
+          {
+            "fixture": "sitewide",
+            "args": {
+              "array": [
+                [
+                  0,
+                  {
+                    "array": [
+                      [
+                        "beta.php",
+                        1700000000
+                      ]
+                    ]
+                  }
+                ]
+              ]
+            }
+          }
+        ],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              true
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [
+          {
+            "fixture": "sitewide",
+            "args": {
+              "array": [
+                [
+                  0,
+                  {
+                    "array": [
+                      [
+                        "beta.php",
+                        1700000000
+                      ]
+                    ]
+                  }
+                ]
+              ]
+            }
+          }
+        ],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              false
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [
+          {
+            "fixture": "sitewide",
+            "args": {
+              "array": [
+                [
+                  0,
+                  {
+                    "array": [
+                      [
+                        "beta.php",
+                        1700000000
+                      ]
+                    ]
+                  }
+                ]
+              ]
+            }
+          }
+        ],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              false
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [
+          {
+            "fixture": "sitewide",
+            "args": {
+              "array": [
+                [
+                  0,
+                  {
+                    "array": [
+                      [
+                        "beta.php",
+                        1700000000
+                      ]
+                    ]
+                  }
+                ]
+              ]
+            }
+          }
+        ],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              true
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      }
+    ],
+    "ms-dropins": [
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              {
+                "array": [
+                  [
+                    "advanced-cache.php",
+                    {
+                      "array": [
+                        [
+                          0,
+                          "Advanced caching plugin."
+                        ],
+                        [
+                          1,
+                          "WP_CACHE"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "db.php",
+                    {
+                      "array": [
+                        [
+                          0,
+                          "Custom database class."
+                        ],
+                        [
+                          1,
+                          true
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "db-error.php",
+                    {
+                      "array": [
+                        [
+                          0,
+                          "Custom database error message."
+                        ],
+                        [
+                          1,
+                          true
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "install.php",
+                    {
+                      "array": [
+                        [
+                          0,
+                          "Custom installation script."
+                        ],
+                        [
+                          1,
+                          true
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "maintenance.php",
+                    {
+                      "array": [
+                        [
+                          0,
+                          "Custom maintenance message."
+                        ],
+                        [
+                          1,
+                          true
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "object-cache.php",
+                    {
+                      "array": [
+                        [
+                          0,
+                          "External object cache."
+                        ],
+                        [
+                          1,
+                          true
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "php-error.php",
+                    {
+                      "array": [
+                        [
+                          0,
+                          "Custom PHP error message."
+                        ],
+                        [
+                          1,
+                          true
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "fatal-error-handler.php",
+                    {
+                      "array": [
+                        [
+                          0,
+                          "Custom PHP fatal error handler."
+                        ],
+                        [
+                          1,
+                          true
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "sunrise.php",
+                    {
+                      "array": [
+                        [
+                          0,
+                          "Executed before Multisite is loaded."
+                        ],
+                        [
+                          1,
+                          "SUNRISE"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "blog-deleted.php",
+                    {
+                      "array": [
+                        [
+                          0,
+                          "Custom site deleted message."
+                        ],
+                        [
+                          1,
+                          true
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "blog-inactive.php",
+                    {
+                      "array": [
+                        [
+                          0,
+                          "Custom site inactive message."
+                        ],
+                        [
+                          1,
+                          true
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "blog-suspended.php",
+                    {
+                      "array": [
+                        [
+                          0,
+                          "Custom site suspended message."
+                        ],
+                        [
+                          1,
+                          true
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              {
+                "array": [
+                  [
+                    "advanced-cache.php",
+                    {
+                      "array": [
+                        [
+                          "Name",
+                          "Cache Dropin"
+                        ],
+                        [
+                          "PluginURI",
+                          ""
+                        ],
+                        [
+                          "Version",
+                          ""
+                        ],
+                        [
+                          "Description",
+                          "Caches."
+                        ],
+                        [
+                          "Author",
+                          ""
+                        ],
+                        [
+                          "AuthorURI",
+                          ""
+                        ],
+                        [
+                          "TextDomain",
+                          ""
+                        ],
+                        [
+                          "DomainPath",
+                          ""
+                        ],
+                        [
+                          "Network",
+                          false
+                        ],
+                        [
+                          "RequiresWP",
+                          ""
+                        ],
+                        [
+                          "RequiresPHP",
+                          ""
+                        ],
+                        [
+                          "UpdateURI",
+                          ""
+                        ],
+                        [
+                          "RequiresPlugins",
+                          ""
+                        ],
+                        [
+                          "Title",
+                          "Cache Dropin"
+                        ],
+                        [
+                          "AuthorName",
+                          ""
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "db.php",
+                    {
+                      "array": [
+                        [
+                          "Name",
+                          "db.php"
+                        ],
+                        [
+                          "PluginURI",
+                          ""
+                        ],
+                        [
+                          "Version",
+                          ""
+                        ],
+                        [
+                          "Description",
+                          ""
+                        ],
+                        [
+                          "Author",
+                          ""
+                        ],
+                        [
+                          "AuthorURI",
+                          ""
+                        ],
+                        [
+                          "TextDomain",
+                          ""
+                        ],
+                        [
+                          "DomainPath",
+                          ""
+                        ],
+                        [
+                          "Network",
+                          false
+                        ],
+                        [
+                          "RequiresWP",
+                          ""
+                        ],
+                        [
+                          "RequiresPHP",
+                          ""
+                        ],
+                        [
+                          "UpdateURI",
+                          ""
+                        ],
+                        [
+                          "RequiresPlugins",
+                          ""
+                        ],
+                        [
+                          "Title",
+                          ""
+                        ],
+                        [
+                          "AuthorName",
+                          ""
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "sunrise.php",
+                    {
+                      "array": [
+                        [
+                          "Name",
+                          "Sunrise"
+                        ],
+                        [
+                          "PluginURI",
+                          ""
+                        ],
+                        [
+                          "Version",
+                          ""
+                        ],
+                        [
+                          "Description",
+                          ""
+                        ],
+                        [
+                          "Author",
+                          ""
+                        ],
+                        [
+                          "AuthorURI",
+                          ""
+                        ],
+                        [
+                          "TextDomain",
+                          ""
+                        ],
+                        [
+                          "DomainPath",
+                          ""
+                        ],
+                        [
+                          "Network",
+                          false
+                        ],
+                        [
+                          "RequiresWP",
+                          ""
+                        ],
+                        [
+                          "RequiresPHP",
+                          ""
+                        ],
+                        [
+                          "UpdateURI",
+                          ""
+                        ],
+                        [
+                          "RequiresPlugins",
+                          ""
+                        ],
+                        [
+                          "Title",
+                          "Sunrise"
+                        ],
+                        [
+                          "AuthorName",
+                          ""
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      }
+    ],
+    "ms-get-plugins": [
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              {
+                "array": [
+                  [
+                    "alpha.php",
+                    {
+                      "array": [
+                        [
+                          "Name",
+                          "Alpha <em>Plugin</em> <script>x</script>"
+                        ],
+                        [
+                          "PluginURI",
+                          "https://example.org/alpha?a=1&b=2"
+                        ],
+                        [
+                          "Version",
+                          "1.0 <b>beta</b>"
+                        ],
+                        [
+                          "Description",
+                          "Alpha's \"description\" -- with <strong>markup</strong>, <img src=x> and <cite>a cite</cite>."
+                        ],
+                        [
+                          "Author",
+                          "Alpha <a href=\"https://example.org/a\">Team</a>"
+                        ],
+                        [
+                          "AuthorURI",
+                          "https://example.org/author"
+                        ],
+                        [
+                          "TextDomain",
+                          "alpha"
+                        ],
+                        [
+                          "DomainPath",
+                          "/languages"
+                        ],
+                        [
+                          "Network",
+                          false
+                        ],
+                        [
+                          "RequiresWP",
+                          "5.0"
+                        ],
+                        [
+                          "RequiresPHP",
+                          "7.4"
+                        ],
+                        [
+                          "UpdateURI",
+                          ""
+                        ],
+                        [
+                          "RequiresPlugins",
+                          ""
+                        ],
+                        [
+                          "Title",
+                          "Alpha <em>Plugin</em> <script>x</script>"
+                        ],
+                        [
+                          "AuthorName",
+                          "Alpha <a href=\"https://example.org/a\">Team</a>"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "second.php",
+                    {
+                      "array": [
+                        [
+                          "Name",
+                          "Alpha Second"
+                        ],
+                        [
+                          "PluginURI",
+                          ""
+                        ],
+                        [
+                          "Version",
+                          ""
+                        ],
+                        [
+                          "Description",
+                          ""
+                        ],
+                        [
+                          "Author",
+                          ""
+                        ],
+                        [
+                          "AuthorURI",
+                          ""
+                        ],
+                        [
+                          "TextDomain",
+                          "alpha"
+                        ],
+                        [
+                          "DomainPath",
+                          ""
+                        ],
+                        [
+                          "Network",
+                          false
+                        ],
+                        [
+                          "RequiresWP",
+                          ""
+                        ],
+                        [
+                          "RequiresPHP",
+                          ""
+                        ],
+                        [
+                          "UpdateURI",
+                          ""
+                        ],
+                        [
+                          "RequiresPlugins",
+                          ""
+                        ],
+                        [
+                          "Title",
+                          "Alpha Second"
+                        ],
+                        [
+                          "AuthorName",
+                          ""
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              {
+                "array": [
+                  [
+                    "/alpha",
+                    {
+                      "array": [
+                        [
+                          "alpha.php",
+                          {
+                            "array": [
+                              [
+                                "Name",
+                                "Alpha <em>Plugin</em> <script>x</script>"
+                              ],
+                              [
+                                "PluginURI",
+                                "https://example.org/alpha?a=1&b=2"
+                              ],
+                              [
+                                "Version",
+                                "1.0 <b>beta</b>"
+                              ],
+                              [
+                                "Description",
+                                "Alpha's \"description\" -- with <strong>markup</strong>, <img src=x> and <cite>a cite</cite>."
+                              ],
+                              [
+                                "Author",
+                                "Alpha <a href=\"https://example.org/a\">Team</a>"
+                              ],
+                              [
+                                "AuthorURI",
+                                "https://example.org/author"
+                              ],
+                              [
+                                "TextDomain",
+                                "alpha"
+                              ],
+                              [
+                                "DomainPath",
+                                "/languages"
+                              ],
+                              [
+                                "Network",
+                                false
+                              ],
+                              [
+                                "RequiresWP",
+                                "5.0"
+                              ],
+                              [
+                                "RequiresPHP",
+                                "7.4"
+                              ],
+                              [
+                                "UpdateURI",
+                                ""
+                              ],
+                              [
+                                "RequiresPlugins",
+                                ""
+                              ],
+                              [
+                                "Title",
+                                "Alpha <em>Plugin</em> <script>x</script>"
+                              ],
+                              [
+                                "AuthorName",
+                                "Alpha <a href=\"https://example.org/a\">Team</a>"
+                              ]
+                            ]
+                          }
+                        ],
+                        [
+                          "second.php",
+                          {
+                            "array": [
+                              [
+                                "Name",
+                                "Alpha Second"
+                              ],
+                              [
+                                "PluginURI",
+                                ""
+                              ],
+                              [
+                                "Version",
+                                ""
+                              ],
+                              [
+                                "Description",
+                                ""
+                              ],
+                              [
+                                "Author",
+                                ""
+                              ],
+                              [
+                                "AuthorURI",
+                                ""
+                              ],
+                              [
+                                "TextDomain",
+                                "alpha"
+                              ],
+                              [
+                                "DomainPath",
+                                ""
+                              ],
+                              [
+                                "Network",
+                                false
+                              ],
+                              [
+                                "RequiresWP",
+                                ""
+                              ],
+                              [
+                                "RequiresPHP",
+                                ""
+                              ],
+                              [
+                                "UpdateURI",
+                                ""
+                              ],
+                              [
+                                "RequiresPlugins",
+                                ""
+                              ],
+                              [
+                                "Title",
+                                "Alpha Second"
+                              ],
+                              [
+                                "AuthorName",
+                                ""
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              0
+            ],
+            [
+              "log",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "deprecated_argument",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "get_plugin_data"
+                              ],
+                              [
+                                1,
+                                "The <code>Site Wide Only: true</code> plugin header is deprecated. Use <code>Network: true</code> instead."
+                              ],
+                              [
+                                2,
+                                "3.0.0"
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              true
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      }
+    ],
+    "ms-paused": [
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              false
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              true
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      }
+    ],
+    "ms-requirements-dependencies": [
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              {
+                "array": [
+                  [
+                    "wp_error",
+                    {
+                      "array": [
+                        [
+                          "codes",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "plugin_missing_dependencies"
+                              ]
+                            ]
+                          }
+                        ],
+                        [
+                          "messages",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "<p><strong>Error:</strong> Needs Deps requires 2 plugins to be installed and activated: Alpha Second, missing-plugin. Please contact your network administrator.</p>"
+                              ]
+                            ]
+                          }
+                        ],
+                        [
+                          "data",
+                          {
+                            "array": [
+                              [
+                                "inactive",
+                                {
+                                  "array": [
+                                    [
+                                      "alpha",
+                                      "Alpha Second"
+                                    ]
+                                  ]
+                                }
+                              ],
+                              [
+                                "not_installed",
+                                {
+                                  "array": [
+                                    [
+                                      "missing-plugin",
+                                      "missing-plugin"
+                                    ]
+                                  ]
+                                }
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ],
+            [
+              "log",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "deprecated_argument",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "get_plugin_data"
+                              ],
+                              [
+                                1,
+                                "The <code>Site Wide Only: true</code> plugin header is deprecated. Use <code>Network: true</code> instead."
+                              ],
+                              [
+                                2,
+                                "3.0.0"
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              {
+                "array": [
+                  [
+                    "wp_error",
+                    {
+                      "array": [
+                        [
+                          "codes",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "plugin_missing_dependencies"
+                              ]
+                            ]
+                          }
+                        ],
+                        [
+                          "messages",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "<p><strong>Error:</strong> Needs Deps requires 2 plugins to be installed and activated: Alpha Second, missing-plugin. <a href=\"http://example.org/wp-admin/network/plugins.php\">Manage plugins</a>.</p>"
+                              ]
+                            ]
+                          }
+                        ],
+                        [
+                          "data",
+                          {
+                            "array": [
+                              [
+                                "inactive",
+                                {
+                                  "array": [
+                                    [
+                                      "alpha",
+                                      "Alpha Second"
+                                    ]
+                                  ]
+                                }
+                              ],
+                              [
+                                "not_installed",
+                                {
+                                  "array": [
+                                    [
+                                      "missing-plugin",
+                                      "missing-plugin"
+                                    ]
+                                  ]
+                                }
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [
+          {
+            "fixture": "network_admin_url",
+            "args": {
+              "array": [
+                [
+                  0,
+                  "http://example.org/wp-admin/network/plugins.php"
+                ],
+                [
+                  1,
+                  "plugins.php"
+                ]
+              ]
+            }
+          }
+        ],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              {
+                "array": [
+                  [
+                    "wp_error",
+                    {
+                      "array": [
+                        [
+                          "codes",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "plugin_wp_incompatible"
+                              ]
+                            ]
+                          }
+                        ],
+                        [
+                          "messages",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "<p><strong>Error:</strong> Current WordPress version (7.2-RC2) does not meet minimum requirements for Needs WP. The plugin requires WordPress 99.0.</p>"
+                              ]
+                            ]
+                          }
+                        ],
+                        [
+                          "data",
+                          null
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      }
+    ]
+  }
+}

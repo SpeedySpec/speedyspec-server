@@ -119,8 +119,9 @@ pub struct StateDeps {
 /// Reads a `WP_Error` that a hook answered, so the driving port can report it (a domain-local port, as
 /// [`Throwables`] is). The domain sees PHP objects only as opaque payloads; the PHP layer answers `is_wp_error()`.
 pub trait WpErrors {
-    /// The `WP_Error`'s first code, its message and its data when `value` (the payload of a
-    /// `HookValue::Opaque`) is a `WP_Error`; `None` for any other object.
+    /// The `WP_Error`'s first code, its message and its data when `value` (the `HookValue::Opaque` the filter
+    /// answered, whole, so a bridge can hand the object back to its language) is a `WP_Error`; `None` for any other
+    /// object.
     fn wp_error(&self, value: &dyn Any) -> Option<PluginError>;
 }
 
@@ -315,7 +316,10 @@ impl State {
             StateError::Hook(e) => (e.payload.as_deref(), e.message.clone()),
             StateError::Options(e) => match &**e {
                 OptionsError::Hook(h) => (h.payload.as_deref(), h.message.clone()),
-                OptionsError::Php(HookValue::Opaque(thrown)) => (Some(&**thrown), e.to_string()),
+                // The thrown value itself, as `HookError::payload` carries one.
+                OptionsError::Php(thrown @ HookValue::Opaque(_)) => {
+                    (Some(thrown as &dyn Any), e.to_string())
+                }
                 other => (None, other.to_string()),
             },
             other => (None, other.to_string()),
@@ -604,8 +608,8 @@ impl PluginState for State {
         match State::validate_requirements(self, file.as_str()) {
             Err(thrown) => Err(self.plugin_error(&thrown)),
             Ok(Requirements::Unmet(error)) => Err(error),
-            Ok(Requirements::Filtered(HookValue::Opaque(object))) => {
-                match self.deps.wp_errors.wp_error(&*object) {
+            Ok(Requirements::Filtered(object @ HookValue::Opaque(_))) => {
+                match self.deps.wp_errors.wp_error(&object) {
                     Some(error) => Err(error),
                     None => Ok(()),
                 }
