@@ -124,6 +124,7 @@ fn main() {
     authentication_captures_cookies(&booted, &single, &mut failures);
     rust_surfaces_use_the_named_manager(&booted, &single, &mut failures);
     php_session_api_reaches_the_bound_store(&booted, &single, &mut failures);
+    empty_credentials_never_sign_on(&booted, &single, &mut failures);
     application_password_session_fails_closed_without_class(&booted, &single, &mut failures);
     constants_per_request(php, &bare, &mut failures);
     stand_in_cookie_is_refused(&booted, &bare, &mut failures);
@@ -837,6 +838,87 @@ fn php_session_api_reaches_the_bound_store(
         matches!(answer, Ok(Value::Bool(true))) && calls == want,
         (answer.map(|v| matches!(v, Value::Bool(true))), calls),
     );
+}
+
+/// Final review M4: the Rust sign-on is a credential sign-on, so an empty login or an empty password (after
+/// `sanitize_user()` or `trim()`, PHP's `empty()`) is refused as RC2's callbacks refuse it without a cookie
+/// (`empty_username`, else `empty_password`), even while the request holds a valid auth cookie that `wp_signon()`'s
+/// `wp_authenticate_cookie` would sign in from. No session is made. The control signs on with both fields.
+fn empty_credentials_never_sign_on(booted: &support::Booted, setup: &str, failures: &mut usize) {
+    let php = &booted.php;
+    let Ok(auth) = booted
+        .container
+        .make_port::<dyn Authentication>(AUTHENTICATION)
+    else {
+        support::check(
+            failures,
+            "empty_credentials_never_sign_on",
+            false,
+            "Authentication is not bound",
+        );
+        return;
+    };
+    let cases = [
+        ("empty login", "", "compat-password", Some("empty_username")),
+        ("empty password", "admin", "", Some("empty_password")),
+        ("blank password", "admin", " \t", Some("empty_password")),
+        ("zero password", "admin", "0", Some("empty_password")),
+        ("both empty", "", "", Some("empty_username")),
+        ("control", "admin", "compat-password", None),
+    ];
+    for (case, login, password, refused) in cases {
+        let name = format!("empty_credentials_never_sign_on: {case}");
+        php.restart_request().unwrap();
+        let sessions = |code: &str| {
+            php.eval("speedyspec://users/auth_case", code)
+                .ok()
+                .and_then(|v| match v {
+                    Value::Int(i) => Some(i),
+                    _ => None,
+                })
+        };
+        let ready = php.eval("speedyspec://users/setup", setup).and_then(|_| {
+            php.eval(
+                "speedyspec://users/auth_case",
+                "speedyspec_compat_auth_preset_sessions(array('admin' => array('A' => 3600))); \
+                 $_COOKIE = array(AUTH_COOKIE => speedyspec_compat_auth_make_cookie(array()), \
+                     SECURE_AUTH_COOKIE => speedyspec_compat_auth_make_cookie(array('scheme' => 'secure_auth'))); \
+                 return true;",
+            )
+        });
+        if let Err(e) = ready {
+            support::check(failures, &name, false, e);
+            continue;
+        }
+        let count =
+            format!("return count(get_user_meta({ADMIN}, 'session_tokens', true) ?: array());");
+        let before = sessions(&count);
+        let answer = auth.sign_on(&Credentials {
+            login: login.into(),
+            password: password.into(),
+            remember: false,
+            secure: false,
+            cookies: false,
+        });
+        let after = sessions(&count);
+        let ok = match (refused, &answer) {
+            (Some(code), Err(failure)) => {
+                failure.code == code && !failure.message.is_empty() && before == after
+            }
+            (None, Ok(_)) => after.zip(before).is_some_and(|(a, b)| a == b + 1),
+            _ => false,
+        };
+        support::check(
+            failures,
+            &name,
+            ok,
+            (
+                answer.map(|_| "signed in").map_err(|f| f.code),
+                before,
+                after,
+            ),
+        );
+    }
 }
 
 /// A Secrets store that is down: `wp_salt()` answers a per-request stand-in.

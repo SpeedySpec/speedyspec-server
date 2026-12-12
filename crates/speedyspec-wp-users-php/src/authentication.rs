@@ -158,7 +158,8 @@ impl NativeAuthentication {
                 |_| HookValue::Bool(false),
             )?)
         };
-        let fields = HookValue::Array(vec![
+        // Final review M3: the password's copy is wiped when the sign-in is done, as every other copy on the path.
+        let fields = cookies::Wiped(HookValue::Array(vec![
             (
                 speedyspec_php_ext::Key::Str("user_login".into()),
                 HookValue::Str(credentials.login.clone()),
@@ -171,11 +172,11 @@ impl NativeAuthentication {
                 speedyspec_php_ext::Key::Str("remember".into()),
                 HookValue::Bool(credentials.remember),
             ),
-        ]);
+        ]));
         let secure = HookValue::Bool(credentials.secure);
         let (answer, captured) = shared
             .response_cookies
-            .capturing(|| authed(|_, ports| sign_in::signon(ports, &fields, &secure)));
+            .capturing(|| authed(|_, ports| sign_in::signon(ports, &fields.0, &secure)));
         let answer = answer?;
         let session = seen.borrow_mut().take();
         Ok((answer, captured, session))
@@ -190,10 +191,48 @@ impl NativeAuthentication {
     }
 }
 
+/// Final review M4: the Rust sign-on is a credential sign-on, so an empty login or password never reaches
+/// `wp_signon()`, whose `wp_authenticate_cookie` (at 30) would sign in from the request's auth cookie when both are
+/// empty. The answer is RC2's without a cookie: `wp_authenticate_username_password()`'s first code
+/// (`empty_username`, else `empty_password`) and its message, `empty()` read after `wp_authenticate()`'s
+/// `sanitize_user()` and `trim()`.
+fn empty_credentials(
+    shared: &Shared,
+    credentials: &Credentials,
+) -> Result<Option<AuthFailure>, UserError> {
+    let login = shared
+        .formatting
+        .sanitize_user(&PhpValue::Str(credentials.login.as_bytes().to_vec()), false)?;
+    // PHP's trim() characters; the slice borrows the password, so no copy of it is made.
+    let password = credentials
+        .password
+        .trim_matches(|c| matches!(c, ' ' | '\t' | '\n' | '\r' | '\0' | '\x0B'));
+    let (code, message) = if is_empty(&login) {
+        (
+            "empty_username",
+            "<strong>Error:</strong> The username field is empty.",
+        )
+    } else if password.is_empty() || password == "0" {
+        (
+            "empty_password",
+            "<strong>Error:</strong> The password field is empty.",
+        )
+    } else {
+        return Ok(None);
+    };
+    Ok(Some(AuthFailure {
+        code: code.into(),
+        message: shared.translator.translate(message, None)?,
+    }))
+}
+
 impl Authentication for NativeAuthentication {
     fn sign_on(&self, credentials: &Credentials) -> Result<SignedIn, AuthFailure> {
         rust_entry(|| {
             let shared = shared()?;
+            if let Some(refused) = empty_credentials(&shared, credentials)? {
+                return Ok(Err(refused));
+            }
             let (answer, captured, session) = self.signon(&shared, credentials)?;
             if shared.error_objects.is_error(&answer)? {
                 return Ok(Err(auth_failure(&shared, &answer)));
