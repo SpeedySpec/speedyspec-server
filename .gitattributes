@@ -7,3 +7,5 @@ crates/speedyspec-wp-i18n-files/tests/data/po/** -text
 # The media tests' WordPress data must keep its exact bytes too (fileinfo reads CRLF CSV and VTT files).
 tests/php/wordpress/media/data/** -text
 compat/*/wordpress-*.json linguist-generated=true -diff
+# get_file_data()'s WordPress test data: CR line endings are what one of them tests.
+tests/php/data/formatting/file-header-* -text

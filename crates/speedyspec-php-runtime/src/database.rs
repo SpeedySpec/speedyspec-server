@@ -15,6 +15,7 @@ use speedyspec_wp_hooks::WpHookApi;
 use speedyspec_wp_meta_php::MetaArea;
 use speedyspec_wp_object_cache_php::ObjectCacheArea;
 use speedyspec_wp_options_php::OptionsArea;
+use speedyspec_wp_plugins_php::PluginsArea;
 use speedyspec_wp_posts_contracts::{POST_WRITES, POSTS, PostQuery, PostWrites, Posts};
 use speedyspec_wp_posts_php::{POST_QUERY, PostsArea};
 use speedyspec_wp_query_php::QueryArea;
@@ -110,7 +111,8 @@ fn check(registry: &EngineRegistry) -> Result<(), String> {
 
 /// The `default` engine from `config`, and the areas that use it, in the order they must be registered:
 /// `WpDbArea`, `ObjectCacheArea`, `MetaArea`, `PostsArea`, `QueryArea`, `OptionsArea`, `CronArea`, `RewriteArea`, `TaxonomyArea`
-/// (its request start registers the built-in taxonomies, calling the others' functions), `UsersArea` (after
+/// (its request start registers the built-in taxonomies, calling the others' functions), `PluginsArea` (its request
+/// start installs `$wp_plugin_paths`), `UsersArea` (after
 /// `TaxonomyArea`; it reads users through the object cache, wpdb and the metadata API, binds its adapters at the posts,
 /// query and identity users keys, its request start adds the `user_has_cap` defaults and the users `last_changed`
 /// actions, and its natives call the others' functions). The engine must answer
@@ -194,6 +196,15 @@ pub fn boot_database(
     container.bind_port::<dyn Posts>(POSTS, move |_, _| Ok(bound_reads.clone()));
     // The taxonomy registry, over the Hook API and the options API; its ports resolve from the container.
     let taxonomy = TaxonomyArea::new(container.clone(), hook_api.clone(), options.api());
+    // get_file_data(), plugin_basename() and the plugin hooks, over the Hook API, the options and network options
+    // APIs and the object cache; `$wp_plugin_paths` is installed when each request starts.
+    let plugins = PluginsArea::new(
+        container.clone(),
+        hook_api.clone(),
+        options.api(),
+        options.network_api(),
+        cache.api(),
+    );
     // Roles, capability mapping, `WP_User` and the user read functions, over the Hook API, the options and network
     // options APIs, the object cache, wpdb and the metadata API; their ports resolve from the container.
     let users = UsersArea::new(
@@ -228,6 +239,7 @@ pub fn boot_database(
         Rc::new(cron),
         Rc::new(rewrite),
         Rc::new(taxonomy),
+        Rc::new(plugins),
         Rc::new(users),
     ];
     Ok((database, areas))

@@ -1,0 +1,12 @@
+Copied from WordPress/wordpress-develop at 7.2-RC2: commit a2c645986d9a662b5f595e604dca6f7b95d830db ("WordPress 7.2 RC 2.", trunk@65604).
+wordpress-develop has no 7.2-RC2 git tag; this is the commit whose src/wp-includes/version.php is '7.2-RC2-src'.
+
+tests/phpunit/tests/functions/getFileData.php (Tests_Functions_GetFileData), functions/cleanupHeaderComment.php
+(Tests_Functions_CleanupHeaderComment), functions/pluginBasename.php (Tests_Functions_PluginBasename),
+functions/registerActivationHook.php (Tests_Functions_RegisterActivationHook), functions/registerDeactivationHook.php
+(Tests_Functions_RegisterDeactivationHook) and functions/registerUninstallHook.php (Tests_Functions_RegisterUninstallHook)
+unchanged, under the class names as file names (PHPUnit 11 finds a test class by its file name).
+
+The test data they read, tests/phpunit/data/themedir1/default/style.css and
+data/formatting/file-header-{cr-line-endings,php-open-tag-prefix,php-short-open-tag-prefix}.php, are copied
+unchanged into tests/php/data.
