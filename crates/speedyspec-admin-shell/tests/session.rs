@@ -238,9 +238,11 @@ impl MySites for FakeSites {
     }
 }
 
-/// Signs `ada`/`right` in as user 7; ends and logs out by recording.
+/// Signs `ada`/`right` in as user 7; ends and logs out by recording. With `always_cookies`, it answers WordPress's
+/// cookies whatever the credentials ask (as a native `Authentication` that ignored `cookies: false` would).
 #[derive(Default)]
 struct FakeAuth {
+    always_cookies: Cell<bool>,
     signed: RefCell<Vec<Credentials>>,
     app_sessions: RefCell<Vec<(UserId, String)>>,
     ended: RefCell<Vec<(UserId, String)>>,
@@ -269,7 +271,10 @@ impl Authentication for FakeAuth {
     fn sign_on(&self, credentials: &Credentials) -> Result<SignedIn, AuthFailure> {
         self.signed.borrow_mut().push(credentials.clone());
         if credentials.login == "ada" && credentials.password == "right" {
-            Ok(signed_in(7, credentials.cookies))
+            Ok(signed_in(
+                7,
+                credentials.cookies || self.always_cookies.get(),
+            ))
         } else {
             Err(AuthFailure {
                 code: "incorrect_password".into(),
@@ -284,7 +289,7 @@ impl Authentication for FakeAuth {
         uuid: &str,
     ) -> Result<SignedIn, AuthFailure> {
         self.app_sessions.borrow_mut().push((user, uuid.to_owned()));
-        Ok(signed_in(user.0, false))
+        Ok(signed_in(user.0, self.always_cookies.get()))
     }
     fn session_active(&self, _: UserId, _: &str) -> Result<bool, UserError> {
         Ok(true)
@@ -1382,23 +1387,60 @@ fn cross_site_gets_no_cookies() {
 }
 
 #[test]
-fn same_site_gets_cookies_token_and_carrier_cookie() {
+fn same_site_gets_token_and_only_the_carrier_cookie() {
     let world = Rc::new(World::new());
     let reply = world
         .call(with_header(post(&sign_in_body()), "origin", SITE))
         .unwrap();
     assert!(reply.headers.is_empty(), "no cookie in the reply's headers");
-    assert!(world.auth().signed.borrow()[0].cookies);
+    // The JWT is the session: signing on asks for no WordPress cookies, even same-site.
+    assert!(!world.auth().signed.borrow()[0].cookies);
     assert!(world.auth().signed.borrow()[0].secure);
     assert_eq!(
         world.cookies(),
         [
-            "wordpress_sec_hash=auth-7; path=/wp-admin; secure; HttpOnly".to_owned(),
-            format!("{LOGGED_IN}=logged-7; path=/; secure; HttpOnly"),
             "ss_admin_session_hash=jwt.7.verifier-7; Path=/; HttpOnly; Secure; SameSite=Lax"
-                .to_owned(),
+                .to_owned()
         ]
     );
+}
+
+/// A named sign-on request.
+type Way = (&'static str, fn() -> AdminCall);
+
+/// Every way of signing on, against an `Authentication` that answers WordPress's cookies anyway: none is sent.
+#[test]
+fn sign_on_never_sends_a_wordpress_cookie() {
+    let ways: [Way; 3] = [
+        ("same-site", || {
+            with_header(post(&sign_in_body()), "origin", SITE)
+        }),
+        ("cross-site", || {
+            with_header(
+                with_header(post(&sign_in_body()), "origin", ADMIN_ORIGIN),
+                "sec_fetch_site",
+                "cross-site",
+            )
+        }),
+        ("application password", || {
+            let mut call = with_header(post(&[]), "authorization", "Basic YWRhOnh4eHg=");
+            call.user = Some(7);
+            call
+        }),
+    ];
+    for (way, call) in ways {
+        let world = Rc::new(World::new());
+        world.auth().always_cookies.set(true);
+        *world.helpers.app_password.borrow_mut() = Some("uuid-1".into());
+        let got = ok(world.call(call()));
+        assert_eq!(got["token"], "jwt.7.verifier-7", "{way}");
+        let wordpress: Vec<String> = world
+            .cookies()
+            .into_iter()
+            .filter(|line| line.to_ascii_lowercase().starts_with("wordpress"))
+            .collect();
+        assert!(wordpress.is_empty(), "{way}: {wordpress:?}");
+    }
 }
 
 #[test]
