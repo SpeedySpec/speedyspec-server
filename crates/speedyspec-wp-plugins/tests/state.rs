@@ -17,7 +17,8 @@ use speedyspec_wp_kses_contracts::{AllowedSpec, Kses, KsesError, Protocols};
 use speedyspec_wp_options_contracts::{NetworkOptions, Options, OptionsError};
 use speedyspec_wp_plugins::{
     ActiveList, Catalog, CatalogDeps, NetworkMap, PluginPaths, Requirements, SiteList, State,
-    StateDeps, WpErrors, is_php_version_compatible, is_wp_version_compatible, version_compare,
+    StateDeps, StateError, WpErrors, is_php_version_compatible, is_wp_version_compatible,
+    version_compare,
 };
 use speedyspec_wp_plugins_contracts::testing::{
     FakeDependencies, FakeEnvironment, FakePausedPlugins, FakeTextDomains,
@@ -659,6 +660,20 @@ fn is_active_returns_an_option_hook_throw() {
         .throw_on("option_active_plugins", Thrown { error: true }, "bad");
     let thrown = w.state.is_active("hello/hello.php").unwrap_err();
     assert_eq!(w.state.plugin_error(&thrown), error(PHP_ERROR_CODE, "bad"));
+}
+
+#[test]
+fn plugin_error_classifies_an_option_throw_by_its_whole_value() {
+    // A PHP bridge's `OptionsError::Php` holds the thrown value itself, as `HookError::payload` does.
+    let w = world(site_with_plugins(), Setup::default());
+    for (is_error, code) in [(true, PHP_ERROR_CODE), (false, PHP_EXCEPTION_CODE)] {
+        let options = OptionsError::Php(HookValue::Opaque(
+            Rc::new(Thrown { error: is_error }) as Rc<dyn std::any::Any>
+        ));
+        let message = options.to_string();
+        let thrown = StateError::Options(Rc::new(options));
+        assert_eq!(w.state.plugin_error(&thrown), error(code, &message));
+    }
 }
 
 #[test]

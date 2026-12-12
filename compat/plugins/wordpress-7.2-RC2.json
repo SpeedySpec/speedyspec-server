@@ -787,6 +787,91 @@
         }
       }
     ],
+    "dependencies-throw": [
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              {
+                "array": [
+                  [
+                    "threw",
+                    "RuntimeException"
+                  ],
+                  [
+                    "message",
+                    "no slug"
+                  ]
+                ]
+              }
+            ],
+            [
+              "log",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "deprecated_argument",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "get_plugin_data"
+                              ],
+                              [
+                                1,
+                                "The <code>Site Wide Only: true</code> plugin header is deprecated. Use <code>Network: true</code> instead."
+                              ],
+                              [
+                                2,
+                                "3.0.0"
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ]
+          ]
+        },
+        "invocations": [
+          {
+            "fixture": "slug_thrower",
+            "args": {
+              "array": [
+                [
+                  0,
+                  "alpha"
+                ]
+              ]
+            }
+          }
+        ],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      }
+    ],
     "dropins": [
       {
         "returned": true,
@@ -7371,6 +7456,75 @@
         }
       }
     ],
+    "nested-native-throw": [
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              {
+                "array": [
+                  [
+                    "threw",
+                    "RuntimeException"
+                  ],
+                  [
+                    "message",
+                    "nested translation"
+                  ]
+                ]
+              }
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              false
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      }
+    ],
     "network-only": [
       {
         "returned": {
@@ -7790,6 +7944,173 @@
             ]
           ]
         },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      }
+    ],
+    "paused-not-array": [
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              false
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              {
+                "array": [
+                  [
+                    "threw",
+                    "TypeError"
+                  ],
+                  [
+                    "message",
+                    "array_key_exists(): Argument #2 ($array) must be of type array, string given"
+                  ]
+                ]
+              }
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              {
+                "array": [
+                  [
+                    "threw",
+                    "TypeError"
+                  ],
+                  [
+                    "message",
+                    "array_key_exists(): Argument #2 ($array) must be of type array, string given"
+                  ]
+                ]
+              }
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              {
+                "array": [
+                  [
+                    "threw",
+                    "TypeError"
+                  ],
+                  [
+                    "message",
+                    "array_key_exists(): Argument #2 ($array) must be of type array, int given"
+                  ]
+                ]
+              }
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
         "invocations": [],
         "globals": {
           "wp_filter": null,
@@ -11044,6 +11365,648 @@
           ]
         },
         "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      }
+    ],
+    "wp-error-added": [
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              {
+                "array": [
+                  [
+                    "wp_error",
+                    {
+                      "array": [
+                        [
+                          "codes",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "plugin_invalid"
+                              ]
+                            ]
+                          }
+                        ],
+                        [
+                          "messages",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "Invalid plugin path."
+                              ]
+                            ]
+                          }
+                        ],
+                        [
+                          "data",
+                          null
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [
+          {
+            "fixture": "wp_error_added",
+            "args": {
+              "array": [
+                [
+                  0,
+                  "plugin_invalid"
+                ],
+                [
+                  1,
+                  "Invalid plugin path."
+                ],
+                [
+                  2,
+                  ""
+                ]
+              ]
+            }
+          }
+        ],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              {
+                "array": [
+                  [
+                    "wp_error",
+                    {
+                      "array": [
+                        [
+                          "codes",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "plugin_not_found"
+                              ]
+                            ]
+                          }
+                        ],
+                        [
+                          "messages",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "Plugin file does not exist."
+                              ]
+                            ]
+                          }
+                        ],
+                        [
+                          "data",
+                          null
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [
+          {
+            "fixture": "wp_error_added",
+            "args": {
+              "array": [
+                [
+                  0,
+                  "plugin_not_found"
+                ],
+                [
+                  1,
+                  "Plugin file does not exist."
+                ],
+                [
+                  2,
+                  ""
+                ]
+              ]
+            }
+          }
+        ],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              {
+                "array": [
+                  [
+                    "wp_error",
+                    {
+                      "array": [
+                        [
+                          "codes",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "no_plugin_header"
+                              ]
+                            ]
+                          }
+                        ],
+                        [
+                          "messages",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "The plugin does not have a valid header."
+                              ]
+                            ]
+                          }
+                        ],
+                        [
+                          "data",
+                          null
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ],
+            [
+              "log",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "deprecated_argument",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "get_plugin_data"
+                              ],
+                              [
+                                1,
+                                "The <code>Site Wide Only: true</code> plugin header is deprecated. Use <code>Network: true</code> instead."
+                              ],
+                              [
+                                2,
+                                "3.0.0"
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ]
+          ]
+        },
+        "invocations": [
+          {
+            "fixture": "wp_error_added",
+            "args": {
+              "array": [
+                [
+                  0,
+                  "no_plugin_header"
+                ],
+                [
+                  1,
+                  "The plugin does not have a valid header."
+                ],
+                [
+                  2,
+                  ""
+                ]
+              ]
+            }
+          }
+        ],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              {
+                "array": [
+                  [
+                    "wp_error",
+                    {
+                      "array": [
+                        [
+                          "codes",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "plugin_php_incompatible"
+                              ]
+                            ]
+                          }
+                        ],
+                        [
+                          "messages",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "<p><strong>Error:</strong> Current PHP version (8.5.12) does not meet minimum requirements for Needs PHP. The plugin requires PHP 99.0.</p><p><a href=\"https://wordpress.org/support/update-php/\">Learn more about updating PHP</a>.</p>"
+                              ]
+                            ]
+                          }
+                        ],
+                        [
+                          "data",
+                          null
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [
+          {
+            "fixture": "wp_error_added",
+            "args": {
+              "array": [
+                [
+                  0,
+                  "plugin_php_incompatible"
+                ],
+                [
+                  1,
+                  "<p><strong>Error:</strong> Current PHP version (8.5.12) does not meet minimum requirements for Needs PHP. The plugin requires PHP 99.0.</p><p><a href=\"https://wordpress.org/support/update-php/\">Learn more about updating PHP</a>.</p>"
+                ],
+                [
+                  2,
+                  ""
+                ]
+              ]
+            }
+          }
+        ],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              {
+                "array": [
+                  [
+                    "wp_error",
+                    {
+                      "array": [
+                        [
+                          "codes",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "plugin_wp_incompatible"
+                              ]
+                            ]
+                          }
+                        ],
+                        [
+                          "messages",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "<p><strong>Error:</strong> Current WordPress version (7.2-RC2) does not meet minimum requirements for Needs WP. The plugin requires WordPress 99.0.</p>"
+                              ]
+                            ]
+                          }
+                        ],
+                        [
+                          "data",
+                          null
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [
+          {
+            "fixture": "wp_error_added",
+            "args": {
+              "array": [
+                [
+                  0,
+                  "plugin_wp_incompatible"
+                ],
+                [
+                  1,
+                  "<p><strong>Error:</strong> Current WordPress version (7.2-RC2) does not meet minimum requirements for Needs WP. The plugin requires WordPress 99.0.</p>"
+                ],
+                [
+                  2,
+                  ""
+                ]
+              ]
+            }
+          }
+        ],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              {
+                "array": [
+                  [
+                    "wp_error",
+                    {
+                      "array": [
+                        [
+                          "codes",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "plugin_wp_php_incompatible"
+                              ]
+                            ]
+                          }
+                        ],
+                        [
+                          "messages",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "<p><strong>Error:</strong> Current versions of WordPress (7.2-RC2) and PHP (8.5.12) do not meet minimum requirements for Needs Both. The plugin requires WordPress 99.0 and PHP 99.1.</p><p><a href=\"https://wordpress.org/support/update-php/\">Learn more about updating PHP</a>.</p>"
+                              ]
+                            ]
+                          }
+                        ],
+                        [
+                          "data",
+                          null
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [
+          {
+            "fixture": "wp_error_added",
+            "args": {
+              "array": [
+                [
+                  0,
+                  "plugin_wp_php_incompatible"
+                ],
+                [
+                  1,
+                  "<p><strong>Error:</strong> Current versions of WordPress (7.2-RC2) and PHP (8.5.12) do not meet minimum requirements for Needs Both. The plugin requires WordPress 99.0 and PHP 99.1.</p><p><a href=\"https://wordpress.org/support/update-php/\">Learn more about updating PHP</a>.</p>"
+                ],
+                [
+                  2,
+                  ""
+                ]
+              ]
+            }
+          }
+        ],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              {
+                "array": [
+                  [
+                    "wp_error",
+                    {
+                      "array": [
+                        [
+                          "codes",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "plugin_missing_dependencies"
+                              ]
+                            ]
+                          }
+                        ],
+                        [
+                          "messages",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "<p><strong>Error:</strong> Needs Deps requires 2 plugins to be installed and activated: Alpha Second, missing-plugin. <a href=\"http://example.org/wp-admin/plugins.php\">Manage plugins</a>.</p>"
+                              ]
+                            ]
+                          }
+                        ],
+                        [
+                          "data",
+                          {
+                            "array": [
+                              [
+                                "inactive",
+                                {
+                                  "array": [
+                                    [
+                                      "alpha",
+                                      "Alpha Second"
+                                    ]
+                                  ]
+                                }
+                              ],
+                              [
+                                "not_installed",
+                                {
+                                  "array": [
+                                    [
+                                      "missing-plugin",
+                                      "missing-plugin"
+                                    ]
+                                  ]
+                                }
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [
+          {
+            "fixture": "wp_error_added",
+            "args": {
+              "array": [
+                [
+                  0,
+                  "plugin_missing_dependencies"
+                ],
+                [
+                  1,
+                  "<p><strong>Error:</strong> Needs Deps requires 2 plugins to be installed and activated: Alpha Second, missing-plugin. <a href=\"http://example.org/wp-admin/plugins.php\">Manage plugins</a>.</p>"
+                ],
+                [
+                  2,
+                  {
+                    "array": [
+                      [
+                        "inactive",
+                        {
+                          "array": [
+                            [
+                              "alpha",
+                              "Alpha Second"
+                            ]
+                          ]
+                        }
+                      ],
+                      [
+                        "not_installed",
+                        {
+                          "array": [
+                            [
+                              "missing-plugin",
+                              "missing-plugin"
+                            ]
+                          ]
+                        }
+                      ]
+                    ]
+                  }
+                ]
+              ]
+            }
+          }
+        ],
         "globals": {
           "wp_filter": null,
           "wp_actions": null,

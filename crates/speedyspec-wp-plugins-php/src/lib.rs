@@ -214,6 +214,7 @@ impl NativeArea for PluginsArea {
 
     fn request_start(&self) {
         paths_native::reset();
+        adapters::pending::reset();
         let installed = speedyspec_php::eval("speedyspec://wp-plugins-paths", PATHS_GLOBAL)
             .and_then(|_| {
                 speedyspec_php::call(&Value::Str(paths_native::INSTALL_PATHS_GLOBAL.into()), &[])
@@ -225,5 +226,6 @@ impl NativeArea for PluginsArea {
 
     fn request_end(&self) {
         paths_native::reset();
+        adapters::pending::reset();
     }
 }

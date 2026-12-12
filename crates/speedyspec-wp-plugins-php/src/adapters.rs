@@ -43,16 +43,24 @@ use crate::codec::{php_string, rethrow, truthy};
 
 /// The pending throw of the native that is running (ruling R19).
 pub(crate) mod pending {
-    use std::cell::RefCell;
+    use std::cell::{Cell, RefCell};
 
     use speedyspec_php::native::NativeError;
 
     thread_local! {
         static PENDING: RefCell<Option<NativeError>> = const { RefCell::new(None) };
+        /// How many natives are running on this thread (a PHP callback can run another native).
+        static DEPTH: Cell<usize> = const { Cell::new(0) };
     }
 
     /// Keeps `error` unless an earlier throw is already kept: WordPress stops at the first.
+    ///
+    /// Only a native ([`run`]) rethrows what is kept, so keeping outside one is a bug: a debug assertion.
     pub(crate) fn keep(error: NativeError) {
+        debug_assert!(
+            DEPTH.with(Cell::get) > 0,
+            "a port kept a throw outside a native: nothing would rethrow it ({error:?})"
+        );
         PENDING.with(|p| {
             let mut p = p.borrow_mut();
             if p.is_none() {
@@ -61,13 +69,21 @@ pub(crate) mod pending {
         });
     }
 
+    /// Forgets any kept throw, as each request starts and ends: nothing carries over between requests.
+    pub(crate) fn reset() {
+        PENDING.with(|p| *p.borrow_mut() = None);
+        DEPTH.with(|d| d.set(0));
+    }
+
     /// Runs one native with a fresh cell, then puts back the cell of the native that called it (a PHP callback can
     /// call another native). A kept throw wins over what the native answers: it happened first.
     pub(crate) fn run<T>(
         native: impl FnOnce() -> Result<T, NativeError>,
     ) -> Result<T, NativeError> {
         let outer = PENDING.with(|p| p.borrow_mut().take());
+        DEPTH.with(|d| d.set(d.get() + 1));
         let answer = native();
+        DEPTH.with(|d| d.set(d.get().saturating_sub(1)));
         let kept = PENDING.with(|p| std::mem::replace(&mut *p.borrow_mut(), outer));
         match kept {
             Some(error) => Err(error),
@@ -345,8 +361,14 @@ impl PausedPlugins for PhpPausedPlugins {
                     })
                     .collect(),
             ),
-            // array_key_exists() on anything else: nothing is paused.
-            _ => Some(Vec::new()),
+            // array_key_exists() on anything else throws PHP's TypeError (its own, from PHP): kept, and nothing
+            // reads as paused. The natives check this case first, in RC2's order (see reads_native).
+            other => {
+                if let Err(failure) = call("array_key_exists", &[str_arg(""), other]) {
+                    pending::keep(rethrow(failure));
+                }
+                Some(Vec::new())
+            }
         }
     }
 
@@ -617,18 +639,27 @@ pub(crate) struct PhpWpErrors;
 impl WpErrors for PhpWpErrors {
     fn wp_error(&self, value: &dyn Any) -> Option<PluginError> {
         let object = value.downcast_ref::<Value>()?;
-        if !matches!(
-            call("is_wp_error", std::slice::from_ref(object)),
-            Ok(Value::Bool(true))
-        ) {
-            return None;
+        match call("is_wp_error", std::slice::from_ref(object)) {
+            Ok(Value::Bool(true)) => {}
+            Ok(_) => return None,
+            Err(failure) => {
+                pending::keep(rethrow(failure));
+                return None;
+            }
         }
+        // A getter's throw is kept for the native to rethrow, as the other adapters do.
         let method = |name: &str| {
             let callable = Value::Array(vec![
                 (Key::Int(0), object.clone()),
                 (Key::Int(1), str_arg(name)),
             ]);
-            speedyspec_php::call_catching(&callable, &[]).ok()
+            match speedyspec_php::call_catching(&callable, &[]) {
+                Ok(value) => Some(value),
+                Err(failure) => {
+                    pending::keep(rethrow(failure));
+                    None
+                }
+            }
         };
         let code = method("get_error_code")
             .map(|v| text_of(&v))
@@ -644,5 +675,83 @@ impl WpErrors for PhpWpErrors {
             message,
             data,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn thrown(message: &str) -> NativeError {
+        NativeError::throw("RuntimeException", message)
+    }
+
+    #[test]
+    fn a_nested_native_starts_clean_and_puts_the_callers_throw_back() {
+        pending::reset();
+        let outer = pending::run(|| {
+            pending::keep(thrown("outer"));
+            // A PHP callback runs another native: it must not see, rethrow or lose the caller's throw.
+            let inner = pending::run(|| Ok::<_, NativeError>(1));
+            assert_eq!(inner, Ok(1));
+            let failing = pending::run(|| {
+                pending::keep(thrown("inner"));
+                Ok::<_, NativeError>(2)
+            });
+            assert_eq!(failing, Err(thrown("inner")));
+            Ok::<_, NativeError>(3)
+        });
+        assert_eq!(outer, Err(thrown("outer")));
+    }
+
+    #[test]
+    fn the_first_throw_wins() {
+        pending::reset();
+        let answer = pending::run(|| {
+            pending::keep(thrown("first"));
+            pending::keep(thrown("second"));
+            Err::<(), _>(thrown("mapped"))
+        });
+        assert_eq!(answer, Err(thrown("first")));
+    }
+
+    #[test]
+    fn a_fallible_port_keeps_the_original_throwable() {
+        pending::reset();
+        let original = Value::Str("the RuntimeException object".into());
+        let answer = pending::run(|| {
+            let error = port_failure(CallFailure {
+                error: PhpError::Exception {
+                    class: "RuntimeException".into(),
+                    message: "no slug".into(),
+                    file: String::new(),
+                    line: 0,
+                },
+                exception: Some(original.clone()),
+            });
+            assert_eq!(error.message, "no slug");
+            // The domain carries the report; the native answers what the domain mapped it to.
+            Err::<(), _>(NativeError::throw("Exception", error.message))
+        });
+        assert_eq!(answer, Err(NativeError::Rethrow(original)));
+    }
+
+    #[test]
+    fn a_new_request_forgets_a_kept_throw() {
+        pending::reset();
+        let _ = pending::run(|| {
+            pending::keep(thrown("left over"));
+            Ok::<_, NativeError>(())
+        });
+        pending::reset();
+        assert_eq!(pending::run(|| Ok::<_, NativeError>(7)), Ok(7));
+    }
+
+    #[test]
+    #[cfg(debug_assertions)]
+    #[should_panic(expected = "outside a native")]
+    fn keeping_outside_a_native_is_a_bug() {
+        pending::reset();
+        pending::keep(thrown("stray"));
     }
 }

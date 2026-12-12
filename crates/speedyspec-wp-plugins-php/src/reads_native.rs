@@ -130,8 +130,8 @@ fn handoff(zv: Zval) -> Result<Value, NativeError> {
     value.ok_or_else(|| NativeError::throw("Error", "the object could not be handed to PHP"))
 }
 
-/// `new WP_Error( $code, $message, $data )`. Its constructor runs as PHP code, through the dispatcher's guarded
-/// calls; `null` data adds none, as WordPress's own two-argument calls do.
+/// `new WP_Error( $code, $message[, $data] )`. Its constructor runs as PHP code, through the dispatcher's guarded
+/// calls; `null` data is left out, so PHP's default `''` applies, as WordPress's own two-argument calls do.
 pub(crate) fn wp_error(err: &PluginError) -> Result<Value, NativeError> {
     let ce = ClassEntry::try_find("WP_Error")
         .ok_or_else(|| NativeError::throw("Error", "Class \"WP_Error\" not found"))?;
@@ -143,15 +143,16 @@ pub(crate) fn wp_error(err: &PluginError) -> Result<Value, NativeError> {
         (Key::Int(0), error.clone()),
         (Key::Int(1), Value::Str("__construct".into())),
     ]);
-    speedyspec_php::call_catching(
-        &constructor,
-        &[
-            Value::Str(err.code.clone()),
-            Value::Str(err.message.clone()),
-            to_hook_value(&err.data),
-        ],
-    )
-    .map_err(crate::codec::rethrow)?;
+    // RC2 passes data only where it has some (`plugin_missing_dependencies`); its two-argument calls leave `$data` at
+    // its default `''`, which `WP_Error::add()` hands to `wp_error_added`.
+    let mut args = vec![
+        Value::Str(err.code.clone()),
+        Value::Str(err.message.clone()),
+    ];
+    if !matches!(err.data, PhpValue::Null) {
+        args.push(to_hook_value(&err.data));
+    }
+    speedyspec_php::call_catching(&constructor, &args).map_err(crate::codec::rethrow)?;
     Ok(error)
 }
 
@@ -327,9 +328,49 @@ pub(crate) fn is_network_only_plugin(args: &[Value]) -> Result<Value, NativeErro
     state_bool(args, |s, p| s.is_network_only(p))
 }
 
-/// `is_plugin_paused( $plugin )`.
+/// `$GLOBALS['_paused_plugins']` when it is set to something other than an array, which RC2's `array_key_exists()`
+/// refuses with PHP's `TypeError`.
+fn paused_not_array() -> Option<Value> {
+    match speedyspec_php::global("_paused_plugins")?
+        .read()
+        .into_owned()
+    {
+        Value::Null | Value::Array(_) => None,
+        other => Some(other),
+    }
+}
+
+/// RC2's `array_key_exists( $slug, $GLOBALS['_paused_plugins'] )` on a value that is not an array: PHP's own
+/// `TypeError`, thrown again.
+fn paused_type_error(plugin: &str, paused: Value) -> NativeError {
+    let slug = plugin.split('/').next().unwrap_or_default();
+    match php("array_key_exists", &[Value::Str(slug.to_owned()), paused]) {
+        Err(thrown) => thrown,
+        Ok(_) => NativeError::throw(
+            "Error",
+            "array_key_exists() accepted a value that is not an array",
+        ),
+    }
+}
+
+/// `is_plugin_paused( $plugin )`. A set global that is not an array throws once the plugin is active, as RC2's
+/// `array_key_exists()` does after its `is_plugin_active()` check.
 pub(crate) fn is_plugin_paused(args: &[Value]) -> Result<Value, NativeError> {
-    state_bool(args, |s, p| s.is_paused(p))
+    pending::run(|| {
+        let plugin = text(&arg(args, 0))?;
+        let shared = shared()?;
+        if let Some(paused) = paused_not_array() {
+            if !shared.state.is_active(&plugin).map_err(state_error)? {
+                return Ok(Value::Bool(false));
+            }
+            return Err(paused_type_error(&plugin, paused));
+        }
+        shared
+            .state
+            .is_paused(&plugin)
+            .map(Value::Bool)
+            .map_err(state_error)
+    })
 }
 
 /// `validate_plugin( $plugin )`: `0`, or WordPress's `WP_Error`.
@@ -363,6 +404,9 @@ pub(crate) fn validate_plugin_requirements(args: &[Value]) -> Result<Value, Nati
 pub(crate) fn wp_get_plugin_error(args: &[Value]) -> Result<Value, NativeError> {
     pending::run(|| {
         let plugin = text(&arg(args, 0))?;
+        if let Some(paused) = paused_not_array() {
+            return Err(paused_type_error(&plugin, paused));
+        }
         Ok(match shared()?.state.error(&plugin) {
             Some(error) => to_hook_value(&error),
             None => Value::Bool(false),

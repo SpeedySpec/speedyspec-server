@@ -273,11 +273,16 @@ pub struct Thrown {
     pub error: bool,
 }
 
-/// `$thrown instanceof Error`, over [`Thrown`] payloads.
+/// `$thrown instanceof Error`, over [`Thrown`] payloads: bare, or held whole in a `HookValue::Opaque` as a PHP
+/// bridge's `OptionsError::Php` carries the thrown value.
 pub struct FakeThrowables;
 
 impl Throwables for FakeThrowables {
     fn is_error(&self, payload: &dyn std::any::Any) -> bool {
+        let payload = match payload.downcast_ref::<HookValue>() {
+            Some(HookValue::Opaque(inner)) => &**inner,
+            _ => payload,
+        };
         payload.downcast_ref::<Thrown>().is_some_and(|t| t.error)
     }
 }

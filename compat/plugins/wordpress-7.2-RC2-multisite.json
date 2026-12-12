@@ -1443,6 +1443,332 @@
           "wp_current_filter": null
         }
       }
+    ],
+    "ms-wp-error-added": [
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              {
+                "array": [
+                  [
+                    "wp_error",
+                    {
+                      "array": [
+                        [
+                          "codes",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "plugin_not_found"
+                              ]
+                            ]
+                          }
+                        ],
+                        [
+                          "messages",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "Plugin file does not exist."
+                              ]
+                            ]
+                          }
+                        ],
+                        [
+                          "data",
+                          null
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [
+          {
+            "fixture": "wp_error_added",
+            "args": {
+              "array": [
+                [
+                  0,
+                  "plugin_not_found"
+                ],
+                [
+                  1,
+                  "Plugin file does not exist."
+                ],
+                [
+                  2,
+                  ""
+                ]
+              ]
+            }
+          }
+        ],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              {
+                "array": [
+                  [
+                    "wp_error",
+                    {
+                      "array": [
+                        [
+                          "codes",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "plugin_wp_incompatible"
+                              ]
+                            ]
+                          }
+                        ],
+                        [
+                          "messages",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "<p><strong>Error:</strong> Current WordPress version (7.2-RC2) does not meet minimum requirements for Needs WP. The plugin requires WordPress 99.0.</p>"
+                              ]
+                            ]
+                          }
+                        ],
+                        [
+                          "data",
+                          null
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [
+          {
+            "fixture": "wp_error_added",
+            "args": {
+              "array": [
+                [
+                  0,
+                  "plugin_wp_incompatible"
+                ],
+                [
+                  1,
+                  "<p><strong>Error:</strong> Current WordPress version (7.2-RC2) does not meet minimum requirements for Needs WP. The plugin requires WordPress 99.0.</p>"
+                ],
+                [
+                  2,
+                  ""
+                ]
+              ]
+            }
+          }
+        ],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              {
+                "array": [
+                  [
+                    "wp_error",
+                    {
+                      "array": [
+                        [
+                          "codes",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "plugin_missing_dependencies"
+                              ]
+                            ]
+                          }
+                        ],
+                        [
+                          "messages",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "<p><strong>Error:</strong> Needs Deps requires 2 plugins to be installed and activated: Alpha Second, missing-plugin. Please contact your network administrator.</p>"
+                              ]
+                            ]
+                          }
+                        ],
+                        [
+                          "data",
+                          {
+                            "array": [
+                              [
+                                "inactive",
+                                {
+                                  "array": [
+                                    [
+                                      "alpha",
+                                      "Alpha Second"
+                                    ]
+                                  ]
+                                }
+                              ],
+                              [
+                                "not_installed",
+                                {
+                                  "array": [
+                                    [
+                                      "missing-plugin",
+                                      "missing-plugin"
+                                    ]
+                                  ]
+                                }
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ],
+            [
+              "log",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "deprecated_argument",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "get_plugin_data"
+                              ],
+                              [
+                                1,
+                                "The <code>Site Wide Only: true</code> plugin header is deprecated. Use <code>Network: true</code> instead."
+                              ],
+                              [
+                                2,
+                                "3.0.0"
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ]
+          ]
+        },
+        "invocations": [
+          {
+            "fixture": "wp_error_added",
+            "args": {
+              "array": [
+                [
+                  0,
+                  "plugin_missing_dependencies"
+                ],
+                [
+                  1,
+                  "<p><strong>Error:</strong> Needs Deps requires 2 plugins to be installed and activated: Alpha Second, missing-plugin. Please contact your network administrator.</p>"
+                ],
+                [
+                  2,
+                  {
+                    "array": [
+                      [
+                        "inactive",
+                        {
+                          "array": [
+                            [
+                              "alpha",
+                              "Alpha Second"
+                            ]
+                          ]
+                        }
+                      ],
+                      [
+                        "not_installed",
+                        {
+                          "array": [
+                            [
+                              "missing-plugin",
+                              "missing-plugin"
+                            ]
+                          ]
+                        }
+                      ]
+                    ]
+                  }
+                ]
+              ]
+            }
+          }
+        ],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      }
     ]
   }
 }

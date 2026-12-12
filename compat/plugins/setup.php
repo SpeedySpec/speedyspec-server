@@ -612,6 +612,20 @@ function speedyspec_compat_reads_mark_gettext($translation, $text, $domain)
     return "[$domain]$translation";
 }
 
+/**
+ * A `gettext` filter that throws for the plugin's name and calls `is_plugin_active()` for every other string, so a
+ *  native runs inside a callback of another native.
+ */
+function speedyspec_compat_reads_nested_gettext($translation, $text, $domain)
+{
+    if ('Hello Fixture' === $text)
+    {
+        throw new RuntimeException('nested translation');
+    }
+    is_plugin_active('alpha/alpha.php');
+    return $translation;
+}
+
 if (!SPEEDYSPEC_COMPAT_PORT)
 {
     require ABSPATH . WPINC . '/plugin.php';

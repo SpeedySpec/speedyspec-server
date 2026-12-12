@@ -1079,6 +1079,185 @@
       ]
     },
     {
+      "name": "wp-error-added",
+      "steps": [
+        {
+          "call": "add_filter",
+          "args": [
+            "wp_error_added",
+            {
+              "callback": "return_arg",
+              "label": "wp_error_added"
+            },
+            10,
+            3
+          ]
+        },
+        {
+          "call": "compat_reads_call",
+          "args": [
+            "validate_plugin",
+            "../escape.php"
+          ]
+        },
+        {
+          "call": "compat_reads_call",
+          "args": [
+            "validate_plugin",
+            "missing.php"
+          ]
+        },
+        {
+          "call": "compat_reads_call",
+          "args": [
+            "validate_plugin",
+            "noheader.php"
+          ]
+        },
+        {
+          "call": "compat_reads_call",
+          "args": [
+            "validate_plugin_requirements",
+            "needs-php.php"
+          ]
+        },
+        {
+          "call": "compat_reads_call",
+          "args": [
+            "validate_plugin_requirements",
+            "needs-wp.php"
+          ]
+        },
+        {
+          "call": "compat_reads_call",
+          "args": [
+            "validate_plugin_requirements",
+            "needs-both.php"
+          ]
+        },
+        {
+          "call": "compat_reads_call",
+          "args": [
+            "validate_plugin_requirements",
+            "needs-deps.php"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "dependencies-throw",
+      "steps": [
+        {
+          "call": "add_filter",
+          "args": [
+            "wp_plugin_dependencies_slug",
+            {
+              "callback": "throw",
+              "label": "slug_thrower",
+              "with": {
+                "message": "no slug"
+              }
+            },
+            10,
+            1
+          ]
+        },
+        {
+          "call": "compat_reads_call",
+          "args": [
+            "validate_plugin_requirements",
+            "needs-deps.php"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "nested-native-throw",
+      "steps": [
+        {
+          "call": "add_filter",
+          "args": [
+            "gettext",
+            "speedyspec_compat_reads_nested_gettext",
+            10,
+            3
+          ]
+        },
+        {
+          "call": "compat_reads_plugin_data",
+          "args": [
+            "{plugins}/hello.php"
+          ]
+        },
+        {
+          "call": "compat_reads_call",
+          "args": [
+            "is_plugin_active",
+            "alpha/alpha.php"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "paused-not-array",
+      "steps": [
+        {
+          "call": "compat_reads_pause",
+          "args": [
+            "boom"
+          ]
+        },
+        {
+          "call": "compat_reads_call",
+          "args": [
+            "is_plugin_paused",
+            "alpha/alpha.php"
+          ]
+        },
+        {
+          "call": "compat_reads_call",
+          "args": [
+            "wp_get_plugin_error",
+            "alpha/alpha.php"
+          ]
+        },
+        {
+          "call": "compat_reads_activate",
+          "args": [
+            [
+              "alpha/alpha.php"
+            ]
+          ]
+        },
+        {
+          "call": "compat_reads_call",
+          "args": [
+            "is_plugin_paused",
+            "alpha/alpha.php"
+          ]
+        },
+        {
+          "call": "compat_reads_pause",
+          "args": [
+            42
+          ]
+        },
+        {
+          "call": "compat_reads_call",
+          "args": [
+            "wp_get_plugin_error",
+            "beta.php"
+          ]
+        },
+        {
+          "call": "compat_reads_pause",
+          "args": [
+            null
+          ]
+        }
+      ]
+    },
+    {
       "name": "ms-active-state",
       "steps": [
         {
@@ -1277,6 +1456,45 @@
           "args": [
             "is_plugin_paused",
             "beta.php"
+          ]
+        }
+      ],
+      "multisite": true
+    },
+    {
+      "name": "ms-wp-error-added",
+      "steps": [
+        {
+          "call": "add_filter",
+          "args": [
+            "wp_error_added",
+            {
+              "callback": "return_arg",
+              "label": "wp_error_added"
+            },
+            10,
+            3
+          ]
+        },
+        {
+          "call": "compat_reads_call",
+          "args": [
+            "validate_plugin",
+            "missing.php"
+          ]
+        },
+        {
+          "call": "compat_reads_call",
+          "args": [
+            "validate_plugin_requirements",
+            "needs-wp.php"
+          ]
+        },
+        {
+          "call": "compat_reads_call",
+          "args": [
+            "validate_plugin_requirements",
+            "needs-deps.php"
           ]
         }
       ],
