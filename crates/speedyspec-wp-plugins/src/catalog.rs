@@ -6,6 +6,7 @@
 //! on a miss, storing back the array WordPress stores (folder => file => header array), so PHP code reading
 //! `wp_cache_get( 'plugins', 'plugins' )` sees WordPress's shape.
 
+use std::any::Any;
 use std::cell::RefCell;
 use std::ffi::OsStr;
 use std::fmt;
@@ -21,7 +22,8 @@ use speedyspec_wp_hooks_contracts::{HookApi, HookError, HookName, HookValue, Key
 use speedyspec_wp_kses_contracts::{Kses, KsesError};
 use speedyspec_wp_object_cache_contracts::{ObjectCache, ObjectCacheError};
 use speedyspec_wp_plugins_contracts::{
-    Dropin, PluginCatalog, PluginData, PluginEnvironment, PluginFile, PluginTextDomains,
+    Dropin, PHP_ERROR_CODE, PHP_EXCEPTION_CODE, PluginCatalog, PluginData, PluginEnvironment,
+    PluginError, PluginFile, PluginTextDomains,
 };
 use speedyspec_wp_text_contracts::{Diagnostics, TextError};
 
@@ -103,6 +105,8 @@ pub enum CatalogError {
     Type(String),
     /// A hook answered a value Rust can't read (a live PHP object).
     Foreign(String),
+    /// PHP's `Error`, with its message.
+    Error(String),
     /// `wp_kses()` failed (a kses hook or callback threw).
     Kses(KsesError),
 }
@@ -113,8 +117,10 @@ impl fmt::Display for CatalogError {
             CatalogError::Hook(e) => write!(f, "{e}"),
             CatalogError::Cache(e) => write!(f, "{e}"),
             CatalogError::Diagnostics(e) => write!(f, "{e}"),
-            CatalogError::Type(m) | CatalogError::Foreign(m) => f.write_str(m),
-            CatalogError::Kses(e) => write!(f, "{e:?}"),
+            CatalogError::Type(m) | CatalogError::Foreign(m) | CatalogError::Error(m) => {
+                f.write_str(m)
+            }
+            CatalogError::Kses(e) => write!(f, "{e}"),
         }
     }
 }
@@ -155,13 +161,130 @@ pub struct CatalogDeps {
     pub kses: Rc<dyn Kses>,
     /// The plugin's own text domain, loaded before its header is translated.
     pub text_domains: Rc<dyn PluginTextDomains>,
+    /// Which throwables are PHP `Error`s.
+    pub throwables: Rc<dyn Throwables>,
+}
+
+/// Tells a PHP `Error` from any other throwable, so [`PluginCatalog`] failures get the right `WP_Error` code. The
+/// domain sees thrown objects only as opaque payloads; the PHP layer answers `instanceof Error`.
+pub trait Throwables {
+    /// Whether `payload` (the thrown object a port's failure carries, as `HookError::payload` holds it) is a PHP
+    /// `Error` (`$thrown instanceof Error`); false for any other throwable.
+    fn is_error(&self, payload: &dyn Any) -> bool;
 }
 
 /// The plugin catalog.
 pub struct Catalog {
     deps: CatalogDeps,
-    /// The failure of the last [`PluginCatalog`] call, whose methods can't return one.
-    failure: RefCell<Option<CatalogError>>,
+}
+
+/// The `plugins`/`plugins` cache value as `get_plugins()` holds it after `if ( ! $cache_plugins ) $cache_plugins =
+/// array();`: an array, or a truthy value PHP indexes as it is (a string by its offsets; any other scalar refuses
+/// the write).
+enum CachedPlugins {
+    Array(Vec<(Key, HookValue)>),
+    /// A truthy string.
+    Str(Vec<u8>),
+    /// `true`, a non-zero int or float.
+    Scalar,
+}
+
+impl CachedPlugins {
+    fn from_value(value: HookValue) -> Result<Self, CatalogError> {
+        Ok(match value {
+            HookValue::Array(items) if items.is_empty() => CachedPlugins::Array(Vec::new()),
+            HookValue::Array(items) => CachedPlugins::Array(items),
+            HookValue::Str(s) => Self::string(s.into_bytes()),
+            HookValue::Bytes(b) => Self::string(b),
+            HookValue::Null | HookValue::Bool(false) | HookValue::Int(0) => {
+                CachedPlugins::Array(Vec::new())
+            }
+            // 0.0 and -0.0 are falsy (a float pattern compares with ==).
+            HookValue::Float(0.0) => CachedPlugins::Array(Vec::new()),
+            HookValue::Bool(true) | HookValue::Int(_) | HookValue::Float(_) => {
+                CachedPlugins::Scalar
+            }
+            HookValue::Opaque(_) => {
+                return Err(CatalogError::Foreign(
+                    "the plugins cache holds an object Rust can't index".to_owned(),
+                ));
+            }
+        })
+    }
+
+    fn string(bytes: Vec<u8>) -> Self {
+        if bytes.is_empty() || bytes == b"0" {
+            CachedPlugins::Array(Vec::new())
+        } else {
+            CachedPlugins::Str(bytes)
+        }
+    }
+
+    /// A string offset: an int key from the front, or a negative one from the back; `None` outside the string.
+    fn offset(len: usize, i: i64) -> Option<usize> {
+        let at = if i < 0 { len as i64 + i } else { i };
+        (0..len as i64).contains(&at).then_some(at as usize)
+    }
+
+    /// `isset( $cache_plugins[ $key ] )`, answering the value it finds.
+    fn isset(&self, key: &Key) -> Option<HookValue> {
+        match (self, key) {
+            (CachedPlugins::Array(items), key) => items
+                .iter()
+                .find(|(k, _)| k == key)
+                .filter(|(_, v)| !matches!(&*v.read(), HookValue::Null))
+                .map(|(_, v)| v.clone()),
+            // "abc"[0] is "a"; a string key into a string is never set.
+            (CachedPlugins::Str(s), Key::Int(i)) => Self::offset(s.len(), *i).map(|at| {
+                let c = vec![s[at]];
+                String::from_utf8(c.clone()).map_or(HookValue::Bytes(c), HookValue::Str)
+            }),
+            _ => None,
+        }
+    }
+
+    /// `$cache_plugins[ $key ] = $list;`.
+    fn assign(&mut self, key: Key, list: HookValue) -> Result<(), CatalogError> {
+        match (self, key) {
+            (CachedPlugins::Array(items), key) => {
+                match items.iter_mut().find(|(k, _)| *k == key) {
+                    Some(slot) => slot.1 = list,
+                    None => items.push((key, list)),
+                }
+                Ok(())
+            }
+            (CachedPlugins::Scalar, _) => Err(CatalogError::Error(
+                "Cannot use a scalar value as an array".to_owned(),
+            )),
+            (CachedPlugins::Str(_), Key::Str(_)) => Err(CatalogError::Type(
+                "Cannot access offset of type string on string".to_owned(),
+            )),
+            (CachedPlugins::Str(s), Key::Int(i)) => {
+                // The array becomes "Array" (with a warning) and its first byte is written. Past the end, the
+                // string is padded with spaces; before the start, PHP warns and writes nothing.
+                if i >= 0 {
+                    let at = i as usize;
+                    if s.len() <= at {
+                        s.resize(at + 1, b' ');
+                    }
+                    s[at] = b'A';
+                } else if let Some(at) = Self::offset(s.len(), i) {
+                    s[at] = b'A';
+                }
+                Ok(())
+            }
+        }
+    }
+
+    fn into_value(self) -> HookValue {
+        match self {
+            CachedPlugins::Array(items) => HookValue::Array(items),
+            CachedPlugins::Str(s) => {
+                String::from_utf8(s.clone()).map_or(HookValue::Bytes(s), HookValue::Str)
+            }
+            CachedPlugins::Scalar => HookValue::Null,
+        }
+    }
 }
 
 /// A path as PHP's bytes.
@@ -288,23 +411,41 @@ impl Catalog {
     /// A catalog over its ports.
     #[must_use]
     pub fn new(deps: CatalogDeps) -> Self {
-        Self {
-            deps,
-            failure: RefCell::new(None),
+        Self { deps }
+    }
+
+    /// A catalog failure as the [`PluginCatalog`] port reports it: a `WP_Error`-shaped [`PluginError`] coded
+    /// [`PHP_ERROR_CODE`] for a PHP `Error` or [`PHP_EXCEPTION_CODE`] for any other throwable, with the throwable's
+    /// message and no data.
+    ///
+    /// A failure that carries a thrown object is classified by [`Throwables::is_error`]. One without (a TypeError
+    /// or `Error` the domain raises itself, a cache key PHP can't use, a value Rust can't read, a Rust-side hook or
+    /// kses failure) is an engine-level failure, so it is coded as an `Error`.
+    #[must_use]
+    pub fn plugin_error(&self, error: &CatalogError) -> PluginError {
+        let payload: Option<&dyn Any> = match error {
+            CatalogError::Hook(e) => e.payload.as_deref(),
+            CatalogError::Diagnostics(e) => e.payload.as_deref(),
+            CatalogError::Kses(KsesError::Foreign { payload, .. }) => Some(&*payload.0),
+            _ => None,
+        };
+        let is_error = payload.is_none_or(|p| self.deps.throwables.is_error(p));
+        let message = match error {
+            CatalogError::Hook(e) => e.message.clone(),
+            CatalogError::Diagnostics(e) => e.message.clone(),
+            CatalogError::Kses(KsesError::Foreign { message, .. }) => message.clone(),
+            other => other.to_string(),
+        };
+        PluginError {
+            code: if is_error {
+                PHP_ERROR_CODE
+            } else {
+                PHP_EXCEPTION_CODE
+            }
+            .to_owned(),
+            message,
+            data: PhpValue::Null,
         }
-    }
-
-    /// The failure the last [`PluginCatalog`] call hit (it answered an empty list instead), for the caller to
-    /// rethrow as PHP would have.
-    pub fn take_failure(&self) -> Option<CatalogError> {
-        self.failure.borrow_mut().take()
-    }
-
-    fn recorded<T: Default>(&self, result: Result<T, CatalogError>) -> T {
-        result.unwrap_or_else(|e| {
-            *self.failure.borrow_mut() = Some(e);
-            T::default()
-        })
     }
 
     /// `apply_filters( $hook, $value, ...$args )` over PHP values.
@@ -339,14 +480,13 @@ impl Catalog {
         let cached = self.deps.cache.get(&Self::cache_key(), &group, false)?;
         // if ( ! $cache_plugins ) $cache_plugins = array();
         let mut cache_plugins = match cached.map(|v| v.read().into_owned()) {
-            Some(HookValue::Array(items)) => items,
-            _ => Vec::new(),
+            Some(value) => CachedPlugins::from_value(value)?,
+            None => CachedPlugins::Array(Vec::new()),
         };
         let folder_key = hook_key(&string_key(folder.as_bytes().to_vec()));
-        if let Some((_, hit)) = cache_plugins.iter().find(|(k, _)| *k == folder_key)
-            && !matches!(&*hit.read(), HookValue::Null)
-        {
-            return Ok(hit.clone());
+        // if ( isset( $cache_plugins[ $plugin_folder ] ) ) return $cache_plugins[ $plugin_folder ];
+        if let Some(hit) = cache_plugins.isset(&folder_key) {
+            return Ok(hit);
         }
 
         let mut root = bytes(&self.deps.env.dirs().plugins);
@@ -399,16 +539,11 @@ impl Catalog {
         sort_by_name(&mut wp_plugins);
 
         let list = to_hook_value(&PhpValue::Array(wp_plugins));
-        match cache_plugins.iter_mut().find(|(k, _)| *k == folder_key) {
-            Some(slot) => slot.1 = list.clone(),
-            None => cache_plugins.push((folder_key, list.clone())),
-        }
-        self.deps.cache.set(
-            &Self::cache_key(),
-            HookValue::Array(cache_plugins),
-            &group,
-            0,
-        )?;
+        // $cache_plugins[ $plugin_folder ] = $wp_plugins;
+        cache_plugins.assign(folder_key, list.clone())?;
+        self.deps
+            .cache
+            .set(&Self::cache_key(), cache_plugins.into_value(), &group, 0)?;
         Ok(list)
     }
 
@@ -700,20 +835,24 @@ fn list_files(folder: &[u8], levels: u32, exclusions: &[Vec<u8>]) -> Option<Vec<
 }
 
 impl PluginCatalog for Catalog {
-    fn must_use(&self) -> Vec<PluginData> {
-        self.recorded(self.get_mu_plugins().map(|list| {
-            list.into_iter()
-                .map(|(file, headers)| headers.to_plugin_data(&file))
-                .collect()
-        }))
+    fn must_use(&self) -> Result<Vec<PluginData>, PluginError> {
+        self.get_mu_plugins()
+            .map(|list| {
+                list.into_iter()
+                    .map(|(file, headers)| headers.to_plugin_data(&file))
+                    .collect()
+            })
+            .map_err(|e| self.plugin_error(&e))
     }
 
-    fn dropins(&self) -> Vec<PluginData> {
-        self.recorded(self.get_dropins().map(|list| {
-            list.into_iter()
-                .map(|(file, headers)| headers.to_plugin_data(&file))
-                .collect()
-        }))
+    fn dropins(&self) -> Result<Vec<PluginData>, PluginError> {
+        self.get_dropins()
+            .map(|list| {
+                list.into_iter()
+                    .map(|(file, headers)| headers.to_plugin_data(&file))
+                    .collect()
+            })
+            .map_err(|e| self.plugin_error(&e))
     }
 
     fn dropin_table(&self) -> Vec<Dropin> {

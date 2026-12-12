@@ -17,11 +17,12 @@ use speedyspec_wp_hooks_contracts::{
 use speedyspec_wp_kses_contracts::{AllowedAttrs, AllowedSpec, Kses, KsesError, Protocols};
 use speedyspec_wp_object_cache_contracts::{ObjectCache, ObjectCacheError};
 use speedyspec_wp_plugins::{
-    Catalog, CatalogDeps, CatalogError, PluginHeaders, PluginPaths, strnatcasecmp,
+    Catalog, CatalogDeps, CatalogError, PluginHeaders, PluginPaths, Throwables, strnatcasecmp,
 };
 use speedyspec_wp_plugins_contracts::testing::{FakeEnvironment, FakeTextDomains};
 use speedyspec_wp_plugins_contracts::{
-    Dirs, MessageContext, PluginCatalog, PluginEnvironment, PluginFile,
+    Dirs, MessageContext, PHP_ERROR_CODE, PHP_EXCEPTION_CODE, PluginCatalog, PluginEnvironment,
+    PluginFile,
 };
 use speedyspec_wp_text_contracts::{Diagnostics, ErrorLevel, TextError};
 
@@ -162,6 +163,8 @@ type Filter = Rc<dyn Fn(HookValue, &[HookValue]) -> HookValue>;
 struct FakeHooks {
     filters: RefCell<Vec<(String, Filter)>>,
     applied: RefCell<Vec<(String, Vec<HookValue>)>>,
+    /// Hooks whose callback throws, and what it throws.
+    throws: RefCell<Vec<(String, HookError)>>,
 }
 
 impl FakeHooks {
@@ -169,6 +172,21 @@ impl FakeHooks {
         self.filters
             .borrow_mut()
             .push((hook.to_owned(), Rc::new(filter)));
+    }
+
+    /// Makes the hook's callback throw `thrown` (a [`Thrown`] payload) until [`FakeHooks::stop_throwing`].
+    fn throw_on(&self, hook: &str, thrown: Thrown, message: &str) {
+        self.throws.borrow_mut().push((
+            hook.to_owned(),
+            HookError {
+                message: message.to_owned(),
+                payload: Some(Rc::new(thrown)),
+            },
+        ));
+    }
+
+    fn stop_throwing(&self) {
+        self.throws.borrow_mut().clear();
     }
 
     fn applied(&self, hook: &str) -> usize {
@@ -217,6 +235,9 @@ impl HookApi for FakeHooks {
     ) -> Result<HookValue, HookError> {
         let name = text(hook.value());
         self.applied.borrow_mut().push((name.clone(), args.clone()));
+        if let Some((_, thrown)) = self.throws.borrow().iter().find(|(h, _)| *h == name) {
+            return Err(thrown.clone());
+        }
         let filter = self
             .filters
             .borrow()
@@ -247,6 +268,21 @@ impl HookApi for FakeHooks {
         _message: &HookValue,
     ) -> Result<(), HookError> {
         Ok(())
+    }
+}
+
+/// A PHP throwable as the fakes carry it: whether it is an `Error` or any other throwable.
+#[derive(Debug, Clone, Copy)]
+struct Thrown {
+    error: bool,
+}
+
+/// `$thrown instanceof Error`, over [`Thrown`] payloads.
+struct FakeThrowables;
+
+impl Throwables for FakeThrowables {
+    fn is_error(&self, payload: &dyn std::any::Any) -> bool {
+        payload.downcast_ref::<Thrown>().is_some_and(|t| t.error)
     }
 }
 
@@ -506,6 +542,7 @@ fn world_with(site: Site, multisite: bool) -> World {
         paths,
         kses: kses.clone(),
         text_domains: text_domains.clone(),
+        throwables: Rc::new(FakeThrowables),
     });
     World {
         site,
@@ -1025,7 +1062,7 @@ fn catalog_must_use_lists_every_php_file_named_or_not() {
         Some(&PhpValue::Str(b"a-nameless.php".to_vec()))
     );
 
-    let typed = w.catalog.must_use();
+    let typed = w.catalog.must_use().unwrap();
     assert_eq!(typed[1].name, "Loader 2");
     assert_eq!(typed[1].file, ".dot.php");
 }
@@ -1058,7 +1095,7 @@ fn catalog_dropins_lists_known_files_sorted_by_file() {
         dropins[1].1.get("Name"),
         Some(&PhpValue::Str(b"db.php".to_vec()))
     );
-    assert_eq!(w.catalog.dropins().len(), 3);
+    assert_eq!(w.catalog.dropins().unwrap().len(), 3);
 }
 
 #[test]
@@ -1193,4 +1230,150 @@ fn catalog_editable_extensions_are_rc2_defaults_through_the_filter() {
     assert_eq!(list[0], "bash");
     assert_eq!(list[10], "mjs");
     assert_eq!(list[32], "yml");
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Fix round 1: throws, a corrupted cache, stable sorting, messages.
+// ---------------------------------------------------------------------------------------------------------------
+
+#[test]
+fn catalog_must_use_and_dropins_return_hook_throws_then_recover() {
+    let w = world();
+    w.site.write("mu-plugins/loader.php", &header("Loader"));
+    w.site.write("db.php", &header("DB"));
+
+    // A PHP Error thrown by an extra_plugin_headers callback.
+    w.hooks.throw_on(
+        "extra_plugin_headers",
+        Thrown { error: true },
+        "Call to undefined function x()",
+    );
+    let failed = w.catalog.must_use().unwrap_err();
+    assert_eq!(failed.code, PHP_ERROR_CODE);
+    assert_eq!(failed.message, "Call to undefined function x()");
+    assert_eq!(failed.data, PhpValue::Null);
+    assert_eq!(w.catalog.dropins().unwrap_err().code, PHP_ERROR_CODE);
+
+    // Any other throwable.
+    w.hooks.stop_throwing();
+    w.hooks
+        .throw_on("extra_plugin_headers", Thrown { error: false }, "boom");
+    let failed = w.catalog.dropins().unwrap_err();
+    assert_eq!(failed.code, PHP_EXCEPTION_CODE);
+    assert_eq!(failed.message, "boom");
+    assert_eq!(w.catalog.must_use().unwrap_err().code, PHP_EXCEPTION_CODE);
+
+    // Once the callback stops throwing, the next calls answer their lists.
+    w.hooks.stop_throwing();
+    let mu = w.catalog.must_use().unwrap();
+    assert_eq!(mu.len(), 1);
+    assert_eq!(mu[0].name, "Loader");
+    assert_eq!(w.catalog.dropins().unwrap()[0].file, "db.php");
+}
+
+#[test]
+fn catalog_get_plugins_returns_a_hook_throw_and_caches_nothing() {
+    let w = world();
+    w.hooks
+        .throw_on("extra_plugin_headers", Thrown { error: false }, "boom");
+    let failed = w.catalog.get_plugins("").unwrap_err();
+    assert!(
+        matches!(&failed, CatalogError::Hook(e) if e.message == "boom"),
+        "{failed:?}"
+    );
+    assert!(w.cache.sets.borrow().is_empty());
+}
+
+#[test]
+fn catalog_scalar_cache_value_fails_on_the_write_as_php_does() {
+    // true, an int or a float: isset() misses, the scan runs, and the write throws.
+    for scalar in [
+        HookValue::Bool(true),
+        HookValue::Int(5),
+        HookValue::Float(1.5),
+    ] {
+        let w = world();
+        w.cache.put("plugins", "plugins", scalar);
+        let failed = w.catalog.get_plugins("").unwrap_err();
+        assert!(
+            matches!(&failed, CatalogError::Error(m) if m == "Cannot use a scalar value as an array"),
+            "{failed:?}"
+        );
+        assert!(w.cache.sets.borrow().is_empty());
+        assert_eq!(w.hooks.applied("extra_plugin_headers"), 5);
+    }
+
+    // With nothing to scan, get_plugins() returns before the write, so nothing throws.
+    let w = world();
+    w.cache.put("plugins", "plugins", HookValue::Bool(true));
+    assert_eq!(keys(&w.catalog.get_plugins("/missing").unwrap()).len(), 0);
+
+    // A falsy value is array(), as `! $cache_plugins` makes it.
+    let w = world();
+    w.cache
+        .put("plugins", "plugins", HookValue::Str("0".to_owned()));
+    assert_eq!(keys(&w.catalog.get_plugins("").unwrap()).len(), 3);
+}
+
+#[test]
+fn catalog_string_cache_value_follows_php_string_offsets() {
+    // A string key into a string: the write throws a TypeError.
+    let w = world();
+    w.cache
+        .put("plugins", "plugins", HookValue::Str("abc".to_owned()));
+    let failed = w.catalog.get_plugins("").unwrap_err();
+    assert!(
+        matches!(&failed, CatalogError::Type(m) if m == "Cannot access offset of type string on string"),
+        "{failed:?}"
+    );
+
+    // "0" is an empty folder but an int key: isset( "abc"[0] ) hits, and the character comes back.
+    let w = world();
+    w.cache
+        .put("plugins", "plugins", HookValue::Str("abc".to_owned()));
+    let hit = w.catalog.get_plugins("0").unwrap();
+    assert!(
+        matches!(&hit, HookValue::Str(c) if c == "a"),
+        "{}",
+        text(&hit)
+    );
+    assert!(w.cache.sets.borrow().is_empty());
+
+    // An int key past the end: the scan runs and "Array"[0] is written at the offset, padded with spaces.
+    let w = world();
+    w.site.write("plugins7/seven.php", &header("Seven"));
+    w.cache
+        .put("plugins", "plugins", HookValue::Str("abc".to_owned()));
+    let listed = w.catalog.get_plugins("7").unwrap();
+    assert_eq!(keys(&listed), ["seven.php"]);
+    let held = w.cache.held("plugins", "plugins").unwrap();
+    assert!(
+        matches!(&held, HookValue::Str(s) if s == "abc    A"),
+        "{}",
+        text(&held)
+    );
+}
+
+#[test]
+fn catalog_equal_names_keep_their_directory_order() {
+    let site = Site::new();
+    for slug in ["one", "two", "three", "four", "five", "six"] {
+        site.write(&format!("plugins/{slug}/{slug}.php"), &header("Same"));
+    }
+    let w2 = world_with(site, false);
+    // uasort() is stable, so equal names stay in readdir() order, which fs::read_dir() reads too.
+    let expected: Vec<String> = fs::read_dir(w2.site.plugins())
+        .unwrap()
+        .map(|e| {
+            let slug = e.unwrap().file_name().to_string_lossy().into_owned();
+            format!("{slug}/{slug}.php")
+        })
+        .collect();
+    assert_eq!(keys(&w2.catalog.get_plugins("").unwrap()), expected);
+}
+
+#[test]
+fn catalog_kses_errors_display_their_message() {
+    let failed = CatalogError::Kses(KsesError::Hook("pre_kses threw".to_owned()));
+    assert_eq!(failed.to_string(), "a kses hook failed: pre_kses threw");
 }

@@ -13,7 +13,7 @@ mod markup;
 mod paths;
 mod sort;
 
-pub use catalog::{Basenames, Catalog, CatalogDeps, CatalogError};
+pub use catalog::{Basenames, Catalog, CatalogDeps, CatalogError, Throwables};
 pub use headers::PluginHeaders;
 pub use paths::{PluginPaths, dir_path, normalize_path};
 pub use sort::strnatcasecmp;
