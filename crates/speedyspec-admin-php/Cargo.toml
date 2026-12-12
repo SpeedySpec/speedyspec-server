@@ -130,6 +130,10 @@ name = "token_auth"
 harness = false
 
 [[test]]
+name = "wordpress_cookies"
+harness = false
+
+[[test]]
 name = "admit"
 harness = false
 

@@ -8,6 +8,13 @@
 //! `REST_REQUEST`, through `application_password_is_api_request`), and one on `rest_authentication_errors` at 90 that
 //! answers what it found. Every REST namespace is covered; a non-API request never is.
 //!
+//! A bearer request is no cookie request. Where WordPress's login cookie came with the bearer and already
+//! authenticated the request (`wp_validate_auth_cookie()` at 10, `wp_validate_logged_in_cookie()` at 20, noted as
+//! `$wp_rest_auth_cookie === true` by `rest_cookie_collect_status()`), the bearer still decides: its user replaces the
+//! cookie's, and a refused bearer leaves nobody signed in. Otherwise a stray cookie (the user also signed in at
+//! wp-login.php) would win, and `rest_cookie_check_errors()` would then find no nonce and make the request user 0. A
+//! user another authenticator found (anything but the cookie) is never authenticated twice.
+//!
 //! Fails closed: a token [`SessionTokens::verify`] refuses, and any bearer while no `SessionTokens` is bound (or it
 //! cannot be built), is rejected, and `rest_authentication_errors` answers 401 `ss_admin_invalid_session`. A verified
 //! bearer answers `true` there, so the cookie nonce check (`rest_cookie_check_errors`, at 100) is skipped: a bearer is
@@ -180,6 +187,16 @@ fn is_api_request() -> bool {
     .is_ok_and(|v| truthy(&v))
 }
 
+/// Whether WordPress's login cookie authenticated this request: `$wp_rest_auth_cookie` is `true`, as
+/// `rest_cookie_collect_status()` leaves it on `auth_cookie_valid`. A failure to tell is no.
+fn cookie_authenticated() -> bool {
+    speedyspec_php::eval(
+        "speedyspec://admin/auth",
+        "return true === ( $GLOBALS['wp_rest_auth_cookie'] ?? null );",
+    )
+    .is_ok_and(|v| truthy(&v))
+}
+
 /// The user `token` names and its session verifier, when the bound [`SessionTokens`] verifies it. Unbound, or
 /// failing to build, verifies nothing.
 fn verify(container: &Container, token: &str) -> Option<(i64, String)> {
@@ -224,10 +241,6 @@ pub(crate) fn determine_current_user(
     args: &[Value],
 ) -> Result<Value, NativeError> {
     let input = args.first().cloned().unwrap_or(Value::Bool(false));
-    // Don't authenticate twice.
-    if truthy(&input) {
-        return Ok(input);
-    }
     let header = authorization();
     let token = match bearer(header.as_deref()) {
         Bearer::Absent => return Ok(input),
@@ -237,8 +250,22 @@ pub(crate) fn determine_current_user(
     if !is_api_request() {
         return Ok(input);
     }
+    // Don't authenticate twice, unless it was WordPress's login cookie: a bearer request is no cookie request.
+    let by_cookie = truthy(&input) && cookie_authenticated();
+    if truthy(&input) && !by_cookie {
+        return Ok(input);
+    }
+    let anonymous = if by_cookie {
+        Value::Bool(false)
+    } else {
+        input.clone()
+    };
     if let Some(token) = token.filter(|token| token.starts_with(TOKEN_PREFIX)) {
-        return Ok(api_token(container, token, input));
+        // Off the admin API an API token is nobody's: the cookie's user stays, as without a bearer.
+        if !is_admin_api_request() {
+            return Ok(input);
+        }
+        return Ok(api_token(container, token, anonymous));
     }
     match token.and_then(|token| verify(container, token)) {
         Some((user, session)) if user > 0 => {
@@ -248,7 +275,7 @@ pub(crate) fn determine_current_user(
         }
         _ => {
             STATUS.with(|s| s.set(Status::Rejected));
-            Ok(input)
+            Ok(anonymous)
         }
     }
 }

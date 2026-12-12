@@ -9,7 +9,8 @@ The admin shell's routes under `ss-admin-api/v1`, in plain Rust over ports.
 - `GET session`: the signed-in user, a `wp_rest` nonce and the components they can open.
 - `POST session` (`ss-admin-api/session-create`): signs in with a password, or with an application password
   WordPress's `Authorization: Basic` check authenticated, and answers a JWT session token. Same-site sign-ins also get
-  WordPress's cookies and the token in an `HttpOnly` carrier cookie the gate reads.
+  the token in an `HttpOnly` carrier cookie the gate reads. The JWT is the session: no sign-in is ever sent WordPress's
+  login cookies.
 - `DELETE session`: ends the sessions the request carries.
 - `POST session/admin-email` (`ss-admin-api/session-admin-email`): answers the administration email verification.
 - `GET notices` (`ss-admin-api/notices`): what a native page's classic admin notice callbacks print, each on its

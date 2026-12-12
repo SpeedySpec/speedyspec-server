@@ -5,11 +5,13 @@
 //! the users contracts' `SessionTokens` port, the current user; on an admin API request, an API token (`sst_…`),
 //! verified through the tokens contracts' `ApiTokens` port, whose scopes [`request_token_scopes`] answers. A connected
 //! installation's worker (`member`) installs no bearer: only the runtime front's assertion signs anyone in there.
+//! The JWT is the session: on an admin API request, `wp_update_user()`'s auth cookie refresh sends no WordPress login
+//! cookie (`cookie_refresh`).
 //!
 //! PHP registrations belong to one request: the registries are emptied as each request ends, and Rust
 //! [`Registrar`]s fill them again as the next one starts.
 //!
-//! Patterns: Adapter (the menu functions over `$menu`/`$submenu`, [`ClassicMenuSource`] back to menu entries,
+//! Patterns: Decorator (the users area's `AuthCookieRefresh` port, for each request); Adapter (the menu functions over `$menu`/`$submenu`, [`ClassicMenuSource`] back to menu entries,
 //! [`PhpClassicAdmin`] behind the `ClassicAdmin` port, [`PhpClassicEnvironment`] behind the `ClassicEnvironment`
 //! port, [`PhpWriteScope`], [`PhpBulkActions`] and [`PhpPrivacyStep`] behind the write-side ports,
 //! [`PhpShellHelpers`] behind `TextHelpers`, [`PhpPeopleHelpers`], [`PhpColorSchemes`] and [`PhpProfilePage`]
@@ -32,6 +34,7 @@ mod classic_admin;
 mod classic_menu;
 mod content;
 mod convert;
+mod cookie_refresh;
 mod core_menu;
 mod die_capture;
 mod exit_answer;
@@ -839,6 +842,7 @@ impl NativeArea for AdminArea {
         blog::request_start(is_member);
         shell::request_start();
         privacy::request_start(&self.state.container);
+        cookie_refresh::request_start(&self.state.container);
         if self.state.gate.borrow().is_some() {
             gate_dispatch::request_start();
         }
