@@ -315,8 +315,9 @@ fn joined(parts: &[&[u8]]) -> Zeroizing<Vec<u8>> {
     out
 }
 
-/// A hook value holding key material, wiped when dropped.
-pub(crate) struct Wiped(pub(crate) HookValue);
+/// A hook value holding key material (a key, a token, a password), wiped when dropped: its string bytes, an array's
+/// values included, are zeroed.
+pub struct Wiped(pub HookValue);
 
 impl Drop for Wiped {
     fn drop(&mut self) {
