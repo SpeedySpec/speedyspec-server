@@ -22,12 +22,14 @@ use std::rc::Rc;
 use sha2::{Digest, Sha256};
 use speedyspec_php::Php;
 use speedyspec_php_ext::Value;
+use speedyspec_php_serialize::{PhpKey, PhpValue};
 use speedyspec_secrets_contracts::{
     SECRETS_STORE, Scope, Secret, SecretName, SecretsError, SecretsStore, Zeroizing,
 };
 use speedyspec_wp_users::set_cookie_line;
 use speedyspec_wp_users_contracts::{
-    AUTHENTICATION, Authentication, Credentials, SetCookie, USER_SESSIONS, UserId, UserSessions,
+    AUTHENTICATION, Authentication, Credentials, SESSION_MANAGER, SessionManager, SetCookie,
+    USER_SESSIONS, UserError, UserId, UserSessions,
 };
 
 /// The fixture's administrator's id, as PHP code.
@@ -121,6 +123,7 @@ fn main() {
     carrier_cookie_never_signs_in(php, &single, &mut failures);
     authentication_captures_cookies(&booted, &single, &mut failures);
     rust_surfaces_use_the_named_manager(&booted, &single, &mut failures);
+    php_session_api_reaches_the_bound_store(&booted, &single, &mut failures);
     application_password_session_fails_closed_without_class(&booted, &single, &mut failures);
     constants_per_request(php, &bare, &mut failures);
     stand_in_cookie_is_refused(&booted, &bare, &mut failures);
@@ -708,6 +711,131 @@ fn rust_surfaces_use_the_named_manager(
         name,
         made && active && ended && others && everywhere,
         (made, active, ended, others, everywhere),
+    );
+}
+
+/// A store bound at `SESSION_MANAGER` that records each call (method and user, and whether a verifier was the one
+/// asked for), keeps one session under [`KEPT_TOKEN`]'s verifier, and stores nothing else.
+struct RecordingSessions {
+    calls: std::cell::RefCell<Vec<String>>,
+}
+
+/// The session token the recording store holds a session for: a fixture literal, not a secret.
+const KEPT_TOKEN: &str = "speedyspec-compat-kept-token";
+
+impl RecordingSessions {
+    fn record(&self, call: &str, user: UserId, verifier: Option<&str>) {
+        let named = verifier.map_or("", |v| {
+            if v == verifier_of(KEPT_TOKEN.as_bytes()) {
+                ":kept"
+            } else {
+                ":other"
+            }
+        });
+        self.calls
+            .borrow_mut()
+            .push(format!("{call}({}){named}", user.0));
+    }
+
+    fn session() -> PhpValue {
+        PhpValue::Array(vec![(
+            PhpKey::Str(b"expiration".to_vec()),
+            PhpValue::Int(i64::from(i32::MAX)),
+        )])
+    }
+}
+
+impl SessionManager for RecordingSessions {
+    fn get_sessions(&self, user: UserId) -> Result<PhpValue, UserError> {
+        self.record("get_sessions", user, None);
+        Ok(PhpValue::Array(vec![(
+            PhpKey::Str(verifier_of(KEPT_TOKEN.as_bytes()).into_bytes()),
+            Self::session(),
+        )]))
+    }
+
+    fn get_session(&self, user: UserId, verifier: &str) -> Result<Option<PhpValue>, UserError> {
+        self.record("get_session", user, Some(verifier));
+        Ok((verifier == verifier_of(KEPT_TOKEN.as_bytes())).then(Self::session))
+    }
+
+    fn update_session(
+        &self,
+        user: UserId,
+        verifier: &str,
+        _session: Option<PhpValue>,
+    ) -> Result<(), UserError> {
+        self.record("update_session", user, Some(verifier));
+        Ok(())
+    }
+
+    fn destroy_other_sessions(&self, user: UserId, verifier: &str) -> Result<(), UserError> {
+        self.record("destroy_other_sessions", user, Some(verifier));
+        Ok(())
+    }
+
+    fn destroy_all_sessions(&self, user: UserId) -> Result<(), UserError> {
+        self.record("destroy_all_sessions", user, None);
+        Ok(())
+    }
+
+    fn drop_sessions(&self) -> Result<(), UserError> {
+        self.record("drop_sessions", UserId(0), None);
+        Ok(())
+    }
+}
+
+/// Final review I1: with another store bound at `SESSION_MANAGER`, PHP's session API over WordPress's own
+/// `WP_User_Meta_Session_Tokens` reaches that store, as the Rust rules do: `wp_get_all_sessions()`,
+/// `wp_destroy_other_sessions()` (keeping the request's session), `wp_destroy_all_sessions()`, `destroy()` and
+/// `WP_Session_Tokens::destroy_all_for_all_users()`. The `session_tokens` user meta row is never read or written.
+fn php_session_api_reaches_the_bound_store(
+    booted: &support::Booted,
+    setup: &str,
+    failures: &mut usize,
+) {
+    let (php, container) = (&booted.php, &booted.container);
+    let name = "php_session_api_reaches_the_bound_store";
+    let Ok(default) = container.make_port::<dyn SessionManager>(SESSION_MANAGER) else {
+        support::check(failures, name, false, "SessionManager is not bound");
+        return;
+    };
+    let recording = Rc::new(RecordingSessions {
+        calls: std::cell::RefCell::new(Vec::new()),
+    });
+    let bound: Rc<dyn SessionManager> = recording.clone();
+    container.bind_port::<dyn SessionManager>(SESSION_MANAGER, move |_, _| Ok(bound.clone()));
+    php.restart_request().unwrap();
+    let answer = php.eval("speedyspec://users/setup", setup).and_then(|_| {
+        php.eval(
+            "speedyspec://users/auth_case",
+            &format!(
+                "$id = {ADMIN}; update_user_meta($id, 'session_tokens', array('row' => array('expiration' => 1)));                  $reads = 0; add_filter('get_user_metadata', function ($v, $object, $key) use (&$reads) {{                      if ('session_tokens' === $key) {{ $reads++; }} return $v; }}, 10, 3);                  wp_set_current_user($id);                  $_COOKIE[LOGGED_IN_COOKIE] = 'admin|' . (time() + 3600) . '|{KEPT_TOKEN}|0';                  $all = wp_get_all_sessions();                  wp_destroy_other_sessions();                  wp_destroy_all_sessions();                  WP_Session_Tokens::get_instance($id)->destroy('{KEPT_TOKEN}');                  WP_Session_Tokens::destroy_all_for_all_users();                  remove_all_filters('get_user_metadata');                  $row = get_user_meta($id, 'session_tokens', true);                  return 1 === count($all) && 0 === $reads && is_array($row) && array_keys($row) === array('row');"
+            ),
+        )
+    });
+    container.bind_port::<dyn SessionManager>(SESSION_MANAGER, move |_, _| Ok(default.clone()));
+    let admin = php
+        .eval("speedyspec://users/auth_case", &format!("return {ADMIN};"))
+        .ok();
+    let calls = recording.calls.borrow().clone();
+    let id = match admin {
+        Some(Value::Int(i)) => i,
+        _ => -1,
+    };
+    let want = vec![
+        format!("get_sessions({id})"),
+        format!("get_session({id}):kept"),
+        format!("destroy_other_sessions({id}):kept"),
+        format!("destroy_all_sessions({id})"),
+        format!("update_session({id}):kept"),
+        "drop_sessions(0)".to_string(),
+    ];
+    support::check(
+        failures,
+        name,
+        matches!(answer, Ok(Value::Bool(true))) && calls == want,
+        (answer.map(|v| matches!(v, Value::Bool(true))), calls),
     );
 }
 

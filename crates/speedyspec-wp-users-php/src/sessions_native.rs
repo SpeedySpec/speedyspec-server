@@ -6,6 +6,14 @@
 //! (`speedyspec-wp-users`'s sessions): the verifier, `create()`'s session and token, `prepare_session()`,
 //! `is_still_valid()`, and `WP_User_Meta_Session_Tokens`' read over the metadata API. No token or verifier is logged or
 //! put in an error.
+//!
+//! While another store is bound at `SESSION_MANAGER` (final review I1), WordPress's own `WP_User_Meta_Session_Tokens`
+//! keeps its sessions there, through the bound port, as the Rust rules do: so `wp_get_all_sessions()`,
+//! `wp_destroy_other_sessions()`, `wp_destroy_all_sessions()` and `destroy_all_for_all_users()` revoke what the
+//! sign-in made. With the default binding nothing diverts: the class keeps RC2's path over the metadata API, so every
+//! meta hook RC2 fires still fires, in RC2's order.
+
+use std::rc::Rc;
 
 use speedyspec_php::native::NativeError;
 use speedyspec_php_ext::{Key, Value};
@@ -158,11 +166,36 @@ fn is_meta_class(this: &Value) -> Result<bool, NativeError> {
     Ok(to_php_string(&class).eq_ignore_ascii_case(sessions::USER_META_SESSION_TOKENS.as_bytes()))
 }
 
+/// The store bound at `SESSION_MANAGER` when it is not the default one, the store WordPress's own class diverts to;
+/// `None` with the default binding (RC2's path over the metadata API) or for a subclass (its own code runs).
+fn diverted(this: Option<&Value>) -> Result<Option<Rc<dyn SessionManager>>, NativeError> {
+    let shared = crate::shared()?;
+    if shared.session_manager.is_fallback() {
+        return Ok(None);
+    }
+    if let Some(this) = this
+        && !is_meta_class(this)?
+    {
+        return Ok(None);
+    }
+    Ok(Some(shared.session_manager.port()))
+}
+
+/// A verifier as the store's key: the string PHP's array key is made from.
+fn verifier_text(verifier: &PhpValue) -> String {
+    String::from_utf8_lossy(&to_php_string(verifier)).into_owned()
+}
+
 /// `get_sessions()`: the stored sessions, each through `prepare_session()`, the valid ones. WordPress's own class reads
-/// through the rules' store; a subclass's `prepare_session()` runs through PHP dispatch.
+/// through the rules' store (or the store bound at `SESSION_MANAGER`); a subclass's `prepare_session()` runs through
+/// PHP dispatch.
 fn meta_sessions_get_sessions(args: &[Value]) -> R {
     let this = a(args, 0);
     let user = sessions::user_id(&user_of(&this)?);
+    if let Some(store) = diverted(Some(&this))? {
+        let value = store.get_sessions(user).map_err(port_error)?;
+        return back(&value);
+    }
     if is_meta_class(&this)? {
         let shared = crate::shared()?;
         let store = UserMetaSessions::new(&shared.metadata, shared.clock.as_ref());
@@ -229,8 +262,15 @@ fn sessions_of(this: &Value) -> Result<Vec<(PhpKey, PhpValue)>, NativeError> {
 
 /// `get_session( $verifier )`: `$sessions[ $verifier ] ?? null`.
 fn meta_sessions_get_session(args: &[Value]) -> R {
+    let this = a(args, 0);
+    if let Some(store) = diverted(Some(&this))? {
+        let user = sessions::user_id(&user_of(&this)?);
+        let verifier = verifier_text(&rust(&a(args, 1))?);
+        let found = store.get_session(user, &verifier).map_err(port_error)?;
+        return back(&found.unwrap_or(PhpValue::Null));
+    }
     let key = key_of(&rust(&a(args, 1))?);
-    let found = sessions_of(&a(args, 0))?
+    let found = sessions_of(&this)?
         .into_iter()
         .find(|(k, _)| *k == key)
         .map_or(PhpValue::Null, |(_, v)| v);
@@ -240,8 +280,17 @@ fn meta_sessions_get_session(args: &[Value]) -> R {
 /// `update_session( $verifier, $session )`: set when truthy, else unset, then `update_sessions()`.
 fn meta_sessions_update_session(args: &[Value]) -> R {
     let this = a(args, 0);
-    let key = key_of(&rust(&a(args, 1))?);
+    let verifier = rust(&a(args, 1))?;
     let session = rust(&a(args, 2))?;
+    if let Some(store) = diverted(Some(&this))? {
+        let user = sessions::user_id(&user_of(&this)?);
+        let session = (!is_empty(&session)).then_some(session);
+        store
+            .update_session(user, &verifier_text(&verifier), session)
+            .map_err(port_error)?;
+        return Ok(Value::Null);
+    }
+    let key = key_of(&verifier);
     let mut items = sessions_of(&this)?;
     if is_empty(&session) {
         items.retain(|(k, _)| *k != key);
@@ -258,11 +307,31 @@ fn meta_sessions_update_session(args: &[Value]) -> R {
     Ok(Value::Null)
 }
 
-/// `update_sessions( $sessions )`: `update_user_meta()` when there are any, else `delete_user_meta()`.
+/// `update_sessions( $sessions )`: `update_user_meta()` when there are any, else `delete_user_meta()`. Into a store
+/// bound at `SESSION_MANAGER`, the whole set: every session removed, then each truthy one stored.
 fn meta_sessions_update_sessions(args: &[Value]) -> R {
     let this = a(args, 0);
-    let user = Value::Int(sessions::user_id(&user_of(&this)?).0);
+    let id = sessions::user_id(&user_of(&this)?);
     let sessions_value = a(args, 1);
+    if let Some(store) = diverted(Some(&this))? {
+        store.destroy_all_sessions(id).map_err(port_error)?;
+        if let PhpValue::Array(items) = rust(&sessions_value)? {
+            for (key, session) in items {
+                if is_empty(&session) {
+                    continue;
+                }
+                let verifier = match key {
+                    PhpKey::Int(i) => i.to_string(),
+                    PhpKey::Str(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
+                };
+                store
+                    .update_session(id, &verifier, Some(session))
+                    .map_err(port_error)?;
+            }
+        }
+        return Ok(Value::Null);
+    }
+    let user = Value::Int(id.0);
     if is_empty(&rust(&sessions_value)?) {
         call_php("delete_user_meta", &[user, word(sessions::SESSION_TOKENS)])?;
     } else {
@@ -278,6 +347,13 @@ fn meta_sessions_update_sessions(args: &[Value]) -> R {
 fn meta_sessions_destroy_other_sessions(args: &[Value]) -> R {
     let this = a(args, 0);
     let verifier = rust(&a(args, 1))?;
+    if let Some(store) = diverted(Some(&this))? {
+        let user = sessions::user_id(&user_of(&this)?);
+        store
+            .destroy_other_sessions(user, &verifier_text(&verifier))
+            .map_err(port_error)?;
+        return Ok(Value::Null);
+    }
     let session = rust(&call_in(&this, "get_session", vec![a(args, 1)])?)?;
     let kept = PhpValue::Array(vec![(key_of(&verifier), session)]);
     call_in(&this, "update_sessions", vec![back(&kept)?])?;
@@ -286,16 +362,24 @@ fn meta_sessions_destroy_other_sessions(args: &[Value]) -> R {
 
 /// `destroy_all_sessions()`: `update_sessions( array() )`.
 fn meta_sessions_destroy_all_sessions(args: &[Value]) -> R {
-    call_in(
-        &a(args, 0),
-        "update_sessions",
-        vec![Value::Array(Vec::new())],
-    )?;
+    let this = a(args, 0);
+    if let Some(store) = diverted(Some(&this))? {
+        let user = sessions::user_id(&user_of(&this)?);
+        store.destroy_all_sessions(user).map_err(port_error)?;
+        return Ok(Value::Null);
+    }
+    call_in(&this, "update_sessions", vec![Value::Array(Vec::new())])?;
     Ok(Value::Null)
 }
 
-/// `drop_sessions()`: `delete_metadata( 'user', 0, 'session_tokens', false, true )`.
+/// `drop_sessions()`: `delete_metadata( 'user', 0, 'session_tokens', false, true )`, or the store bound at
+/// `SESSION_MANAGER`'s `drop_sessions()`. Static, so no `$this` says whether a subclass inherited it: while another
+/// store is bound, every class that keeps this method drops that store's sessions.
 fn meta_sessions_drop_sessions(_args: &[Value]) -> R {
+    if let Some(store) = diverted(None)? {
+        store.drop_sessions().map_err(port_error)?;
+        return Ok(Value::Null);
+    }
     call_php(
         "delete_metadata",
         &[

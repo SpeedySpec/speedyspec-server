@@ -409,7 +409,9 @@ pub(crate) struct Shared {
     /// `setcookie()` through the port at `RESPONSE_COOKIES`, captured while [`NativeAuthentication`] runs.
     pub(crate) response_cookies: Rc<CapturingCookies>,
     pub(crate) app_passwords: Rc<dyn ApplicationPasswordLookup>,
-    pub(crate) session_manager: Rc<dyn SessionManager>,
+    /// `SESSION_MANAGER`, resolved per call; WordPress's own `WP_User_Meta_Session_Tokens` diverts to it while
+    /// another store is bound there (final review I1).
+    pub(crate) session_manager: Rc<Resolved<dyn SessionManager>>,
 }
 
 /// A log line, `(event, detail)`.
