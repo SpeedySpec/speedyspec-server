@@ -6359,6 +6359,7 @@ dependencies = [
  "speedyspec-wp-options-php",
  "speedyspec-wp-password-contracts",
  "speedyspec-wp-password-php",
+ "speedyspec-wp-plugins-php",
  "speedyspec-wp-posts",
  "speedyspec-wp-posts-contracts",
  "speedyspec-wp-posts-php",
@@ -7115,6 +7116,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "speedyspec-wp-file-header"
+version = "0.1.0"
+dependencies = [
+ "regex",
+]
+
+[[package]]
 name = "speedyspec-wp-filesystem-contracts"
 version = "0.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7833,6 +7841,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "speedyspec-wp-plugins"
+version = "0.1.0"
+
+[[package]]
 name = "speedyspec-wp-plugins-contracts"
 version = "0.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7840,6 +7852,36 @@ checksum = "b0217c652b2bf5093128ba6145ddf689791933040c55a65ac35cd9825e2ee79a"
 dependencies = [
  "speedyspec-php-serialize",
  "speedyspec-wp-filesystem-contracts",
+]
+
+[[package]]
+name = "speedyspec-wp-plugins-php"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "sha2 0.11.3",
+ "speedyspec-admin-php",
+ "speedyspec-compat",
+ "speedyspec-container",
+ "speedyspec-container-php",
+ "speedyspec-data",
+ "speedyspec-data-mysql",
+ "speedyspec-data-query",
+ "speedyspec-hooks-memory",
+ "speedyspec-php",
+ "speedyspec-php-ext",
+ "speedyspec-wp-db",
+ "speedyspec-wp-db-php",
+ "speedyspec-wp-file-header",
+ "speedyspec-wp-hooks-contracts",
+ "speedyspec-wp-hooks-memory",
+ "speedyspec-wp-hooks-php",
+ "speedyspec-wp-object-cache-contracts",
+ "speedyspec-wp-object-cache-php",
+ "speedyspec-wp-options-contracts",
+ "speedyspec-wp-options-php",
+ "speedyspec-wp-plugins",
+ "ureq",
 ]
 
 [[package]]

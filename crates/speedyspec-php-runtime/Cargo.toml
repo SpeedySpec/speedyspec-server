@@ -66,6 +66,7 @@ speedyspec-wp-meta-php = { path = "../speedyspec-wp-meta-php" }
 speedyspec-wp-posts-contracts.workspace = true
 speedyspec-wp-posts-php = { path = "../speedyspec-wp-posts-php" }
 speedyspec-wp-query-php = { path = "../speedyspec-wp-query-php" }
+speedyspec-wp-plugins-php = { path = "../speedyspec-wp-plugins-php" }
 speedyspec-wp-taxonomy-php = { path = "../speedyspec-wp-taxonomy-php" }
 speedyspec-wp-users-php = { path = "../speedyspec-wp-users-php" }
 speedyspec-wp-options-php = { path = "../speedyspec-wp-options-php" }

@@ -1,0 +1,14 @@
+[package]
+name = "speedyspec-wp-plugins"
+version = "0.1.0"
+publish = false
+description = "WordPress's plugin API rules: plugin paths, the catalog, state and activation."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[package.metadata.speedyspec]
+seam = "plugins"
+role = "implementation"
+
+[dependencies]

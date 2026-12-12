@@ -1,0 +1,14 @@
+{
+  "breaks": [
+    {
+      "scenario": "file-data-bytes",
+      "step": 1,
+      "category": "technical",
+      "input": "get_file_data() with a $default_headers key that is not valid UTF-8 (\"Cl\\xe9\" => 'Plugin Name')",
+      "php": "Returns the array with that key and the header's value.",
+      "port": "Throws TypeError \"get_file_data(): Argument #2 cannot be passed to Rust: an array key is not valid UTF-8\".",
+      "why": "The platform's PHP value bridge (speedyspec-hooks Key) holds string array keys as UTF-8 only, so a native function can neither read nor return such a key. Header names and values that are not UTF-8 are byte-exact (step 0). To be lifted when the bridge carries byte keys."
+    }
+  ],
+  "wordpress_tests": []
+}

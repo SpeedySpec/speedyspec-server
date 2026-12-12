@@ -1,0 +1,52 @@
+[package]
+name = "speedyspec-wp-plugins-php"
+version = "0.1.0"
+publish = false
+description = "WordPress's plugin functions in PHP, native over the Rust plugin rules: get_file_data(), plugin_basename() and the plugin hooks."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[package.metadata.speedyspec]
+seam = "plugins"
+role = "php"
+
+[dependencies]
+speedyspec-compat.workspace = true
+speedyspec-container.workspace = true
+speedyspec-container-php.workspace = true
+speedyspec-php.workspace = true
+speedyspec-php-ext.workspace = true
+speedyspec-wp-file-header = { path = "../speedyspec-wp-file-header" }
+speedyspec-wp-hooks-contracts.workspace = true
+speedyspec-wp-hooks-php.workspace = true
+speedyspec-wp-object-cache-contracts.workspace = true
+speedyspec-wp-options-contracts.workspace = true
+speedyspec-wp-plugins = { path = "../speedyspec-wp-plugins" }
+
+[dev-dependencies]
+speedyspec-admin-php = { path = "../speedyspec-admin-php" }
+speedyspec-data.workspace = true
+speedyspec-data-mysql = { path = "../speedyspec-data-mysql" }
+speedyspec-data-query = { path = "../speedyspec-data-query" }
+speedyspec-hooks-memory.workspace = true
+speedyspec-wp-db = { path = "../speedyspec-wp-db" }
+speedyspec-wp-db-php = { path = "../speedyspec-wp-db-php" }
+speedyspec-wp-hooks-memory.workspace = true
+speedyspec-wp-object-cache-php = { path = "../speedyspec-wp-object-cache-php" }
+speedyspec-wp-options-php = { path = "../speedyspec-wp-options-php" }
+serde_json = "1"
+sha2 = "0.11"
+ureq.workspace = true
+
+[[test]]
+name = "release"
+harness = false
+
+[[test]]
+name = "compat"
+harness = false
+
+[[test]]
+name = "wordpress"
+harness = false

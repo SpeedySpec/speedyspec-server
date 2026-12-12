@@ -10,6 +10,7 @@ repository = "https://github.com/SpeedySpec/speedyspec-server"
 
 # The platform crates (SpeedySpec/speedyspec-platform), from crates.io. Members inherit them with `.workspace = true`.
 [workspace.dependencies]
+regex = "1"
 speedyspec-abilities-contracts = "0.2.0"
 speedyspec-admin-contracts = "0.4.0"
 speedyspec-admin-journal-contracts = "0.1.1"

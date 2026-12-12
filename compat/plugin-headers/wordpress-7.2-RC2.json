@@ -1,0 +1,4408 @@
+{
+  "wordpress": "7.2-RC2",
+  "results": {
+    "activation-hooks": [
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              {
+                "array": [
+                  [
+                    0,
+                    "activate_foo/foo.php"
+                  ],
+                  [
+                    1,
+                    10
+                  ]
+                ]
+              }
+            ],
+            [
+              "paths",
+              {
+                "array": []
+              }
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [
+          {
+            "fixture": "return_arg.function",
+            "args": {
+              "array": [
+                [
+                  0,
+                  true
+                ]
+              ]
+            }
+          }
+        ],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              {
+                "array": [
+                  [
+                    0,
+                    "deactivate_foo/foo.php"
+                  ],
+                  [
+                    1,
+                    10
+                  ]
+                ]
+              }
+            ],
+            [
+              "paths",
+              {
+                "array": []
+              }
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [
+          {
+            "fixture": "count.method",
+            "args": {
+              "array": [
+                [
+                  0,
+                  true
+                ]
+              ]
+            }
+          }
+        ],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              {
+                "array": [
+                  [
+                    0,
+                    "activate_mu.php"
+                  ],
+                  [
+                    1,
+                    10
+                  ]
+                ]
+              }
+            ],
+            [
+              "paths",
+              {
+                "array": []
+              }
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [
+          {
+            "fixture": "return_arg.function",
+            "args": {
+              "array": [
+                [
+                  0,
+                  true
+                ]
+              ]
+            }
+          }
+        ],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              {
+                "array": [
+                  [
+                    0,
+                    "activate_single.php"
+                  ],
+                  [
+                    1,
+                    10
+                  ]
+                ]
+              }
+            ],
+            [
+              "paths",
+              {
+                "array": []
+              }
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [
+          {
+            "fixture": "return_arg.closure",
+            "args": {
+              "array": [
+                [
+                  0,
+                  true
+                ]
+              ]
+            }
+          }
+        ],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": 10,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      }
+    ],
+    "basename": [
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              "hello/hello.php"
+            ],
+            [
+              "paths",
+              {
+                "array": []
+              }
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              "single.php"
+            ],
+            [
+              "paths",
+              {
+                "array": []
+              }
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              "mu.php"
+            ],
+            [
+              "paths",
+              {
+                "array": []
+              }
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              "hello/hello.php"
+            ],
+            [
+              "paths",
+              {
+                "array": []
+              }
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              "hello"
+            ],
+            [
+              "paths",
+              {
+                "array": []
+              }
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              ""
+            ],
+            [
+              "paths",
+              {
+                "array": []
+              }
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              "elsewhere/plugin/plugin.php"
+            ],
+            [
+              "paths",
+              {
+                "array": []
+              }
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              "hello/hello.php"
+            ],
+            [
+              "paths",
+              {
+                "array": []
+              }
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              "C:/www/plugins/a/b.php"
+            ],
+            [
+              "paths",
+              {
+                "array": []
+              }
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              "C:/www/x.php"
+            ],
+            [
+              "paths",
+              {
+                "array": []
+              }
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              "hello/hello.php"
+            ],
+            [
+              "paths",
+              {
+                "array": []
+              }
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              "café/café.php"
+            ],
+            [
+              "paths",
+              {
+                "array": []
+              }
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              ""
+            ],
+            [
+              "paths",
+              {
+                "array": []
+              }
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      }
+    ],
+    "basename-symlinks": [
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              null
+            ],
+            [
+              "paths",
+              {
+                "array": [
+                  [
+                    "{base}/plugins/a-symlinked-plugin",
+                    "C:/www/path/plugins/a-plugin"
+                  ]
+                ]
+              }
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              "a-symlinked-plugin/plugin.php"
+            ],
+            [
+              "paths",
+              {
+                "array": [
+                  [
+                    "{base}/plugins/a-symlinked-plugin",
+                    "C:/www/path/plugins/a-plugin"
+                  ]
+                ]
+              }
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              null
+            ],
+            [
+              "paths",
+              {
+                "array": [
+                  [
+                    "{base}/plugins/plugin",
+                    "/Users/me/Dropbox/Development/Repositories/plugin"
+                  ],
+                  [
+                    "{base}/plugins/trunk",
+                    "/Users/me/Dropbox/Development/Repositories/plugin/trunk"
+                  ]
+                ]
+              }
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              "trunk/plugin.php"
+            ],
+            [
+              "paths",
+              {
+                "array": [
+                  [
+                    "{base}/plugins/trunk",
+                    "/Users/me/Dropbox/Development/Repositories/plugin/trunk"
+                  ],
+                  [
+                    "{base}/plugins/plugin",
+                    "/Users/me/Dropbox/Development/Repositories/plugin"
+                  ]
+                ]
+              }
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              "plugin/other.php"
+            ],
+            [
+              "paths",
+              {
+                "array": [
+                  [
+                    "{base}/plugins/trunk",
+                    "/Users/me/Dropbox/Development/Repositories/plugin/trunk"
+                  ],
+                  [
+                    "{base}/plugins/plugin",
+                    "/Users/me/Dropbox/Development/Repositories/plugin"
+                  ]
+                ]
+              }
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      }
+    ],
+    "cleanup-header-comment": [
+      {
+        "returned": "plain value",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": "value",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": "value",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": "one\n two\nfour\nsix",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": "a\nb",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "bytes": "//4gdmFsdWU="
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "bytes": "Q2Fm6Q=="
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": "123",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": "1",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": "",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "message": "trim(): Argument #1 ($string) must be of type string, array given",
+          "threw": "TypeError"
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      }
+    ],
+    "dir-path": [
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              "{base}/plugins/hello/"
+            ],
+            [
+              "paths",
+              {
+                "array": []
+              }
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              "{base}/plugins/"
+            ],
+            [
+              "paths",
+              {
+                "array": []
+              }
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              "./"
+            ],
+            [
+              "paths",
+              {
+                "array": []
+              }
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              "/"
+            ],
+            [
+              "paths",
+              {
+                "array": []
+              }
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              "/"
+            ],
+            [
+              "paths",
+              {
+                "array": []
+              }
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              "{base}/plugins/"
+            ],
+            [
+              "paths",
+              {
+                "array": []
+              }
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              "./"
+            ],
+            [
+              "paths",
+              {
+                "array": []
+              }
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              "/"
+            ],
+            [
+              "paths",
+              {
+                "array": []
+              }
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              {
+                "array": [
+                  [
+                    "threw",
+                    "TypeError"
+                  ],
+                  [
+                    "message",
+                    "dirname(): Argument #1 ($path) must be of type string, array given"
+                  ]
+                ]
+              }
+            ],
+            [
+              "paths",
+              {
+                "array": []
+              }
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      }
+    ],
+    "file-data-bytes": [
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              {
+                "array": [
+                  [
+                    "Name",
+                    {
+                      "bytes": "Q2Fm6SD//g=="
+                    }
+                  ],
+                  [
+                    "Author",
+                    "été"
+                  ],
+                  [
+                    "Latin",
+                    "latin1"
+                  ]
+                ]
+              }
+            ],
+            [
+              "paths",
+              {
+                "array": []
+              }
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              {
+                "array": [
+                  [
+                    {
+                      "bytes": "Q2zp"
+                    },
+                    {
+                      "bytes": "Q2Fm6SD//g=="
+                    }
+                  ]
+                ]
+              }
+            ],
+            [
+              "paths",
+              {
+                "array": []
+              }
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      }
+    ],
+    "file-data-extras": [
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              {
+                "array": [
+                  [
+                    "License",
+                    "MIT"
+                  ],
+                  [
+                    "Plugin Name",
+                    "Extras"
+                  ],
+                  [
+                    0,
+                    "seven"
+                  ],
+                  [
+                    "Name",
+                    "Extras"
+                  ],
+                  [
+                    "UpdateURI",
+                    "false"
+                  ],
+                  [
+                    "Version",
+                    ""
+                  ]
+                ]
+              }
+            ],
+            [
+              "paths",
+              {
+                "array": []
+              }
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              {
+                "array": [
+                  [
+                    "License",
+                    "MIT"
+                  ],
+                  [
+                    "Plugin Name",
+                    "Extras"
+                  ],
+                  [
+                    0,
+                    "seven"
+                  ],
+                  [
+                    1,
+                    ""
+                  ],
+                  [
+                    2,
+                    "extras"
+                  ]
+                ]
+              }
+            ],
+            [
+              "paths",
+              {
+                "array": []
+              }
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              {
+                "array": [
+                  [
+                    "Name",
+                    "Extras"
+                  ]
+                ]
+              }
+            ],
+            [
+              "paths",
+              {
+                "array": []
+              }
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              {
+                "array": [
+                  [
+                    "Name",
+                    "Extras"
+                  ]
+                ]
+              }
+            ],
+            [
+              "paths",
+              {
+                "array": []
+              }
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              {
+                "array": [
+                  [
+                    "threw",
+                    "TypeError"
+                  ],
+                  [
+                    "message",
+                    "array_combine(): Argument #1 ($keys) must be of type array, string given"
+                  ]
+                ]
+              }
+            ],
+            [
+              "paths",
+              {
+                "array": []
+              }
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              {
+                "array": [
+                  [
+                    "Name",
+                    "Extras"
+                  ]
+                ]
+              }
+            ],
+            [
+              "paths",
+              {
+                "array": []
+              }
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              {
+                "array": [
+                  [
+                    "License",
+                    "MIT"
+                  ],
+                  [
+                    "Plugin Name",
+                    "Extras"
+                  ],
+                  [
+                    0,
+                    "seven"
+                  ],
+                  [
+                    "Name",
+                    "Extras"
+                  ]
+                ]
+              }
+            ],
+            [
+              "paths",
+              {
+                "array": []
+              }
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              {
+                "array": [
+                  [
+                    "License",
+                    "MIT"
+                  ],
+                  [
+                    "Plugin Name",
+                    "Extras"
+                  ],
+                  [
+                    0,
+                    "seven"
+                  ],
+                  [
+                    "Name",
+                    "Extras"
+                  ]
+                ]
+              }
+            ],
+            [
+              "paths",
+              {
+                "array": []
+              }
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      }
+    ],
+    "file-data-head": [
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              {
+                "array": [
+                  [
+                    "Name",
+                    ""
+                  ]
+                ]
+              }
+            ],
+            [
+              "paths",
+              {
+                "array": []
+              }
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              {
+                "array": [
+                  [
+                    "Version",
+                    "9."
+                  ]
+                ]
+              }
+            ],
+            [
+              "paths",
+              {
+                "array": []
+              }
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      }
+    ],
+    "file-data-line-endings": [
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              {
+                "array": [
+                  [
+                    "Name",
+                    "Windows Lines"
+                  ],
+                  [
+                    "Version",
+                    "2.0"
+                  ]
+                ]
+              }
+            ],
+            [
+              "paths",
+              {
+                "array": []
+              }
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              {
+                "array": [
+                  [
+                    "Description",
+                    "CR only"
+                  ],
+                  [
+                    "Name",
+                    "Old Mac"
+                  ]
+                ]
+              }
+            ],
+            [
+              "paths",
+              {
+                "array": []
+              }
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      }
+    ],
+    "file-data-odd-input": [
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              {
+                "array": [
+                  [
+                    "Name",
+                    ""
+                  ],
+                  [
+                    "Version",
+                    ""
+                  ]
+                ]
+              }
+            ],
+            [
+              "paths",
+              {
+                "array": []
+              }
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              {
+                "array": [
+                  [
+                    "Name",
+                    ""
+                  ]
+                ]
+              }
+            ],
+            [
+              "paths",
+              {
+                "array": []
+              }
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              {
+                "array": []
+              }
+            ],
+            [
+              "paths",
+              {
+                "array": []
+              }
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              "Plugin Name"
+            ],
+            [
+              "paths",
+              {
+                "array": []
+              }
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              {
+                "array": [
+                  [
+                    "threw",
+                    "TypeError"
+                  ],
+                  [
+                    "message",
+                    "preg_quote(): Argument #1 ($str) must be of type string, array given"
+                  ]
+                ]
+              }
+            ],
+            [
+              "paths",
+              {
+                "array": []
+              }
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              {
+                "array": [
+                  [
+                    "Name",
+                    "Hello Compat"
+                  ],
+                  [
+                    "Number",
+                    ""
+                  ]
+                ]
+              }
+            ],
+            [
+              "paths",
+              {
+                "array": []
+              }
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              {
+                "array": [
+                  [
+                    "Name",
+                    ""
+                  ],
+                  [
+                    "Network",
+                    ""
+                  ]
+                ]
+              }
+            ],
+            [
+              "paths",
+              {
+                "array": []
+              }
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      }
+    ],
+    "file-data-plugin": [
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              {
+                "array": [
+                  [
+                    "Author",
+                    "Compat"
+                  ],
+                  [
+                    "AuthorURI",
+                    ""
+                  ],
+                  [
+                    "Description",
+                    "A plugin header."
+                  ],
+                  [
+                    "DomainPath",
+                    ""
+                  ],
+                  [
+                    "Name",
+                    "Hello Compat"
+                  ],
+                  [
+                    "Network",
+                    "true"
+                  ],
+                  [
+                    "PluginURI",
+                    "https://example.org/hello"
+                  ],
+                  [
+                    "RequiresPHP",
+                    "8.1"
+                  ],
+                  [
+                    "RequiresPlugins",
+                    ""
+                  ],
+                  [
+                    "RequiresWP",
+                    "6.0"
+                  ],
+                  [
+                    "TextDomain",
+                    "hello"
+                  ],
+                  [
+                    "UpdateURI",
+                    ""
+                  ],
+                  [
+                    "Version",
+                    "1.2.3"
+                  ],
+                  [
+                    "_sitewide",
+                    ""
+                  ]
+                ]
+              }
+            ],
+            [
+              "paths",
+              {
+                "array": []
+              }
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              {
+                "array": [
+                  [
+                    "Author",
+                    "0"
+                  ],
+                  [
+                    "AuthorURI",
+                    ""
+                  ],
+                  [
+                    "Description",
+                    ""
+                  ],
+                  [
+                    "DomainPath",
+                    ""
+                  ],
+                  [
+                    "Name",
+                    "Single File"
+                  ],
+                  [
+                    "Network",
+                    ""
+                  ],
+                  [
+                    "PluginURI",
+                    ""
+                  ],
+                  [
+                    "RequiresPHP",
+                    ""
+                  ],
+                  [
+                    "RequiresPlugins",
+                    ""
+                  ],
+                  [
+                    "RequiresWP",
+                    ""
+                  ],
+                  [
+                    "TextDomain",
+                    ""
+                  ],
+                  [
+                    "UpdateURI",
+                    ""
+                  ],
+                  [
+                    "Version",
+                    ""
+                  ],
+                  [
+                    "_sitewide",
+                    ""
+                  ]
+                ]
+              }
+            ],
+            [
+              "paths",
+              {
+                "array": []
+              }
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              {
+                "array": [
+                  [
+                    "Author",
+                    ""
+                  ],
+                  [
+                    "AuthorURI",
+                    ""
+                  ],
+                  [
+                    "Description",
+                    ""
+                  ],
+                  [
+                    "DomainPath",
+                    ""
+                  ],
+                  [
+                    "Name",
+                    "Must Use"
+                  ],
+                  [
+                    "Network",
+                    ""
+                  ],
+                  [
+                    "PluginURI",
+                    ""
+                  ],
+                  [
+                    "RequiresPHP",
+                    ""
+                  ],
+                  [
+                    "RequiresPlugins",
+                    ""
+                  ],
+                  [
+                    "RequiresWP",
+                    ""
+                  ],
+                  [
+                    "TextDomain",
+                    ""
+                  ],
+                  [
+                    "UpdateURI",
+                    ""
+                  ],
+                  [
+                    "Version",
+                    ""
+                  ],
+                  [
+                    "_sitewide",
+                    ""
+                  ]
+                ]
+              }
+            ],
+            [
+              "paths",
+              {
+                "array": []
+              }
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              {
+                "array": [
+                  [
+                    "Name",
+                    "Linked"
+                  ]
+                ]
+              }
+            ],
+            [
+              "paths",
+              {
+                "array": []
+              }
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              {
+                "array": [
+                  [
+                    "Author",
+                    ""
+                  ],
+                  [
+                    "AuthorURI",
+                    ""
+                  ],
+                  [
+                    "Description",
+                    ""
+                  ],
+                  [
+                    "DomainPath",
+                    ""
+                  ],
+                  [
+                    "Name",
+                    ""
+                  ],
+                  [
+                    "Network",
+                    ""
+                  ],
+                  [
+                    "PluginURI",
+                    ""
+                  ],
+                  [
+                    "RequiresPHP",
+                    ""
+                  ],
+                  [
+                    "RequiresPlugins",
+                    ""
+                  ],
+                  [
+                    "RequiresWP",
+                    ""
+                  ],
+                  [
+                    "TextDomain",
+                    ""
+                  ],
+                  [
+                    "UpdateURI",
+                    ""
+                  ],
+                  [
+                    "Version",
+                    ""
+                  ],
+                  [
+                    "_sitewide",
+                    ""
+                  ]
+                ]
+              }
+            ],
+            [
+              "paths",
+              {
+                "array": []
+              }
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      }
+    ],
+    "file-data-prefixes": [
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              {
+                "array": [
+                  [
+                    "Author",
+                    "Hash"
+                  ],
+                  [
+                    "Description",
+                    "spaced"
+                  ],
+                  [
+                    "Name",
+                    "lower case"
+                  ],
+                  [
+                    "TemplateName",
+                    "Inline"
+                  ],
+                  [
+                    "Version",
+                    "at"
+                  ]
+                ]
+              }
+            ],
+            [
+              "paths",
+              {
+                "array": []
+              }
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      }
+    ],
+    "file-data-theme": [
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              {
+                "array": [
+                  [
+                    "Author",
+                    "Compat"
+                  ],
+                  [
+                    "AuthorURI",
+                    ""
+                  ],
+                  [
+                    "Description",
+                    "The <a href=\"http://example.org/\">theme</a>."
+                  ],
+                  [
+                    "DomainPath",
+                    ""
+                  ],
+                  [
+                    "Name",
+                    "Compat Theme"
+                  ],
+                  [
+                    "RequiresPHP",
+                    ""
+                  ],
+                  [
+                    "RequiresWP",
+                    ""
+                  ],
+                  [
+                    "Status",
+                    ""
+                  ],
+                  [
+                    "Tags",
+                    ""
+                  ],
+                  [
+                    "Template",
+                    "parent"
+                  ],
+                  [
+                    "TextDomain",
+                    ""
+                  ],
+                  [
+                    "ThemeURI",
+                    "http://example.org/"
+                  ],
+                  [
+                    "UpdateURI",
+                    ""
+                  ],
+                  [
+                    "Version",
+                    "1.6"
+                  ]
+                ]
+              }
+            ],
+            [
+              "paths",
+              {
+                "array": []
+              }
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              {
+                "array": [
+                  [
+                    "Missing",
+                    ""
+                  ],
+                  [
+                    "Name",
+                    "Compat Theme"
+                  ]
+                ]
+              }
+            ],
+            [
+              "paths",
+              {
+                "array": []
+              }
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      }
+    ],
+    "paths-global": [
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              {
+                "array": [
+                  [
+                    0,
+                    true
+                  ],
+                  [
+                    1,
+                    "{base}/real/touched"
+                  ],
+                  [
+                    2,
+                    1
+                  ],
+                  [
+                    3,
+                    "touched/x.php"
+                  ],
+                  [
+                    4,
+                    false
+                  ]
+                ]
+              }
+            ],
+            [
+              "paths",
+              {
+                "array": []
+              }
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              null
+            ],
+            [
+              "paths",
+              "null"
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              {
+                "array": [
+                  [
+                    "threw",
+                    "TypeError"
+                  ],
+                  [
+                    "message",
+                    "arsort(): Argument #1 ($array) must be of type array, null given"
+                  ]
+                ]
+              }
+            ],
+            [
+              "paths",
+              "null"
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              true
+            ],
+            [
+              "paths",
+              {
+                "array": [
+                  [
+                    "{base}/plugins/linked-plugin",
+                    "{base}/real/linked"
+                  ]
+                ]
+              }
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              "linked-plugin/linked.php"
+            ],
+            [
+              "paths",
+              {
+                "array": [
+                  [
+                    "{base}/plugins/linked-plugin",
+                    "{base}/real/linked"
+                  ]
+                ]
+              }
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              null
+            ],
+            [
+              "paths",
+              "string"
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              {
+                "array": [
+                  [
+                    "threw",
+                    "TypeError"
+                  ],
+                  [
+                    "message",
+                    "arsort(): Argument #1 ($array) must be of type array, string given"
+                  ]
+                ]
+              }
+            ],
+            [
+              "paths",
+              "string"
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      }
+    ],
+    "register-realpath": [
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              true
+            ],
+            [
+              "paths",
+              {
+                "array": [
+                  [
+                    "{base}/plugins/linked-plugin",
+                    "{base}/real/linked"
+                  ]
+                ]
+              }
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              "linked-plugin/linked.php"
+            ],
+            [
+              "paths",
+              {
+                "array": [
+                  [
+                    "{base}/plugins/linked-plugin",
+                    "{base}/real/linked"
+                  ]
+                ]
+              }
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              true
+            ],
+            [
+              "paths",
+              {
+                "array": [
+                  [
+                    "{base}/plugins/linked-plugin",
+                    "{base}/real/linked"
+                  ]
+                ]
+              }
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              true
+            ],
+            [
+              "paths",
+              {
+                "array": [
+                  [
+                    "{base}/plugins/linked-plugin",
+                    "{base}/real/linked"
+                  ]
+                ]
+              }
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              false
+            ],
+            [
+              "paths",
+              {
+                "array": [
+                  [
+                    "{base}/plugins/linked-plugin",
+                    "{base}/real/linked"
+                  ]
+                ]
+              }
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              false
+            ],
+            [
+              "paths",
+              {
+                "array": [
+                  [
+                    "{base}/plugins/linked-plugin",
+                    "{base}/real/linked"
+                  ]
+                ]
+              }
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              true
+            ],
+            [
+              "paths",
+              {
+                "array": [
+                  [
+                    "{base}/plugins/linked-plugin",
+                    "{base}/real/linked"
+                  ],
+                  [
+                    "{base}/plugins/../plugins/hello",
+                    "{base}/plugins/hello"
+                  ]
+                ]
+              }
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              "../plugins/hello/hello.php"
+            ],
+            [
+              "paths",
+              {
+                "array": [
+                  [
+                    "{base}/plugins/linked-plugin",
+                    "{base}/real/linked"
+                  ],
+                  [
+                    "{base}/plugins/../plugins/hello",
+                    "{base}/plugins/hello"
+                  ]
+                ]
+              }
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      }
+    ],
+    "register-realpath-missing": [
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              true
+            ],
+            [
+              "paths",
+              {
+                "array": [
+                  [
+                    "{base}/plugins/ghost",
+                    ""
+                  ]
+                ]
+              }
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              "ghost{base}/plugins/hello/hello.php"
+            ],
+            [
+              "paths",
+              {
+                "array": [
+                  [
+                    "{base}/plugins/ghost",
+                    ""
+                  ]
+                ]
+              }
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              "ghost/elsewhere/x.php"
+            ],
+            [
+              "paths",
+              {
+                "array": [
+                  [
+                    "{base}/plugins/ghost",
+                    ""
+                  ]
+                ]
+              }
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      }
+    ],
+    "uninstall-closure": [
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              {
+                "array": [
+                  [
+                    "threw",
+                    "Exception"
+                  ],
+                  [
+                    "message",
+                    "Serialization of 'Closure' is not allowed"
+                  ]
+                ]
+              }
+            ],
+            [
+              "paths",
+              {
+                "array": []
+              }
+            ],
+            [
+              "log",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "update",
+                          {
+                            "array": [
+                              [
+                                0,
+                                false
+                              ],
+                              [
+                                "foo/foo.php",
+                                {
+                                  "array": [
+                                    [
+                                      "class",
+                                      "Closure"
+                                    ]
+                                  ]
+                                }
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      }
+    ],
+    "uninstall-hooks": [
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              {
+                "array": [
+                  [
+                    0,
+                    null
+                  ],
+                  [
+                    1,
+                    {
+                      "array": [
+                        [
+                          0,
+                          false
+                        ],
+                        [
+                          "foo/foo.php",
+                          "speedyspec_compat_plugins_uninstall"
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ],
+            [
+              "paths",
+              {
+                "array": []
+              }
+            ],
+            [
+              "log",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "update",
+                          {
+                            "array": [
+                              [
+                                0,
+                                false
+                              ],
+                              [
+                                "foo/foo.php",
+                                "speedyspec_compat_plugins_uninstall"
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              {
+                "array": [
+                  [
+                    0,
+                    null
+                  ],
+                  [
+                    1,
+                    {
+                      "array": [
+                        [
+                          0,
+                          false
+                        ],
+                        [
+                          "foo/foo.php",
+                          "speedyspec_compat_plugins_uninstall"
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ],
+            [
+              "paths",
+              {
+                "array": []
+              }
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              {
+                "array": [
+                  [
+                    0,
+                    null
+                  ],
+                  [
+                    1,
+                    {
+                      "array": [
+                        [
+                          0,
+                          false
+                        ],
+                        [
+                          "foo/foo.php",
+                          "SpeedySpecCompatUninstall::run"
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ],
+            [
+              "paths",
+              {
+                "array": []
+              }
+            ],
+            [
+              "log",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "update",
+                          {
+                            "array": [
+                              [
+                                0,
+                                false
+                              ],
+                              [
+                                "foo/foo.php",
+                                "SpeedySpecCompatUninstall::run"
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              {
+                "array": [
+                  [
+                    0,
+                    null
+                  ],
+                  [
+                    1,
+                    {
+                      "array": [
+                        [
+                          0,
+                          false
+                        ],
+                        [
+                          "foo/foo.php",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "SpeedySpecCompatUninstall"
+                              ],
+                              [
+                                1,
+                                "run"
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ],
+            [
+              "paths",
+              {
+                "array": []
+              }
+            ],
+            [
+              "log",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "update",
+                          {
+                            "array": [
+                              [
+                                0,
+                                false
+                              ],
+                              [
+                                "foo/foo.php",
+                                {
+                                  "array": [
+                                    [
+                                      0,
+                                      "SpeedySpecCompatUninstall"
+                                    ],
+                                    [
+                                      1,
+                                      "run"
+                                    ]
+                                  ]
+                                }
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              {
+                "array": [
+                  [
+                    0,
+                    null
+                  ],
+                  [
+                    1,
+                    {
+                      "array": [
+                        [
+                          0,
+                          false
+                        ],
+                        [
+                          "foo/foo.php",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "SpeedySpecCompatUninstall"
+                              ],
+                              [
+                                1,
+                                "run"
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ],
+            [
+              "paths",
+              {
+                "array": []
+              }
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              {
+                "array": [
+                  [
+                    0,
+                    null
+                  ],
+                  [
+                    1,
+                    {
+                      "array": [
+                        [
+                          0,
+                          false
+                        ],
+                        [
+                          "foo/foo.php",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "SpeedySpecCompatUninstall"
+                              ],
+                              [
+                                1,
+                                "run"
+                              ]
+                            ]
+                          }
+                        ],
+                        [
+                          "other/other.php",
+                          "speedyspec_compat_plugins_uninstall"
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ],
+            [
+              "paths",
+              {
+                "array": []
+              }
+            ],
+            [
+              "log",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "update",
+                          {
+                            "array": [
+                              [
+                                0,
+                                false
+                              ],
+                              [
+                                "foo/foo.php",
+                                {
+                                  "array": [
+                                    [
+                                      0,
+                                      "SpeedySpecCompatUninstall"
+                                    ],
+                                    [
+                                      1,
+                                      "run"
+                                    ]
+                                  ]
+                                }
+                              ],
+                              [
+                                "other/other.php",
+                                "speedyspec_compat_plugins_uninstall"
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              {
+                "array": [
+                  [
+                    0,
+                    null
+                  ],
+                  [
+                    1,
+                    {
+                      "array": [
+                        [
+                          0,
+                          false
+                        ],
+                        [
+                          "foo/foo.php",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "SpeedySpecCompatUninstall"
+                              ],
+                              [
+                                1,
+                                "run"
+                              ]
+                            ]
+                          }
+                        ],
+                        [
+                          "other/other.php",
+                          "speedyspec_compat_plugins_uninstall"
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ],
+            [
+              "paths",
+              {
+                "array": []
+              }
+            ],
+            [
+              "log",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "notice",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "register_uninstall_hook"
+                              ],
+                              [
+                                1,
+                                "Only a static class method or function can be used in an uninstall hook."
+                              ],
+                              [
+                                2,
+                                "3.1.0"
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              {
+                "array": [
+                  [
+                    0,
+                    null
+                  ],
+                  [
+                    1,
+                    {
+                      "array": [
+                        [
+                          0,
+                          false
+                        ],
+                        [
+                          "foo/foo.php",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "SpeedySpecCompatUninstall"
+                              ],
+                              [
+                                1,
+                                "run"
+                              ]
+                            ]
+                          }
+                        ],
+                        [
+                          "other/other.php",
+                          "speedyspec_compat_plugins_uninstall"
+                        ],
+                        [
+                          "mu.php",
+                          null
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ],
+            [
+              "paths",
+              {
+                "array": []
+              }
+            ],
+            [
+              "log",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "update",
+                          {
+                            "array": [
+                              [
+                                0,
+                                false
+                              ],
+                              [
+                                "foo/foo.php",
+                                {
+                                  "array": [
+                                    [
+                                      0,
+                                      "SpeedySpecCompatUninstall"
+                                    ],
+                                    [
+                                      1,
+                                      "run"
+                                    ]
+                                  ]
+                                }
+                              ],
+                              [
+                                "other/other.php",
+                                "speedyspec_compat_plugins_uninstall"
+                              ],
+                              [
+                                "mu.php",
+                                null
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      }
+    ],
+    "uninstall-seeded": [
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              {
+                "array": [
+                  [
+                    0,
+                    null
+                  ],
+                  [
+                    1,
+                    {
+                      "array": [
+                        [
+                          0,
+                          "yes"
+                        ],
+                        [
+                          "foo/foo.php",
+                          "speedyspec_compat_plugins_uninstall"
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ],
+            [
+              "paths",
+              {
+                "array": []
+              }
+            ],
+            [
+              "log",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "update",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "yes"
+                              ],
+                              [
+                                "foo/foo.php",
+                                "speedyspec_compat_plugins_uninstall"
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              {
+                "array": [
+                  [
+                    0,
+                    null
+                  ],
+                  [
+                    1,
+                    {
+                      "array": [
+                        [
+                          "bar/bar.php",
+                          "x"
+                        ],
+                        [
+                          "foo/foo.php",
+                          "SpeedySpecCompatUninstall::run"
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ],
+            [
+              "paths",
+              {
+                "array": []
+              }
+            ],
+            [
+              "log",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "update",
+                          {
+                            "array": [
+                              [
+                                "bar/bar.php",
+                                "x"
+                              ],
+                              [
+                                "foo/foo.php",
+                                "SpeedySpecCompatUninstall::run"
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              {
+                "array": [
+                  [
+                    0,
+                    null
+                  ],
+                  [
+                    1,
+                    {
+                      "array": [
+                        [
+                          "foo/foo.php",
+                          null
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ],
+            [
+              "paths",
+              {
+                "array": []
+              }
+            ],
+            [
+              "log",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "update",
+                          {
+                            "array": [
+                              [
+                                "foo/foo.php",
+                                null
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              {
+                "array": [
+                  [
+                    0,
+                    null
+                  ],
+                  [
+                    1,
+                    {
+                      "array": [
+                        [
+                          123,
+                          "numeric"
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ],
+            [
+              "paths",
+              {
+                "array": []
+              }
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              {
+                "array": [
+                  [
+                    0,
+                    null
+                  ],
+                  [
+                    1,
+                    {
+                      "array": [
+                        [
+                          123,
+                          "changed"
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ],
+            [
+              "paths",
+              {
+                "array": []
+              }
+            ],
+            [
+              "log",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "update",
+                          {
+                            "array": [
+                              [
+                                123,
+                                "changed"
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      }
+    ]
+  }
+}

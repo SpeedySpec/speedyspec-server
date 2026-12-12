@@ -1,0 +1,1162 @@
+{
+  "area": "plugin-headers",
+  "scenarios": [
+    {
+      "name": "file-data-plugin",
+      "steps": [
+        {
+          "call": "compat_plugins_file_data",
+          "args": [
+            "{plugins}/hello/hello.php",
+            {
+              "Name": "Plugin Name",
+              "PluginURI": "Plugin URI",
+              "Version": "Version",
+              "Description": "Description",
+              "Author": "Author",
+              "AuthorURI": "Author URI",
+              "TextDomain": "Text Domain",
+              "DomainPath": "Domain Path",
+              "Network": "Network",
+              "RequiresWP": "Requires at least",
+              "RequiresPHP": "Requires PHP",
+              "UpdateURI": "Update URI",
+              "RequiresPlugins": "Requires Plugins",
+              "_sitewide": "Site Wide Only"
+            },
+            "plugin"
+          ]
+        },
+        {
+          "call": "compat_plugins_file_data",
+          "args": [
+            "{plugins}/single.php",
+            {
+              "Name": "Plugin Name",
+              "PluginURI": "Plugin URI",
+              "Version": "Version",
+              "Description": "Description",
+              "Author": "Author",
+              "AuthorURI": "Author URI",
+              "TextDomain": "Text Domain",
+              "DomainPath": "Domain Path",
+              "Network": "Network",
+              "RequiresWP": "Requires at least",
+              "RequiresPHP": "Requires PHP",
+              "UpdateURI": "Update URI",
+              "RequiresPlugins": "Requires Plugins",
+              "_sitewide": "Site Wide Only"
+            },
+            "plugin"
+          ]
+        },
+        {
+          "call": "compat_plugins_file_data",
+          "args": [
+            "{mu}/mu.php",
+            {
+              "Name": "Plugin Name",
+              "PluginURI": "Plugin URI",
+              "Version": "Version",
+              "Description": "Description",
+              "Author": "Author",
+              "AuthorURI": "Author URI",
+              "TextDomain": "Text Domain",
+              "DomainPath": "Domain Path",
+              "Network": "Network",
+              "RequiresWP": "Requires at least",
+              "RequiresPHP": "Requires PHP",
+              "UpdateURI": "Update URI",
+              "RequiresPlugins": "Requires Plugins",
+              "_sitewide": "Site Wide Only"
+            },
+            ""
+          ]
+        },
+        {
+          "call": "compat_plugins_file_data",
+          "args": [
+            "{plugins}/linked-plugin/linked.php",
+            {
+              "Name": "Plugin Name"
+            },
+            ""
+          ]
+        },
+        {
+          "call": "compat_plugins_file_data",
+          "args": [
+            "{base}/files/empty.php",
+            {
+              "Name": "Plugin Name",
+              "PluginURI": "Plugin URI",
+              "Version": "Version",
+              "Description": "Description",
+              "Author": "Author",
+              "AuthorURI": "Author URI",
+              "TextDomain": "Text Domain",
+              "DomainPath": "Domain Path",
+              "Network": "Network",
+              "RequiresWP": "Requires at least",
+              "RequiresPHP": "Requires PHP",
+              "UpdateURI": "Update URI",
+              "RequiresPlugins": "Requires Plugins",
+              "_sitewide": "Site Wide Only"
+            },
+            ""
+          ]
+        }
+      ]
+    },
+    {
+      "name": "file-data-theme",
+      "steps": [
+        {
+          "call": "compat_plugins_file_data",
+          "args": [
+            "{base}/files/style.css",
+            {
+              "Name": "Theme Name",
+              "ThemeURI": "Theme URI",
+              "Description": "Description",
+              "Author": "Author",
+              "AuthorURI": "Author URI",
+              "Version": "Version",
+              "Template": "Template",
+              "Status": "Status",
+              "Tags": "Tags",
+              "TextDomain": "Text Domain",
+              "DomainPath": "Domain Path",
+              "RequiresWP": "Requires at least",
+              "RequiresPHP": "Requires PHP",
+              "UpdateURI": "Update URI"
+            },
+            "theme"
+          ]
+        },
+        {
+          "call": "compat_plugins_file_data",
+          "args": [
+            "{base}/files/style.css",
+            {
+              "Name": "Theme Name",
+              "Missing": "Not There"
+            },
+            ""
+          ]
+        }
+      ]
+    },
+    {
+      "name": "file-data-line-endings",
+      "steps": [
+        {
+          "call": "compat_plugins_file_data",
+          "args": [
+            "{base}/files/crlf.php",
+            {
+              "Name": "Plugin Name",
+              "Version": "Version"
+            },
+            ""
+          ]
+        },
+        {
+          "call": "compat_plugins_file_data",
+          "args": [
+            "{base}/files/cr.php",
+            {
+              "Name": "Plugin Name",
+              "Description": "Description"
+            },
+            ""
+          ]
+        }
+      ]
+    },
+    {
+      "name": "file-data-head",
+      "steps": [
+        {
+          "call": "compat_plugins_file_data",
+          "args": [
+            "{base}/files/late.php",
+            {
+              "Name": "Plugin Name"
+            },
+            ""
+          ]
+        },
+        {
+          "call": "compat_plugins_file_data",
+          "args": [
+            "{base}/files/edge.php",
+            {
+              "Version": "Version"
+            },
+            ""
+          ]
+        }
+      ]
+    },
+    {
+      "name": "file-data-bytes",
+      "steps": [
+        {
+          "call": "compat_plugins_file_data",
+          "args": [
+            "{base}/files/bytes.php",
+            {
+              "array": [
+                [
+                  "Name",
+                  "Plugin Name"
+                ],
+                [
+                  "Author",
+                  "Author"
+                ],
+                [
+                  "Latin",
+                  {
+                    "bytes": "TultZQ=="
+                  }
+                ]
+              ]
+            },
+            ""
+          ]
+        },
+        {
+          "call": "compat_plugins_file_data",
+          "args": [
+            "{base}/files/bytes.php",
+            {
+              "array": [
+                [
+                  {
+                    "bytes": "Q2zp"
+                  },
+                  "Plugin Name"
+                ]
+              ]
+            },
+            ""
+          ]
+        }
+      ]
+    },
+    {
+      "name": "file-data-prefixes",
+      "steps": [
+        {
+          "call": "compat_plugins_file_data",
+          "args": [
+            "{base}/files/prefixes.php",
+            {
+              "TemplateName": "Template Name",
+              "Author": "Author",
+              "Version": "Version",
+              "Description": "Description",
+              "Name": "Plugin Name"
+            },
+            ""
+          ]
+        }
+      ]
+    },
+    {
+      "name": "file-data-extras",
+      "steps": [
+        {
+          "call": "add_filter",
+          "args": [
+            "extra_plugin_headers",
+            "speedyspec_compat_plugins_extra_headers"
+          ]
+        },
+        {
+          "call": "compat_plugins_file_data",
+          "args": [
+            "{base}/files/extras.php",
+            {
+              "Name": "Plugin Name",
+              "Version": "Version",
+              "UpdateURI": "Update URI"
+            },
+            "plugin"
+          ]
+        },
+        {
+          "call": "compat_plugins_file_data",
+          "args": [
+            "{base}/files/extras.php",
+            [
+              "Version",
+              "Text Domain"
+            ],
+            "plugin"
+          ]
+        },
+        {
+          "call": "compat_plugins_file_data",
+          "args": [
+            "{base}/files/extras.php",
+            {
+              "Name": "Plugin Name"
+            },
+            ""
+          ]
+        },
+        {
+          "call": "compat_plugins_file_data",
+          "args": [
+            "{base}/files/extras.php",
+            {
+              "Name": "Plugin Name"
+            },
+            "0"
+          ]
+        },
+        {
+          "call": "add_filter",
+          "args": [
+            "extra_theme_headers",
+            "speedyspec_compat_plugins_extra_string"
+          ]
+        },
+        {
+          "call": "compat_plugins_file_data",
+          "args": [
+            "{base}/files/extras.php",
+            {
+              "Name": "Plugin Name"
+            },
+            "theme"
+          ]
+        },
+        {
+          "call": "add_filter",
+          "args": [
+            "extra_none_headers",
+            "speedyspec_compat_plugins_extra_none"
+          ]
+        },
+        {
+          "call": "compat_plugins_file_data",
+          "args": [
+            "{base}/files/extras.php",
+            {
+              "Name": "Plugin Name"
+            },
+            "none"
+          ]
+        },
+        {
+          "call": "add_filter",
+          "args": [
+            "extra_1_headers",
+            "speedyspec_compat_plugins_extra_headers"
+          ]
+        },
+        {
+          "call": "compat_plugins_file_data",
+          "args": [
+            "{base}/files/extras.php",
+            {
+              "Name": "Plugin Name"
+            },
+            1
+          ]
+        },
+        {
+          "call": "compat_plugins_file_data",
+          "args": [
+            "{base}/files/extras.php",
+            {
+              "Name": "Plugin Name"
+            },
+            true
+          ]
+        }
+      ]
+    },
+    {
+      "name": "file-data-odd-input",
+      "steps": [
+        {
+          "call": "compat_plugins_file_data",
+          "args": [
+            "{base}/files/missing.php",
+            {
+              "Name": "Plugin Name",
+              "Version": "Version"
+            },
+            ""
+          ]
+        },
+        {
+          "call": "compat_plugins_file_data",
+          "args": [
+            "{plugins}",
+            {
+              "Name": "Plugin Name"
+            },
+            ""
+          ]
+        },
+        {
+          "call": "compat_plugins_file_data",
+          "args": [
+            "{plugins}/hello/hello.php",
+            [],
+            ""
+          ]
+        },
+        {
+          "call": "compat_plugins_file_data",
+          "args": [
+            "{plugins}/hello/hello.php",
+            "Plugin Name",
+            ""
+          ]
+        },
+        {
+          "call": "compat_plugins_file_data",
+          "args": [
+            "{plugins}/hello/hello.php",
+            {
+              "Name": [
+                "Plugin Name"
+              ]
+            },
+            ""
+          ]
+        },
+        {
+          "call": "compat_plugins_file_data",
+          "args": [
+            "{plugins}/hello/hello.php",
+            {
+              "Number": 7,
+              "Name": "Plugin Name"
+            },
+            ""
+          ]
+        },
+        {
+          "call": "compat_plugins_file_data",
+          "args": [
+            "{plugins}/hello/hello.php",
+            {
+              "Name": "Plugin.Name",
+              "Network": "Net*work"
+            },
+            ""
+          ]
+        }
+      ]
+    },
+    {
+      "name": "cleanup-header-comment",
+      "steps": [
+        {
+          "call": "_cleanup_header_comment",
+          "args": [
+            "  plain value  "
+          ]
+        },
+        {
+          "call": "_cleanup_header_comment",
+          "args": [
+            "value */ rest"
+          ]
+        },
+        {
+          "call": "_cleanup_header_comment",
+          "args": [
+            "value ?> rest"
+          ]
+        },
+        {
+          "call": "_cleanup_header_comment",
+          "args": [
+            "one\n two */ three\nfour ?> five\nsix\n"
+          ]
+        },
+        {
+          "call": "_cleanup_header_comment",
+          "args": [
+            "\n\t a\nb \u000b"
+          ]
+        },
+        {
+          "call": "_cleanup_header_comment",
+          "args": [
+            {
+              "bytes": "//4gdmFsdWUgKi8gdGFpbA=="
+            }
+          ]
+        },
+        {
+          "call": "_cleanup_header_comment",
+          "args": [
+            {
+              "bytes": "Q2Fm6Q=="
+            }
+          ]
+        },
+        {
+          "call": "_cleanup_header_comment",
+          "args": [
+            123
+          ]
+        },
+        {
+          "call": "_cleanup_header_comment",
+          "args": [
+            true
+          ]
+        },
+        {
+          "call": "_cleanup_header_comment",
+          "args": [
+            ""
+          ]
+        },
+        {
+          "call": "_cleanup_header_comment",
+          "args": [
+            [
+              "a"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "basename",
+      "steps": [
+        {
+          "call": "compat_plugins_basename",
+          "args": [
+            "{plugins}/hello/hello.php"
+          ]
+        },
+        {
+          "call": "compat_plugins_basename",
+          "args": [
+            "{plugins}/single.php"
+          ]
+        },
+        {
+          "call": "compat_plugins_basename",
+          "args": [
+            "{mu}/mu.php"
+          ]
+        },
+        {
+          "call": "compat_plugins_basename",
+          "args": [
+            "{plugins}//hello///hello.php"
+          ]
+        },
+        {
+          "call": "compat_plugins_basename",
+          "args": [
+            "{plugins}/hello/"
+          ]
+        },
+        {
+          "call": "compat_plugins_basename",
+          "args": [
+            "{plugins}/"
+          ]
+        },
+        {
+          "call": "compat_plugins_basename",
+          "args": [
+            "/elsewhere/plugin/plugin.php"
+          ]
+        },
+        {
+          "call": "compat_plugins_basename",
+          "args": [
+            "hello/hello.php"
+          ]
+        },
+        {
+          "call": "compat_plugins_basename",
+          "args": [
+            "C:\\www\\plugins\\a\\b.php"
+          ]
+        },
+        {
+          "call": "compat_plugins_basename",
+          "args": [
+            "c:/www/x.php"
+          ]
+        },
+        {
+          "call": "compat_plugins_basename",
+          "args": [
+            "{plugins}\\hello\\hello.php"
+          ]
+        },
+        {
+          "call": "compat_plugins_basename",
+          "args": [
+            "{plugins}/café/café.php"
+          ]
+        },
+        {
+          "call": "compat_plugins_basename",
+          "args": [
+            ""
+          ]
+        }
+      ]
+    },
+    {
+      "name": "basename-symlinks",
+      "steps": [
+        {
+          "call": "compat_plugins_set_paths",
+          "args": [
+            {
+              "{plugins}/a-symlinked-plugin": "C:/www/path/plugins/a-plugin"
+            }
+          ]
+        },
+        {
+          "call": "compat_plugins_basename",
+          "args": [
+            "c:\\www\\path\\plugins\\a-plugin\\plugin.php"
+          ]
+        },
+        {
+          "call": "compat_plugins_set_paths",
+          "args": [
+            {
+              "{plugins}/plugin": "/Users/me/Dropbox/Development/Repositories/plugin",
+              "{plugins}/trunk": "/Users/me/Dropbox/Development/Repositories/plugin/trunk"
+            }
+          ]
+        },
+        {
+          "call": "compat_plugins_basename",
+          "args": [
+            "/Users/me/Dropbox/Development/Repositories/plugin/trunk/plugin.php"
+          ]
+        },
+        {
+          "call": "compat_plugins_basename",
+          "args": [
+            "/Users/me/Dropbox/Development/Repositories/plugin/other.php"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "register-realpath",
+      "steps": [
+        {
+          "call": "compat_plugins_register_realpath",
+          "args": [
+            "{plugins}/linked-plugin/linked.php"
+          ]
+        },
+        {
+          "call": "compat_plugins_basename",
+          "args": [
+            "{base}/real/linked/linked.php"
+          ]
+        },
+        {
+          "call": "compat_plugins_register_realpath",
+          "args": [
+            "{plugins}/linked-plugin/linked.php"
+          ]
+        },
+        {
+          "call": "compat_plugins_register_realpath",
+          "args": [
+            "{plugins}/hello/hello.php"
+          ]
+        },
+        {
+          "call": "compat_plugins_register_realpath",
+          "args": [
+            "{plugins}/single.php"
+          ]
+        },
+        {
+          "call": "compat_plugins_register_realpath",
+          "args": [
+            "{mu}/mu.php"
+          ]
+        },
+        {
+          "call": "compat_plugins_register_realpath",
+          "args": [
+            "{plugins}/../plugins/hello/hello.php"
+          ]
+        },
+        {
+          "call": "compat_plugins_basename",
+          "args": [
+            "{plugins}/hello/hello.php"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "register-realpath-missing",
+      "steps": [
+        {
+          "call": "compat_plugins_register_realpath",
+          "args": [
+            "{plugins}/ghost/ghost.php"
+          ]
+        },
+        {
+          "call": "compat_plugins_basename",
+          "args": [
+            "{plugins}/hello/hello.php"
+          ]
+        },
+        {
+          "call": "compat_plugins_basename",
+          "args": [
+            "/elsewhere/x.php"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "paths-global",
+      "steps": [
+        {
+          "call": "compat_plugins_touch_paths",
+          "args": [
+            "{plugins}/touched",
+            "{base}/real/touched"
+          ]
+        },
+        {
+          "call": "compat_plugins_set_paths",
+          "args": [
+            null
+          ]
+        },
+        {
+          "call": "compat_plugins_basename",
+          "args": [
+            "{plugins}/hello/hello.php"
+          ]
+        },
+        {
+          "call": "compat_plugins_register_realpath",
+          "args": [
+            "{plugins}/linked-plugin/linked.php"
+          ]
+        },
+        {
+          "call": "compat_plugins_basename",
+          "args": [
+            "{base}/real/linked/linked.php"
+          ]
+        },
+        {
+          "call": "compat_plugins_set_paths",
+          "args": [
+            "a string"
+          ]
+        },
+        {
+          "call": "compat_plugins_basename",
+          "args": [
+            "{plugins}/hello/hello.php"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "dir-path",
+      "steps": [
+        {
+          "call": "compat_plugins_dir_path",
+          "args": [
+            "{plugins}/hello/hello.php"
+          ]
+        },
+        {
+          "call": "compat_plugins_dir_path",
+          "args": [
+            "{plugins}/single.php"
+          ]
+        },
+        {
+          "call": "compat_plugins_dir_path",
+          "args": [
+            "hello.php"
+          ]
+        },
+        {
+          "call": "compat_plugins_dir_path",
+          "args": [
+            "/"
+          ]
+        },
+        {
+          "call": "compat_plugins_dir_path",
+          "args": [
+            ""
+          ]
+        },
+        {
+          "call": "compat_plugins_dir_path",
+          "args": [
+            "{plugins}/hello/"
+          ]
+        },
+        {
+          "call": "compat_plugins_dir_path",
+          "args": [
+            "C:\\a\\b.php"
+          ]
+        },
+        {
+          "call": "compat_plugins_dir_path",
+          "args": [
+            "//x"
+          ]
+        },
+        {
+          "call": "compat_plugins_dir_path",
+          "args": [
+            [
+              "a"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "activation-hooks",
+      "steps": [
+        {
+          "call": "compat_plugins_hook",
+          "args": [
+            "activation",
+            "{plugins}/foo/foo.php",
+            {
+              "callback": "return_arg",
+              "kind": "function"
+            }
+          ]
+        },
+        {
+          "call": "compat_plugins_hook",
+          "args": [
+            "deactivation",
+            "{plugins}/foo/foo.php",
+            {
+              "callback": "count",
+              "kind": "method"
+            }
+          ]
+        },
+        {
+          "call": "compat_plugins_hook",
+          "args": [
+            "activation",
+            "{mu}/mu.php",
+            {
+              "callback": "return_arg",
+              "kind": "function"
+            }
+          ]
+        },
+        {
+          "call": "compat_plugins_hook",
+          "args": [
+            "activation",
+            "{plugins}/single.php",
+            {
+              "callback": "return_arg",
+              "kind": "closure"
+            }
+          ]
+        },
+        {
+          "call": "has_action",
+          "args": [
+            "activate_foo/foo.php"
+          ]
+        },
+        {
+          "call": "has_action",
+          "args": [
+            "deactivate_foo/foo.php",
+            {
+              "callback": "count",
+              "kind": "method"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "uninstall-hooks",
+      "steps": [
+        {
+          "call": "compat_plugins_uninstall",
+          "args": [
+            "{plugins}/foo/foo.php",
+            "speedyspec_compat_plugins_uninstall"
+          ]
+        },
+        {
+          "call": "compat_plugins_uninstall",
+          "args": [
+            "{plugins}/foo/foo.php",
+            "speedyspec_compat_plugins_uninstall"
+          ]
+        },
+        {
+          "call": "compat_plugins_uninstall",
+          "args": [
+            "{plugins}/foo/foo.php",
+            "SpeedySpecCompatUninstall::run"
+          ]
+        },
+        {
+          "call": "compat_plugins_uninstall",
+          "args": [
+            "{plugins}/foo/foo.php",
+            [
+              "SpeedySpecCompatUninstall",
+              "run"
+            ]
+          ]
+        },
+        {
+          "call": "compat_plugins_uninstall",
+          "args": [
+            "{plugins}/foo/foo.php",
+            [
+              "SpeedySpecCompatUninstall",
+              "run"
+            ]
+          ]
+        },
+        {
+          "call": "compat_plugins_uninstall",
+          "args": [
+            "{plugins}/other/other.php",
+            "speedyspec_compat_plugins_uninstall"
+          ]
+        },
+        {
+          "call": "compat_plugins_object_method",
+          "args": [
+            "{plugins}/foo/foo.php"
+          ]
+        },
+        {
+          "call": "compat_plugins_uninstall",
+          "args": [
+            "{mu}/mu.php",
+            null
+          ]
+        }
+      ]
+    },
+    {
+      "name": "uninstall-seeded",
+      "steps": [
+        {
+          "call": "compat_plugins_seed_uninstall",
+          "args": [
+            "yes"
+          ]
+        },
+        {
+          "call": "compat_plugins_uninstall",
+          "args": [
+            "{plugins}/foo/foo.php",
+            "speedyspec_compat_plugins_uninstall"
+          ]
+        },
+        {
+          "call": "compat_plugins_seed_uninstall",
+          "args": [
+            {
+              "foo/foo.php": [
+                "SpeedySpecCompatUninstall",
+                "run"
+              ],
+              "bar/bar.php": "x"
+            }
+          ]
+        },
+        {
+          "call": "compat_plugins_uninstall",
+          "args": [
+            "{plugins}/foo/foo.php",
+            "SpeedySpecCompatUninstall::run"
+          ]
+        },
+        {
+          "call": "compat_plugins_seed_uninstall",
+          "args": [
+            {
+              "foo/foo.php": null
+            }
+          ]
+        },
+        {
+          "call": "compat_plugins_uninstall",
+          "args": [
+            "{plugins}/foo/foo.php",
+            null
+          ]
+        },
+        {
+          "call": "compat_plugins_seed_uninstall",
+          "args": [
+            {
+              "123": "numeric"
+            }
+          ]
+        },
+        {
+          "call": "compat_plugins_uninstall",
+          "args": [
+            "{plugins}/123",
+            "numeric"
+          ]
+        },
+        {
+          "call": "compat_plugins_uninstall",
+          "args": [
+            "{plugins}/123",
+            "changed"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "uninstall-closure",
+      "steps": [
+        {
+          "call": "compat_plugins_closure",
+          "args": [
+            "{plugins}/foo/foo.php"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "uninstall-multisite",
+      "multisite": true,
+      "steps": [
+        {
+          "call": "compat_plugins_uninstall",
+          "args": [
+            "{plugins}/foo/foo.php",
+            "speedyspec_compat_plugins_uninstall"
+          ]
+        },
+        {
+          "call": "compat_plugins_uninstall",
+          "args": [
+            "{plugins}/foo/foo.php",
+            "speedyspec_compat_plugins_uninstall"
+          ]
+        },
+        {
+          "call": "compat_plugins_object_method",
+          "args": [
+            "{plugins}/foo/foo.php"
+          ]
+        },
+        {
+          "call": "compat_plugins_uninstall",
+          "args": [
+            "{plugins}/foo/foo.php",
+            [
+              "SpeedySpecCompatUninstall",
+              "run"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "paths-multisite",
+      "multisite": true,
+      "steps": [
+        {
+          "call": "compat_plugins_basename",
+          "args": [
+            "{plugins}/hello/hello.php"
+          ]
+        },
+        {
+          "call": "compat_plugins_register_realpath",
+          "args": [
+            "{plugins}/linked-plugin/linked.php"
+          ]
+        },
+        {
+          "call": "compat_plugins_basename",
+          "args": [
+            "{base}/real/linked/linked.php"
+          ]
+        },
+        {
+          "call": "compat_plugins_dir_path",
+          "args": [
+            "{mu}/mu.php"
+          ]
+        },
+        {
+          "call": "compat_plugins_file_data",
+          "args": [
+            "{plugins}/hello/hello.php",
+            {
+              "Name": "Plugin Name",
+              "PluginURI": "Plugin URI",
+              "Version": "Version",
+              "Description": "Description",
+              "Author": "Author",
+              "AuthorURI": "Author URI",
+              "TextDomain": "Text Domain",
+              "DomainPath": "Domain Path",
+              "Network": "Network",
+              "RequiresWP": "Requires at least",
+              "RequiresPHP": "Requires PHP",
+              "UpdateURI": "Update URI",
+              "RequiresPlugins": "Requires Plugins",
+              "_sitewide": "Site Wide Only"
+            },
+            "plugin"
+          ]
+        },
+        {
+          "call": "compat_plugins_hook",
+          "args": [
+            "activation",
+            "{plugins}/foo/foo.php",
+            {
+              "callback": "return_arg",
+              "kind": "function"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
