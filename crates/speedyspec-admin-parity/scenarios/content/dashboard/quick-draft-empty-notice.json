@@ -1,0 +1,155 @@
+{
+  "name": "quick-draft-empty-notice",
+  "enabled": false,
+  "note": "post-editing (posts lane): PostEditing is unbound in the worker today, so the save answers 501 `post-editing`",
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/dashboard/quick-draft",
+  "method": "POST",
+  "headers": [
+    [
+      "User-Agent",
+      "ParityAgent/1.0"
+    ],
+    [
+      "X-Forwarded-For",
+      "203.0.113.9"
+    ]
+  ],
+  "body": {
+    "title": "   ",
+    "content": "0"
+  },
+  "user": "administrator",
+  "setup": [
+    [
+      "_transient_dash_v2_feeds_88ae138922fe95674369b1cb3d215a2b",
+      null
+    ],
+    [
+      "_transient_timeout_dash_v2_feeds_88ae138922fe95674369b1cb3d215a2b",
+      null
+    ],
+    [
+      "_transient_feed_9bbd59226dc36b9b26cd43f15694c5c3",
+      null
+    ],
+    [
+      "_transient_feed_mod_9bbd59226dc36b9b26cd43f15694c5c3",
+      null
+    ],
+    [
+      "_transient_feed_d117b5738fbd35bd8c0391cda1f2b5d9",
+      null
+    ],
+    [
+      "_transient_feed_mod_d117b5738fbd35bd8c0391cda1f2b5d9",
+      null
+    ],
+    [
+      "_site_transient_browser_74e12eb09ecc3b737925f849f7d4f233",
+      null
+    ],
+    [
+      "_site_transient_browser_053cfd1631892609d4dc649045b4bd05",
+      null
+    ],
+    [
+      "_site_transient_php_check_637eaccc5b778c2cb4c9682878ba311a",
+      null
+    ],
+    [
+      "_site_transient_community-events-d991a8eb7669229940a150bad97b84b1",
+      null
+    ],
+    [
+      "_site_transient_timeout_community-events-d991a8eb7669229940a150bad97b84b1",
+      null
+    ],
+    [
+      "acme_dashboard_features",
+      null
+    ],
+    [
+      "acme_dashboard_events_location",
+      null
+    ]
+  ],
+  "plugins": [
+    "dashboard-http-stub",
+    "acme-dashboard"
+  ],
+  "watch": {
+    "hooks": [
+      "get_default_comment_status",
+      "use_block_editor_for_post_type",
+      "wp_insert_post_data",
+      "save_post_post",
+      "save_post",
+      "wp_insert_post",
+      "dashboard_recent_drafts_query_args",
+      "the_title",
+      "get_the_excerpt",
+      "update_user_metadata",
+      "parity_http_blocked"
+    ],
+    "rows": [
+      {
+        "table": "posts",
+        "key": "ID",
+        "where": "post_type = 'post' AND ID >= 49",
+        "columns": [
+          "post_author",
+          "post_title",
+          "post_content",
+          "post_status",
+          "post_type",
+          "comment_status",
+          "ping_status"
+        ]
+      },
+      {
+        "table": "usermeta",
+        "key": "umeta_id",
+        "where": "meta_key IN ('community-events-location', 'show_welcome_panel', 'wp_dashboard_quick_press_last_post_id')"
+      }
+    ]
+  },
+  "ignore": [
+    "/body/postId"
+  ],
+  "mask": [
+    {
+      "pattern": "(https?(://|%3A%2F%2F))?localhost((:|%3A)[0-9]+)?",
+      "replace": "{site}"
+    },
+    {
+      "pattern": "(wp-admin|ss-admin-api)(/|%2F)v1",
+      "replace": "{namespace}$2v1"
+    },
+    {
+      "pattern": "(_wpnonce|_ajax_nonce)(=|%3D)[0-9a-f]{10}",
+      "replace": "$1$2{nonce}"
+    }
+  ],
+  "expect": {
+    "status": 200,
+    "body": {
+      "drafts": {
+        "items": [],
+        "viewAll": null
+      },
+      "notice": {
+        "message": "Cannot create a draft post with empty title and content.",
+        "type": "error"
+      },
+      "postId": "(ignored)"
+    },
+    "headers": [],
+    "hooks": [
+      "get_default_comment_status",
+      "dashboard_recent_drafts_query_args"
+    ],
+    "db_changes": []
+  }
+}

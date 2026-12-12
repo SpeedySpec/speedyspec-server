@@ -1,0 +1,77 @@
+{
+  "name": "bulk-delete-default",
+  "enabled": false,
+  "note": "terms (taxonomy lane: Terms, TermWrites unbound)",
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/terms/bulk",
+  "method": "POST",
+  "body": {
+    "action": "delete",
+    "ids": [
+      1,
+      12,
+      13
+    ],
+    "list": {
+      "taxonomy": "category"
+    },
+    "taxonomy": "category"
+  },
+  "user": "administrator",
+  "watch": {
+    "hooks": [
+      "current_screen",
+      "handle_bulk_actions-edit-category",
+      "redirect_term_location",
+      "delete_term"
+    ],
+    "rows": [
+      {
+        "table": "terms",
+        "key": "term_id"
+      },
+      {
+        "table": "term_taxonomy",
+        "key": "term_taxonomy_id"
+      },
+      {
+        "table": "termmeta",
+        "key": "meta_id"
+      },
+      {
+        "table": "term_relationships",
+        "key": "object_id",
+        "where": "term_taxonomy_id BETWEEN 2 AND 20 OR object_id = 44"
+      }
+    ]
+  },
+  "mask": [
+    {
+      "pattern": "(https?(://|%3A%2F%2F))?localhost((:|%3A)[0-9]+)?",
+      "replace": "{site}"
+    }
+  ],
+  "expect": {
+    "status": 200,
+    "body": {
+      "location": null,
+      "redirect": "edit-tags.php?taxonomy=category&message=6"
+    },
+    "headers": [],
+    "hooks": [
+      "current_screen",
+      "delete_term",
+      "redirect_term_location"
+    ],
+    "db_changes": [
+      "row term_relationships object_id=44 term_taxonomy_id = \"1\"",
+      "row term_taxonomy term_taxonomy_id=1 count = \"15\"",
+      "row term_taxonomy term_taxonomy_id=12 deleted",
+      "row term_taxonomy term_taxonomy_id=13 deleted",
+      "row termmeta meta_id=1 deleted",
+      "row terms term_id=12 deleted",
+      "row terms term_id=13 deleted"
+    ]
+  }
+}

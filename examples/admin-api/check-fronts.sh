@@ -4,7 +4,8 @@
 #
 #   examples/admin-api/check-fronts.sh [nginx] [httpd]      # both when none is named
 #
-# Expected: /ss-admin-api/v1/gate/changes and /ss-admin-api/v1/gate/changes/ answer 404 without reaching the stub; the
+# Expected: /ss-admin-api/v1/gate/changes and /ss-admin-api/v1/migrate, each also with a trailing slash, a query or an
+# encoded letter, answer 404 without reaching the stub (for GET and POST); the
 # gate's site and session, /wp-json/ss-admin-api/v1/router, /healthz, /readyz and /versionz reach it, with their raw
 # REQUEST_URI and X-SS-Admin-Base passed through.
 #
@@ -81,18 +82,18 @@ start() { # front
 }
 
 failures=0
-check() { # front port path expect(blocked|reached|bare)
-    local front="$1" port="$2" path="$3" expect="$4" status body base=(-H 'X-SS-Admin-Base: https://admin.example.com/app/')
+check() { # front port path expect(blocked|reached|bare) [method]
+    local front="$1" port="$2" path="$3" expect="$4" method="${5:-GET}" status body base=(-H 'X-SS-Admin-Base: https://admin.example.com/app/')
     [ "$expect" = bare ] && base=()
-    body="$(curl -sS --max-time 10 ${base[@]+"${base[@]}"} -o - -w '\n%{http_code}' "http://127.0.0.1:$port$path")"
+    body="$(curl -sS --max-time 10 -X "$method" ${base[@]+"${base[@]}"} -o - -w '\n%{http_code}' "http://127.0.0.1:$port$path")"
     status="${body##*$'\n'}"
     body="${body%$'\n'*}"
     case "$expect" in
         blocked)
             if [ "$status" = 404 ] && [[ "$body" != *reached* ]]; then
-                echo "ok   $front $path: 404 before FastCGI"
+                echo "ok   $front $method $path: 404 before FastCGI"
             else
-                echo "FAIL $front $path: $status $body (expected 404 without reaching the stub)"
+                echo "FAIL $front $method $path: $status $body (expected 404 without reaching the stub)"
                 failures=$((failures + 1))
             fi
             ;;
@@ -124,8 +125,10 @@ for front in "${fronts[@]}"; do
         sleep 0.2
     done
     for path in /ss-admin-api/v1/gate/changes /ss-admin-api/v1/gate/changes/ '/ss-admin-api/v1/gate/changes?since=3' \
-        /ss-admin-api/v1/gate/%63hanges; do
+        /ss-admin-api/v1/gate/%63hanges /ss-admin-api/v1/migrate /ss-admin-api/v1/migrate/ \
+        '/ss-admin-api/v1/migrate?x=1' /ss-admin-api/v1/%6Digrate; do
         check "$front" "$port" "$path" blocked
+        check "$front" "$port" "$path" blocked POST
     done
     for path in /ss-admin-api/v1/gate/site /ss-admin-api/v1/gate/session '/ss-admin-api/v1/gate/site?x=1' \
         /wp-json/ss-admin-api/v1/router /healthz /readyz /versionz; do
@@ -138,4 +141,4 @@ if [ "$failures" -gt 0 ]; then
     echo "$failures check(s) failed" >&2
     exit 1
 fi
-echo "all fronts block gate/changes and pass the rest"
+echo "all fronts block gate/changes and migrate and pass the rest"

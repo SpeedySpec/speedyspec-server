@@ -16,9 +16,16 @@
 //! The launch answer seals the member's password to the front ([`FrontRequest::seal`]), bound to the site and the
 //! launch proof's `jti` (P32): hub plugins that see REST responses see only ciphertext.
 //!
+//! A token member is admitted and served in the same call: the admit route forwards the request to the member's own
+//! admin API through the [`TokenGateway`] (its path after `sites/{site}/`, its query without the `rest_route` that
+//! named the member, its method, body and allowed headers, under the member root the front routed) and answers with
+//! the member's answer, marked `X-SS-Admit: {"kind":"token"}` so the front passes it to the client as it is. A write
+//! the grant makes read-only is refused before anything is forwarded.
+//!
 //! Patterns: Registrar (the routes register themselves), Command (one [`Action`] per route), Gateway port
 //! ([`FrontRequest`], the front's params as the PHP edge reads them), Application Service ([`AdmitService`]),
-//! Published Language (the wire types of `speedyspec-front-wire`).
+//! Gateway ([`TokenGateway`], over the [`RemoteAdminApi`] port), Published Language (the wire types of
+//! `speedyspec-front-wire`).
 
 use std::rc::Rc;
 
@@ -26,7 +33,7 @@ use speedyspec_admin_contracts::{
     AdminCall, AdminError, AdminReply, AdminRoute, PlainRouteHandler, Registrar, RouteHandler,
     RouteName, with_unavailable,
 };
-use speedyspec_admin_members_contracts::{Connection, Link, MemberId, SecretRef};
+use speedyspec_admin_members_contracts::{Connection, Link, Member, MemberId, SecretRef};
 use speedyspec_front_wire::{
     ADMIT_HEADER, AdmitDecision, LaunchAnswer, ProofClaims, Purpose, launch_associated_data,
 };
@@ -34,6 +41,9 @@ use speedyspec_operation_contracts::Value;
 use speedyspec_rest_contracts::RestMethod;
 
 use crate::admit::AdmitService;
+use crate::gateway::{
+    FORWARDED_REQUEST_HEADERS, ForwardedCall, RemoteAdminApi, TokenGateway, forwarded_query,
+};
 use crate::policy::{Admission, Viewer};
 
 use super::{MembersStore, Out, Stop, error, member_not_found, path_param, unavailable};
@@ -56,6 +66,11 @@ pub trait FrontRequest {
     fn member_blog(&self) -> Option<u64>;
     /// The admin base the hub accepted for this request, if any.
     fn admin_base(&self) -> Option<String>;
+    /// The client-visible prefix of the member route the front routed (`SPEEDYSPEC_MEMBER_ROOT`), up to and including
+    /// `sites/{site}/` (and `sites/{blog}/`).
+    fn member_root(&self) -> Option<String>;
+    /// The request's query string as the client sent it (`QUERY_STRING`), without `?`; empty when there is none.
+    fn query(&self) -> String;
     /// `secret` sealed to the front with `associated` bound to it; `None` when it could not be sealed.
     fn seal(&self, secret: &[u8], associated: &[u8]) -> Option<String>;
 }
@@ -73,6 +88,8 @@ pub struct FrontPorts {
     /// The origin of the hub's own `rest_url()`, from its options (never the request), stamped on a database
     /// member's admit decision; `None` when it is not a plain origin.
     pub rest_origin: Rc<dyn Fn() -> Option<String>>,
+    /// Other installations' admin APIs, which token members are reached through.
+    pub remote: Rc<dyn RemoteAdminApi>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -278,8 +295,44 @@ fn admit(ports: &FrontPorts, proven: &Proven<'_>, call: &AdminCall) -> Out<Admin
                 hub_rest_origin: (ports.rest_origin)(),
             })
         }
-        Admission::Token { .. } => Err(unavailable("tokens")),
+        Admission::Token { member, .. } => forward(ports, proven, call, &member),
     }
+}
+
+/// A token member's call, forwarded through the gateway in this very request: the member's answer, marked with the
+/// token decision so the front passes it to the client.
+fn forward(
+    ports: &FrontPorts,
+    proven: &Proven<'_>,
+    call: &AdminCall,
+    member: &Member,
+) -> Out<AdminReply> {
+    let store = store(ports)?;
+    let member_root = proven.front.member_root().ok_or_else(failed)?;
+    let headers = FORWARDED_REQUEST_HEADERS
+        .iter()
+        .filter_map(|name| {
+            call.header(name)
+                .map(|v| ((*name).to_owned(), v.to_owned()))
+        })
+        .collect();
+    let forwarded = ForwardedCall {
+        method: call.method.as_str().to_owned(),
+        path: path_param(call, "rest").unwrap_or_default(),
+        query: forwarded_query(&proven.front.query()),
+        body: call.raw_body.clone(),
+        headers,
+    };
+    let gateway = TokenGateway::new(ports.remote.clone(), store.secrets.clone());
+    let mut reply = gateway.forward(
+        member,
+        forwarded,
+        proven.front.admin_base().as_deref(),
+        &member_root,
+    );
+    let decision = serde_json::to_string(&AdmitDecision::Token).map_err(|_| failed())?;
+    reply.headers.push((ADMIT_HEADER.to_owned(), decision));
+    Ok(reply)
 }
 
 fn store(ports: &FrontPorts) -> Out<&MembersStore> {

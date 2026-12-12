@@ -411,6 +411,21 @@ fn theme_install_data_keys_match_the_reference() {
 }
 
 #[test]
+fn theme_install_empty_query_is_a_list() {
+    // `array_intersect_key()` gives a plain `array()`: `[]` in JSON when the page has no own argument.
+    let world = world();
+    admin_user(&world);
+    let (ports, _) = bound(&world);
+    let (_, data) = page_data(ports, "theme-install.php");
+    assert_eq!(at(&data, "query"), Value::List(Vec::new()));
+
+    let world = self::world();
+    let (ports, _) = bound(&world);
+    let (_, data) = page_data(ports, "theme-install.php?x=1");
+    assert_eq!(at(&data, "query"), Value::List(Vec::new()));
+}
+
+#[test]
 fn theme_install_unbound_areas_are_unavailable() {
     let mut world = World::new();
     world.helpers = Rc::new(FakeHelpers {

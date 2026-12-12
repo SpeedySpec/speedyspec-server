@@ -58,13 +58,15 @@ pub(crate) fn forced_locale(args: &[Php]) -> Result<Php, NativeError> {
 
 /// `name( args… )` with `wp_die()` intercepted: a die is [`ShellFailure::Died`] (its message and status, as the
 /// route answers it), any other exception [`ShellFailure::Thrown`] (logged; the route answers WordPress's fatal error).
-/// Either is also reported to the write or privacy step running it ([`crate::write_scope::report`]).
+/// Either is also reported to the write, die capture or privacy step running it ([`crate::write_scope::report`]),
+/// a die with the response it gave as the reference reads it, for `_wp_admin_die_as_error()`'s status.
 pub(crate) fn guarded(name: &str, args: &[Php]) -> Result<Php, ShellFailure> {
-    match intercepted(&format!("{name}()"), || call(name, args)) {
+    match intercepted_with_response(&format!("{name}()"), || call(name, args)) {
         (Ok(value), None) => Ok(value),
         (_, failure) => {
-            let failure = failure.unwrap_or_else(|| thrown(format!("{name}() failed")));
-            crate::write_scope::report(&failure);
+            let (failure, response) =
+                failure.unwrap_or_else(|| (thrown(format!("{name}() failed")), 0));
+            crate::write_scope::report(&failure, response);
             Err(failure)
         }
     }
@@ -76,17 +78,27 @@ pub(crate) fn intercepted<T, E: std::fmt::Debug>(
     what: &str,
     run: impl FnOnce() -> Result<T, E>,
 ) -> (Result<T, E>, Option<ShellFailure>) {
+    let (result, failure) = intercepted_with_response(what, run);
+    (result, failure.map(|(failure, _)| failure))
+}
+
+/// [`intercepted`], with the response a die gave as `_wp_admin_die_as_error()` reads it (0 for none, and for
+/// anything that is not a die).
+pub(crate) fn intercepted_with_response<T, E: std::fmt::Debug>(
+    what: &str,
+    run: impl FnOnce() -> Result<T, E>,
+) -> (Result<T, E>, Option<(ShellFailure, i64)>) {
     let die = Interception::begin(false).ok();
     let result = run();
-    let died = die.as_ref().and_then(Interception::take);
+    let died = die.as_ref().and_then(Interception::take_with_response);
     drop(die);
     let failure = match (&result, died) {
         (Ok(_), None) => None,
-        (_, Some(Interrupted::Died { message, status })) => {
-            Some(ShellFailure::Died { message, status })
+        (_, Some((Interrupted::Died { message, status }, response))) => {
+            Some((ShellFailure::Died { message, status }, response))
         }
-        (_, Some(other)) => Some(thrown(format!("{what} was interrupted: {other:?}"))),
-        (Err(err), None) => Some(thrown(format!("{what} failed: {err:?}"))),
+        (_, Some((other, _))) => Some((thrown(format!("{what} was interrupted: {other:?}")), 0)),
+        (Err(err), None) => Some((thrown(format!("{what} failed: {err:?}")), 0)),
     };
     (result, failure)
 }
@@ -114,6 +126,7 @@ pub struct PhpShellHelpers {
     scripts: Option<Rc<dyn Dependencies>>,
     styles: Option<Rc<dyn Dependencies>>,
     failure: RefCell<Option<ShellFailure>>,
+    clock: Option<Rc<dyn speedyspec_admin_journal_contracts::AdminClock>>,
 }
 
 impl PhpShellHelpers {
@@ -125,7 +138,18 @@ impl PhpShellHelpers {
             scripts: None,
             styles: None,
             failure: RefCell::new(None),
+            clock: None,
         }
+    }
+
+    /// The same, telling the time by `clock` (the admin clock: inside a journal replay, the entry's as-of time);
+    /// without one, PHP's `time()`.
+    pub fn with_clock(
+        mut self,
+        clock: Rc<dyn speedyspec_admin_journal_contracts::AdminClock>,
+    ) -> Self {
+        self.clock = Some(clock);
+        self
     }
 
     /// The same, listing scripts and styles from these registries (`None`: not bound, nothing listed).
@@ -407,7 +431,10 @@ impl ShellHelpers for PhpShellHelpers {
     }
 
     fn now(&self) -> i64 {
-        crate::wp::php_int(&call("time", &[]).unwrap_or(Php::Int(0)))
+        match &self.clock {
+            Some(clock) => clock.now(),
+            None => crate::wp::php_int(&call("time", &[]).unwrap_or(Php::Int(0))),
+        }
     }
 
     fn maintenance_started(&self) -> Option<i64> {

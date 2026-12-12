@@ -1,0 +1,66 @@
+{
+  "name": "inline-terms-501",
+  "enabled": true,
+  "note": "Design twin of inline-save: with Terms and TermWrites unbound the route answers 501 `terms` after the argument and permission checks, before anything is written.",
+  "origin": "design",
+  "mount": "rest",
+  "route": "/terms/(?P<id>[\\d]+)/inline",
+  "method": "POST",
+  "path_params": {
+    "id": "2"
+  },
+  "body": {
+    "taxonomy": "category",
+    "name": "Inline Saved",
+    "slug": "inline-saved"
+  },
+  "user": "administrator",
+  "watch": {
+    "hooks": [
+      "wp_admin_term_answer_builders",
+      "current_screen",
+      "edited_term"
+    ],
+    "rows": [
+      {
+        "table": "terms",
+        "key": "term_id"
+      },
+      {
+        "table": "term_taxonomy",
+        "key": "term_taxonomy_id"
+      },
+      {
+        "table": "termmeta",
+        "key": "meta_id"
+      },
+      {
+        "table": "term_relationships",
+        "key": "object_id",
+        "where": "term_taxonomy_id BETWEEN 2 AND 20 OR object_id = 44"
+      }
+    ]
+  },
+  "mask": [
+    {
+      "pattern": "(https?(://|%3A%2F%2F))?localhost((:|%3A)[0-9]+)?",
+      "replace": "{site}"
+    }
+  ],
+  "expect": {
+    "status": 501,
+    "body": {
+      "code": "ss_admin_unavailable",
+      "message": "This part of the admin is not available yet.",
+      "data": {
+        "area": "terms",
+        "status": 501
+      }
+    },
+    "headers": [],
+    "hooks": [
+      "wp_admin_term_answer_builders"
+    ],
+    "db_changes": []
+  }
+}

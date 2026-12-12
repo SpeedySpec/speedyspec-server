@@ -1,0 +1,29 @@
+{
+  "name": "journal-resolve-not-found",
+  "enabled": false,
+  "note": "Replay signs no one in and has no database-backed journal yet: the answer is the design's, replayed once a session source and a migrated site exist.",
+  "origin": "design",
+  "mount": "rest",
+  "route": "/journal/(?P<id>[0-9a-f-]{36})/resolve",
+  "method": "POST",
+  "path_params": {
+    "id": "00000000-0000-4000-8000-000000000000"
+  },
+  "body": {
+    "action": "accept-merge"
+  },
+  "user": "administrator",
+  "expect": {
+    "status": 404,
+    "body": {
+      "code": "ss_admin_journal_not_found",
+      "message": "No held journal entry has this id.",
+      "data": {
+        "status": 404
+      }
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}

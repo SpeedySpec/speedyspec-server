@@ -1,6 +1,6 @@
 [package]
 name = "speedyspec-admin-users"
-version = "0.1.0"
+version = "0.2.0"
 publish = false
 description = "The admin's People routes over ss-admin-api/v1 (users, profiles, sessions, application passwords), as plain Rust over the admin, users, sites, meta and options contracts."
 edition.workspace = true

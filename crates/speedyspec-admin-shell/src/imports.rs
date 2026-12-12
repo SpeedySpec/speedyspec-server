@@ -2,8 +2,9 @@
 //!
 //! The modules are those of the registered pages the user may open, of the winning replacements and of every slot,
 //! as `wp_script_modules()->get_urls()` resolves them. Where the reference makes a URL root-relative for the admin's
-//! proxy, this API does so only when the detached admin is served from the site's own origin (Ruling R5): a static
-//! admin elsewhere has no proxy, so its URLs stay absolute.
+//! proxy, this API does so only when the detached admin is served from the site's own origin (Ruling R5), which it is
+//! when the request names no admin base (the site's own `/wp-admin/`, Jacob 2026-12-10): a static admin elsewhere has
+//! no proxy, so its URLs stay absolute.
 
 use std::collections::BTreeMap;
 
@@ -61,14 +62,17 @@ fn origin_and_path(url: &str, default_scheme: &str) -> Option<(String, String)> 
     ))
 }
 
-/// `make_root_relative()` under Ruling R5: root-relative when the admin is served from the site's origin and the URL
-/// is on that origin; otherwise the URL as it is.
+/// `make_root_relative()` under Ruling R5: root-relative when the admin is served from the site's origin (as it is
+/// with no admin base, `admin_origin` `None`) and the URL is on that origin; otherwise the URL as it is.
 fn root_relative(url: &str, site_url: &str, admin_origin: Option<&str>) -> String {
     let scheme = site_url.split_once("://").map_or("http", |(s, _)| s);
-    let site = origin_and_path(site_url, scheme).map(|(origin, _)| origin);
-    let admin = admin_origin.and_then(|a| origin_and_path(a, scheme).map(|(origin, _)| origin));
-    match (site, admin, origin_and_path(url, scheme)) {
-        (Some(site), Some(admin), Some((origin, path))) if site == admin && origin == site => path,
+    let Some((site, _)) = origin_and_path(site_url, scheme) else {
+        return url.to_owned();
+    };
+    let admin_here = admin_origin
+        .is_none_or(|a| origin_and_path(a, scheme).is_some_and(|(origin, _)| origin == site));
+    match origin_and_path(url, scheme) {
+        Some((origin, path)) if admin_here && origin == site => path,
         _ => url.to_owned(),
     }
 }
@@ -147,7 +151,15 @@ mod tests {
             "/wp-content/plugins/a/m.js?ver=1"
         );
         assert_eq!(root_relative(url, site, Some("https://admin.test")), url);
-        assert_eq!(root_relative(url, site, None), url);
+        // No admin base: the admin is the site's own `/wp-admin/`.
+        assert_eq!(
+            root_relative(url, site, None),
+            "/wp-content/plugins/a/m.js?ver=1"
+        );
+        assert_eq!(
+            root_relative("https://cdn.test/m.js", site, None),
+            "https://cdn.test/m.js"
+        );
         assert_eq!(
             root_relative("https://cdn.test/m.js", site, Some(site)),
             "https://cdn.test/m.js"

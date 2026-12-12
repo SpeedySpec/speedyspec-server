@@ -15,7 +15,7 @@ use speedyspec_wp_hooks::WpHookApi;
 use speedyspec_wp_meta_php::MetaArea;
 use speedyspec_wp_object_cache_php::ObjectCacheArea;
 use speedyspec_wp_options_php::OptionsArea;
-use speedyspec_wp_posts_contracts::{POST_WRITES, PostQuery, PostWrites};
+use speedyspec_wp_posts_contracts::{POST_WRITES, POSTS, PostQuery, PostWrites, Posts};
 use speedyspec_wp_posts_php::{POST_QUERY, PostsArea};
 use speedyspec_wp_query_php::QueryArea;
 use speedyspec_wp_taxonomy_php::TaxonomyArea;
@@ -27,7 +27,8 @@ use crate::scheduling::CronScheduling;
 /// other areas build on (the Secrets API's options storage).
 pub struct WorkerDatabase {
     pub registry: Rc<EngineRegistry>,
-    /// The native wpdb, for the hub's members tables and the settings screens' option rows (`SqlOptionRows`).
+    /// The native wpdb: the hub's members tables, the settings screens' option rows (`SqlOptionRows`), and Rust callers
+    /// outside a request (the schema migrations).
     pub wpdb: Rc<speedyspec_wp_db::NativeWpdb>,
     pub options: Rc<speedyspec_wp_options::OptionsApi>,
     /// The metadata API, for the admin shell's user meta.
@@ -188,6 +189,9 @@ pub fn boot_database(
     // The privacy routes read and delete posts through the same surfaces (`post_reads`, `post_writes`).
     let bound_writes: Rc<dyn PostWrites> = post_writes.clone();
     container.bind_port::<dyn PostWrites>(POST_WRITES, move |_, _| Ok(bound_writes.clone()));
+    // The admin's content routes read posts through the posts area's own native instance (`post_reads`).
+    let bound_reads: Rc<dyn Posts> = post_reads.clone();
+    container.bind_port::<dyn Posts>(POSTS, move |_, _| Ok(bound_reads.clone()));
     // The taxonomy registry, over the Hook API and the options API; its ports resolve from the container.
     let taxonomy = TaxonomyArea::new(container.clone(), hook_api.clone(), options.api());
     // Roles, capability mapping, `WP_User` and the user read functions, over the Hook API, the options and network

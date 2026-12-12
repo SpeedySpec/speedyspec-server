@@ -508,15 +508,15 @@ fn case_shell_helpers(php: &Php, env: &Env) -> Result<(), String> {
     check(
         listed
             == [
-                ("dep", "http://x.test/wp-includes/dep.js?ver=1"),
+                // No admin base: the admin is the site's own `/wp-admin/` (Ruling R5, Jacob 2026-12-10).
+                ("dep", "/wp-includes/dep.js?ver=1"),
                 ("inside", "https://cdn.test/inside.js?ver=1"),
             ],
         || format!("{assets:?}"),
     )?;
-    check(
-        env.helpers.ajax_url() == "http://x.test/wp-admin/admin-ajax.php",
-        || env.helpers.ajax_url(),
-    )?;
+    check(env.helpers.ajax_url() == "/wp-admin/admin-ajax.php", || {
+        env.helpers.ajax_url()
+    })?;
     run(
         php,
         "$GLOBALS['wp_locale'] = (object) ['number_format' => ['thousands_sep' => '.', 'decimal_point' => ',']];",
@@ -600,7 +600,7 @@ fn case_real_notices_exit(php: &Php, _env: &Env) -> Result<(), String> {
                  echo 'unreached';"
             ),
         )?,
-        r#"{"notices":[{"html":"<p>first<\/p>","error":false},{"html":"","error":true}],"assets":{"scripts":[],"styles":[],"ajaxurl":"http:\/\/x.test\/wp-admin\/admin-ajax.php","baseline":[]}}"#,
+        r#"{"notices":[{"html":"<p>first<\/p>","error":false},{"html":"","error":true}],"assets":{"scripts":[],"styles":[],"ajaxurl":"\/wp-admin\/admin-ajax.php","baseline":[]}}"#,
     )?;
     let reads = READS_AFTER_EXIT.with(Cell::get);
     check(reads == 0, || {
@@ -621,7 +621,7 @@ fn case_real_screen_assets_exit(php: &Php, _env: &Env) -> Result<(), String> {
                  echo 'unreached';"
             ),
         )?,
-        r#"{"scripts":[],"styles":[],"ajaxurl":"http:\/\/x.test\/wp-admin\/admin-ajax.php","globals":null,"baseline":[],"pluginScripts":false}"#,
+        r#"{"scripts":[],"styles":[],"ajaxurl":"\/wp-admin\/admin-ajax.php","globals":null,"baseline":[],"pluginScripts":false}"#,
     )?;
     let reads = READS_AFTER_EXIT.with(Cell::get);
     check(reads == 0, || {
@@ -632,7 +632,7 @@ fn case_real_screen_assets_exit(php: &Php, _env: &Env) -> Result<(), String> {
 /// A `current_screen` callback that exits while either real route enters the page's screen: the route's exit answer
 /// (with the baseline, built by the shutdown function), and no registry read while the script was ending.
 fn case_real_routes_current_screen_exit(php: &Php, _env: &Env) -> Result<(), String> {
-    let ajax = r#""ajaxurl":"http:\/\/x.test\/wp-admin\/admin-ajax.php""#;
+    let ajax = r#""ajaxurl":"\/wp-admin\/admin-ajax.php""#;
     for (route, want) in [
         (
             NOTICES,
@@ -876,9 +876,13 @@ fn case_capture_action(php: &Php, env: &Env) -> Result<(), String> {
 fn case_capture_assets(php: &Php, env: &Env) -> Result<(), String> {
     reset(php)?;
     *env.scripts.queue.borrow_mut() = vec!["before".into()];
+    // Ruling R5: absolute when the admin is served from another origin.
+    let elsewhere = env
+        .classic
+        .clone()
+        .with_admin_origin(Some("https://admin.test".into()));
     let assets = {
-        let scope = env
-            .classic
+        let scope = elsewhere
             .enter_screen(&acme(), None)
             .map_err(|e| e.to_string())?;
         let scripts = env.scripts.clone();
@@ -901,28 +905,29 @@ fn case_capture_assets(php: &Php, env: &Env) -> Result<(), String> {
         assets.styles.is_empty() && assets.ajaxurl == "http://x.test/wp-admin/admin-ajax.php",
         || format!("{assets:?}"),
     )?;
-    // Ruling R5: root-relative when the admin is served from the site's origin.
-    reset(php)?;
-    *env.scripts.queue.borrow_mut() = Vec::new();
-    let same = env
-        .classic
-        .clone()
-        .with_admin_origin(Some("http://x.test".into()));
-    let assets = {
-        let scope = same
-            .enter_screen(&acme(), None)
-            .map_err(|e| e.to_string())?;
-        let scripts = env.scripts.clone();
-        scope.capture_assets(&mut || scripts.queue.borrow_mut().push("inside".into()))
-    };
-    let srcs: Vec<&str> = assets.scripts.iter().map(|a| a.src.as_str()).collect();
-    check(
-        srcs == [
-            "/wp-includes/dep.js?ver=1",
-            "https://cdn.test/inside.js?ver=1",
-        ] && assets.ajaxurl == "/wp-admin/admin-ajax.php",
-        || format!("{assets:?}"),
-    )
+    // Ruling R5: root-relative when the admin is served from the site's origin, and with no admin base (the site's
+    // own `/wp-admin/`, Jacob 2026-12-10).
+    for admin_origin in [Some("http://x.test".to_owned()), None] {
+        reset(php)?;
+        *env.scripts.queue.borrow_mut() = Vec::new();
+        let same = env.classic.clone().with_admin_origin(admin_origin.clone());
+        let assets = {
+            let scope = same
+                .enter_screen(&acme(), None)
+                .map_err(|e| e.to_string())?;
+            let scripts = env.scripts.clone();
+            scope.capture_assets(&mut || scripts.queue.borrow_mut().push("inside".into()))
+        };
+        let srcs: Vec<&str> = assets.scripts.iter().map(|a| a.src.as_str()).collect();
+        check(
+            srcs == [
+                "/wp-includes/dep.js?ver=1",
+                "https://cdn.test/inside.js?ver=1",
+            ] && assets.ajaxurl == "/wp-admin/admin-ajax.php",
+            || format!("{admin_origin:?}: {assets:?}"),
+        )?;
+    }
+    Ok(())
 }
 
 fn case_form_post_slashed(php: &Php, env: &Env) -> Result<(), String> {
@@ -1013,9 +1018,9 @@ fn case_styles(php: &Php, env: &Env) -> Result<(), String> {
         .collect();
     check(
         got == [
-            ("follows", "http://x.test/f.css?ver=1", "", "all"),
-            ("follows-rtl", "http://x.test/f-rtl.css", ".f{}", "all"),
-            ("replaced", "http://x.test/r-rtl.css", "", "print"),
+            ("follows", "/f.css?ver=1", "", "all"),
+            ("follows-rtl", "/f-rtl.css", ".f{}", "all"),
+            ("replaced", "/r-rtl.css", "", "print"),
         ],
         || format!("{assets:?}"),
     )
@@ -1162,6 +1167,7 @@ impl ScreenRoute {
             runtime_version: "0.0.0-test",
             database: Rc::new(Unreached),
             members: None,
+            token_scopes: None,
             read_only: Rc::new(|| false),
         }
     }
@@ -1996,7 +2002,8 @@ fn case_plugin_screen_exit(php: &Php, _env: &Env) -> Result<(), String> {
 }
 
 /// Ruling R5 through a served request's `X-SS-Admin-Base`: the page's assets on the site's origin are root-relative
-/// when the admin is served from the site's origin, absolute when it is served from another.
+/// when the admin is served from the site's origin or the request names no admin base, absolute when it is served
+/// from another.
 fn case_plugin_screen_admin_origin(php: &Php, env: &Env) -> Result<(), String> {
     let plugin = format!(
         "{ACME_PLUGIN}
@@ -2004,16 +2011,21 @@ fn case_plugin_screen_admin_origin(php: &Php, env: &Env) -> Result<(), String> {
          echo test_screen_route('acme', '');"
     );
     for (base, dep) in [
-        ("http://x.test/wp-admin/", "/wp-includes/dep.js?ver=1"),
+        (Some("http://x.test/wp-admin/"), "/wp-includes/dep.js?ver=1"),
         (
-            "https://admin.test/",
+            Some("https://admin.test/"),
             "http://x.test/wp-includes/dep.js?ver=1",
         ),
+        (None, "/wp-includes/dep.js?ver=1"),
     ] {
         env.scripts.queue.borrow_mut().clear();
-        let (status, _, body) = serve_with(php, &plugin, &[("HTTP_X_SS_ADMIN_BASE", base)])?;
+        let extra: Vec<(&str, &str)> = base
+            .map(|b| ("HTTP_X_SS_ADMIN_BASE", b))
+            .into_iter()
+            .collect();
+        let (status, _, body) = serve_with(php, &plugin, &extra)?;
         let got: serde_json::Value =
-            serde_json::from_str(&body).map_err(|e| format!("{base}: {e}: {body}"))?;
+            serde_json::from_str(&body).map_err(|e| format!("{base:?}: {e}: {body}"))?;
         let scripts = &got["body"]["scripts"];
         check(
             status == 200
@@ -2021,7 +2033,7 @@ fn case_plugin_screen_admin_origin(php: &Php, env: &Env) -> Result<(), String> {
                 && scripts[0]["src"] == dep
                 && scripts[1]["handle"] == "inside"
                 && scripts[1]["src"] == "https://cdn.test/inside.js?ver=1",
-            || format!("{base}: {got}"),
+            || format!("{base:?}: {got}"),
         )?;
     }
     env.scripts.queue.borrow_mut().clear();

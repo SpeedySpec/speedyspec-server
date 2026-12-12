@@ -519,6 +519,46 @@
       "skip-github-release": true,
       "skip-changelog": true
     },
+    "crates/speedyspec-admin-comments": {
+      "component": "speedyspec-admin-comments",
+      "skip-github-release": true,
+      "skip-changelog": true
+    },
+    "crates/speedyspec-admin-content": {
+      "component": "speedyspec-admin-content",
+      "skip-github-release": true,
+      "skip-changelog": true
+    },
+    "crates/speedyspec-admin-content-testing": {
+      "component": "speedyspec-admin-content-testing",
+      "skip-github-release": true,
+      "skip-changelog": true
+    },
+    "crates/speedyspec-admin-dashboard": {
+      "component": "speedyspec-admin-dashboard",
+      "skip-github-release": true,
+      "skip-changelog": true
+    },
+    "crates/speedyspec-admin-links": {
+      "component": "speedyspec-admin-links",
+      "skip-github-release": true,
+      "skip-changelog": true
+    },
+    "crates/speedyspec-admin-media": {
+      "component": "speedyspec-admin-media",
+      "skip-github-release": true,
+      "skip-changelog": true
+    },
+    "crates/speedyspec-admin-posts": {
+      "component": "speedyspec-admin-posts",
+      "skip-github-release": true,
+      "skip-changelog": true
+    },
+    "crates/speedyspec-admin-terms": {
+      "component": "speedyspec-admin-terms",
+      "skip-github-release": true,
+      "skip-changelog": true
+    },
     "crates/speedyspec-wp-settings": {
       "component": "speedyspec-wp-settings",
       "skip-github-release": true,
@@ -529,6 +569,16 @@
       "skip-github-release": true,
       "skip-changelog": true
     },
+    "crates/speedyspec-admin-journal": {
+      "component": "speedyspec-admin-journal",
+      "skip-github-release": true,
+      "skip-changelog": true
+    },
+    "crates/speedyspec-admin-journal-sql": {
+      "component": "speedyspec-admin-journal-sql",
+      "skip-github-release": true,
+      "skip-changelog": true
+    },
     "crates/speedyspec-admin-members": {
       "component": "speedyspec-admin-members",
       "skip-github-release": true,
@@ -536,6 +586,11 @@
     },
     "crates/speedyspec-admin-members-sql": {
       "component": "speedyspec-admin-members-sql",
+      "skip-github-release": true,
+      "skip-changelog": true
+    },
+    "crates/speedyspec-admin-members-http": {
+      "component": "speedyspec-admin-members-http",
       "skip-github-release": true,
       "skip-changelog": true
     },

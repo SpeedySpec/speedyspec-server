@@ -9,7 +9,13 @@
 //! The wire never leaves the server: it runs over the front's private worker sockets, as FastCGI params the front
 //! strips from every client request.
 //!
+//! The [`server`] module is the other wire the front speaks: speedyspec-server's, when the server runs the front.
+//! The [`process`] module is how a started runtime process knows its starter is gone.
+//!
 //! Patterns: Published Language (one shared model of the front↔hub exchange), Value Objects (every type here).
+
+pub mod process;
+pub mod server;
 
 use serde::{Deserialize, Serialize};
 use speedyspec_admin_members_contracts::{DatabaseConnection, InstallationId, NetworkFacts};
@@ -38,7 +44,8 @@ pub const ADMIT_PARAM: &str = "SPEEDYSPEC_ADMIT";
 pub const MEMBER_BLOG_PARAM: &str = "SPEEDYSPEC_MEMBER_BLOG";
 /// The param that carries the client-visible prefix of a member route, up to and including `sites/{site}/` (and
 /// `sites/{blog}/` when a blog is addressed): mount, REST prefix and namespace, or the path and
-/// `?rest_route=/ss-admin-api/v1/sites/{site}/` for a query route.
+/// `?rest_route=/ss-admin-api/v1/sites/{site}/` for a query route. The front sends it to a member's worker and on its
+/// admit request, where the hub forwards a token member's call under it ([`AdmitDecision::Token`]).
 pub const MEMBER_ROOT_PARAM: &str = "SPEEDYSPEC_MEMBER_ROOT";
 /// The param that carries the hub's assertion to a member's worker.
 pub const ASSERTION_PARAM: &str = "SPEEDYSPEC_ASSERTION";
@@ -128,7 +135,7 @@ impl ProofClaims {
     }
 }
 
-/// The hub's decision on an admit request, in [`ADMIT_HEADER`] of a `204`.
+/// The hub's decision on an admit request, in [`ADMIT_HEADER`]: of a `204`, or of a token member's answer.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum AdmitDecision {
@@ -146,6 +153,9 @@ pub enum AdmitDecision {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         hub_rest_origin: Option<String>,
     },
+    /// A token member: the hub forwarded the request to the member's own admin API itself, and its admit answer is
+    /// that call's answer, of whatever status, for the client as it is.
+    Token,
 }
 
 /// The origin of `url`, `scheme://host[:port]` lowercased, when it is a plain `http` or `https` URL: a host name,

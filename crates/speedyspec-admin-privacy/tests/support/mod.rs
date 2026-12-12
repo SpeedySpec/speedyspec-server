@@ -498,6 +498,13 @@ impl WriteScope for FakeWriteScope {
             None => answer,
         }
     }
+    /// Not used by this area's routes.
+    fn without_posted_body(
+        &self,
+        _: &mut dyn FnMut() -> Result<Value, AdminError>,
+    ) -> Result<Value, AdminError> {
+        unimplemented!()
+    }
 }
 
 /// The exporter and eraser step bracket: runs the step and answers how it ended, as the PHP bracket does when the

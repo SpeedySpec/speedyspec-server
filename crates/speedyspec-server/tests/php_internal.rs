@@ -44,7 +44,7 @@ fn handler(max: u32) -> PhpRequestHandler {
 #[tokio::test(flavor = "multi_thread")]
 async fn internal_request_runs_while_visitors_fill_the_pool() {
     let handler = handler(1);
-    let visitor = handler.pool().acquire().await.unwrap();
+    let visitor = handler.pool().unwrap().acquire().await.unwrap();
     let started = Instant::now();
     let response = handler
         .internal(

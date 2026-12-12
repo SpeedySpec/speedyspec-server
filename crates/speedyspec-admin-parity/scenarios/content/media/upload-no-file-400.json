@@ -1,0 +1,93 @@
+{
+  "name": "upload-no-file-400",
+  "enabled": false,
+  "note": "uploads: Uploads is unbound in the worker today",
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/media/upload",
+  "method": "POST",
+  "body": {
+    "post_id": "1"
+  },
+  "form": true,
+  "user": "administrator",
+  "watch": {
+    "hooks": [
+      "bulk_edit_posts",
+      "trashed_post",
+      "untrashed_post",
+      "deleted_post",
+      "wp_handle_upload_prefilter",
+      "add_attachment",
+      "wp_generate_attachment_metadata"
+    ],
+    "options": [
+      "sticky_posts"
+    ],
+    "rows": [
+      {
+        "table": "posts",
+        "key": "ID",
+        "where": "post_type IN ('post','page','attachment')",
+        "columns": [
+          "post_status",
+          "post_parent",
+          "post_name",
+          "post_date"
+        ]
+      },
+      {
+        "table": "postmeta",
+        "key": "meta_id",
+        "where": "meta_key IN ('_wp_trash_meta_status','_wp_trash_meta_time','_edit_lock','_edit_last')"
+      }
+    ]
+  },
+  "ignore": [
+    "/body/item/id"
+  ],
+  "mask": [
+    {
+      "pattern": "(https?(://|%3A%2F%2F))?localhost((:|%3A)[0-9]+)?",
+      "replace": "{site}"
+    },
+    {
+      "pattern": "meta_id=[0-9]+",
+      "replace": "meta_id={id}"
+    },
+    {
+      "pattern": "\\b1[0-9]{9}\\b",
+      "replace": "{time}"
+    },
+    {
+      "pattern": "/avatar/[0-9a-f]{32,64}",
+      "replace": "/avatar/{hash}"
+    },
+    {
+      "pattern": "/wp-content/uploads/[0-9]{4}/[0-9]{2}/",
+      "replace": "/wp-content/uploads/{yyyy}/{mm}/"
+    },
+    {
+      "pattern": "\\b(ID=|post=)[0-9]+",
+      "replace": "${1}{id}"
+    },
+    {
+      "pattern": "[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}",
+      "replace": "{date}"
+    }
+  ],
+  "expect": {
+    "status": 400,
+    "body": {
+      "code": "upload_failed",
+      "data": {
+        "detail": "No file was uploaded.",
+        "status": 400
+      },
+      "message": "“” has failed to upload."
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}

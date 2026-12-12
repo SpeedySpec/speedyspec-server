@@ -1,0 +1,70 @@
+{
+  "name": "bulk-plugin-throws",
+  "enabled": false,
+  "note": "screen: no Screens port is bound in the worker today, so the list's classic screen cannot be entered and the plugin's bulk action answers 501 `screen` (no terms port is needed). Once the screen is bound, the throwing handler fails alone (`_wp_admin_capture_value`) and the list redirect is answered, as recorded",
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/terms/bulk",
+  "method": "POST",
+  "body": {
+    "action": "acme_throw",
+    "ids": [
+      2
+    ],
+    "list": {
+      "taxonomy": "category"
+    },
+    "taxonomy": "category"
+  },
+  "user": "administrator",
+  "plugins": [
+    "acme-terms"
+  ],
+  "watch": {
+    "hooks": [
+      "current_screen",
+      "handle_bulk_actions-edit-category",
+      "redirect_term_location",
+      "delete_term"
+    ],
+    "rows": [
+      {
+        "table": "terms",
+        "key": "term_id"
+      },
+      {
+        "table": "term_taxonomy",
+        "key": "term_taxonomy_id"
+      },
+      {
+        "table": "termmeta",
+        "key": "meta_id"
+      },
+      {
+        "table": "term_relationships",
+        "key": "object_id",
+        "where": "term_taxonomy_id BETWEEN 2 AND 20 OR object_id = 44"
+      }
+    ]
+  },
+  "mask": [
+    {
+      "pattern": "(https?(://|%3A%2F%2F))?localhost((:|%3A)[0-9]+)?",
+      "replace": "{site}"
+    }
+  ],
+  "expect": {
+    "status": 200,
+    "body": {
+      "location": null,
+      "redirect": "edit-tags.php?taxonomy=category&acme=category"
+    },
+    "headers": [],
+    "hooks": [
+      "current_screen",
+      "handle_bulk_actions-edit-category",
+      "redirect_term_location"
+    ],
+    "db_changes": []
+  }
+}

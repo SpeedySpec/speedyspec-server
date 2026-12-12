@@ -1,0 +1,34 @@
+[package]
+name = "speedyspec-admin-content"
+version = "0.1.0"
+publish = false
+description = "The pieces the admin's content routes share (posts, media, terms, comments, links, dashboard): their ports, the classic form's values, the list query, the bulk redirects, the answer builders' screens, the REST arguments and errors."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+readme = "README.md"
+
+[package.metadata.speedyspec]
+seam = "admin"
+role = "implementation"
+
+[dependencies]
+indexmap = "2"
+speedyspec-admin = { path = "../speedyspec-admin" }
+speedyspec-admin-contracts.workspace = true
+speedyspec-admin-shell = { path = "../speedyspec-admin-shell" }
+speedyspec-operation-contracts.workspace = true
+speedyspec-php-serialize.workspace = true
+speedyspec-rest-contracts.workspace = true
+speedyspec-wp-comments-contracts.workspace = true
+speedyspec-wp-dashboard-contracts.workspace = true
+speedyspec-wp-hooks-contracts.workspace = true
+speedyspec-wp-links-contracts.workspace = true
+speedyspec-wp-list-tables-contracts.workspace = true
+speedyspec-wp-media-contracts.workspace = true
+speedyspec-wp-meta-contracts.workspace = true
+speedyspec-wp-options-contracts.workspace = true
+speedyspec-wp-posts-contracts.workspace = true
+speedyspec-wp-taxonomy-contracts.workspace = true
+speedyspec-wp-users-contracts.workspace = true
+

@@ -3,11 +3,20 @@
 //!
 //! A member route is admitted by the hub first ([`MemberDirectory`], whose adapter asks a hub worker): the front
 //! holds the request's body for that, within one request's cap and the front-wide budget ([`BodyBudget`]), then
-//! sends the request, rewritten, to the pool the hub's decision names. Every answer a client gets loses the front's
-//! own headers (`X-SS-Admit`, `X-SS-Member-Link`); a member's answer also loses its own CORS headers, replaced by the
-//! hub's (the admit answer's), and its `Set-Cookie` headers, and a new local user it names is recorded at the hub
-//! before the answer goes on. A member's request carries none of the client's credentials for the hub
+//! sends the request, rewritten, to the pool the hub's decision names. A token member's request the hub answers
+//! itself in its admit answer, which the client gets as any answer of the hub's. Every answer a client gets loses the
+//! front's own headers (`X-SS-Admit`, `X-SS-Member-Link`); a member's answer also loses its own CORS headers,
+//! replaced by the hub's (the admit answer's), and its `Set-Cookie` headers, and a new local user it names is recorded
+//! at the hub before the answer goes on. A member's request carries none of the client's credentials for the hub
 //! ([`strip_client_credentials`]); the admit hop keeps them.
+//!
+//! A worker's after-request report (`WorkerReport`, a stderr record) decides whether its worker serves another request
+//! (`memory_limit`, a poisoned engine). A hub worker's report then goes on to the client, as the worker sent it: under
+//! speedyspec-server, the server's cron scheduler reads its `next_cron`. A member's report stops at the front: its
+//! `next_cron` is the member's, not the hub app's.
+//!
+//! The server's own calls arrive on the internal socket with their lane ([`Proxy::open_internal`]) and go to that
+//! lane's reserved hub worker, never routed to a member.
 
 use std::collections::{HashMap, VecDeque};
 use std::io;
@@ -18,12 +27,14 @@ use bytes::Bytes;
 use futures_util::{Stream, StreamExt};
 use speedyspec_admin_members_contracts::InstallationId;
 use speedyspec_fastcgi::{Client, EndRequest, Event, Response};
+use speedyspec_front_wire::server::Lane;
+use speedyspec_runtime_contract::WorkerReport;
 use tokio::time::{Instant, timeout_at};
 
 use crate::admit::{Admission, AdmitRequest, MemberAdmission, MemberDirectory};
 use crate::budget::{BodyBudget, Reservation};
 use crate::cgi;
-use crate::pool::{Fate, Lease};
+use crate::pool::Lease;
 use crate::route::{FrontRoute, RewrittenRequest, route};
 use crate::supervisor::{PoolKey, PoolSupervisor};
 use crate::{FrontError, log, strip_client_credentials};
@@ -140,6 +151,8 @@ pub(crate) struct Proxy {
     pools: PoolSupervisor,
     directory: Arc<dyn MemberDirectory>,
     timeout: Duration,
+    /// The longest one of the server's own calls may take (at least `timeout`).
+    internal_timeout: Duration,
     rest_prefix: String,
     /// The largest body of one member request.
     max_body: usize,
@@ -155,6 +168,7 @@ impl Proxy {
         pools: PoolSupervisor,
         directory: Arc<dyn MemberDirectory>,
         timeout: Duration,
+        internal_timeout: Duration,
         rest_prefix: String,
         bodies: HeldBodies,
     ) -> Proxy {
@@ -162,6 +176,7 @@ impl Proxy {
             pools,
             directory,
             timeout,
+            internal_timeout: internal_timeout.max(timeout),
             rest_prefix,
             max_body: bodies.max_body,
             budget: BodyBudget::new(bodies.budget),
@@ -196,6 +211,22 @@ impl Proxy {
         }
     }
 
+    /// One of speedyspec-server's own calls, from the internal socket: sent to `lane`'s reserved hub worker, never
+    /// routed to a member, within the internal timeout (a migration may run far longer than a visitor's request).
+    pub(crate) async fn open_internal<B>(
+        &self,
+        lane: Lane,
+        params: Vec<(String, String)>,
+        body: B,
+    ) -> Result<Exchange, Gateway>
+    where
+        B: Stream<Item = io::Result<Bytes>> + Send + 'static,
+    {
+        let deadline = Instant::now() + self.internal_timeout;
+        self.send(PoolKey::Lane(lane), params, body, Policy::Hub, deadline)
+            .await
+    }
+
     /// Leases a worker of `key`'s pool and sends it the request.
     async fn send<B>(
         &self,
@@ -209,7 +240,7 @@ impl Proxy {
         B: Stream<Item = io::Result<Bytes>> + Send + 'static,
     {
         let scope = match key {
-            PoolKey::Hub => Scope::Hub,
+            PoolKey::Hub | PoolKey::Lane(_) => Scope::Hub,
             PoolKey::Member(_) => Scope::Member,
         };
         let lease = timeout_at(deadline, self.pools.acquire(&key))
@@ -264,6 +295,7 @@ impl Proxy {
             site,
             blog,
             params,
+            member_root: rewritten.member_root.clone(),
             body,
         });
         let admission = match timeout_at(deadline, self.directory.admit(&request)).await {
@@ -541,6 +573,8 @@ pub(crate) struct Exchange {
     ready: VecDeque<Event>,
     /// The budget held for the request's body, given back when the exchange ends.
     held: Option<Reservation>,
+    /// The worker's after-request report, once it arrives.
+    report: Option<WorkerReport>,
 }
 
 impl Exchange {
@@ -553,6 +587,7 @@ impl Exchange {
             head: Some(Vec::new()),
             ready: VecDeque::new(),
             held: None,
+            report: None,
         }
     }
 
@@ -569,6 +604,12 @@ impl Exchange {
                 return Ok(event);
             }
             let event = self.read().await?;
+            // A member's report stays here: the client (the server's scheduler) must not read it as the hub's.
+            if self.scope == Scope::Member
+                && matches!(&event, Event::Stderr(bytes) if WorkerReport::decode(bytes).is_some())
+            {
+                continue;
+            }
             let Some(head) = &mut self.head else {
                 return Ok(event);
             };
@@ -632,9 +673,14 @@ impl Exchange {
             Ok(Some(Err(_)) | None) => Err(Gateway::unavailable(self.scope)),
         };
         match &event {
+            Ok(Event::Stderr(bytes)) => {
+                if let Some(report) = WorkerReport::decode(bytes) {
+                    self.report = Some(report);
+                }
+            }
             Ok(Event::End(_)) => {
                 if let Some(lease) = lease.take() {
-                    lease.finish(Fate::Answered);
+                    lease.finish_reported(self.report.as_ref());
                 }
             }
             Ok(_) => {}

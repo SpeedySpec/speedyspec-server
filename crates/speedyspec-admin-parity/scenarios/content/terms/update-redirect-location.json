@@ -1,0 +1,70 @@
+{
+  "name": "update-redirect-location",
+  "enabled": false,
+  "note": "terms (taxonomy lane: Terms, TermWrites unbound)",
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/terms/(?P<id>[\\d]+)",
+  "method": "POST",
+  "path_params": {
+    "id": "9"
+  },
+  "body": {
+    "description": "",
+    "name": "Update Location",
+    "parent": -1,
+    "referer": "term.php?taxonomy=category&tag_ID=9",
+    "slug": "update-location",
+    "taxonomy": "category"
+  },
+  "user": "administrator",
+  "plugins": [
+    "acme-terms"
+  ],
+  "watch": {
+    "hooks": [
+      "wp_admin_term_answer_builders",
+      "redirect_term_location",
+      "edited_term"
+    ],
+    "rows": [
+      {
+        "table": "terms",
+        "key": "term_id"
+      },
+      {
+        "table": "term_taxonomy",
+        "key": "term_taxonomy_id"
+      },
+      {
+        "table": "termmeta",
+        "key": "meta_id"
+      },
+      {
+        "table": "term_relationships",
+        "key": "object_id",
+        "where": "term_taxonomy_id BETWEEN 2 AND 20 OR object_id = 44"
+      }
+    ]
+  },
+  "mask": [
+    {
+      "pattern": "(https?(://|%3A%2F%2F))?localhost((:|%3A)[0-9]+)?",
+      "replace": "{site}"
+    }
+  ],
+  "expect": {
+    "status": 200,
+    "body": {
+      "location": null,
+      "redirect": "term.php?taxonomy=category&tag_ID=9&message=3&acme=category"
+    },
+    "headers": [],
+    "hooks": [
+      "edited_term",
+      "redirect_term_location",
+      "wp_admin_term_answer_builders"
+    ],
+    "db_changes": []
+  }
+}

@@ -1,0 +1,177 @@
+{
+  "name": "create-post-tag",
+  "enabled": false,
+  "note": "terms (taxonomy lane: Terms, TermWrites unbound); then list-tables: the edit-tags answer's row, parentOptions and pagination come from WP_Terms_List_Table",
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/terms",
+  "method": "POST",
+  "body": {
+    "description": "",
+    "list": {
+      "taxonomy": "post_tag"
+    },
+    "name": "Created Tag",
+    "slug": "",
+    "taxonomy": "post_tag"
+  },
+  "user": "administrator",
+  "watch": {
+    "hooks": [
+      "wp_admin_term_answer_builders",
+      "term_updated_messages",
+      "current_screen",
+      "created_term",
+      "edited_term"
+    ],
+    "rows": [
+      {
+        "table": "terms",
+        "key": "term_id"
+      },
+      {
+        "table": "term_taxonomy",
+        "key": "term_taxonomy_id"
+      },
+      {
+        "table": "termmeta",
+        "key": "meta_id"
+      },
+      {
+        "table": "term_relationships",
+        "key": "object_id",
+        "where": "term_taxonomy_id BETWEEN 2 AND 20 OR object_id = 44"
+      }
+    ]
+  },
+  "mask": [
+    {
+      "pattern": "(https?(://|%3A%2F%2F))?localhost((:|%3A)[0-9]+)?",
+      "replace": "{site}"
+    }
+  ],
+  "expect": {
+    "status": 200,
+    "body": {
+      "id": 21,
+      "noItems": "No tags found.",
+      "notice": {
+        "markup": "Tag added."
+      },
+      "pagination": {
+        "links": {
+          "first": null,
+          "last": null,
+          "next": null,
+          "prev": null
+        },
+        "page": 1,
+        "pages": 1,
+        "pagesText": "1",
+        "perPage": 20,
+        "total": 4,
+        "totalText": "4 items"
+      },
+      "parentOptions": null,
+      "parentRow": null,
+      "row": {
+        "actions": [
+          {
+            "action": "edit",
+            "ariaLabel": "Edit “Created Tag”",
+            "classes": [
+              "edit"
+            ],
+            "newTab": false,
+            "request": null,
+            "text": "Edit",
+            "url": "term.php?taxonomy=post_tag&tag_ID=21&post_type=post&wp_http_referer=%2Fwp-admin%2Fedit-tags.php%3Ftaxonomy%3Dpost_tag"
+          },
+          {
+            "action": "inline",
+            "ariaLabel": "Quick edit “Created Tag” inline",
+            "classes": [
+              "inline",
+              "hide-if-no-js"
+            ],
+            "newTab": false,
+            "request": null,
+            "text": "Quick Edit",
+            "url": null
+          },
+          {
+            "action": "delete",
+            "ariaLabel": "Delete “Created Tag”",
+            "classes": [
+              "delete"
+            ],
+            "newTab": false,
+            "request": {
+              "method": "DELETE",
+              "path": "terms/21"
+            },
+            "text": "Delete",
+            "url": null
+          },
+          {
+            "action": "view",
+            "ariaLabel": "View “Created Tag” archive",
+            "classes": [
+              "view"
+            ],
+            "newTab": true,
+            "request": null,
+            "text": "View",
+            "url": "{site}/index.php/tag/created-tag/"
+          }
+        ],
+        "actionsHtml": null,
+        "cells": [],
+        "checkboxLabel": "Select Created Tag",
+        "classes": [
+          "level-0"
+        ],
+        "coreActions": null,
+        "count": {
+          "text": "0",
+          "url": "edit.php?tag=created-tag"
+        },
+        "description": null,
+        "id": 21,
+        "inline": {
+          "name": "Created Tag",
+          "parent": 0,
+          "slug": "created-tag"
+        },
+        "level": 0,
+        "name": {
+          "editUrl": "term.php?taxonomy=post_tag&tag_ID=21&post_type=post&wp_http_referer=%2Fwp-admin%2Fedit-tags.php%3Ftaxonomy%3Dpost_tag",
+          "html": " Created Tag",
+          "pad": 0
+        },
+        "rowHeaderLabel": "Created Tag",
+        "selectable": true,
+        "slug": "created-tag"
+      }
+    },
+    "headers": [],
+    "hooks": [
+      "wp_admin_term_answer_builders",
+      "created_term",
+      "term_updated_messages",
+      "current_screen"
+    ],
+    "db_changes": [
+      "row term_taxonomy term_taxonomy_id=21 count = \"0\"",
+      "row term_taxonomy term_taxonomy_id=21 description = \"\"",
+      "row term_taxonomy term_taxonomy_id=21 inserted",
+      "row term_taxonomy term_taxonomy_id=21 parent = \"0\"",
+      "row term_taxonomy term_taxonomy_id=21 taxonomy = \"post_tag\"",
+      "row term_taxonomy term_taxonomy_id=21 term_id = \"21\"",
+      "row terms term_id=21 inserted",
+      "row terms term_id=21 name = \"Created Tag\"",
+      "row terms term_id=21 slug = \"created-tag\"",
+      "row terms term_id=21 term_group = \"0\""
+    ]
+  }
+}

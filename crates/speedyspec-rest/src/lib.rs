@@ -29,8 +29,8 @@ mod transport;
 
 pub use hooks::NoRestHooks;
 pub use mapping::{DefaultRestMapping, RestMapping, plural};
-pub use middleware::{DispatchStack, RestMiddleware, answer, current_request};
+pub use middleware::{DispatchStack, RestMiddleware, answer, current_request, dispatching};
 pub use routes::{RouteEntry, RouteMatch, RouteTable};
-pub use server::RestServer;
+pub use server::{RestServer, operation_input};
 pub use speedyspec_rest_contracts::{NativeRoutes, REST};
 pub use transport::{RestTransport, route_parameters};

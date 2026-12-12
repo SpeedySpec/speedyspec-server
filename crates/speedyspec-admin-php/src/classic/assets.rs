@@ -4,7 +4,9 @@
 //! Only what the run added to a queue is listed, with its dependencies, in load order. A URL is resolved as the
 //! loaders resolve it (base URL, `ver`, the `script_loader_src` or `style_loader_src` filter); only http(s) URLs are
 //! listed. Ruling R5: a URL on the site's origin is made root-relative only when the admin is served from the
-//! site's origin, since an admin elsewhere has no proxy; otherwise it stays absolute.
+//! site's origin, since an admin elsewhere has no proxy; otherwise it stays absolute. With no admin base the admin is
+//! the site's own `/wp-admin/`, so such URLs are root-relative (Jacob, 2026-12-10, superseding R5's absolute URLs
+//! without a base).
 
 use std::rc::Rc;
 
@@ -73,8 +75,8 @@ fn origin(url: &str) -> String {
 ///
 /// `sameOrigin` counts the site's and the home's origins (not the admin's own, which under Ruling R5 is either the
 /// site's or one with no proxy). A URL is made root-relative only when its origin is the site's and the admin is
-/// served from that same origin: a home origin that differs from the site's would otherwise load from the admin's
-/// host.
+/// served from that same origin (as it is with no admin base): a home origin that differs from the site's would
+/// otherwise load from the admin's host.
 pub(crate) struct Origins {
     site_scheme: String,
     site: Vec<String>,
@@ -90,9 +92,7 @@ impl Origins {
             .into_iter()
             .filter(|o| !o.is_empty())
             .collect();
-        let relative = (!site_origin.is_empty()
-            && admin_origin.is_some_and(|admin| origin(admin) == site_origin))
-        .then_some(site_origin);
+        let relative = relative_origin(&site_origin, admin_origin);
         Origins {
             site_scheme: parse_url(&site_url).map_or_else(|| "http".into(), |u| u.scheme),
             site,
@@ -123,6 +123,13 @@ impl Origins {
         };
         Some((path_query, true))
     }
+}
+
+/// The origin whose URLs are made root-relative: the site's (`site_origin`), when the admin is served from it, that is
+/// when `admin_origin` (the request's admin base) is the site's or there is none.
+fn relative_origin(site_origin: &str, admin_origin: Option<&str>) -> Option<String> {
+    (!site_origin.is_empty() && admin_origin.is_none_or(|admin| origin(admin) == site_origin))
+        .then(|| site_origin.to_owned())
 }
 
 /// `_wp_admin_asset_src()`: the URL as the loader resolves it; empty for a handle without a source.
@@ -327,6 +334,19 @@ mod tests {
             ],
             relative: root_relative.then(|| "https://example.test:443".into()),
         }
+    }
+
+    #[test]
+    fn the_relative_origin_is_the_sites_unless_the_admin_is_elsewhere() {
+        let site = "https://example.test:443";
+        // No admin base: the admin is the site's own `/wp-admin/`.
+        assert_eq!(relative_origin(site, None).as_deref(), Some(site));
+        assert_eq!(
+            relative_origin(site, Some("https://EXAMPLE.test/admin/")).as_deref(),
+            Some(site)
+        );
+        assert_eq!(relative_origin(site, Some("https://admin.test")), None);
+        assert_eq!(relative_origin("", None), None);
     }
 
     #[test]

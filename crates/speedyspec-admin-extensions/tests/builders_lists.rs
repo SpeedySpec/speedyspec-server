@@ -109,6 +109,8 @@ fn plugins_row_for_the_written_file() {
         other => panic!("views: {other:?}"),
     };
     assert_eq!(views, vec![s("all"), s("active"), s("inactive")]);
+    // No plugin column: `$cells = array()` stays empty, `[]` (an array to a hook), not `{}`.
+    assert_eq!(at(&part["row"], "cells"), Value::List(Vec::new()));
     // Hello Dolly is inactive: Activate, then Delete with its question.
     let actions: Vec<Value> = match &at(&part["row"], "actions") {
         Value::List(actions) => actions.iter().map(|a| at(a, "action")).collect(),
@@ -259,7 +261,8 @@ fn plugins_part_with_plugins_unbound_is_empty() {
 
     assert_eq!(part["row"], Value::Null);
     assert_eq!(part["views"], Value::List(Vec::new()));
-    assert_eq!(part["counts"], Value::Map(IndexMap::new()));
+    // `wp_list_pluck()` of no views: PHP's empty `array()`, `[]` (an array to a hook), not `{}`.
+    assert_eq!(part["counts"], Value::List(Vec::new()));
     assert_eq!(
         part["unavailable"],
         Value::List(vec![s("plugins"), s("updates")])
@@ -298,7 +301,8 @@ fn a_failing_list_table_filter_leaves_the_part_empty() {
 
     assert_eq!(part["row"], Value::Null);
     assert_eq!(part["views"], Value::List(Vec::new()));
-    assert_eq!(part["counts"], Value::Map(IndexMap::new()));
+    // `wp_list_pluck()` of no views: PHP's empty `array()`, `[]` (an array to a hook), not `{}`.
+    assert_eq!(part["counts"], Value::List(Vec::new()));
     assert_eq!(part["title"], s("Plugins"));
 }
 

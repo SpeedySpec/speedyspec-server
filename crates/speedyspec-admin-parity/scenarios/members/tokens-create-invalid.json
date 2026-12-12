@@ -1,0 +1,26 @@
+{
+  "name": "tokens-create-invalid",
+  "enabled": false,
+  "note": "Authentication is not bound: the admin API signs no one in until the users lane binds it, so the replay cannot sign in as this user. A token needs a name and well-formed scopes; nothing is issued. Source: speedyspec-admin-members/tests/tokens_routes.rs a_token_needs_a_name_and_well_formed_scopes; routes/tokens.rs string_field.",
+  "origin": "design",
+  "mount": "rest",
+  "route": "/tokens",
+  "method": "POST",
+  "body": {
+    "scopes": []
+  },
+  "user": "administrator",
+  "expect": {
+    "status": 400,
+    "body": {
+      "code": "rest_invalid_param",
+      "message": "Invalid parameter(s): name: a non-empty string is required",
+      "data": {
+        "status": 400
+      }
+    },
+    "headers": [],
+    "hooks": [],
+    "db_changes": []
+  }
+}

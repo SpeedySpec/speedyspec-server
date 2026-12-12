@@ -1,0 +1,100 @@
+{
+  "name": "bulk-plugin-wp-error",
+  "enabled": false,
+  "note": "screen: no Screens port is bound in the worker today, so the list's classic screen cannot be entered and the plugin's bulk action answers 501 `screen` (no comments or links port is needed, Ruling C5). Once Screens is bound, the handler's WP_Error is cast with (string), which throws: 500 internal_server_error, as recorded (standing Ruling 4)",
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/comments/bulk",
+  "method": "POST",
+  "body": {
+    "action": "acme_error",
+    "ids": [
+      2
+    ]
+  },
+  "user": "administrator",
+  "plugins": [
+    "acme-comments"
+  ],
+  "watch": {
+    "hooks": [
+      "current_screen",
+      "handle_bulk_actions-edit-comments",
+      "wp_set_comment_status",
+      "transition_comment_status",
+      "trashed_comment",
+      "untrashed_comment",
+      "spammed_comment",
+      "unspammed_comment",
+      "deleted_comment",
+      "edit_comment",
+      "comment_post"
+    ],
+    "rows": [
+      {
+        "table": "comments",
+        "key": "comment_ID",
+        "mask": [
+          "comment_date",
+          "comment_date_gmt",
+          "comment_author_IP"
+        ]
+      },
+      {
+        "table": "commentmeta",
+        "key": "meta_id"
+      },
+      {
+        "table": "links",
+        "key": "link_id",
+        "mask": [
+          "link_updated"
+        ]
+      },
+      {
+        "table": "term_relationships",
+        "key": "object_id",
+        "where": "term_taxonomy_id IN (SELECT term_taxonomy_id FROM wp_term_taxonomy WHERE taxonomy = 'link_category')"
+      }
+    ]
+  },
+  "mask": [
+    {
+      "pattern": "(https?(://|%3A%2F%2F))?localhost((:|%3A)[0-9]+)?",
+      "replace": "{site}"
+    },
+    {
+      "pattern": "(wp-admin|ss-admin-api)(/|%2F)v1",
+      "replace": "{namespace}$2v1"
+    },
+    {
+      "pattern": "(_wpnonce|_ajax_nonce)(=|%3D)[0-9a-f]{10}",
+      "replace": "$1$2{nonce}"
+    },
+    {
+      "pattern": "\\b1[0-9]{9}\\b",
+      "replace": "{time}"
+    },
+    {
+      "pattern": "pagegen_timestamp(=|%3D)[0-9%A-Za-z+:-]*",
+      "replace": "pagegen_timestamp$1{time}"
+    }
+  ],
+  "expect": {
+    "status": 500,
+    "body": {
+      "additional_errors": [],
+      "code": "internal_server_error",
+      "data": {
+        "status": 500
+      },
+      "message": "<p>There has been a critical error on this website. Please check your site admin email inbox for instructions. If you continue to have problems, please try the <a href=\"https://wordpress.org/support/forums/\">support forums</a>.</p><p><a href=\"https://wordpress.org/documentation/article/faq-troubleshooting/\">Learn more about troubleshooting WordPress.</a></p>"
+    },
+    "headers": [],
+    "hooks": [
+      "current_screen",
+      "handle_bulk_actions-edit-comments"
+    ],
+    "db_changes": []
+  }
+}

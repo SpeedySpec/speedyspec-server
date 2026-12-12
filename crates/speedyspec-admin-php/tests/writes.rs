@@ -13,7 +13,8 @@ use std::process::ExitCode;
 use std::rc::Rc;
 
 use speedyspec_admin_contracts::{
-    AdminCall, AdminError, BulkActions, BulkOutcome, PrivacyStep, RouteName, StepEnd, WriteScope,
+    AdminCall, AdminError, BulkActions, BulkHandlers, BulkOutcome, BulkRun, PrivacyStep, RouteName,
+    StepEnd, WriteScope,
 };
 use speedyspec_admin_php::{
     AdminArea, PhpBulkActions, PhpClassicEnvironment, PhpPrivacyStep, PhpShellHooks, PhpWriteScope,
@@ -92,6 +93,35 @@ function test_request() {
     $_REQUEST = $_GET + $_POST;
     $_SERVER['REQUEST_URI'] = '/wp-json/ss-admin-api/v1/users';
 }
+// A superset of the privacy steps' and the user forms' `WP_Error`, which this one precedes.
+if (!class_exists('WP_Error')) {
+    class WP_Error {
+        public $errors = array();
+        public $error_data = array();
+        public function __construct($code = '', $message = '', $data = '') {
+            if ('' !== $code) { $this->add($code, $message, $data); }
+        }
+        public function add($code, $message, $data = '') {
+            $this->errors[$code][] = $message;
+            if (!empty($data)) { $this->error_data[$code] = $data; }
+        }
+        public function get_error_codes() { return array_keys($this->errors); }
+        public function get_error_code() { return $this->get_error_codes()[0] ?? ''; }
+        public function get_error_messages($code = '') {
+            if ('' !== $code) { return $this->errors[$code] ?? array(); }
+            $all = array();
+            foreach ($this->errors as $messages) { $all = array_merge($all, $messages); }
+            return $all;
+        }
+        public function get_error_message($code = '') {
+            return $this->errors['' !== $code ? $code : $this->get_error_code()][0] ?? '';
+        }
+        public function get_error_data($code = '') {
+            return $this->error_data['' !== $code ? $code : $this->get_error_code()] ?? null;
+        }
+    }
+}
+if (!function_exists('is_wp_error')) { function is_wp_error($thing) { return $thing instanceof WP_Error; } }
 "#;
 
 /// The current screen: `set_current` fires `current_screen` in PHP.
@@ -145,6 +175,344 @@ struct Env {
     bulk: PhpBulkActions,
     admin: AdminArea,
     pages: Rc<Pages>,
+}
+
+// ---- The Dashboard (7D Task 6) --------------------------------------------------------------------------------------
+
+/// `wp_dashboard_setup()` and the meta-box functions the test `DashboardSetup` adapter runs, shortened: four widgets
+/// (core's Events and News, and three plugin widgets: one that dies, one that throws, one that prints and leaves two
+/// buffers open, which has a control callback), and each box's callback captured on its own.
+const DASHBOARD: &str = r#"
+function acme_dies() { echo 'before'; wp_die('acme died'); }
+function acme_throws() { echo 'before'; throw new RuntimeException('acme threw'); }
+function acme_prints() { echo '<p>acme</p>'; ob_start(); echo '<i>1</i>'; ob_start(); echo '<i>2</i>'; }
+function acme_control() {}
+function test_dash_preserve() {
+    $GLOBALS['test_dash_snapshot'][] = [
+        array_key_exists('wp_meta_boxes', $GLOBALS) ? $GLOBALS['wp_meta_boxes'] : '#unset',
+        array_key_exists('wp_dashboard_control_callbacks', $GLOBALS) ? $GLOBALS['wp_dashboard_control_callbacks'] : '#unset',
+    ];
+}
+function test_dash_restore() {
+    [$boxes, $controls] = array_pop($GLOBALS['test_dash_snapshot']);
+    foreach (['wp_meta_boxes' => $boxes, 'wp_dashboard_control_callbacks' => $controls] as $name => $value) {
+        if ('#unset' === $value) { unset($GLOBALS[$name]); } else { $GLOBALS[$name] = $value; }
+    }
+    // What the screen was when the boxes were restored: the screen is left first.
+    $GLOBALS['test_dash_restored_in'] = $GLOBALS['current_screen'] ?? '#unset';
+}
+function test_dash_setup($screen) {
+    $box = function ($id, $callback) { return ['id' => $id, 'title' => $id, 'callback' => $callback, 'args' => null]; };
+    $GLOBALS['wp_meta_boxes'][$screen]['normal']['core'] = [
+        'dashboard_primary' => $box('dashboard_primary', 'wp_dashboard_events_news'),
+        'acme_dies' => $box('acme_dies', 'acme_dies'),
+    ];
+    $GLOBALS['wp_meta_boxes'][$screen]['side']['core'] = [
+        'acme_throws' => $box('acme_throws', 'acme_throws'),
+        'acme_prints' => $box('acme_prints', 'acme_prints'),
+    ];
+    $GLOBALS['wp_dashboard_control_callbacks']['acme_prints'] = 'acme_control';
+}
+function test_dash_contexts($screen) {
+    $out = [];
+    foreach ($GLOBALS['wp_meta_boxes'][$screen] ?? [] as $context => $priorities) {
+        foreach ($priorities as $boxes) {
+            foreach ($boxes as $box) {
+                $out[$context][] = [$box['id'], is_string($box['callback']) ? $box['callback'] : null];
+            }
+        }
+    }
+    return json_encode($out);
+}
+function test_dash_throw_on_die() { return function ($message) { throw new RuntimeException((string) $message); }; }
+function test_dash_capture($screen, $core) {
+    $core = json_decode($core, true);
+    $out  = [];
+    foreach ($GLOBALS['wp_meta_boxes'][$screen] ?? [] as $priorities) {
+        foreach ($priorities as $boxes) {
+            foreach ($boxes as $box) {
+                if (in_array($box['id'], $core, true)) { continue; }
+                $level = ob_get_level();
+                add_filter('wp_die_handler', 'test_dash_throw_on_die', PHP_INT_MAX);
+                ob_start();
+                $error = false;
+                try {
+                    call_user_func($box['callback'], '', $box);
+                } catch (Throwable $e) {
+                    $error = true;
+                }
+                $html = '';
+                while (ob_get_level() > $level) { $html = ob_get_clean() . $html; }
+                remove_filter('wp_die_handler', 'test_dash_throw_on_die', PHP_INT_MAX);
+                $out[] = [$box['id'], $error ? '' : $html, $error, isset($GLOBALS['wp_dashboard_control_callbacks'][$box['id']])];
+            }
+        }
+    }
+    return json_encode($out);
+}
+"#;
+
+/// A `DashboardSetup` over [`DASHBOARD`]'s functions, standing in for the lane that will bind the real one.
+struct TestDashboardSetup;
+
+/// The boxes saved by `test_dash_preserve()`; dropping it runs `test_dash_restore()`.
+struct TestMemento;
+
+impl speedyspec_wp_dashboard_contracts::DashboardMemento for TestMemento {}
+
+impl Drop for TestMemento {
+    fn drop(&mut self) {
+        let _ = php_call("test_dash_restore", &[]);
+    }
+}
+
+fn php_call(name: &str, args: &[Value]) -> Result<Value, String> {
+    speedyspec_php::call_catching(&Value::Str(name.into()), args).map_err(|f| f.error.to_string())
+}
+
+fn php_json(name: &str, args: &[Value]) -> serde_json::Value {
+    match php_call(name, args) {
+        Ok(Value::Str(json)) => serde_json::from_str(&json).unwrap_or_default(),
+        _ => serde_json::Value::Null,
+    }
+}
+
+impl speedyspec_wp_dashboard_contracts::DashboardSetup for TestDashboardSetup {
+    fn preserve(&self) -> Box<dyn speedyspec_wp_dashboard_contracts::DashboardMemento> {
+        let _ = php_call("test_dash_preserve", &[]);
+        Box::new(TestMemento)
+    }
+    fn set_up(
+        &self,
+        _: speedyspec_admin_contracts::AdminContext,
+    ) -> Result<(), speedyspec_wp_dashboard_contracts::DashboardError> {
+        php_call("test_dash_setup", &[Value::Str("dashboard".into())])
+            .map(|_| ())
+            .map_err(
+                |detail| speedyspec_wp_dashboard_contracts::DashboardError::Failed {
+                    label: "Dashboard setup".into(),
+                    detail,
+                },
+            )
+    }
+    fn contexts(
+        &self,
+        screen_id: &str,
+    ) -> Result<
+        Vec<speedyspec_wp_dashboard_contracts::MetaBoxContext>,
+        speedyspec_wp_dashboard_contracts::DashboardError,
+    > {
+        let got = php_json("test_dash_contexts", &[Value::Str(screen_id.into())]);
+        let contexts = got.as_object().cloned().unwrap_or_default();
+        Ok(contexts
+            .into_iter()
+            .map(
+                |(context, entries)| speedyspec_wp_dashboard_contracts::MetaBoxContext {
+                    context,
+                    entries: entries
+                        .as_array()
+                        .cloned()
+                        .unwrap_or_default()
+                        .iter()
+                        .map(|e| speedyspec_wp_dashboard_contracts::MetaBoxEntry {
+                            id: e[0].as_str().unwrap_or_default().to_owned(),
+                            callback: e[1].as_str().map(str::to_owned),
+                        })
+                        .collect(),
+                },
+            )
+            .collect())
+    }
+    fn capture_boxes(
+        &self,
+        screen_id: &str,
+        core_ids: &[String],
+    ) -> Vec<speedyspec_wp_dashboard_contracts::CapturedBox> {
+        let core = serde_json::to_string(core_ids).unwrap_or_default();
+        let got = php_json(
+            "test_dash_capture",
+            &[Value::Str(screen_id.into()), Value::Str(core)],
+        );
+        got.as_array()
+            .cloned()
+            .unwrap_or_default()
+            .iter()
+            .map(|b| speedyspec_wp_dashboard_contracts::CapturedBox {
+                id: b[0].as_str().unwrap_or_default().to_owned(),
+                html: b[1].as_str().unwrap_or_default().to_owned(),
+                error: b[2].as_bool().unwrap_or(false),
+                configurable: b[3].as_bool().unwrap_or(false),
+            })
+            .collect()
+    }
+    fn dequeue_site_health(&self) {}
+    fn layout(
+        &self,
+        _: &str,
+    ) -> Result<
+        speedyspec_wp_dashboard_contracts::MetaBoxLayout,
+        speedyspec_wp_dashboard_contracts::DashboardError,
+    > {
+        Ok(speedyspec_wp_dashboard_contracts::MetaBoxLayout {
+            contexts: Vec::new(),
+            boxes: Vec::new(),
+        })
+    }
+    fn layout_columns(
+        &self,
+    ) -> Result<
+        Option<speedyspec_wp_dashboard_contracts::LayoutColumns>,
+        speedyspec_wp_dashboard_contracts::DashboardError,
+    > {
+        Ok(None)
+    }
+    fn reordering_enabled(
+        &self,
+    ) -> Result<bool, speedyspec_wp_dashboard_contracts::DashboardError> {
+        Ok(true)
+    }
+    fn show_screen_options(
+        &self,
+    ) -> Result<bool, speedyspec_wp_dashboard_contracts::DashboardError> {
+        Ok(true)
+    }
+    fn screen_boxes(
+        &self,
+        _: &str,
+    ) -> Result<
+        speedyspec_wp_dashboard_contracts::ScreenBoxes,
+        speedyspec_wp_dashboard_contracts::DashboardError,
+    > {
+        Ok(speedyspec_wp_dashboard_contracts::ScreenBoxes {
+            registered: true,
+            any: true,
+            options: Vec::new(),
+        })
+    }
+    fn has_received_comments(
+        &self,
+    ) -> Result<bool, speedyspec_wp_dashboard_contracts::DashboardError> {
+        Ok(false)
+    }
+    fn on_this_day_posts(
+        &self,
+    ) -> Result<Vec<u64>, speedyspec_wp_dashboard_contracts::DashboardError> {
+        Ok(Vec::new())
+    }
+    fn classic_html(
+        &self,
+        _: speedyspec_wp_dashboard_contracts::ClassicCall,
+    ) -> Result<String, speedyspec_wp_dashboard_contracts::DashboardError> {
+        Ok(String::new())
+    }
+}
+
+/// Nobody may do anything: the Dashboard's data asks no capability itself.
+struct Nobody;
+
+impl speedyspec_operation_contracts::Identity for Nobody {
+    fn can(&self, _: Option<u64>, _: &str, _: &[Neutral]) -> bool {
+        false
+    }
+}
+
+/// `$wp_meta_boxes`, `$wp_dashboard_control_callbacks` and what is left of the boxes' restore, as one string.
+fn dashboard_globals(php: &Php) -> Result<Value, String> {
+    run(
+        php,
+        "return serialize([$GLOBALS['wp_meta_boxes'] ?? '#unset', $GLOBALS['wp_dashboard_control_callbacks'] ?? '#unset', $GLOBALS['test_dash_snapshot'] ?? []]);",
+    )
+}
+
+/// `GET dashboard`'s data with plugin widgets that die, throw, and print leaving two buffers open: each fails or is
+/// captured alone, the core widget is answered, and afterwards `$wp_meta_boxes`, `$wp_dashboard_control_callbacks`,
+/// `$_GET`, `$_POST`, `$_REQUEST`, `REQUEST_URI`, the current screen and the buffer level are what they were. The
+/// screen is left before the boxes are restored (Review Focus 1).
+fn case_dashboard_globals_restored(php: &Php, env: &Env) -> Result<(), String> {
+    let before = reset(php)?;
+    run(php, DASHBOARD)?;
+    run(
+        php,
+        "$GLOBALS['wp_meta_boxes'] = ['post' => ['side' => []]]; $GLOBALS['wp_dashboard_control_callbacks'] = ['kept' => 'kept_cb'];",
+    )?;
+    let globals_before = dashboard_globals(php)?;
+    let mut ports = env.admin.content_ports(
+        Rc::new(Nobody),
+        Rc::new(speedyspec_admin_php::PhpOptions),
+        Rc::new(speedyspec_admin_php::PhpMetadata),
+    );
+    // The classic menu needs WordPress's own files: none here.
+    ports.helpers = Rc::new(speedyspec_admin_php::PhpContentHelpers::new(
+        speedyspec_admin_php::PhpShellHelpers::new(speedyspec_admin_php::AdminHosting::default()),
+    ));
+    ports.dashboard = Some(Rc::new(TestDashboardSetup));
+    let call = AdminCall {
+        route: RouteName::new("ss-admin-api/dashboard").unwrap(),
+        method: RestMethod::Get,
+        path_params: BTreeMap::new(),
+        query: BTreeMap::new(),
+        body: Neutral::Null,
+        user: Some(1),
+        headers: BTreeMap::new(),
+        raw_body: Vec::new(),
+    };
+    let query = speedyspec_operation_contracts::Value::map([(
+        "welcome",
+        speedyspec_operation_contracts::Value::from("1"),
+    )]);
+    let got = speedyspec_admin_dashboard::dashboard::get_dashboard(
+        &ports,
+        &call,
+        speedyspec_admin_contracts::AdminContext::Site,
+        &query,
+    )
+    .map_err(|e| format!("{e:?}"))?;
+
+    let plugin = |id: &str| got.get("pluginWidgets").and_then(|p| p.get(id)).cloned();
+    let entry = |html: &str, error: bool, configurable: bool| {
+        Neutral::map([
+            ("html", Neutral::from(html)),
+            ("error", Neutral::Bool(error)),
+            ("configurable", Neutral::Bool(configurable)),
+        ])
+    };
+    check(plugin("acme_dies") == Some(entry("", true, false)), || {
+        format!("acme_dies: {got:?}")
+    })?;
+    check(
+        plugin("acme_throws") == Some(entry("", true, false)),
+        || format!("acme_throws: {got:?}"),
+    )?;
+    check(
+        plugin("acme_prints") == Some(entry("<p>acme</p><i>1</i><i>2</i>", false, true)),
+        || format!("acme_prints: {got:?}"),
+    )?;
+    check(
+        got.get("widgets")
+            .and_then(|w| w.get("dashboard_primary"))
+            .is_some(),
+        || format!("dashboard_primary: {got:?}"),
+    )?;
+    check(env.screens.current().is_none(), || {
+        "the previous (no) screen is current again".into()
+    })?;
+    let restored_in = run(php, "return $GLOBALS['test_dash_restored_in'] ?? '#unset';")?;
+    check(restored_in == Value::Str("old-screen".into()), || {
+        format!("the boxes were restored in the screen: {restored_in:?}")
+    })?;
+    let globals_after = dashboard_globals(php)?;
+    check(globals_after == globals_before, || {
+        format!(
+            "boxes not restored:
+ before {globals_before:?}
+ after  {globals_after:?}"
+        )
+    })?;
+    run(
+        php,
+        "unset($GLOBALS['wp_meta_boxes'], $GLOBALS['wp_dashboard_control_callbacks'], $GLOBALS['test_dash_snapshot'], $GLOBALS['test_dash_restored_in']);",
+    )?;
+    restored(php, &before)
 }
 
 type Case = fn(&Php, &Env) -> Result<(), String>;
@@ -303,6 +671,43 @@ fn case_write_scope_exception_is_write_failed(php: &Php, _env: &Env) -> Result<(
     check(got == Ok(Neutral::Int(2)), || format!("{got:?}"))
 }
 
+fn case_without_posted_body_withholds_and_restores(php: &Php, _env: &Env) -> Result<(), String> {
+    let before = reset(php)?;
+    let seen = PhpWriteScope.without_posted_body(&mut || {
+        // No die handler and no buffer of its own: only the posted body is withheld.
+        let got = run(
+            php,
+            "return serialize([$_POST, $_REQUEST, has_filter('wp_die_handler'), ob_get_level()]);",
+        )
+        .map_err(php_failed)?;
+        run(php, "$_POST['changed'] = 1; $_REQUEST['changed'] = 1;").map_err(php_failed)?;
+        Ok(match got {
+            Value::Str(s) => Neutral::String(s),
+            other => Neutral::String(format!("{other:?}")),
+        })
+    });
+    let level = run(php, "return ob_get_level();")?;
+    let Value::Int(level) = level else {
+        return Err(format!("{level:?}"));
+    };
+    let want = format!(
+        r#"a:4:{{i:0;a:0:{{}}i:1;a:1:{{s:10:"rest_route";s:22:"/ss-admin-api/v1/users";}}i:2;b:0;i:3;i:{level};}}"#
+    );
+    check(seen == Ok(Neutral::String(want.clone())), || {
+        format!("{seen:?}, want {want}")
+    })?;
+    restored(php, &before)?;
+    // What the write answers, an error included, passes through unchanged; the body is put back after it too.
+    let refused = AdminError::Handler {
+        code: "post_refused".into(),
+        message: "No.".into(),
+        status: 403,
+    };
+    let got = PhpWriteScope.without_posted_body(&mut || Err(refused.clone()));
+    check(got == Err(refused.clone()), || format!("{got:?}"))?;
+    restored(php, &before)
+}
+
 // ---- BulkActions ----------------------------------------------------------------------------------------------------
 
 fn bulk_args() -> Vec<Neutral> {
@@ -413,6 +818,160 @@ fn case_bulk_actions_result_without_redirect(php: &Php, env: &Env) -> Result<(),
     restored(php, &before)
 }
 
+fn as_text(value: Value) -> Neutral {
+    match value {
+        Value::Str(s) => Neutral::String(s),
+        other => Neutral::String(format!("{other:?}")),
+    }
+}
+
+fn case_bulk_in_screen_runs_core_then_handlers(php: &Php, env: &Env) -> Result<(), String> {
+    let before = reset(php)?;
+    run(
+        php,
+        r#"
+        add_filter('handle_bulk_actions-edit-post', function ($url, $action, $ids) {
+            $GLOBALS['seen'][] = [$_SERVER['REQUEST_URI'], $action, $ids, (bool) has_filter('wp_redirect')];
+            return $url . '&a=1';
+        }, 10, 3);
+        add_filter('handle_bulk_actions-edit-post', function ($url) { throw new RuntimeException('boom'); }, 11);
+        add_filter('handle_bulk_actions-edit-post', function ($url) {
+            wp_redirect('http://x.test/wp-admin/edit.php?first=1');
+            exit;
+        }, 12);
+        add_filter('handle_bulk_actions-edit-post', function ($url) {
+            wp_redirect('http://x.test/wp-admin/edit.php?second=1');
+            exit;
+        }, 13);
+        $GLOBALS['seen'] = [];
+        "#,
+    )?;
+    let query = vec![
+        ("z".to_owned(), "1".to_owned()),
+        ("post_type".to_owned(), "post".to_owned()),
+    ];
+    let args: Vec<Neutral> = bulk_args();
+    let got = env
+        .bulk
+        .in_screen("edit-post", &query, None, &mut |handlers: &dyn BulkHandlers| {
+            // Core work runs in the screen (its request URI is the classic environment's, whose query is a sorted
+            // map), outside the handlers' redirect guard.
+            let core = run(
+                php,
+                "return serialize([$GLOBALS['current_screen'], $_SERVER['REQUEST_URI'], (bool) has_filter('wp_redirect')]);",
+            )
+            .map_err(php_failed)?;
+            let filtered = handlers.apply(&args)?;
+            Ok(Neutral::List(vec![as_text(core), filtered]))
+        })
+        .map_err(|e| format!("{e:?}"))?;
+    let core = r#"a:3:{i:0;s:16:"screen:edit-post";i:1;s:37:"/wp-admin/edit.php?post_type=post&z=1";i:2;b:0;}"#;
+    let want = BulkRun {
+        result: Ok(Neutral::List(vec![
+            Neutral::String(core.into()),
+            Neutral::String("http://x.test/wp-admin/edit.php?paged=1&a=1".into()),
+        ])),
+        redirect: Some("http://x.test/wp-admin/edit.php?first=1".into()),
+    };
+    check(got == want, || format!("{got:?}"))?;
+    // The handler saw the classic list's request URI, the query in the order given.
+    let seen = run(
+        php,
+        "$s = $GLOBALS['seen']; unset($GLOBALS['seen']); return serialize($s);",
+    )?;
+    let want_seen = r#"a:1:{i:0;a:4:{i:0;s:37:"/wp-admin/edit.php?z=1&post_type=post";i:1;s:4:"acme";i:2;a:2:{i:0;i:1;i:1;i:2;}i:3;b:1;}}"#;
+    check(seen == Value::Str(want_seen.into()), || format!("{seen:?}"))?;
+    check(env.screens.current().is_none(), || {
+        "the previous (no) screen is current again".into()
+    })?;
+    run(php, "remove_all_filters('handle_bulk_actions-edit-post');")?;
+    restored(php, &before)?;
+    // A run that never applies the filter runs no handler; what it answers comes back as it is, an error included.
+    run(
+        php,
+        "add_filter('handle_bulk_actions-edit-post', function () { throw new LogicException('ran'); });",
+    )?;
+    let refused = AdminError::Handler {
+        code: "core_refused".into(),
+        message: "No.".into(),
+        status: 403,
+    };
+    let got = env
+        .bulk
+        .in_screen("edit-post", &query, None, &mut |_| Err(refused.clone()))
+        .map_err(|e| format!("{e:?}"))?;
+    check(
+        got == BulkRun {
+            result: Err(refused.clone()),
+            redirect: None,
+        },
+        || format!("{got:?}"),
+    )?;
+    run(php, "remove_all_filters('handle_bulk_actions-edit-post');")?;
+    restored(php, &before)
+}
+
+fn case_bulk_in_screen_hook_name_and_wp_error(php: &Php, env: &Env) -> Result<(), String> {
+    let before = reset(php)?;
+    run(
+        php,
+        r#"
+        add_filter('handle_bulk_actions-edit-post', function () { throw new LogicException('wrong hook'); });
+        add_filter('handle_network_bulk_actions-edit-post', function ($url) {
+            return new WP_Error('acme_bulk', 'Not <b>here</b>.', ['status' => 409]);
+        });
+        "#,
+    )?;
+    let got = env
+        .bulk
+        .in_screen(
+            "edit-post",
+            &[],
+            Some("handle_network_bulk_actions-edit-post"),
+            &mut |handlers: &dyn BulkHandlers| handlers.apply(&bulk_args()),
+        )
+        .map_err(|e| format!("{e:?}"))?;
+    let want = BulkRun {
+        result: Err(AdminError::Handler {
+            code: "acme_bulk".into(),
+            message: "Not <b>here</b>.".into(),
+            status: 409,
+        }),
+        redirect: None,
+    };
+    check(got == want, || format!("{got:?}"))?;
+    // Without a status in its data, a WP_Error is a 400, as `_wp_admin_rest_text_error()` answers it (the terms
+    // controller; the other areas cast the filter's value, which throws).
+    run(
+        php,
+        "remove_all_filters('handle_network_bulk_actions-edit-post');
+         add_filter('handle_network_bulk_actions-edit-post', function () { return new WP_Error('acme_plain', 'Plain.'); });",
+    )?;
+    let got = env
+        .bulk
+        .in_screen(
+            "edit-post",
+            &[],
+            Some("handle_network_bulk_actions-edit-post"),
+            &mut |handlers: &dyn BulkHandlers| handlers.apply(&bulk_args()),
+        )
+        .map_err(|e| format!("{e:?}"))?;
+    let want = BulkRun {
+        result: Err(AdminError::Handler {
+            code: "acme_plain".into(),
+            message: "Plain.".into(),
+            status: 400,
+        }),
+        redirect: None,
+    };
+    check(got == want, || format!("{got:?}"))?;
+    run(
+        php,
+        "remove_all_filters('handle_bulk_actions-edit-post'); remove_all_filters('handle_network_bulk_actions-edit-post');",
+    )?;
+    restored(php, &before)
+}
+
 // ---- PrivacyStep ----------------------------------------------------------------------------------------------------
 
 fn step_with(php: &Php, code: &str) -> Result<Result<StepEnd, AdminError>, String> {
@@ -462,6 +1021,21 @@ fn case_privacy_step_sent_json_success(php: &Php, _env: &Env) -> Result<(), Stri
         }),
         || format!("{got:?}"),
     )?;
+    restored(php, &before)?;
+    // An eraser page with nothing to say: `messages` is `[]`, as `json_encode()` writes `array()`.
+    let got = step_with(
+        php,
+        "wp_send_json_success(['items_removed' => false, 'messages' => array(), 'done' => true]);",
+    )?;
+    let want = StepEnd::Sent {
+        success: true,
+        data: Neutral::map([
+            ("items_removed", Neutral::Bool(false)),
+            ("messages", Neutral::List(Vec::new())),
+            ("done", Neutral::Bool(true)),
+        ]),
+    };
+    check(got == Ok(want), || format!("{got:?}"))?;
     restored(php, &before)
 }
 
@@ -681,11 +1255,19 @@ function acme_exporter($email, $page) {
         case 'die': ob_start(); echo 'half'; wp_die('Acme <em>died</em>');
         case 'throw': echo 'half'; throw new RuntimeException('secret detail');
         case 'wp_error': return new WP_Error('acme', 'Acme refused.');
+        case 'object': return (object) array('data' => array(), 'done' => true);
+        case 'object_data': return array('data' => (object) array('a' => 1), 'done' => true);
+        case 'object_messages': return array('data' => array(), 'done' => true, 'messages' => (object) array('a' => 'x'));
         case 'redirect': echo 'half'; wp_redirect('https://x.test/elsewhere'); exit;
         default: return array('data' => array(array('group_id' => 'acme', 'item_id' => $email)), 'done' => $page > 1);
     }
 }
 function acme_eraser($email, $page) {
+    switch ($GLOBALS['acme_mode'] ?? 'ok') {
+        case 'object': return (object) array('items_removed' => 1, 'items_retained' => 0, 'messages' => array(), 'done' => true);
+        case 'object_messages': return array('items_removed' => 1, 'items_retained' => 0, 'messages' => (object) array('a' => 'x'), 'done' => true);
+        case 'object_data': return array('items_removed' => 1, 'items_retained' => 0, 'messages' => array(), 'done' => true, 'data' => (object) array('a' => 'x'));
+    }
     return array('items_removed' => 1, 'items_retained' => 0, 'messages' => array('Kept <em>one</em>'), 'done' => true);
 }
 add_filter('wp_privacy_personal_data_exporters', function ($exporters) {
@@ -1074,6 +1656,144 @@ fn case_privacy_export_plugin_throws(php: &Php, env: &Env) -> Result<(), String>
     )
 }
 
+/// An exporter that answers an object, or whose `data` is an object: `is_array()` refuses each
+/// (privacy-actions.php:449-467), though `json_encode()` would write it as a map.
+fn case_privacy_export_object_refused(php: &Php, env: &Env) -> Result<(), String> {
+    let got = export_acme(php, env, "object")?;
+    check(
+        got == Err((
+            400,
+            "privacy_step_failed".into(),
+            "Expected response as an array from exporter: Acme.".into(),
+        )),
+        || format!("object: {got:?}"),
+    )?;
+    let got = export_acme(php, env, "object_data")?;
+    check(
+        got == Err((
+            400,
+            "privacy_step_failed".into(),
+            "Expected data array in response array from exporter: Acme.".into(),
+        )),
+        || format!("object_data: {got:?}"),
+    )
+}
+
+/// An eraser that answers an object, or whose `messages` is an object: `is_array()` refuses each
+/// (privacy-actions.php:627-636, and the `messages` check after it).
+fn case_privacy_erase_object_refused(php: &Php, env: &Env) -> Result<(), String> {
+    for (mode, want) in [
+        (
+            "object",
+            "Did not receive array from Acme eraser (index 2).",
+        ),
+        (
+            "object_messages",
+            "Expected messages key to reference an array in response array from Acme eraser (index 2).",
+        ),
+    ] {
+        let before = reset(php)?;
+        run(php, PRIVACY_PLUGIN)?;
+        run(php, &format!("$GLOBALS['acme_mode'] = '{mode}';"))?;
+        let got = call_step(
+            env,
+            "ss-admin-api/privacy-erase",
+            8,
+            &[("eraser", Neutral::Int(2)), ("page", Neutral::Int(1))],
+        );
+        run(php, CLEAN_PRIVACY)?;
+        check(
+            got == Err((400, "privacy_step_failed".into(), want.into())),
+            || format!("{mode}: {got:?}"),
+        )?;
+        restored(php, &before)?;
+    }
+    Ok(())
+}
+
+/// A key the step does not check with `is_array()` reaches the page filter with its values, an object included: an
+/// exporter's `messages` (only `data` is checked) and an eraser's `data` (only `messages` is checked).
+fn case_privacy_unchecked_object_passes(php: &Php, env: &Env) -> Result<(), String> {
+    for (mode, route, id, index, hook, key) in [
+        (
+            "object_messages",
+            "ss-admin-api/privacy-export",
+            7,
+            ("exporter", ACME),
+            "wp_privacy_personal_data_export_page",
+            "messages",
+        ),
+        (
+            "object_data",
+            "ss-admin-api/privacy-erase",
+            8,
+            ("eraser", 2),
+            "wp_privacy_personal_data_erasure_page",
+            "data",
+        ),
+    ] {
+        let before = reset(php)?;
+        run(php, PRIVACY_PLUGIN)?;
+        run(
+            php,
+            &format!(
+                "$GLOBALS['acme_mode'] = '{mode}'; add_filter('{hook}', function ($response) {{ $GLOBALS['acme_seen'] = json_encode($response['{key}'] ?? null); return $response; }}, 5);"
+            ),
+        )?;
+        let got = call_step(
+            env,
+            route,
+            id,
+            &[(index.0, Neutral::Int(index.1)), ("page", Neutral::Int(1))],
+        );
+        let seen = run(
+            php,
+            "$seen = $GLOBALS['acme_seen'] ?? null; unset($GLOBALS['acme_seen']); return $seen;",
+        )?;
+        run(php, &format!("remove_all_filters('{hook}');"))?;
+        run(php, CLEAN_PRIVACY)?;
+        check(matches!(got, Ok((200, _))), || format!("{mode}: {got:?}"))?;
+        check(seen == Value::Str(r#"{"a":"x"}"#.into()), || {
+            format!("{mode}: the page filter saw {seen:?}")
+        })?;
+        restored(php, &before)?;
+    }
+    Ok(())
+}
+
+/// `wp_admin_privacy_rest_erase_page()`: `is_array( $response ) ? $response : array()`. A page filter that answers an
+/// object gives every flag false and no messages.
+fn case_privacy_erase_page_object(php: &Php, env: &Env) -> Result<(), String> {
+    let before = reset(php)?;
+    run(php, PRIVACY_PLUGIN)?;
+    run(
+        php,
+        "add_filter('wp_privacy_personal_data_erasure_page', function ($response) { return (object) array('items_removed' => true, 'items_retained' => true, 'messages' => array('x'), 'done' => true); }, 20);",
+    )?;
+    let got = call_step(
+        env,
+        "ss-admin-api/privacy-erase",
+        8,
+        &[("eraser", Neutral::Int(2)), ("page", Neutral::Int(1))],
+    );
+    run(php, CLEAN_PRIVACY)?;
+    run(
+        php,
+        "remove_all_filters('wp_privacy_personal_data_erasure_page');",
+    )?;
+    let want = Ok((
+        200,
+        Neutral::map([
+            ("items_removed", Neutral::Bool(false)),
+            ("items_retained", Neutral::Bool(false)),
+            ("messages", Neutral::List(Vec::new())),
+            ("done", Neutral::Bool(false)),
+        ]),
+    ));
+    check(got == want, || format!("{got:?}"))?;
+    restored(php, &before)
+}
+
 /// Core's step ending the request (`wp_send_json_error()` from the native filter): 400 with its text.
 fn case_privacy_export_core_step_ends(php: &Php, env: &Env) -> Result<(), String> {
     *env.pages.end_with.borrow_mut() = Some(serde_json::json!(
@@ -1403,6 +2123,18 @@ const CASES: &[(&str, Case)] = &[
         case_bulk_actions_result_without_redirect,
     ),
     (
+        "without_posted_body_withholds_and_restores",
+        case_without_posted_body_withholds_and_restores,
+    ),
+    (
+        "bulk_in_screen_runs_core_then_handlers",
+        case_bulk_in_screen_runs_core_then_handlers,
+    ),
+    (
+        "bulk_in_screen_hook_name_and_wp_error",
+        case_bulk_in_screen_hook_name_and_wp_error,
+    ),
+    (
         "privacy_step_sent_json_error",
         case_privacy_step_sent_json_error,
     ),
@@ -1418,6 +2150,10 @@ const CASES: &[(&str, Case)] = &[
     (
         "ob_level_and_doing_ajax_restored",
         case_ob_level_and_doing_ajax_restored,
+    ),
+    (
+        "dashboard_globals_restored",
+        case_dashboard_globals_restored,
     ),
     (
         "color_schemes_include_core_and_plugin",
@@ -1455,6 +2191,19 @@ const CASES: &[(&str, Case)] = &[
         "privacy_export_core_step_ends",
         case_privacy_export_core_step_ends,
     ),
+    (
+        "privacy_export_object_refused",
+        case_privacy_export_object_refused,
+    ),
+    (
+        "privacy_erase_object_refused",
+        case_privacy_erase_object_refused,
+    ),
+    (
+        "privacy_unchecked_object_passes",
+        case_privacy_unchecked_object_passes,
+    ),
+    ("privacy_erase_page_object", case_privacy_erase_page_object),
     (
         "privacy_core_registrations_in_reference_order",
         case_privacy_core_registrations_in_reference_order,

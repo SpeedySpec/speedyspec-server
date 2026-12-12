@@ -1167,8 +1167,9 @@ async fn notices_and_screen_assets_signed_in_without_a_screen() {
         let assets = data.pointer(assets).unwrap();
         assert_eq!(assets["scripts"], serde_json::json!([]), "{route}: {got}");
         assert_eq!(assets["baseline"], serde_json::json!([]), "{route}: {got}");
+        // No admin base: the admin is the site's own `/wp-admin/`, so root-relative (Ruling R5, Jacob 2026-12-10).
         assert_eq!(
-            assets["ajaxurl"], "https://site.test/wp-admin/admin-ajax.php",
+            assets["ajaxurl"], "/wp-admin/admin-ajax.php",
             "{route}: {got}"
         );
         if route.ends_with("notices") {
@@ -1234,7 +1235,7 @@ async fn router_page_data_through_the_rest_request() {
     assert_eq!(got["status"], 200, "{got}\n{}", worker.stderr_text());
     let data = &got["data"];
     assert_eq!(data["apiVersion"], 1, "{got}");
-    // Since #218 every admin API worker registers the live transports.
+    // Without a database the admin API's worker has no journal (phase 5): no store, so only the live transports.
     assert_eq!(data["features"], serde_json::json!(["live"]), "{got}");
     assert_eq!(data["user"]["id"], 7, "{got}");
     let page = &data["page"];

@@ -112,3 +112,62 @@ async fn a_wake_never_leaks_into_the_next_request() {
     assert_eq!(plain.body(), "plain", "{}", plain.stdout);
     assert_eq!(report(&plain).next_cron, None);
 }
+
+/// The pid of a process that has exited (and been reaped), so no parent of anything.
+fn a_gone_pid() -> u32 {
+    let mut child = Command::new("true").spawn().unwrap();
+    let pid = child.id();
+    child.wait().unwrap();
+    pid
+}
+
+/// Runs `subcommand --spec-stdin` named as started by a process that is already gone, as when the server or a front
+/// dies while its child boots: the child must exit at once rather than live on as init's child.
+fn exits_when_started_by_a_gone_parent(subcommand: &str) {
+    use std::io::Write;
+    let dir = tempfile::Builder::new()
+        .prefix("ssp")
+        .tempdir_in("/tmp")
+        .unwrap();
+    let spec = serde_json::json!({
+        "contract": 1, "app": "orphan", "socket": dir.path().join("s.sock"), "release_dir": dir.path(),
+        "site_dir": null, "ini": {}, "bindings": [], "env": [["SPEEDYSPEC_PARENT_PID", "1"]]
+    });
+    let mut child = Command::new(BIN)
+        .args([subcommand, "--spec-stdin"])
+        .env("SPEEDYSPEC_PARENT_PID", a_gone_pid().to_string())
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(spec.to_string().as_bytes())
+        .unwrap();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let status = loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            break status;
+        }
+        if std::time::Instant::now() > deadline {
+            child.kill().ok();
+            child.wait().ok();
+            panic!("{subcommand} outlived the parent that started it");
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    };
+    assert!(status.success(), "{subcommand}: {status}");
+}
+
+#[test]
+fn a_worker_whose_starter_is_gone_exits() {
+    exits_when_started_by_a_gone_parent("worker");
+}
+
+#[test]
+fn a_front_whose_starter_is_gone_exits() {
+    exits_when_started_by_a_gone_parent("front");
+}

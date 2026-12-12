@@ -10,8 +10,8 @@ use std::rc::Rc;
 use speedyspec_admin::text::TextHelpers;
 use speedyspec_admin::{MemoryPageRegistry, MemoryRouteRegistry, RedirectHelpers};
 use speedyspec_admin_contracts::{
-    AdminCall, AdminContext, AdminError, AdminReply, AdminRoute, BulkActions, BulkOutcome,
-    CapturedAsset, RouteHandler, RouteName, RouteRegistry, ScreenEntry, WriteScope,
+    AdminCall, AdminContext, AdminError, AdminReply, AdminRoute, BulkActions, BulkHandlers,
+    BulkOutcome, CapturedAsset, RouteHandler, RouteName, RouteRegistry, ScreenEntry, WriteScope,
     unavailable_reply,
 };
 use speedyspec_admin_shell::{
@@ -801,6 +801,13 @@ impl WriteScope for FakeWriteScope {
             None => answer,
         }
     }
+    /// Not used by this area's routes.
+    fn without_posted_body(
+        &self,
+        _: &mut dyn FnMut() -> Result<Value, AdminError>,
+    ) -> Result<Value, AdminError> {
+        unimplemented!()
+    }
 }
 
 fn strip_tags(html: &str) -> String {
@@ -852,6 +859,16 @@ impl BulkActions for FakeBulk {
             Some(error) => Err(error),
             None => Ok(self.outcome.borrow().clone()),
         }
+    }
+    /// Not used by this area's routes.
+    fn in_screen(
+        &self,
+        _: &str,
+        _: &[(String, String)],
+        _: Option<&str>,
+        _: &mut dyn FnMut(&dyn BulkHandlers) -> Result<Value, AdminError>,
+    ) -> Result<speedyspec_admin_contracts::BulkRun, AdminError> {
+        unimplemented!()
     }
 }
 

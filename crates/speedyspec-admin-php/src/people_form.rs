@@ -92,15 +92,17 @@ pub(crate) fn run_intercepting(
     let die = Interception::begin(redirects).ok();
     let result = speedyspec_php::set_global(INPUT, &input)
         .and_then(|_| speedyspec_php::eval(&format!("speedyspec://admin/{name}"), code));
-    let died = die.as_ref().and_then(Interception::take);
+    let died = die.as_ref().and_then(Interception::take_with_response);
     drop(die);
-    let failure = match (result, died) {
+    let (failure, response) = match (result, died) {
         (Ok(value), None) => return Ok(value),
-        (_, Some(Interrupted::Died { message, status })) => ShellFailure::Died { message, status },
-        (_, Some(other)) => thrown(format!("{name} was interrupted: {other:?}")),
-        (Err(err), None) => thrown(format!("{name} failed: {err:?}")),
+        (_, Some((Interrupted::Died { message, status }, response))) => {
+            (ShellFailure::Died { message, status }, response)
+        }
+        (_, Some((other, _))) => (thrown(format!("{name} was interrupted: {other:?}")), 0),
+        (Err(err), None) => (thrown(format!("{name} failed: {err:?}")), 0),
     };
-    crate::write_scope::report(&failure);
+    crate::write_scope::report(&failure, response);
     Err(failure)
 }
 

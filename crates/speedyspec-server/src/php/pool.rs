@@ -16,6 +16,7 @@ use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
 use speedyspec_fastcgi::{Record, RecordType, encode_pairs};
+use speedyspec_front_wire::process::PARENT_PID_ENV;
 
 use speedyspec_runtime_contract::WorkerSpec;
 
@@ -48,7 +49,8 @@ impl PoolSettings {
 pub const DRAIN_GRACE: Duration = Duration::from_secs(1);
 
 /// The server's environment variables a worker keeps; everything else of the server's is cleared.
-const WORKER_ENV_ALLOWLIST: &[&str] = &["PATH", "HOME", "USER", "TMPDIR", "TZ", "LANG", "LC_ALL"];
+pub(crate) const WORKER_ENV_ALLOWLIST: &[&str] =
+    &["PATH", "HOME", "USER", "TMPDIR", "TZ", "LANG", "LC_ALL"];
 
 /// The delay before trying again after a worker failed to start, doubling with each failure in a row up to
 /// [`START_BACKOFF_MAX`].
@@ -240,13 +242,24 @@ fn private(dir: &Path) -> std::io::Result<()> {
 /// When `run_dir` does not exist (the server never creates it) or the path is too long for a socket, a fresh
 /// `mkdtemp` directory under `/tmp` is used instead.
 pub fn prepare_socket_dir(run_dir: &Path, app: &str, version: &str) -> Result<PathBuf, String> {
+    prepare_socket_dir_for(run_dir, app, version, "worker-0000.sock")
+}
+
+/// [`prepare_socket_dir`] for sockets whose longest path under the directory is `longest` (a front's member workers
+/// go deeper than a pool's workers).
+pub fn prepare_socket_dir_for(
+    run_dir: &Path,
+    app: &str,
+    version: &str,
+    longest: &str,
+) -> Result<PathBuf, String> {
     let unique = format!(
         "{}-{}",
         std::process::id(),
         NONCE.fetch_add(1, Ordering::SeqCst)
     );
     let dir = run_dir.join("php").join(app).join(version).join(unique);
-    let short = dir.join("worker-0000.sock").as_os_str().len() <= SOCKET_PATH_LIMIT;
+    let short = dir.join(longest).as_os_str().len() <= SOCKET_PATH_LIMIT;
     let wanted = if !short {
         Err("the path is too long for a socket".to_string())
     } else if !run_dir.is_dir() {
@@ -404,6 +417,8 @@ impl EmbeddedPhpPool {
                     .iter()
                     .filter_map(|key| std::env::var_os(key).map(|value| (key, value))),
             )
+            // Not a secret: the worker exits if the server is gone, even before it first looks.
+            .env(PARENT_PID_ENV, std::process::id().to_string())
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
             .stderr(Stdio::inherit())
@@ -798,8 +813,8 @@ impl EmbeddedPhpPool {
     }
 }
 
-/// Asks the worker on `socket` for its values; true when it answers.
-fn ready(socket: &Path) -> bool {
+/// Asks the worker (or front) on `socket` for its values; true when it answers.
+pub(crate) fn ready(socket: &Path) -> bool {
     let Ok(mut stream) = UnixStream::connect(socket) else {
         return false;
     };

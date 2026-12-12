@@ -1,0 +1,174 @@
+{
+  "name": "news-miss",
+  "enabled": false,
+  "note": "feeds (contracts only, phase 7D): Feeds is unbound in the worker today",
+  "origin": "wordpress",
+  "mount": "rest",
+  "route": "/dashboard/news",
+  "method": "GET",
+  "headers": [
+    [
+      "User-Agent",
+      "ParityAgent/1.0"
+    ],
+    [
+      "X-Forwarded-For",
+      "203.0.113.9"
+    ]
+  ],
+  "user": "administrator",
+  "setup": [
+    [
+      "_transient_dash_v2_feeds_88ae138922fe95674369b1cb3d215a2b",
+      null
+    ],
+    [
+      "_transient_timeout_dash_v2_feeds_88ae138922fe95674369b1cb3d215a2b",
+      null
+    ],
+    [
+      "_transient_feed_9bbd59226dc36b9b26cd43f15694c5c3",
+      null
+    ],
+    [
+      "_transient_feed_mod_9bbd59226dc36b9b26cd43f15694c5c3",
+      null
+    ],
+    [
+      "_transient_feed_d117b5738fbd35bd8c0391cda1f2b5d9",
+      null
+    ],
+    [
+      "_transient_feed_mod_d117b5738fbd35bd8c0391cda1f2b5d9",
+      null
+    ],
+    [
+      "_site_transient_browser_74e12eb09ecc3b737925f849f7d4f233",
+      null
+    ],
+    [
+      "_site_transient_browser_053cfd1631892609d4dc649045b4bd05",
+      null
+    ],
+    [
+      "_site_transient_php_check_637eaccc5b778c2cb4c9682878ba311a",
+      null
+    ],
+    [
+      "_site_transient_community-events-d991a8eb7669229940a150bad97b84b1",
+      null
+    ],
+    [
+      "_site_transient_timeout_community-events-d991a8eb7669229940a150bad97b84b1",
+      null
+    ],
+    [
+      "acme_dashboard_features",
+      null
+    ],
+    [
+      "acme_dashboard_events_location",
+      null
+    ]
+  ],
+  "plugins": [
+    "dashboard-http-stub",
+    "acme-dashboard"
+  ],
+  "watch": {
+    "hooks": [
+      "pre_transient_dash_v2_feeds_88ae138922fe95674369b1cb3d215a2b",
+      "dashboard_primary_link",
+      "dashboard_primary_feed",
+      "dashboard_primary_title",
+      "dashboard_secondary_link",
+      "dashboard_secondary_feed",
+      "dashboard_secondary_title",
+      "dashboard_secondary_items",
+      "wp_feed_options",
+      "pre_http_request",
+      "set_transient_dash_v2_feeds_88ae138922fe95674369b1cb3d215a2b",
+      "setted_transient",
+      "parity_http_blocked"
+    ],
+    "options": [
+      "_transient_dash_v2_feeds_88ae138922fe95674369b1cb3d215a2b"
+    ]
+  },
+  "mask": [
+    {
+      "pattern": "(https?(://|%3A%2F%2F))?localhost((:|%3A)[0-9]+)?",
+      "replace": "{site}"
+    },
+    {
+      "pattern": "(wp-admin|ss-admin-api)(/|%2F)v1",
+      "replace": "{namespace}$2v1"
+    },
+    {
+      "pattern": "(_wpnonce|_ajax_nonce)(=|%3D)[0-9a-f]{10}",
+      "replace": "$1$2{nonce}"
+    }
+  ],
+  "expect": {
+    "status": 200,
+    "body": {
+      "feeds": [
+        {
+          "empty": false,
+          "error": null,
+          "items": [
+            {
+              "title": "Tips &amp; Tricks &#8211; Part&nbsp;2",
+              "url": "https://wordpress.org/news/tips-and-tricks/"
+            },
+            {
+              "title": "A <b>Bold</b> Release",
+              "url": "https://wordpress.org/news/"
+            }
+          ],
+          "link": "https://wordpress.org/news/",
+          "title": "WordPress Blog",
+          "type": "news"
+        },
+        {
+          "empty": false,
+          "error": null,
+          "items": [
+            {
+              "title": "Tips &amp; Tricks &#8211; Part&nbsp;2",
+              "url": "https://planet.wordpress.org/tips-and-tricks/"
+            },
+            {
+              "title": "A <b>Bold</b> Release",
+              "url": "https://planet.wordpress.org/"
+            },
+            {
+              "title": "Third Story",
+              "url": "https://planet.wordpress.org/third-story/"
+            }
+          ],
+          "link": "https://planet.wordpress.org/",
+          "title": "Other WordPress News",
+          "type": "planet"
+        }
+      ]
+    },
+    "headers": [],
+    "hooks": [
+      "pre_transient_dash_v2_feeds_88ae138922fe95674369b1cb3d215a2b",
+      "dashboard_primary_link",
+      "dashboard_primary_feed",
+      "dashboard_primary_title",
+      "dashboard_secondary_link",
+      "dashboard_secondary_feed",
+      "dashboard_secondary_title",
+      "dashboard_secondary_items",
+      "wp_feed_options",
+      "pre_http_request",
+      "set_transient_dash_v2_feeds_88ae138922fe95674369b1cb3d215a2b"
+    ],
+    "db_changes": [
+      "option _transient_dash_v2_feeds_88ae138922fe95674369b1cb3d215a2b = {\"feeds\":[{\"type\":\"news\",\"link\":\"https:\\/\\/wordpress.org\\/news\\/\",\"title\":\"WordPress Blog\",\"items\":[{\"title\":\"Tips &amp; Tricks &#8211; Part&nbsp;2\",\"url\":\"https:\\/\\/wordpress.org\\/news\\/tips-and-tricks\\/\"},{\"title\":\"A <b>Bold<\\/b> Release\",\"url\":\"https:\\/\\/wordpress.org\\/news\\/\"}],\"error\":null,\"empty\":false},{\"type\":\"planet\",\"link\":\"https:\\/\\/planet.wordpress.org\\/\",\"title\":\"Other WordPress News\",\"items\":[{\"title\":\"Tips &amp; Tricks &#8211; Part&nbsp;2\",\"url\":\"https:\\/\\/planet.wordpress.org\\/tips-and-tricks\\/\"},{\"title\":\"A <b>Bold<\\/b> Release\",\"url\":\"https:\\/\\/planet.wordpress.org\\/\"},{\"title\":\"Third Story\",\"url\":\"https:\\/\\/planet.wordpress.org\\/third-story\\/\"}],\"error\":null,\"empty\":false}]}"
+    ]
+  }
+}

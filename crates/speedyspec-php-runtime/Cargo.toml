@@ -1,6 +1,6 @@
 [package]
 name = "speedyspec-php-runtime"
-version = "1.10.0"
+version = "1.11.0"
 publish = false
 description = "The SpeedySpec PHP runtime: embedded PHP serving FastCGI, with the Rust WordPress API."
 edition.workspace = true
@@ -111,12 +111,25 @@ speedyspec-transport = { path = "../speedyspec-transport" }
 speedyspec-transport-contracts.workspace = true
 speedyspec-admin = { path = "../speedyspec-admin" }
 speedyspec-admin-contracts.workspace = true
+speedyspec-admin-comments = { path = "../speedyspec-admin-comments" }
+speedyspec-admin-links = { path = "../speedyspec-admin-links" }
+speedyspec-admin-dashboard = { path = "../speedyspec-admin-dashboard" }
+speedyspec-admin-content = { path = "../speedyspec-admin-content" }
+speedyspec-admin-media = { path = "../speedyspec-admin-media" }
+speedyspec-admin-posts = { path = "../speedyspec-admin-posts" }
+speedyspec-admin-terms = { path = "../speedyspec-admin-terms" }
 speedyspec-admin-extensions = { path = "../speedyspec-admin-extensions" }
 speedyspec-admin-members-contracts.workspace = true
 speedyspec-admin-php = { path = "../speedyspec-admin-php" }
 speedyspec-admin-rest = { path = "../speedyspec-admin-rest" }
 speedyspec-admin-privacy = { path = "../speedyspec-admin-privacy" }
 speedyspec-admin-shell = { path = "../speedyspec-admin-shell" }
+# The admin journal's table, created by the schema migrations at the release switch (src/migrations.rs); its store
+# and transaction, and the journal's replay and routes on the admin API worker (src/journal.rs).
+speedyspec-admin-journal-sql = { path = "../speedyspec-admin-journal-sql" }
+speedyspec-admin-journal = { path = "../speedyspec-admin-journal" }
+speedyspec-admin-journal-contracts.workspace = true
+speedyspec-wp-text-diff.workspace = true
 speedyspec-admin-settings = { path = "../speedyspec-admin-settings" }
 speedyspec-admin-users = { path = "../speedyspec-admin-users" }
 speedyspec-abilities-php = { path = "../speedyspec-abilities-php" }
@@ -136,7 +149,7 @@ speedyspec-php-front = { path = "../speedyspec-php-front" }
 # The front's key names, which a worker never exports to PHP's environment.
 speedyspec-front-wire = { path = "../speedyspec-front-wire" }
 speedyspec-admin-members = { path = "../speedyspec-admin-members" }
-tokio = { version = "1", features = ["rt"] }
+tokio = { version = "1", features = ["rt", "signal"] }
 
 [dev-dependencies]
 criterion = { version = "0.8", default-features = false }

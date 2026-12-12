@@ -1,6 +1,6 @@
 [package]
 name = "speedyspec-admin-rest"
-version = "0.5.0"
+version = "0.6.0"
 publish = false
 description = "The admin API over REST: ss-admin-api/v1's plain routes as native REST routes, its operation routes as REST bindings."
 edition.workspace = true
@@ -15,10 +15,12 @@ role = "adapter"
 indexmap = "2"
 speedyspec-admin = { path = "../speedyspec-admin" }
 speedyspec-admin-contracts.workspace = true
+speedyspec-admin-journal-contracts.workspace = true
 speedyspec-admin-members = { path = "../speedyspec-admin-members" }
 speedyspec-operation-contracts.workspace = true
 speedyspec-rest-contracts.workspace = true
 speedyspec-transport-contracts.workspace = true
+speedyspec-wp-tokens-contracts.workspace = true
 
 [dev-dependencies]
 speedyspec-container.workspace = true
