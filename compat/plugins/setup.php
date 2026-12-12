@@ -626,6 +626,247 @@ function speedyspec_compat_reads_nested_gettext($translation, $text, $domain)
     return $translation;
 }
 
+/**
+ * The activation scenarios' fixture plugins, by path under the base directory. They are written by
+ *  `compat_act_install()` and removed when each scenario starts, so the read scenarios never list them.
+ *
+ *  Each logs its load: its name, `WP_SANDBOX_SCRAPING` as it saw it, its own `plugin_basename( __FILE__ )` and the
+ *  `$plugin` variable in scope (RC2 includes the file inside `plugin_sandbox_scrape()`, whose parameter it is).
+ *
+ * @return array<string, string>
+ */
+function speedyspec_compat_act_files(): array
+{
+    $log = static function (string $name): string
+    {
+        return "\$GLOBALS['speedyspec_compat_reads_log'][] = ['plugin_loaded' => ['$name', "
+            . "defined('WP_SANDBOX_SCRAPING') ? WP_SANDBOX_SCRAPING : 'undefined', plugin_basename(__FILE__), "
+            . "isset(\$plugin) ? \$plugin : 'no \$plugin']];\n";
+    };
+    return [
+        'content/plugins/act-plain/act-plain.php' => "<?php\n/**\n * Plugin Name: Act Plain\n */\n" . $log('act-plain')
+            . "register_activation_hook(__FILE__, 'speedyspec_compat_act_plain_activated');\n"
+            . "register_deactivation_hook(__FILE__, 'speedyspec_compat_act_plain_deactivated');\n"
+            . "function speedyspec_compat_act_plain_activated(\$network_wide) {\n"
+            . "\t\$GLOBALS['speedyspec_compat_reads_log'][] = ['activation_hook' => ['act-plain', \$network_wide]];\n}\n"
+            . "function speedyspec_compat_act_plain_deactivated(\$network_wide) {\n"
+            . "\t\$GLOBALS['speedyspec_compat_reads_log'][] = ['deactivation_hook' => ['act-plain', \$network_wide]];\n}\n",
+        'content/plugins/act-echo/act-echo.php' => "<?php\n/**\n * Plugin Name: Act Echo\n */\n" . $log('act-echo')
+            . "echo \"Echoed \\xff bytes\";\n"
+            . "add_action('activate_act-echo/act-echo.php', static function () { echo ' and more'; });\n",
+        'content/plugins/act-net/act-net.php' => "<?php\n/**\n * Plugin Name: Act Network\n * Network: true\n */\n"
+            . $log('act-net'),
+        'content/plugins/act-throw/act-throw.php' => "<?php\n/**\n * Plugin Name: Act Throw\n */\n" . $log('act-throw')
+            . "echo 'before the throw';\nthrow new DomainException('act-throw failed');\n",
+        'content/plugins/act-error/act-error.php' => "<?php\n/**\n * Plugin Name: Act Error\n */\n" . $log('act-error')
+            . "speedyspec_compat_act_no_such_function();\n",
+        'content/plugins/act-needs/act-needs.php' => "<?php\n/**\n * Plugin Name: Act Needs\n * Requires PHP: 99.0\n */\n"
+            . $log('act-needs'),
+        'act-target/plugin.php' => "<?php\n/**\n * Plugin Name: Act Symlinked\n */\n" . $log('act-symlinked'),
+    ];
+}
+
+/**
+ * Removes the activation fixtures (the plugins, the symlink and its target), as each scenario starts.
+ */
+function speedyspec_compat_act_remove(): void
+{
+    $base = speedyspec_compat_reads_base();
+    if (is_link("$base/content/plugins/act-symlinked"))
+    {
+        unlink("$base/content/plugins/act-symlinked");
+    }
+    foreach (array_keys(speedyspec_compat_act_files()) as $path)
+    {
+        if (is_file("$base/$path"))
+        {
+            unlink("$base/$path");
+        }
+        if (is_dir(dirname("$base/$path")))
+        {
+            @rmdir(dirname("$base/$path"));
+        }
+    }
+}
+
+/**
+ * Writes the activation fixtures, and `content/plugins/act-symlinked` as a symlink to `act-target`.
+ */
+function compat_act_install(): bool
+{
+    $base = speedyspec_compat_reads_base();
+    foreach (speedyspec_compat_act_files() as $path => $content)
+    {
+        @mkdir(dirname("$base/$path"), 0777, true);
+        file_put_contents("$base/$path", $content);
+    }
+    symlink("$base/act-target", "$base/content/plugins/act-symlinked");
+    wp_cache_delete('plugins', 'plugins');
+    return true;
+}
+
+/**
+ * An option's stored value, read from the table without its filters (`wpdb`'s own `query` filter aside).
+ *
+ * @return mixed
+ */
+function speedyspec_compat_act_stored(string $name)
+{
+    global $wpdb;
+    if ('active_sitewide_plugins' === $name)
+    {
+        $value = $wpdb->get_var("SELECT meta_value FROM wp_sitemeta WHERE meta_key = 'active_sitewide_plugins' AND site_id = 1");
+    }
+    else
+    {
+        $value = $wpdb->get_var($wpdb->prepare('SELECT option_value FROM wp_options WHERE option_name = %s', $name));
+    }
+    return null === $value ? null : maybe_unserialize($value);
+}
+
+/**
+ * Calls an activation function by name and reports, beside its answer and the log: the output buffers it left open
+ *  (closed here, with what each held), `active_plugins` and `active_sitewide_plugins` as stored, and
+ *  `$_GET['networkwide']`.
+ *
+ * @return array<string, mixed>
+ */
+function compat_act(string $function, ...$args): array
+{
+    $level = ob_get_level();
+    $report = speedyspec_compat_reads_after(static fn () => $function(...$args));
+    $left = [];
+    while (ob_get_level() > $level)
+    {
+        $left[] = ob_get_clean();
+    }
+    $report['buffers_left'] = $left;
+    $report['active_plugins'] = speedyspec_compat_act_stored('active_plugins');
+    $report['active_sitewide_plugins'] = SPEEDYSPEC_COMPAT_MULTISITE
+        ? speedyspec_compat_act_stored('active_sitewide_plugins')
+        : 'not multisite';
+    $report['networkwide'] = $_GET['networkwide'] ?? null;
+    return $report;
+}
+
+/**
+ * `WP_SANDBOX_SCRAPING`: whether it is defined, and its value.
+ *
+ * @return array{0: bool, 1: mixed}
+ */
+function compat_act_sandbox(): array
+{
+    return [defined('WP_SANDBOX_SCRAPING'), defined('WP_SANDBOX_SCRAPING') ? WP_SANDBOX_SCRAPING : null];
+}
+
+/**
+ * Defines `WP_SANDBOX_SCRAPING` before the scrape, as a caller may.
+ */
+function compat_act_define_sandbox($value): bool
+{
+    return define('WP_SANDBOX_SCRAPING', $value);
+}
+
+/**
+ * `$wp_plugin_paths`' entries as an array (WordPress keeps an array, the port an object over the Rust map), with
+ *  the base directory as `{base}`.
+ *
+ * @return mixed
+ */
+function compat_act_paths()
+{
+    $paths = $GLOBALS['wp_plugin_paths'] ?? null;
+    if ($paths instanceof Traversable)
+    {
+        $paths = iterator_to_array($paths);
+    }
+    return speedyspec_compat_reads_report($paths);
+}
+
+/**
+ * Turns recovery mode on or off for the `wp_recovery_mode()` stub, and sets what the paused-plugins storage stub's
+ *  `delete()` answers.
+ */
+function compat_act_recovery(bool $on, bool $delete_answer = true): bool
+{
+    $GLOBALS['speedyspec_compat_act_recovery'] = $on;
+    $GLOBALS['speedyspec_compat_act_delete_answer'] = $delete_answer;
+    return $on;
+}
+
+if (!class_exists('SpeedySpec_Compat_Paused_Storage'))
+{
+    /**
+     * `WP_Paused_Extensions_Storage` and `WP_Recovery_Mode` as the scenarios need them: `delete()` logs its extension
+     *  and answers what `compat_act_recovery()` set; `is_active()` is whether it turned recovery mode on.
+     */
+    class SpeedySpec_Compat_Paused_Storage
+    {
+        public function is_active()
+        {
+            return !empty($GLOBALS['speedyspec_compat_act_recovery']);
+        }
+
+        public function delete($extension)
+        {
+            $GLOBALS['speedyspec_compat_reads_log'][] = ['paused_delete' => $extension];
+            return $GLOBALS['speedyspec_compat_act_delete_answer'] ?? true;
+        }
+    }
+}
+
+if (!function_exists('wp_recovery_mode'))
+{
+    /**
+     * error-protection.php's `wp_recovery_mode()`, which load.php's `wp_is_recovery_mode()` asks: the stub storage
+     *  answers `is_active()` as `compat_act_recovery()` set it.
+     */
+    function wp_recovery_mode()
+    {
+        return new SpeedySpec_Compat_Paused_Storage();
+    }
+}
+
+if (!function_exists('wp_paused_plugins'))
+{
+    /**
+     * The paused-plugins storage stub, one per request, as error-protection.php keeps it.
+     */
+    function wp_paused_plugins()
+    {
+        static $storage = null;
+        if (null === $storage)
+        {
+            $storage = new SpeedySpec_Compat_Paused_Storage();
+        }
+        return $storage;
+    }
+}
+
+if (!function_exists('wp_create_nonce'))
+{
+    /**
+     * A nonce that depends on the action only, the same on both sides.
+     */
+    function wp_create_nonce($action = -1)
+    {
+        return substr(md5('nonce|' . $action), 0, 10);
+    }
+}
+
+if (!function_exists('wp_redirect'))
+{
+    /**
+     * pluggable.php's `wp_redirect()` without sending: its `wp_redirect` filter, then the location logged.
+     */
+    function wp_redirect($location, $status = 302, $x_redirect_by = 'WordPress')
+    {
+        $location = apply_filters('wp_redirect', $location, $status);
+        $GLOBALS['speedyspec_compat_reads_log'][] = ['wp_redirect' => [$location, $status]];
+        return (bool) $location;
+    }
+}
+
 if (!SPEEDYSPEC_COMPAT_PORT)
 {
     require ABSPATH . WPINC . '/plugin.php';
@@ -745,6 +986,10 @@ function speedyspec_compat_area_setup(): void
     // wp-settings.php L520.
     $GLOBALS['wp_plugin_paths'] = array();
     unset($GLOBALS['_paused_plugins']);
+    speedyspec_compat_act_remove();
+    $GLOBALS['speedyspec_compat_act_recovery'] = false;
+    $GLOBALS['speedyspec_compat_act_delete_answer'] = true;
+    unset($_GET['networkwide']);
     $GLOBALS['speedyspec_compat_reads_caps'] = [];
     $GLOBALS['speedyspec_compat_reads_domains'] = [];
     remove_action('deprecated_argument_run', 'speedyspec_compat_reads_deprecated');

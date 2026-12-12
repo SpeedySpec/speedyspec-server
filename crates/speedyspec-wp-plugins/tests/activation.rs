@@ -275,9 +275,9 @@ fn failure(kind: CodeFailureKind) -> CodeFailure {
 }
 
 /// A throw, coded as the driving ports report it.
-fn thrown(result: Result<(), ActivationError>) -> PluginError {
+fn thrown(w: &World, result: Result<(), ActivationError>) -> PluginError {
     match result {
-        Err(ActivationError::Plugin(e)) => e,
+        Err(ActivationError::Thrown(e)) => w.activation.plugin_error(&e),
         other => panic!("expected a throw, got {other:?}"),
     }
 }
@@ -652,7 +652,10 @@ fn activate_returns_an_option_hook_throw() {
     let w = world(Setup::default());
     w.hooks
         .throw_on("option_active_plugins", Thrown { error: false }, "boom");
-    let e = thrown(w.activation.activate("hello/hello.php", "", false, false));
+    let e = thrown(
+        &w,
+        w.activation.activate("hello/hello.php", "", false, false),
+    );
     assert_eq!(e.code, PHP_EXCEPTION_CODE);
     assert_eq!(e.message, "boom");
     assert!(w.code.calls().is_empty());
@@ -664,7 +667,10 @@ fn activate_refuses_a_site_list_that_is_not_an_array_as_in_array_does() {
         site: vec![("active_plugins", HookValue::Str("oops".to_owned()))],
         ..Setup::default()
     });
-    let e = thrown(w.activation.activate("hello/hello.php", "", false, false));
+    let e = thrown(
+        &w,
+        w.activation.activate("hello/hello.php", "", false, false),
+    );
     assert_eq!(
         e.message,
         "in_array(): Argument #2 ($haystack) must be of type array, string given"
@@ -805,12 +811,15 @@ fn activate_many_returns_a_wp_error_added_throw() {
     let w = world(Setup::default());
     w.hooks
         .throw_on("wp_error_added", Thrown { error: false }, "added");
-    let e = thrown(w.activation.activate_many(
-        &strings(&["missing/missing.php", "hello/hello.php"]),
-        "",
-        false,
-        false,
-    ));
+    let e = thrown(
+        &w,
+        w.activation.activate_many(
+            &strings(&["missing/missing.php", "hello/hello.php"]),
+            "",
+            false,
+            false,
+        ),
+    );
     assert_eq!(e.code, PHP_EXCEPTION_CODE);
     assert_eq!(e.message, "added");
     // It stopped at once: hello never ran.
@@ -902,12 +911,15 @@ fn activate_many_stops_at_a_throw() {
     let w = world(Setup::default());
     w.hooks
         .throw_on("option_active_plugins", Thrown { error: true }, "bad");
-    let e = thrown(w.activation.activate_many(
-        &strings(&["hello/hello.php", "dep/dep.php"]),
-        "",
-        false,
-        false,
-    ));
+    let e = thrown(
+        &w,
+        w.activation.activate_many(
+            &strings(&["hello/hello.php", "dep/dep.php"]),
+            "",
+            false,
+            false,
+        ),
+    );
     assert_eq!(e.code, speedyspec_wp_plugins_contracts::PHP_ERROR_CODE);
     assert_eq!(e.message, "bad");
 }
@@ -1212,7 +1224,10 @@ fn resume_returns_a_delete_throw() {
         delete_error: Some(storage.clone()),
         ..Setup::default()
     });
-    assert_eq!(thrown(w.activation.resume("hello/hello.php", "")), storage);
+    assert_eq!(
+        thrown(&w, w.activation.resume("hello/hello.php", "")),
+        storage
+    );
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -1535,6 +1550,7 @@ fn activate_returns_an_is_wp_error_instance_throw() {
     w.hooks
         .throw_on("is_wp_error_instance", Thrown { error: true }, "checked");
     let e = thrown(
+        &w,
         w.activation
             .activate("missing/missing.php", "", false, false),
     );

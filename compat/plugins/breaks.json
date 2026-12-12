@@ -7,5 +7,18 @@
       "why": "Ruling R19: translate() sits behind the infallible PluginEnvironment port, so a gettext callback's throw is kept and rethrown once _get_plugin_data_markup_translate() returns. The same RuntimeException reaches the caller, with the same answer; the gettext callback also sees the header fields WordPress never reaches after the throw (and esc_url, wptexturize and the byline still run)."
     }
   ],
-  "wordpress_tests": []
+  "wordpress_tests": [
+    {
+      "test": "Tests_Admin_Includes_Plugin_PluginSandboxScrape::test_should_load_plugin_in_sandbox_mode",
+      "why": "PHPUnit runs the test in a process of its own (@runInSeparateProcess: proc_open() of PHP_BINARY), because WP_SANDBOX_SCRAPING cannot be undefined and the plugin cannot be unloaded; that process is a plain PHP with none of the native areas, so it cannot run inside the embedded PHP the suite runs in. Not a difference in the port: compat/plugins scenario sandbox-scrape records the same case from 7.2-RC2 and replays it against the natives."
+    },
+    {
+      "test": "Tests_Admin_Includes_Plugin_PluginSandboxScrape::test_should_register_real_path_of_symlinked_plugin",
+      "why": "PHPUnit runs the test in a process of its own (@runInSeparateProcess: proc_open() of PHP_BINARY), because WP_SANDBOX_SCRAPING cannot be undefined and the plugin cannot be unloaded; that process is a plain PHP with none of the native areas, so it cannot run inside the embedded PHP the suite runs in. Not a difference in the port: compat/plugins scenario sandbox-scrape (steps 5-6) records the same case from 7.2-RC2 and replays it against the natives."
+    },
+    {
+      "test": "Tests_Admin_Includes_Plugin_PluginSandboxScrape::test_should_keep_existing_sandbox_constant",
+      "why": "PHPUnit runs the test in a process of its own (@runInSeparateProcess: proc_open() of PHP_BINARY), because WP_SANDBOX_SCRAPING cannot be undefined and the plugin cannot be unloaded; that process is a plain PHP with none of the native areas, so it cannot run inside the embedded PHP the suite runs in. Not a difference in the port: compat/plugins scenario sandbox-scrape-defined records the same case from 7.2-RC2 and replays it against the natives."
+    }
+  ]
 }

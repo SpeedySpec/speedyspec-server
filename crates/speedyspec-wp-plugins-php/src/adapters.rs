@@ -6,8 +6,10 @@
 //! - [`PhpPluginTextDomains`] over `is_textdomain_loaded()` and `load_plugin_textdomain()`.
 //! - [`PhpPausedPlugins`] over `wp_is_recovery_mode()`, `$GLOBALS['_paused_plugins']` and `wp_paused_plugins()`.
 //! - [`PhpPluginDependencies`] over `WP_Plugin_Dependencies`.
-//! - [`PhpKses`], [`PhpDiagnostics`], [`PhpBasenames`], [`PhpThrowables`] and [`PhpWpErrors`] over `wp_kses()`,
-//!   `_deprecated_argument()`, the native `plugin_basename()`, `instanceof Error` and `is_wp_error()`.
+//! - [`PhpKses`], [`PhpDiagnostics`], [`PhpBasenames`], [`PhpThrowables`], [`PhpWpErrors`] and [`PhpQueryArgs`] over
+//!   `wp_kses()`, `_deprecated_argument()`, the native `plugin_basename()`, `instanceof Error`, `is_wp_error()` and
+//!   `add_query_arg()`.
+//! - The plugin code gateway is [`crate::code_adapter`]'s.
 //!
 //! **Throws from infallible ports (a deviation, ruling R19).** The environment's methods, the text domain load and
 //! `plugin_basename()` answer plain values, so a throw inside them (a `gettext` callback, an `esc_url` filter)
@@ -32,7 +34,7 @@ use speedyspec_php_serialize::{PhpValue, from_hook_value};
 use speedyspec_wp_kses_contracts::{
     AllowedAttrs, AllowedSpec, AttrRules, Context, Kses, KsesError, Payload, Protocols,
 };
-use speedyspec_wp_plugins::{Basenames, Throwables, WpErrors};
+use speedyspec_wp_plugins::{Basenames, QueryArgs, Throwables, WpErrors};
 use speedyspec_wp_plugins_contracts::{
     Dependency, Dirs, PHP_ERROR_CODE, PHP_EXCEPTION_CODE, PausedPlugins, PluginDependencies,
     PluginEnvironment, PluginError, PluginFile, PluginTextDomains,
@@ -69,6 +71,12 @@ pub(crate) mod pending {
         });
     }
 
+    /// Whether a throw is kept: WordPress would have stopped at it, so no plugin code may run after it
+    /// ([`crate::code_adapter`]).
+    pub(crate) fn is_kept() -> bool {
+        PENDING.with(|p| p.borrow().is_some())
+    }
+
     /// Forgets any kept throw, as each request starts and ends: nothing carries over between requests.
     pub(crate) fn reset() {
         PENDING.with(|p| *p.borrow_mut() = None);
@@ -93,12 +101,12 @@ pub(crate) mod pending {
 }
 
 /// Calls the PHP function `name`.
-fn call(name: &str, args: &[Value]) -> Result<Value, CallFailure> {
+pub(crate) fn call(name: &str, args: &[Value]) -> Result<Value, CallFailure> {
     speedyspec_php::call_catching(&Value::Str(name.into()), args)
 }
 
 /// Calls `name` for an infallible port: a failure is kept ([`pending`]) and answers `None`.
-fn call_or_keep(name: &str, args: &[Value]) -> Option<Value> {
+pub(crate) fn call_or_keep(name: &str, args: &[Value]) -> Option<Value> {
     match call(name, args) {
         Ok(value) => Some(value),
         Err(failure) => {
@@ -108,13 +116,13 @@ fn call_or_keep(name: &str, args: &[Value]) -> Option<Value> {
     }
 }
 
-fn str_arg(text: &str) -> Value {
+pub(crate) fn str_arg(text: &str) -> Value {
     Value::Str(text.to_owned())
 }
 
 /// A PHP value as text: a string by its bytes (lossily, when not UTF-8), anything else as `(string)` casts it; a
 /// cast that throws is kept and reads as `""`.
-fn text_of(value: &Value) -> String {
+pub(crate) fn text_of(value: &Value) -> String {
     match value {
         Value::Str(s) => s.clone(),
         Value::Bytes(b) => String::from_utf8_lossy(b).into_owned(),
@@ -134,7 +142,7 @@ fn text_call(name: &str, args: &[Value], fallback: &str) -> String {
 }
 
 /// The message of a failed call, as `getMessage()` gives it for a throw.
-fn failure_message(failure: &CallFailure) -> String {
+pub(crate) fn failure_message(failure: &CallFailure) -> String {
     match &failure.error {
         PhpError::Exception { message, .. } => message.clone(),
         other => other.to_string(),
@@ -142,7 +150,7 @@ fn failure_message(failure: &CallFailure) -> String {
 }
 
 /// Whether `value` is a PHP `Error` (`$value instanceof Error`).
-fn is_php_error(value: &Value) -> bool {
+pub(crate) fn is_php_error(value: &Value) -> bool {
     matches!(
         call("is_a", &[value.clone(), str_arg("Error")]),
         Ok(Value::Bool(true))
@@ -151,7 +159,7 @@ fn is_php_error(value: &Value) -> bool {
 
 /// A failed call of a fallible port: the original throwable is kept for the native to rethrow ([`pending`]), and
 /// the port reports it as the driving ports do.
-fn port_failure(failure: CallFailure) -> PluginError {
+pub(crate) fn port_failure(failure: CallFailure) -> PluginError {
     let message = failure_message(&failure);
     let is_error = failure.exception.as_ref().is_none_or(is_php_error);
     pending::keep(rethrow(failure));
@@ -621,6 +629,20 @@ impl Basenames for PhpBasenames {
                 file.to_owned()
             }
         }
+    }
+}
+
+/// `add_query_arg( $key, $value, $url )`, as `activate_plugins()` builds each plugin's redirect.
+pub(crate) struct PhpQueryArgs;
+
+impl QueryArgs for PhpQueryArgs {
+    fn add_query_arg(&self, key: &str, value: &str, url: &str) -> Result<String, PluginError> {
+        call(
+            "add_query_arg",
+            &[str_arg(key), str_arg(value), str_arg(url)],
+        )
+        .map(|v| text_of(&v))
+        .map_err(port_failure)
     }
 }
 

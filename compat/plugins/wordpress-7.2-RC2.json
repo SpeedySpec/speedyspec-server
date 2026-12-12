@@ -1,6 +1,4240 @@
 {
   "wordpress": "7.2-RC2",
   "results": {
+    "act-echo": [
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              {
+                "array": [
+                  [
+                    "wp_error",
+                    {
+                      "array": [
+                        [
+                          "codes",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "unexpected_output"
+                              ]
+                            ]
+                          }
+                        ],
+                        [
+                          "messages",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "The plugin generated unexpected output."
+                              ]
+                            ]
+                          }
+                        ],
+                        [
+                          "data",
+                          {
+                            "bytes": "RWNob2VkIP8gYnl0ZXMgYW5kIG1vcmU="
+                          }
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ],
+            [
+              "log",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "deprecated_argument",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "get_plugin_data"
+                              ],
+                              [
+                                1,
+                                "The <code>Site Wide Only: true</code> plugin header is deprecated. Use <code>Network: true</code> instead."
+                              ],
+                              [
+                                2,
+                                "3.0.0"
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    1,
+                    {
+                      "array": [
+                        [
+                          "load_plugin_textdomain",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "act-echo"
+                              ],
+                              [
+                                1,
+                                "act-echo"
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    2,
+                    {
+                      "array": [
+                        [
+                          "plugin_loaded",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "act-echo"
+                              ],
+                              [
+                                1,
+                                true
+                              ],
+                              [
+                                2,
+                                "act-echo/act-echo.php"
+                              ],
+                              [
+                                3,
+                                "act-echo/act-echo.php"
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ],
+            [
+              "buffers_left",
+              {
+                "array": []
+              }
+            ],
+            [
+              "active_plugins",
+              {
+                "array": [
+                  [
+                    0,
+                    "act-echo/act-echo.php"
+                  ]
+                ]
+              }
+            ],
+            [
+              "active_sitewide_plugins",
+              "not multisite"
+            ],
+            [
+              "networkwide",
+              null
+            ]
+          ]
+        },
+        "invocations": [
+          {
+            "fixture": "activate_plugin",
+            "args": {
+              "array": [
+                [
+                  0,
+                  "act-echo/act-echo.php"
+                ],
+                [
+                  1,
+                  false
+                ]
+              ]
+            }
+          },
+          {
+            "fixture": "activated_plugin",
+            "args": {
+              "array": [
+                [
+                  0,
+                  "act-echo/act-echo.php"
+                ],
+                [
+                  1,
+                  false
+                ]
+              ]
+            }
+          },
+          {
+            "fixture": "wp_error_added",
+            "args": {
+              "array": [
+                [
+                  0,
+                  "unexpected_output"
+                ],
+                [
+                  1,
+                  "The plugin generated unexpected output."
+                ],
+                [
+                  2,
+                  {
+                    "bytes": "RWNob2VkIP8gYnl0ZXMgYW5kIG1vcmU="
+                  }
+                ]
+              ]
+            }
+          }
+        ],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      }
+    ],
+    "act-hook-throws": [
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              {
+                "array": [
+                  [
+                    "threw",
+                    "RuntimeException"
+                  ],
+                  [
+                    "message",
+                    "activated refused"
+                  ]
+                ]
+              }
+            ],
+            [
+              "log",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "deprecated_argument",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "get_plugin_data"
+                              ],
+                              [
+                                1,
+                                "The <code>Site Wide Only: true</code> plugin header is deprecated. Use <code>Network: true</code> instead."
+                              ],
+                              [
+                                2,
+                                "3.0.0"
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    1,
+                    {
+                      "array": [
+                        [
+                          "load_plugin_textdomain",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "act-plain"
+                              ],
+                              [
+                                1,
+                                "act-plain"
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    2,
+                    {
+                      "array": [
+                        [
+                          "plugin_loaded",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "act-plain"
+                              ],
+                              [
+                                1,
+                                true
+                              ],
+                              [
+                                2,
+                                "act-plain/act-plain.php"
+                              ],
+                              [
+                                3,
+                                "act-plain/act-plain.php"
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    3,
+                    {
+                      "array": [
+                        [
+                          "activation_hook",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "act-plain"
+                              ],
+                              [
+                                1,
+                                false
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ],
+            [
+              "buffers_left",
+              {
+                "array": [
+                  [
+                    0,
+                    ""
+                  ]
+                ]
+              }
+            ],
+            [
+              "active_plugins",
+              {
+                "array": [
+                  [
+                    0,
+                    "act-plain/act-plain.php"
+                  ]
+                ]
+              }
+            ],
+            [
+              "active_sitewide_plugins",
+              "not multisite"
+            ],
+            [
+              "networkwide",
+              null
+            ]
+          ]
+        },
+        "invocations": [
+          {
+            "fixture": "activated_thrower",
+            "args": {
+              "array": [
+                [
+                  0,
+                  "act-plain/act-plain.php"
+                ],
+                [
+                  1,
+                  false
+                ]
+              ]
+            }
+          }
+        ],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              {
+                "array": [
+                  [
+                    "threw",
+                    "RuntimeException"
+                  ],
+                  [
+                    "message",
+                    "activated refused"
+                  ]
+                ]
+              }
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ],
+            [
+              "buffers_left",
+              {
+                "array": [
+                  [
+                    0,
+                    ""
+                  ]
+                ]
+              }
+            ],
+            [
+              "active_plugins",
+              {
+                "array": [
+                  [
+                    0,
+                    "act-plain/act-plain.php"
+                  ],
+                  [
+                    1,
+                    "hello.php"
+                  ]
+                ]
+              }
+            ],
+            [
+              "active_sitewide_plugins",
+              "not multisite"
+            ],
+            [
+              "networkwide",
+              null
+            ]
+          ]
+        },
+        "invocations": [
+          {
+            "fixture": "update_option_active_plugins",
+            "args": {
+              "array": [
+                [
+                  0,
+                  {
+                    "array": [
+                      [
+                        0,
+                        "act-plain/act-plain.php"
+                      ]
+                    ]
+                  }
+                ],
+                [
+                  1,
+                  {
+                    "array": [
+                      [
+                        0,
+                        "act-plain/act-plain.php"
+                      ],
+                      [
+                        1,
+                        "hello.php"
+                      ]
+                    ]
+                  }
+                ],
+                [
+                  2,
+                  "active_plugins"
+                ]
+              ]
+            }
+          },
+          {
+            "fixture": "activated_thrower",
+            "args": {
+              "array": [
+                [
+                  0,
+                  "hello.php"
+                ],
+                [
+                  1,
+                  false
+                ]
+              ]
+            }
+          }
+        ],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      }
+    ],
+    "act-many": [
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              {
+                "array": [
+                  [
+                    "wp_error",
+                    {
+                      "array": [
+                        [
+                          "codes",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "plugins_invalid"
+                              ]
+                            ]
+                          }
+                        ],
+                        [
+                          "messages",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "One of the plugins is invalid."
+                              ]
+                            ]
+                          }
+                        ],
+                        [
+                          "data",
+                          {
+                            "array": [
+                              [
+                                "missing/missing.php",
+                                {
+                                  "array": [
+                                    [
+                                      "wp_error",
+                                      {
+                                        "array": [
+                                          [
+                                            "codes",
+                                            {
+                                              "array": [
+                                                [
+                                                  0,
+                                                  "plugin_not_found"
+                                                ]
+                                              ]
+                                            }
+                                          ],
+                                          [
+                                            "messages",
+                                            {
+                                              "array": [
+                                                [
+                                                  0,
+                                                  "Plugin file does not exist."
+                                                ]
+                                              ]
+                                            }
+                                          ],
+                                          [
+                                            "data",
+                                            null
+                                          ]
+                                        ]
+                                      }
+                                    ]
+                                  ]
+                                }
+                              ],
+                              [
+                                "act-needs/act-needs.php",
+                                {
+                                  "array": [
+                                    [
+                                      "wp_error",
+                                      {
+                                        "array": [
+                                          [
+                                            "codes",
+                                            {
+                                              "array": [
+                                                [
+                                                  0,
+                                                  "plugin_php_incompatible"
+                                                ]
+                                              ]
+                                            }
+                                          ],
+                                          [
+                                            "messages",
+                                            {
+                                              "array": [
+                                                [
+                                                  0,
+                                                  "<p><strong>Error:</strong> Current PHP version (8.5.12) does not meet minimum requirements for Act Needs. The plugin requires PHP 99.0.</p><p><a href=\"https://wordpress.org/support/update-php/\">Learn more about updating PHP</a>.</p>"
+                                                ]
+                                              ]
+                                            }
+                                          ],
+                                          [
+                                            "data",
+                                            null
+                                          ]
+                                        ]
+                                      }
+                                    ]
+                                  ]
+                                }
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ],
+            [
+              "log",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "deprecated_argument",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "get_plugin_data"
+                              ],
+                              [
+                                1,
+                                "The <code>Site Wide Only: true</code> plugin header is deprecated. Use <code>Network: true</code> instead."
+                              ],
+                              [
+                                2,
+                                "3.0.0"
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    1,
+                    {
+                      "array": [
+                        [
+                          "load_plugin_textdomain",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "act-plain"
+                              ],
+                              [
+                                1,
+                                "act-plain"
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    2,
+                    {
+                      "array": [
+                        [
+                          "wp_redirect",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "http://example.org/wp-admin/plugins.php?error=true&plugin=act-plain%2Fact-plain.php&_error_nonce=c14e4ab58c"
+                              ],
+                              [
+                                1,
+                                302
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    3,
+                    {
+                      "array": [
+                        [
+                          "plugin_loaded",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "act-plain"
+                              ],
+                              [
+                                1,
+                                true
+                              ],
+                              [
+                                2,
+                                "act-plain/act-plain.php"
+                              ],
+                              [
+                                3,
+                                "act-plain/act-plain.php"
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    4,
+                    {
+                      "array": [
+                        [
+                          "activation_hook",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "act-plain"
+                              ],
+                              [
+                                1,
+                                false
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    5,
+                    {
+                      "array": [
+                        [
+                          "load_plugin_textdomain",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "act-needs"
+                              ],
+                              [
+                                1,
+                                "act-needs"
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    6,
+                    {
+                      "array": [
+                        [
+                          "wp_redirect",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "http://example.org/wp-admin/plugins.php?error=true&plugin=hello.php&_error_nonce=1df8d238e5"
+                              ],
+                              [
+                                1,
+                                302
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ],
+            [
+              "buffers_left",
+              {
+                "array": []
+              }
+            ],
+            [
+              "active_plugins",
+              {
+                "array": [
+                  [
+                    0,
+                    "act-plain/act-plain.php"
+                  ],
+                  [
+                    1,
+                    "hello.php"
+                  ]
+                ]
+              }
+            ],
+            [
+              "active_sitewide_plugins",
+              "not multisite"
+            ],
+            [
+              "networkwide",
+              null
+            ]
+          ]
+        },
+        "invocations": [
+          {
+            "fixture": "wp_redirect",
+            "args": {
+              "array": [
+                [
+                  0,
+                  "http://example.org/wp-admin/plugins.php?error=true&plugin=act-plain%2Fact-plain.php&_error_nonce=c14e4ab58c"
+                ],
+                [
+                  1,
+                  302
+                ]
+              ]
+            }
+          },
+          {
+            "fixture": "activate_plugin",
+            "args": {
+              "array": [
+                [
+                  0,
+                  "act-plain/act-plain.php"
+                ],
+                [
+                  1,
+                  false
+                ]
+              ]
+            }
+          },
+          {
+            "fixture": "activate_act-plain",
+            "args": {
+              "array": [
+                [
+                  0,
+                  false
+                ]
+              ]
+            }
+          },
+          {
+            "fixture": "activated_plugin",
+            "args": {
+              "array": [
+                [
+                  0,
+                  "act-plain/act-plain.php"
+                ],
+                [
+                  1,
+                  false
+                ]
+              ]
+            }
+          },
+          {
+            "fixture": "wp_error_added",
+            "args": {
+              "array": [
+                [
+                  0,
+                  "plugin_not_found"
+                ],
+                [
+                  1,
+                  "Plugin file does not exist."
+                ],
+                [
+                  2,
+                  ""
+                ]
+              ]
+            }
+          },
+          {
+            "fixture": "is_wp_error_instance",
+            "args": {
+              "array": [
+                [
+                  0,
+                  {
+                    "array": [
+                      [
+                        "wp_error",
+                        {
+                          "array": [
+                            [
+                              "codes",
+                              {
+                                "array": [
+                                  [
+                                    0,
+                                    "plugin_not_found"
+                                  ]
+                                ]
+                              }
+                            ],
+                            [
+                              "messages",
+                              {
+                                "array": [
+                                  [
+                                    0,
+                                    "Plugin file does not exist."
+                                  ]
+                                ]
+                              }
+                            ],
+                            [
+                              "data",
+                              null
+                            ]
+                          ]
+                        }
+                      ]
+                    ]
+                  }
+                ]
+              ]
+            }
+          },
+          {
+            "fixture": "is_wp_error_instance",
+            "args": {
+              "array": [
+                [
+                  0,
+                  {
+                    "array": [
+                      [
+                        "wp_error",
+                        {
+                          "array": [
+                            [
+                              "codes",
+                              {
+                                "array": [
+                                  [
+                                    0,
+                                    "plugin_not_found"
+                                  ]
+                                ]
+                              }
+                            ],
+                            [
+                              "messages",
+                              {
+                                "array": [
+                                  [
+                                    0,
+                                    "Plugin file does not exist."
+                                  ]
+                                ]
+                              }
+                            ],
+                            [
+                              "data",
+                              null
+                            ]
+                          ]
+                        }
+                      ]
+                    ]
+                  }
+                ]
+              ]
+            }
+          },
+          {
+            "fixture": "wp_error_added",
+            "args": {
+              "array": [
+                [
+                  0,
+                  "plugin_php_incompatible"
+                ],
+                [
+                  1,
+                  "<p><strong>Error:</strong> Current PHP version (8.5.12) does not meet minimum requirements for Act Needs. The plugin requires PHP 99.0.</p><p><a href=\"https://wordpress.org/support/update-php/\">Learn more about updating PHP</a>.</p>"
+                ],
+                [
+                  2,
+                  ""
+                ]
+              ]
+            }
+          },
+          {
+            "fixture": "is_wp_error_instance",
+            "args": {
+              "array": [
+                [
+                  0,
+                  {
+                    "array": [
+                      [
+                        "wp_error",
+                        {
+                          "array": [
+                            [
+                              "codes",
+                              {
+                                "array": [
+                                  [
+                                    0,
+                                    "plugin_php_incompatible"
+                                  ]
+                                ]
+                              }
+                            ],
+                            [
+                              "messages",
+                              {
+                                "array": [
+                                  [
+                                    0,
+                                    "<p><strong>Error:</strong> Current PHP version (8.5.12) does not meet minimum requirements for Act Needs. The plugin requires PHP 99.0.</p><p><a href=\"https://wordpress.org/support/update-php/\">Learn more about updating PHP</a>.</p>"
+                                  ]
+                                ]
+                              }
+                            ],
+                            [
+                              "data",
+                              null
+                            ]
+                          ]
+                        }
+                      ]
+                    ]
+                  }
+                ]
+              ]
+            }
+          },
+          {
+            "fixture": "is_wp_error_instance",
+            "args": {
+              "array": [
+                [
+                  0,
+                  {
+                    "array": [
+                      [
+                        "wp_error",
+                        {
+                          "array": [
+                            [
+                              "codes",
+                              {
+                                "array": [
+                                  [
+                                    0,
+                                    "plugin_php_incompatible"
+                                  ]
+                                ]
+                              }
+                            ],
+                            [
+                              "messages",
+                              {
+                                "array": [
+                                  [
+                                    0,
+                                    "<p><strong>Error:</strong> Current PHP version (8.5.12) does not meet minimum requirements for Act Needs. The plugin requires PHP 99.0.</p><p><a href=\"https://wordpress.org/support/update-php/\">Learn more about updating PHP</a>.</p>"
+                                  ]
+                                ]
+                              }
+                            ],
+                            [
+                              "data",
+                              null
+                            ]
+                          ]
+                        }
+                      ]
+                    ]
+                  }
+                ]
+              ]
+            }
+          },
+          {
+            "fixture": "wp_redirect",
+            "args": {
+              "array": [
+                [
+                  0,
+                  "http://example.org/wp-admin/plugins.php?error=true&plugin=hello.php&_error_nonce=1df8d238e5"
+                ],
+                [
+                  1,
+                  302
+                ]
+              ]
+            }
+          },
+          {
+            "fixture": "activate_plugin",
+            "args": {
+              "array": [
+                [
+                  0,
+                  "hello.php"
+                ],
+                [
+                  1,
+                  false
+                ]
+              ]
+            }
+          },
+          {
+            "fixture": "update_option_active_plugins",
+            "args": {
+              "array": [
+                [
+                  0,
+                  {
+                    "array": [
+                      [
+                        0,
+                        "act-plain/act-plain.php"
+                      ]
+                    ]
+                  }
+                ],
+                [
+                  1,
+                  {
+                    "array": [
+                      [
+                        0,
+                        "act-plain/act-plain.php"
+                      ],
+                      [
+                        1,
+                        "hello.php"
+                      ]
+                    ]
+                  }
+                ],
+                [
+                  2,
+                  "active_plugins"
+                ]
+              ]
+            }
+          },
+          {
+            "fixture": "activated_plugin",
+            "args": {
+              "array": [
+                [
+                  0,
+                  "hello.php"
+                ],
+                [
+                  1,
+                  false
+                ]
+              ]
+            }
+          },
+          {
+            "fixture": "wp_error_added",
+            "args": {
+              "array": [
+                [
+                  0,
+                  "plugins_invalid"
+                ],
+                [
+                  1,
+                  "One of the plugins is invalid."
+                ],
+                [
+                  2,
+                  {
+                    "array": [
+                      [
+                        "missing/missing.php",
+                        {
+                          "array": [
+                            [
+                              "wp_error",
+                              {
+                                "array": [
+                                  [
+                                    "codes",
+                                    {
+                                      "array": [
+                                        [
+                                          0,
+                                          "plugin_not_found"
+                                        ]
+                                      ]
+                                    }
+                                  ],
+                                  [
+                                    "messages",
+                                    {
+                                      "array": [
+                                        [
+                                          0,
+                                          "Plugin file does not exist."
+                                        ]
+                                      ]
+                                    }
+                                  ],
+                                  [
+                                    "data",
+                                    null
+                                  ]
+                                ]
+                              }
+                            ]
+                          ]
+                        }
+                      ],
+                      [
+                        "act-needs/act-needs.php",
+                        {
+                          "array": [
+                            [
+                              "wp_error",
+                              {
+                                "array": [
+                                  [
+                                    "codes",
+                                    {
+                                      "array": [
+                                        [
+                                          0,
+                                          "plugin_php_incompatible"
+                                        ]
+                                      ]
+                                    }
+                                  ],
+                                  [
+                                    "messages",
+                                    {
+                                      "array": [
+                                        [
+                                          0,
+                                          "<p><strong>Error:</strong> Current PHP version (8.5.12) does not meet minimum requirements for Act Needs. The plugin requires PHP 99.0.</p><p><a href=\"https://wordpress.org/support/update-php/\">Learn more about updating PHP</a>.</p>"
+                                        ]
+                                      ]
+                                    }
+                                  ],
+                                  [
+                                    "data",
+                                    null
+                                  ]
+                                ]
+                              }
+                            ]
+                          ]
+                        }
+                      ]
+                    ]
+                  }
+                ]
+              ]
+            }
+          }
+        ],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              true
+            ],
+            [
+              "log",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "load_plugin_textdomain",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "alpha"
+                              ],
+                              [
+                                1,
+                                "alpha/languages"
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ],
+            [
+              "buffers_left",
+              {
+                "array": []
+              }
+            ],
+            [
+              "active_plugins",
+              {
+                "array": [
+                  [
+                    0,
+                    "act-plain/act-plain.php"
+                  ],
+                  [
+                    1,
+                    "alpha/alpha.php"
+                  ],
+                  [
+                    2,
+                    "hello.php"
+                  ]
+                ]
+              }
+            ],
+            [
+              "active_sitewide_plugins",
+              "not multisite"
+            ],
+            [
+              "networkwide",
+              null
+            ]
+          ]
+        },
+        "invocations": [
+          {
+            "fixture": "activate_plugin",
+            "args": {
+              "array": [
+                [
+                  0,
+                  "alpha/alpha.php"
+                ],
+                [
+                  1,
+                  false
+                ]
+              ]
+            }
+          },
+          {
+            "fixture": "update_option_active_plugins",
+            "args": {
+              "array": [
+                [
+                  0,
+                  {
+                    "array": [
+                      [
+                        0,
+                        "act-plain/act-plain.php"
+                      ],
+                      [
+                        1,
+                        "hello.php"
+                      ]
+                    ]
+                  }
+                ],
+                [
+                  1,
+                  {
+                    "array": [
+                      [
+                        0,
+                        "act-plain/act-plain.php"
+                      ],
+                      [
+                        1,
+                        "alpha/alpha.php"
+                      ],
+                      [
+                        2,
+                        "hello.php"
+                      ]
+                    ]
+                  }
+                ],
+                [
+                  2,
+                  "active_plugins"
+                ]
+              ]
+            }
+          },
+          {
+            "fixture": "activated_plugin",
+            "args": {
+              "array": [
+                [
+                  0,
+                  "alpha/alpha.php"
+                ],
+                [
+                  1,
+                  false
+                ]
+              ]
+            }
+          }
+        ],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              true
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ],
+            [
+              "buffers_left",
+              {
+                "array": []
+              }
+            ],
+            [
+              "active_plugins",
+              {
+                "array": [
+                  [
+                    0,
+                    "act-plain/act-plain.php"
+                  ],
+                  [
+                    1,
+                    "alpha/alpha.php"
+                  ],
+                  [
+                    2,
+                    "hello.php"
+                  ]
+                ]
+              }
+            ],
+            [
+              "active_sitewide_plugins",
+              "not multisite"
+            ],
+            [
+              "networkwide",
+              null
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      }
+    ],
+    "act-option-throws": [
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              {
+                "array": [
+                  [
+                    "threw",
+                    "RuntimeException"
+                  ],
+                  [
+                    "message",
+                    "write refused"
+                  ]
+                ]
+              }
+            ],
+            [
+              "log",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "deprecated_argument",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "get_plugin_data"
+                              ],
+                              [
+                                1,
+                                "The <code>Site Wide Only: true</code> plugin header is deprecated. Use <code>Network: true</code> instead."
+                              ],
+                              [
+                                2,
+                                "3.0.0"
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    1,
+                    {
+                      "array": [
+                        [
+                          "load_plugin_textdomain",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "act-plain"
+                              ],
+                              [
+                                1,
+                                "act-plain"
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    2,
+                    {
+                      "array": [
+                        [
+                          "plugin_loaded",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "act-plain"
+                              ],
+                              [
+                                1,
+                                true
+                              ],
+                              [
+                                2,
+                                "act-plain/act-plain.php"
+                              ],
+                              [
+                                3,
+                                "act-plain/act-plain.php"
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    3,
+                    {
+                      "array": [
+                        [
+                          "activation_hook",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "act-plain"
+                              ],
+                              [
+                                1,
+                                false
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ],
+            [
+              "buffers_left",
+              {
+                "array": [
+                  [
+                    0,
+                    ""
+                  ]
+                ]
+              }
+            ],
+            [
+              "active_plugins",
+              null
+            ],
+            [
+              "active_sitewide_plugins",
+              "not multisite"
+            ],
+            [
+              "networkwide",
+              null
+            ]
+          ]
+        },
+        "invocations": [
+          {
+            "fixture": "activate_plugin",
+            "args": {
+              "array": [
+                [
+                  0,
+                  "act-plain/act-plain.php"
+                ],
+                [
+                  1,
+                  false
+                ]
+              ]
+            }
+          },
+          {
+            "fixture": "activate_act-plain",
+            "args": {
+              "array": [
+                [
+                  0,
+                  false
+                ]
+              ]
+            }
+          },
+          {
+            "fixture": "pre_update_thrower",
+            "args": {
+              "array": [
+                [
+                  0,
+                  {
+                    "array": [
+                      [
+                        0,
+                        "act-plain/act-plain.php"
+                      ]
+                    ]
+                  }
+                ],
+                [
+                  1,
+                  false
+                ],
+                [
+                  2,
+                  "active_plugins"
+                ]
+              ]
+            }
+          }
+        ],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      }
+    ],
+    "act-plain": [
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              null
+            ],
+            [
+              "log",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "deprecated_argument",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "get_plugin_data"
+                              ],
+                              [
+                                1,
+                                "The <code>Site Wide Only: true</code> plugin header is deprecated. Use <code>Network: true</code> instead."
+                              ],
+                              [
+                                2,
+                                "3.0.0"
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    1,
+                    {
+                      "array": [
+                        [
+                          "load_plugin_textdomain",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "act-plain"
+                              ],
+                              [
+                                1,
+                                "act-plain"
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    2,
+                    {
+                      "array": [
+                        [
+                          "plugin_loaded",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "act-plain"
+                              ],
+                              [
+                                1,
+                                true
+                              ],
+                              [
+                                2,
+                                "act-plain/act-plain.php"
+                              ],
+                              [
+                                3,
+                                "act-plain/act-plain.php"
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    3,
+                    {
+                      "array": [
+                        [
+                          "activation_hook",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "act-plain"
+                              ],
+                              [
+                                1,
+                                false
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ],
+            [
+              "buffers_left",
+              {
+                "array": []
+              }
+            ],
+            [
+              "active_plugins",
+              {
+                "array": [
+                  [
+                    0,
+                    "act-plain/act-plain.php"
+                  ]
+                ]
+              }
+            ],
+            [
+              "active_sitewide_plugins",
+              "not multisite"
+            ],
+            [
+              "networkwide",
+              null
+            ]
+          ]
+        },
+        "invocations": [
+          {
+            "fixture": "activate_plugin",
+            "args": {
+              "array": [
+                [
+                  0,
+                  "act-plain/act-plain.php"
+                ],
+                [
+                  1,
+                  false
+                ]
+              ]
+            }
+          },
+          {
+            "fixture": "activate_act-plain",
+            "args": {
+              "array": [
+                [
+                  0,
+                  false
+                ]
+              ]
+            }
+          },
+          {
+            "fixture": "activated_plugin",
+            "args": {
+              "array": [
+                [
+                  0,
+                  "act-plain/act-plain.php"
+                ],
+                [
+                  1,
+                  false
+                ]
+              ]
+            }
+          }
+        ],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              null
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ],
+            [
+              "buffers_left",
+              {
+                "array": []
+              }
+            ],
+            [
+              "active_plugins",
+              {
+                "array": [
+                  [
+                    0,
+                    "act-plain/act-plain.php"
+                  ]
+                ]
+              }
+            ],
+            [
+              "active_sitewide_plugins",
+              "not multisite"
+            ],
+            [
+              "networkwide",
+              null
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              true
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ],
+            [
+              "buffers_left",
+              {
+                "array": []
+              }
+            ],
+            [
+              "active_plugins",
+              {
+                "array": [
+                  [
+                    0,
+                    "act-plain/act-plain.php"
+                  ]
+                ]
+              }
+            ],
+            [
+              "active_sitewide_plugins",
+              "not multisite"
+            ],
+            [
+              "networkwide",
+              null
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      }
+    ],
+    "act-redirect": [
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              null
+            ],
+            [
+              "log",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "deprecated_argument",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "get_plugin_data"
+                              ],
+                              [
+                                1,
+                                "The <code>Site Wide Only: true</code> plugin header is deprecated. Use <code>Network: true</code> instead."
+                              ],
+                              [
+                                2,
+                                "3.0.0"
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    1,
+                    {
+                      "array": [
+                        [
+                          "load_plugin_textdomain",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "act-plain"
+                              ],
+                              [
+                                1,
+                                "act-plain"
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    2,
+                    {
+                      "array": [
+                        [
+                          "wp_redirect",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "http://example.org/wp-admin/plugins.php?error=true&plugin=act-plain%2Fact-plain.php&_error_nonce=c14e4ab58c"
+                              ],
+                              [
+                                1,
+                                302
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    3,
+                    {
+                      "array": [
+                        [
+                          "plugin_loaded",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "act-plain"
+                              ],
+                              [
+                                1,
+                                true
+                              ],
+                              [
+                                2,
+                                "act-plain/act-plain.php"
+                              ],
+                              [
+                                3,
+                                "act-plain/act-plain.php"
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    4,
+                    {
+                      "array": [
+                        [
+                          "activation_hook",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "act-plain"
+                              ],
+                              [
+                                1,
+                                false
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ],
+            [
+              "buffers_left",
+              {
+                "array": []
+              }
+            ],
+            [
+              "active_plugins",
+              {
+                "array": [
+                  [
+                    0,
+                    "act-plain/act-plain.php"
+                  ]
+                ]
+              }
+            ],
+            [
+              "active_sitewide_plugins",
+              "not multisite"
+            ],
+            [
+              "networkwide",
+              null
+            ]
+          ]
+        },
+        "invocations": [
+          {
+            "fixture": "wp_redirect",
+            "args": {
+              "array": [
+                [
+                  0,
+                  "http://example.org/wp-admin/plugins.php?error=true&plugin=act-plain%2Fact-plain.php&_error_nonce=c14e4ab58c"
+                ],
+                [
+                  1,
+                  302
+                ]
+              ]
+            }
+          }
+        ],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              null
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ],
+            [
+              "buffers_left",
+              {
+                "array": []
+              }
+            ],
+            [
+              "active_plugins",
+              {
+                "array": [
+                  [
+                    0,
+                    "act-plain/act-plain.php"
+                  ]
+                ]
+              }
+            ],
+            [
+              "active_sitewide_plugins",
+              "not multisite"
+            ],
+            [
+              "networkwide",
+              null
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      }
+    ],
+    "act-redirect-throws": [
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              {
+                "array": [
+                  [
+                    "threw",
+                    "RuntimeException"
+                  ],
+                  [
+                    "message",
+                    "redirect refused"
+                  ]
+                ]
+              }
+            ],
+            [
+              "log",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "deprecated_argument",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "get_plugin_data"
+                              ],
+                              [
+                                1,
+                                "The <code>Site Wide Only: true</code> plugin header is deprecated. Use <code>Network: true</code> instead."
+                              ],
+                              [
+                                2,
+                                "3.0.0"
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    1,
+                    {
+                      "array": [
+                        [
+                          "load_plugin_textdomain",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "act-plain"
+                              ],
+                              [
+                                1,
+                                "act-plain"
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ],
+            [
+              "buffers_left",
+              {
+                "array": []
+              }
+            ],
+            [
+              "active_plugins",
+              null
+            ],
+            [
+              "active_sitewide_plugins",
+              "not multisite"
+            ],
+            [
+              "networkwide",
+              null
+            ]
+          ]
+        },
+        "invocations": [
+          {
+            "fixture": "redirect_thrower",
+            "args": {
+              "array": [
+                [
+                  0,
+                  "http://example.org/wp-admin/plugins.php?error=true&_error_nonce=c14e4ab58c"
+                ],
+                [
+                  1,
+                  302
+                ]
+              ]
+            }
+          }
+        ],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              {
+                "array": [
+                  [
+                    "threw",
+                    "RuntimeException"
+                  ],
+                  [
+                    "message",
+                    "redirect refused"
+                  ]
+                ]
+              }
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ],
+            [
+              "buffers_left",
+              {
+                "array": []
+              }
+            ],
+            [
+              "active_plugins",
+              null
+            ],
+            [
+              "active_sitewide_plugins",
+              "not multisite"
+            ],
+            [
+              "networkwide",
+              null
+            ]
+          ]
+        },
+        "invocations": [
+          {
+            "fixture": "redirect_thrower",
+            "args": {
+              "array": [
+                [
+                  0,
+                  "http://example.org/wp-admin/plugins.php?error=resuming&_error_nonce=456be12a0d"
+                ],
+                [
+                  1,
+                  302
+                ]
+              ]
+            }
+          }
+        ],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              {
+                "array": [
+                  [
+                    "threw",
+                    "RuntimeException"
+                  ],
+                  [
+                    "message",
+                    "redirect refused"
+                  ]
+                ]
+              }
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ],
+            [
+              "buffers_left",
+              {
+                "array": []
+              }
+            ],
+            [
+              "active_plugins",
+              null
+            ],
+            [
+              "active_sitewide_plugins",
+              "not multisite"
+            ],
+            [
+              "networkwide",
+              null
+            ]
+          ]
+        },
+        "invocations": [
+          {
+            "fixture": "redirect_thrower",
+            "args": {
+              "array": [
+                [
+                  0,
+                  "http://example.org/wp-admin/plugins.php?error=true&plugin=act-plain%2Fact-plain.php&_error_nonce=c14e4ab58c"
+                ],
+                [
+                  1,
+                  302
+                ]
+              ]
+            }
+          }
+        ],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      }
+    ],
+    "act-refused": [
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              {
+                "array": [
+                  [
+                    "wp_error",
+                    {
+                      "array": [
+                        [
+                          "codes",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "plugin_not_found"
+                              ]
+                            ]
+                          }
+                        ],
+                        [
+                          "messages",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "Plugin file does not exist."
+                              ]
+                            ]
+                          }
+                        ],
+                        [
+                          "data",
+                          null
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ],
+            [
+              "buffers_left",
+              {
+                "array": []
+              }
+            ],
+            [
+              "active_plugins",
+              null
+            ],
+            [
+              "active_sitewide_plugins",
+              "not multisite"
+            ],
+            [
+              "networkwide",
+              null
+            ]
+          ]
+        },
+        "invocations": [
+          {
+            "fixture": "wp_error_added",
+            "args": {
+              "array": [
+                [
+                  0,
+                  "plugin_not_found"
+                ],
+                [
+                  1,
+                  "Plugin file does not exist."
+                ],
+                [
+                  2,
+                  ""
+                ]
+              ]
+            }
+          },
+          {
+            "fixture": "is_wp_error_instance",
+            "args": {
+              "array": [
+                [
+                  0,
+                  {
+                    "array": [
+                      [
+                        "wp_error",
+                        {
+                          "array": [
+                            [
+                              "codes",
+                              {
+                                "array": [
+                                  [
+                                    0,
+                                    "plugin_not_found"
+                                  ]
+                                ]
+                              }
+                            ],
+                            [
+                              "messages",
+                              {
+                                "array": [
+                                  [
+                                    0,
+                                    "Plugin file does not exist."
+                                  ]
+                                ]
+                              }
+                            ],
+                            [
+                              "data",
+                              null
+                            ]
+                          ]
+                        }
+                      ]
+                    ]
+                  }
+                ]
+              ]
+            }
+          }
+        ],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              {
+                "array": [
+                  [
+                    "wp_error",
+                    {
+                      "array": [
+                        [
+                          "codes",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "plugin_invalid"
+                              ]
+                            ]
+                          }
+                        ],
+                        [
+                          "messages",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "Invalid plugin path."
+                              ]
+                            ]
+                          }
+                        ],
+                        [
+                          "data",
+                          null
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ],
+            [
+              "buffers_left",
+              {
+                "array": []
+              }
+            ],
+            [
+              "active_plugins",
+              null
+            ],
+            [
+              "active_sitewide_plugins",
+              "not multisite"
+            ],
+            [
+              "networkwide",
+              null
+            ]
+          ]
+        },
+        "invocations": [
+          {
+            "fixture": "wp_error_added",
+            "args": {
+              "array": [
+                [
+                  0,
+                  "plugin_invalid"
+                ],
+                [
+                  1,
+                  "Invalid plugin path."
+                ],
+                [
+                  2,
+                  ""
+                ]
+              ]
+            }
+          },
+          {
+            "fixture": "is_wp_error_instance",
+            "args": {
+              "array": [
+                [
+                  0,
+                  {
+                    "array": [
+                      [
+                        "wp_error",
+                        {
+                          "array": [
+                            [
+                              "codes",
+                              {
+                                "array": [
+                                  [
+                                    0,
+                                    "plugin_invalid"
+                                  ]
+                                ]
+                              }
+                            ],
+                            [
+                              "messages",
+                              {
+                                "array": [
+                                  [
+                                    0,
+                                    "Invalid plugin path."
+                                  ]
+                                ]
+                              }
+                            ],
+                            [
+                              "data",
+                              null
+                            ]
+                          ]
+                        }
+                      ]
+                    ]
+                  }
+                ]
+              ]
+            }
+          }
+        ],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              {
+                "array": [
+                  [
+                    "wp_error",
+                    {
+                      "array": [
+                        [
+                          "codes",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "plugin_php_incompatible"
+                              ]
+                            ]
+                          }
+                        ],
+                        [
+                          "messages",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "<p><strong>Error:</strong> Current PHP version (8.5.12) does not meet minimum requirements for Act Needs. The plugin requires PHP 99.0.</p><p><a href=\"https://wordpress.org/support/update-php/\">Learn more about updating PHP</a>.</p>"
+                              ]
+                            ]
+                          }
+                        ],
+                        [
+                          "data",
+                          null
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ],
+            [
+              "log",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "deprecated_argument",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "get_plugin_data"
+                              ],
+                              [
+                                1,
+                                "The <code>Site Wide Only: true</code> plugin header is deprecated. Use <code>Network: true</code> instead."
+                              ],
+                              [
+                                2,
+                                "3.0.0"
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    1,
+                    {
+                      "array": [
+                        [
+                          "load_plugin_textdomain",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "act-needs"
+                              ],
+                              [
+                                1,
+                                "act-needs"
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ],
+            [
+              "buffers_left",
+              {
+                "array": []
+              }
+            ],
+            [
+              "active_plugins",
+              null
+            ],
+            [
+              "active_sitewide_plugins",
+              "not multisite"
+            ],
+            [
+              "networkwide",
+              null
+            ]
+          ]
+        },
+        "invocations": [
+          {
+            "fixture": "wp_error_added",
+            "args": {
+              "array": [
+                [
+                  0,
+                  "plugin_php_incompatible"
+                ],
+                [
+                  1,
+                  "<p><strong>Error:</strong> Current PHP version (8.5.12) does not meet minimum requirements for Act Needs. The plugin requires PHP 99.0.</p><p><a href=\"https://wordpress.org/support/update-php/\">Learn more about updating PHP</a>.</p>"
+                ],
+                [
+                  2,
+                  ""
+                ]
+              ]
+            }
+          },
+          {
+            "fixture": "is_wp_error_instance",
+            "args": {
+              "array": [
+                [
+                  0,
+                  {
+                    "array": [
+                      [
+                        "wp_error",
+                        {
+                          "array": [
+                            [
+                              "codes",
+                              {
+                                "array": [
+                                  [
+                                    0,
+                                    "plugin_php_incompatible"
+                                  ]
+                                ]
+                              }
+                            ],
+                            [
+                              "messages",
+                              {
+                                "array": [
+                                  [
+                                    0,
+                                    "<p><strong>Error:</strong> Current PHP version (8.5.12) does not meet minimum requirements for Act Needs. The plugin requires PHP 99.0.</p><p><a href=\"https://wordpress.org/support/update-php/\">Learn more about updating PHP</a>.</p>"
+                                  ]
+                                ]
+                              }
+                            ],
+                            [
+                              "data",
+                              null
+                            ]
+                          ]
+                        }
+                      ]
+                    ]
+                  }
+                ]
+              ]
+            }
+          }
+        ],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              {
+                "array": [
+                  [
+                    "wp_error",
+                    {
+                      "array": [
+                        [
+                          "codes",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "no_plugin_header"
+                              ]
+                            ]
+                          }
+                        ],
+                        [
+                          "messages",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "The plugin does not have a valid header."
+                              ]
+                            ]
+                          }
+                        ],
+                        [
+                          "data",
+                          null
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ],
+            [
+              "buffers_left",
+              {
+                "array": []
+              }
+            ],
+            [
+              "active_plugins",
+              null
+            ],
+            [
+              "active_sitewide_plugins",
+              "not multisite"
+            ],
+            [
+              "networkwide",
+              null
+            ]
+          ]
+        },
+        "invocations": [
+          {
+            "fixture": "wp_error_added",
+            "args": {
+              "array": [
+                [
+                  0,
+                  "no_plugin_header"
+                ],
+                [
+                  1,
+                  "The plugin does not have a valid header."
+                ],
+                [
+                  2,
+                  ""
+                ]
+              ]
+            }
+          },
+          {
+            "fixture": "is_wp_error_instance",
+            "args": {
+              "array": [
+                [
+                  0,
+                  {
+                    "array": [
+                      [
+                        "wp_error",
+                        {
+                          "array": [
+                            [
+                              "codes",
+                              {
+                                "array": [
+                                  [
+                                    0,
+                                    "no_plugin_header"
+                                  ]
+                                ]
+                              }
+                            ],
+                            [
+                              "messages",
+                              {
+                                "array": [
+                                  [
+                                    0,
+                                    "The plugin does not have a valid header."
+                                  ]
+                                ]
+                              }
+                            ],
+                            [
+                              "data",
+                              null
+                            ]
+                          ]
+                        }
+                      ]
+                    ]
+                  }
+                ]
+              ]
+            }
+          }
+        ],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      }
+    ],
+    "act-silent": [
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              null
+            ],
+            [
+              "log",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "deprecated_argument",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "get_plugin_data"
+                              ],
+                              [
+                                1,
+                                "The <code>Site Wide Only: true</code> plugin header is deprecated. Use <code>Network: true</code> instead."
+                              ],
+                              [
+                                2,
+                                "3.0.0"
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    1,
+                    {
+                      "array": [
+                        [
+                          "load_plugin_textdomain",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "act-plain"
+                              ],
+                              [
+                                1,
+                                "act-plain"
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    2,
+                    {
+                      "array": [
+                        [
+                          "plugin_loaded",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "act-plain"
+                              ],
+                              [
+                                1,
+                                true
+                              ],
+                              [
+                                2,
+                                "act-plain/act-plain.php"
+                              ],
+                              [
+                                3,
+                                "act-plain/act-plain.php"
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ],
+            [
+              "buffers_left",
+              {
+                "array": []
+              }
+            ],
+            [
+              "active_plugins",
+              {
+                "array": [
+                  [
+                    0,
+                    "act-plain/act-plain.php"
+                  ]
+                ]
+              }
+            ],
+            [
+              "active_sitewide_plugins",
+              "not multisite"
+            ],
+            [
+              "networkwide",
+              null
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      }
+    ],
+    "act-throws": [
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              {
+                "array": [
+                  [
+                    "threw",
+                    "DomainException"
+                  ],
+                  [
+                    "message",
+                    "act-throw failed"
+                  ]
+                ]
+              }
+            ],
+            [
+              "log",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "deprecated_argument",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "get_plugin_data"
+                              ],
+                              [
+                                1,
+                                "The <code>Site Wide Only: true</code> plugin header is deprecated. Use <code>Network: true</code> instead."
+                              ],
+                              [
+                                2,
+                                "3.0.0"
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    1,
+                    {
+                      "array": [
+                        [
+                          "load_plugin_textdomain",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "act-throw"
+                              ],
+                              [
+                                1,
+                                "act-throw"
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    2,
+                    {
+                      "array": [
+                        [
+                          "plugin_loaded",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "act-throw"
+                              ],
+                              [
+                                1,
+                                true
+                              ],
+                              [
+                                2,
+                                "act-throw/act-throw.php"
+                              ],
+                              [
+                                3,
+                                "act-throw/act-throw.php"
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ],
+            [
+              "buffers_left",
+              {
+                "array": [
+                  [
+                    0,
+                    "before the throw"
+                  ]
+                ]
+              }
+            ],
+            [
+              "active_plugins",
+              null
+            ],
+            [
+              "active_sitewide_plugins",
+              "not multisite"
+            ],
+            [
+              "networkwide",
+              null
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              {
+                "array": [
+                  [
+                    "threw",
+                    "Error"
+                  ],
+                  [
+                    "message",
+                    "Call to undefined function speedyspec_compat_act_no_such_function()"
+                  ]
+                ]
+              }
+            ],
+            [
+              "log",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "load_plugin_textdomain",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "act-error"
+                              ],
+                              [
+                                1,
+                                "act-error"
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    1,
+                    {
+                      "array": [
+                        [
+                          "plugin_loaded",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "act-error"
+                              ],
+                              [
+                                1,
+                                true
+                              ],
+                              [
+                                2,
+                                "act-error/act-error.php"
+                              ],
+                              [
+                                3,
+                                "act-error/act-error.php"
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ],
+            [
+              "buffers_left",
+              {
+                "array": [
+                  [
+                    0,
+                    ""
+                  ]
+                ]
+              }
+            ],
+            [
+              "active_plugins",
+              null
+            ],
+            [
+              "active_sitewide_plugins",
+              "not multisite"
+            ],
+            [
+              "networkwide",
+              null
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              null
+            ],
+            [
+              "log",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "load_plugin_textdomain",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "act-plain"
+                              ],
+                              [
+                                1,
+                                "act-plain"
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    1,
+                    {
+                      "array": [
+                        [
+                          "plugin_loaded",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "act-plain"
+                              ],
+                              [
+                                1,
+                                true
+                              ],
+                              [
+                                2,
+                                "act-plain/act-plain.php"
+                              ],
+                              [
+                                3,
+                                "act-plain/act-plain.php"
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    2,
+                    {
+                      "array": [
+                        [
+                          "activation_hook",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "act-plain"
+                              ],
+                              [
+                                1,
+                                false
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ],
+            [
+              "buffers_left",
+              {
+                "array": []
+              }
+            ],
+            [
+              "active_plugins",
+              {
+                "array": [
+                  [
+                    0,
+                    "act-plain/act-plain.php"
+                  ]
+                ]
+              }
+            ],
+            [
+              "active_sitewide_plugins",
+              "not multisite"
+            ],
+            [
+              "networkwide",
+              null
+            ]
+          ]
+        },
+        "invocations": [
+          {
+            "fixture": "activate_plugin",
+            "args": {
+              "array": [
+                [
+                  0,
+                  "act-plain/act-plain.php"
+                ],
+                [
+                  1,
+                  false
+                ]
+              ]
+            }
+          },
+          {
+            "fixture": "activate_act-plain",
+            "args": {
+              "array": [
+                [
+                  0,
+                  false
+                ]
+              ]
+            }
+          },
+          {
+            "fixture": "activated_plugin",
+            "args": {
+              "array": [
+                [
+                  0,
+                  "act-plain/act-plain.php"
+                ],
+                [
+                  1,
+                  false
+                ]
+              ]
+            }
+          }
+        ],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      }
+    ],
     "active-state": [
       {
         "returned": true,
@@ -779,6 +5013,1040 @@
       {
         "returned": false,
         "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      }
+    ],
+    "deactivate": [
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              null
+            ],
+            [
+              "log",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "plugin_loaded",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "act-plain"
+                              ],
+                              [
+                                1,
+                                true
+                              ],
+                              [
+                                2,
+                                "act-plain/act-plain.php"
+                              ],
+                              [
+                                3,
+                                "act-plain/act-plain.php"
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ],
+            [
+              "buffers_left",
+              {
+                "array": []
+              }
+            ],
+            [
+              "active_plugins",
+              {
+                "array": [
+                  [
+                    0,
+                    "act-plain/act-plain.php"
+                  ],
+                  [
+                    1,
+                    "alpha/alpha.php"
+                  ],
+                  [
+                    2,
+                    "hello.php"
+                  ]
+                ]
+              }
+            ],
+            [
+              "active_sitewide_plugins",
+              "not multisite"
+            ],
+            [
+              "networkwide",
+              null
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              null
+            ],
+            [
+              "log",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "deactivation_hook",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "act-plain"
+                              ],
+                              [
+                                1,
+                                false
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ],
+            [
+              "buffers_left",
+              {
+                "array": []
+              }
+            ],
+            [
+              "active_plugins",
+              {
+                "array": [
+                  [
+                    1,
+                    "alpha/alpha.php"
+                  ],
+                  [
+                    2,
+                    "hello.php"
+                  ]
+                ]
+              }
+            ],
+            [
+              "active_sitewide_plugins",
+              "not multisite"
+            ],
+            [
+              "networkwide",
+              null
+            ]
+          ]
+        },
+        "invocations": [
+          {
+            "fixture": "deactivate_plugin",
+            "args": {
+              "array": [
+                [
+                  0,
+                  "act-plain/act-plain.php"
+                ],
+                [
+                  1,
+                  false
+                ]
+              ]
+            }
+          },
+          {
+            "fixture": "deactivated_plugin",
+            "args": {
+              "array": [
+                [
+                  0,
+                  "act-plain/act-plain.php"
+                ],
+                [
+                  1,
+                  false
+                ]
+              ]
+            }
+          },
+          {
+            "fixture": "update_option_active_plugins",
+            "args": {
+              "array": [
+                [
+                  0,
+                  {
+                    "array": [
+                      [
+                        0,
+                        "act-plain/act-plain.php"
+                      ],
+                      [
+                        1,
+                        "alpha/alpha.php"
+                      ],
+                      [
+                        2,
+                        "hello.php"
+                      ]
+                    ]
+                  }
+                ],
+                [
+                  1,
+                  {
+                    "array": [
+                      [
+                        1,
+                        "alpha/alpha.php"
+                      ],
+                      [
+                        2,
+                        "hello.php"
+                      ]
+                    ]
+                  }
+                ],
+                [
+                  2,
+                  "active_plugins"
+                ]
+              ]
+            }
+          }
+        ],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              null
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ],
+            [
+              "buffers_left",
+              {
+                "array": []
+              }
+            ],
+            [
+              "active_plugins",
+              {
+                "array": []
+              }
+            ],
+            [
+              "active_sitewide_plugins",
+              "not multisite"
+            ],
+            [
+              "networkwide",
+              null
+            ]
+          ]
+        },
+        "invocations": [
+          {
+            "fixture": "deactivate_plugin",
+            "args": {
+              "array": [
+                [
+                  0,
+                  "hello.php"
+                ],
+                [
+                  1,
+                  false
+                ]
+              ]
+            }
+          },
+          {
+            "fixture": "deactivate_hello",
+            "args": {
+              "array": [
+                [
+                  0,
+                  false
+                ]
+              ]
+            }
+          },
+          {
+            "fixture": "deactivated_plugin",
+            "args": {
+              "array": [
+                [
+                  0,
+                  "hello.php"
+                ],
+                [
+                  1,
+                  false
+                ]
+              ]
+            }
+          },
+          {
+            "fixture": "deactivate_plugin",
+            "args": {
+              "array": [
+                [
+                  0,
+                  "alpha/alpha.php"
+                ],
+                [
+                  1,
+                  false
+                ]
+              ]
+            }
+          },
+          {
+            "fixture": "deactivated_plugin",
+            "args": {
+              "array": [
+                [
+                  0,
+                  "alpha/alpha.php"
+                ],
+                [
+                  1,
+                  false
+                ]
+              ]
+            }
+          },
+          {
+            "fixture": "update_option_active_plugins",
+            "args": {
+              "array": [
+                [
+                  0,
+                  {
+                    "array": [
+                      [
+                        1,
+                        "alpha/alpha.php"
+                      ],
+                      [
+                        2,
+                        "hello.php"
+                      ]
+                    ]
+                  }
+                ],
+                [
+                  1,
+                  {
+                    "array": []
+                  }
+                ],
+                [
+                  2,
+                  "active_plugins"
+                ]
+              ]
+            }
+          }
+        ],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              null
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ],
+            [
+              "buffers_left",
+              {
+                "array": []
+              }
+            ],
+            [
+              "active_plugins",
+              {
+                "array": []
+              }
+            ],
+            [
+              "active_sitewide_plugins",
+              "not multisite"
+            ],
+            [
+              "networkwide",
+              null
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      }
+    ],
+    "deactivate-recovery": [
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              null
+            ],
+            [
+              "log",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "paused_delete",
+                          "alpha"
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    1,
+                    {
+                      "array": [
+                        [
+                          "paused_delete",
+                          "hello.php"
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ],
+            [
+              "buffers_left",
+              {
+                "array": []
+              }
+            ],
+            [
+              "active_plugins",
+              {
+                "array": []
+              }
+            ],
+            [
+              "active_sitewide_plugins",
+              "not multisite"
+            ],
+            [
+              "networkwide",
+              null
+            ]
+          ]
+        },
+        "invocations": [
+          {
+            "fixture": "deactivate_plugin",
+            "args": {
+              "array": [
+                [
+                  0,
+                  "alpha/alpha.php"
+                ],
+                [
+                  1,
+                  false
+                ]
+              ]
+            }
+          },
+          {
+            "fixture": "deactivated_plugin",
+            "args": {
+              "array": [
+                [
+                  0,
+                  "alpha/alpha.php"
+                ],
+                [
+                  1,
+                  false
+                ]
+              ]
+            }
+          },
+          {
+            "fixture": "deactivate_plugin",
+            "args": {
+              "array": [
+                [
+                  0,
+                  "hello.php"
+                ],
+                [
+                  1,
+                  false
+                ]
+              ]
+            }
+          },
+          {
+            "fixture": "deactivated_plugin",
+            "args": {
+              "array": [
+                [
+                  0,
+                  "hello.php"
+                ],
+                [
+                  1,
+                  false
+                ]
+              ]
+            }
+          },
+          {
+            "fixture": "update_option_active_plugins",
+            "args": {
+              "array": [
+                [
+                  0,
+                  {
+                    "array": [
+                      [
+                        0,
+                        "alpha/alpha.php"
+                      ],
+                      [
+                        1,
+                        "hello.php"
+                      ]
+                    ]
+                  }
+                ],
+                [
+                  1,
+                  {
+                    "array": []
+                  }
+                ],
+                [
+                  2,
+                  "active_plugins"
+                ]
+              ]
+            }
+          }
+        ],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      }
+    ],
+    "deactivate-silent": [
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              null
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ],
+            [
+              "buffers_left",
+              {
+                "array": []
+              }
+            ],
+            [
+              "active_plugins",
+              {
+                "array": [
+                  [
+                    0,
+                    "alpha/alpha.php"
+                  ]
+                ]
+              }
+            ],
+            [
+              "active_sitewide_plugins",
+              "not multisite"
+            ],
+            [
+              "networkwide",
+              null
+            ]
+          ]
+        },
+        "invocations": [
+          {
+            "fixture": "update_option_active_plugins",
+            "args": {
+              "array": [
+                [
+                  0,
+                  {
+                    "array": [
+                      [
+                        0,
+                        "alpha/alpha.php"
+                      ],
+                      [
+                        1,
+                        "hello.php"
+                      ]
+                    ]
+                  }
+                ],
+                [
+                  1,
+                  {
+                    "array": [
+                      [
+                        0,
+                        "alpha/alpha.php"
+                      ]
+                    ]
+                  }
+                ],
+                [
+                  2,
+                  "active_plugins"
+                ]
+              ]
+            }
+          }
+        ],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              null
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ],
+            [
+              "buffers_left",
+              {
+                "array": []
+              }
+            ],
+            [
+              "active_plugins",
+              {
+                "array": [
+                  [
+                    0,
+                    "alpha/alpha.php"
+                  ]
+                ]
+              }
+            ],
+            [
+              "active_sitewide_plugins",
+              "not multisite"
+            ],
+            [
+              "networkwide",
+              null
+            ]
+          ]
+        },
+        "invocations": [
+          {
+            "fixture": "deactivate_plugin",
+            "args": {
+              "array": [
+                [
+                  0,
+                  "alpha/alpha.php"
+                ],
+                [
+                  1,
+                  false
+                ]
+              ]
+            }
+          }
+        ],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      }
+    ],
+    "deactivate-throws": [
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              {
+                "array": [
+                  [
+                    "threw",
+                    "RuntimeException"
+                  ],
+                  [
+                    "message",
+                    "deactivation refused"
+                  ]
+                ]
+              }
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ],
+            [
+              "buffers_left",
+              {
+                "array": []
+              }
+            ],
+            [
+              "active_plugins",
+              {
+                "array": [
+                  [
+                    0,
+                    "alpha/alpha.php"
+                  ],
+                  [
+                    1,
+                    "hello.php"
+                  ]
+                ]
+              }
+            ],
+            [
+              "active_sitewide_plugins",
+              "not multisite"
+            ],
+            [
+              "networkwide",
+              null
+            ]
+          ]
+        },
+        "invocations": [
+          {
+            "fixture": "deactivated_thrower",
+            "args": {
+              "array": [
+                [
+                  0,
+                  "hello.php"
+                ],
+                [
+                  1,
+                  false
+                ]
+              ]
+            }
+          }
+        ],
         "globals": {
           "wp_filter": null,
           "wp_actions": null,
@@ -10706,6 +15974,932 @@
         }
       }
     ],
+    "resume": [
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              true
+            ],
+            [
+              "log",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "paused_delete",
+                          "act-plain"
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ],
+            [
+              "buffers_left",
+              {
+                "array": []
+              }
+            ],
+            [
+              "active_plugins",
+              null
+            ],
+            [
+              "active_sitewide_plugins",
+              "not multisite"
+            ],
+            [
+              "networkwide",
+              null
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              true
+            ],
+            [
+              "log",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "wp_redirect",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "http://example.org/wp-admin/plugins.php?error=resuming&_error_nonce=95d3a97374"
+                              ],
+                              [
+                                1,
+                                302
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    1,
+                    {
+                      "array": [
+                        [
+                          "plugin_loaded",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "act-echo"
+                              ],
+                              [
+                                1,
+                                true
+                              ],
+                              [
+                                2,
+                                "act-echo/act-echo.php"
+                              ],
+                              [
+                                3,
+                                "act-echo/act-echo.php"
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    2,
+                    {
+                      "array": [
+                        [
+                          "paused_delete",
+                          "act-echo"
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ],
+            [
+              "buffers_left",
+              {
+                "array": [
+                  [
+                    0,
+                    ""
+                  ]
+                ]
+              }
+            ],
+            [
+              "active_plugins",
+              null
+            ],
+            [
+              "active_sitewide_plugins",
+              "not multisite"
+            ],
+            [
+              "networkwide",
+              null
+            ]
+          ]
+        },
+        "invocations": [
+          {
+            "fixture": "wp_redirect",
+            "args": {
+              "array": [
+                [
+                  0,
+                  "http://example.org/wp-admin/plugins.php?error=resuming&_error_nonce=95d3a97374"
+                ],
+                [
+                  1,
+                  302
+                ]
+              ]
+            }
+          }
+        ],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              {
+                "array": [
+                  [
+                    "wp_error",
+                    {
+                      "array": [
+                        [
+                          "codes",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "could_not_resume_plugin"
+                              ]
+                            ]
+                          }
+                        ],
+                        [
+                          "messages",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "Could not resume the plugin."
+                              ]
+                            ]
+                          }
+                        ],
+                        [
+                          "data",
+                          null
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ],
+            [
+              "log",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "paused_delete",
+                          "act-plain"
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ],
+            [
+              "buffers_left",
+              {
+                "array": []
+              }
+            ],
+            [
+              "active_plugins",
+              null
+            ],
+            [
+              "active_sitewide_plugins",
+              "not multisite"
+            ],
+            [
+              "networkwide",
+              null
+            ]
+          ]
+        },
+        "invocations": [
+          {
+            "fixture": "wp_error_added",
+            "args": {
+              "array": [
+                [
+                  0,
+                  "could_not_resume_plugin"
+                ],
+                [
+                  1,
+                  "Could not resume the plugin."
+                ],
+                [
+                  2,
+                  ""
+                ]
+              ]
+            }
+          }
+        ],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      }
+    ],
+    "resume-throws": [
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              {
+                "array": [
+                  [
+                    "threw",
+                    "DomainException"
+                  ],
+                  [
+                    "message",
+                    "act-throw failed"
+                  ]
+                ]
+              }
+            ],
+            [
+              "log",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "wp_redirect",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "http://example.org/wp-admin/plugins.php?error=resuming&_error_nonce=4fef01b2b3"
+                              ],
+                              [
+                                1,
+                                302
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    1,
+                    {
+                      "array": [
+                        [
+                          "plugin_loaded",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "act-throw"
+                              ],
+                              [
+                                1,
+                                true
+                              ],
+                              [
+                                2,
+                                "act-throw/act-throw.php"
+                              ],
+                              [
+                                3,
+                                "act-throw/act-throw.php"
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ],
+            [
+              "buffers_left",
+              {
+                "array": [
+                  [
+                    0,
+                    "before the throw"
+                  ]
+                ]
+              }
+            ],
+            [
+              "active_plugins",
+              null
+            ],
+            [
+              "active_sitewide_plugins",
+              "not multisite"
+            ],
+            [
+              "networkwide",
+              null
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      }
+    ],
+    "sandbox-scrape": [
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              0,
+              false
+            ],
+            [
+              1,
+              null
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              null
+            ],
+            [
+              "log",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "plugin_loaded",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "act-plain"
+                              ],
+                              [
+                                1,
+                                true
+                              ],
+                              [
+                                2,
+                                "act-plain/act-plain.php"
+                              ],
+                              [
+                                3,
+                                "act-plain/act-plain.php"
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ],
+            [
+              "buffers_left",
+              {
+                "array": []
+              }
+            ],
+            [
+              "active_plugins",
+              null
+            ],
+            [
+              "active_sitewide_plugins",
+              "not multisite"
+            ],
+            [
+              "networkwide",
+              null
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              0,
+              true
+            ],
+            [
+              1,
+              true
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              null
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ],
+            [
+              "buffers_left",
+              {
+                "array": []
+              }
+            ],
+            [
+              "active_plugins",
+              null
+            ],
+            [
+              "active_sitewide_plugins",
+              "not multisite"
+            ],
+            [
+              "networkwide",
+              null
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              null
+            ],
+            [
+              "log",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "plugin_loaded",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "act-symlinked"
+                              ],
+                              [
+                                1,
+                                true
+                              ],
+                              [
+                                2,
+                                "act-symlinked/plugin.php"
+                              ],
+                              [
+                                3,
+                                "act-symlinked/plugin.php"
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ],
+            [
+              "buffers_left",
+              {
+                "array": []
+              }
+            ],
+            [
+              "active_plugins",
+              null
+            ],
+            [
+              "active_sitewide_plugins",
+              "not multisite"
+            ],
+            [
+              "networkwide",
+              null
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "{base}/content/plugins/act-symlinked",
+              "{base}/act-target"
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              {
+                "array": [
+                  [
+                    "threw",
+                    "Error"
+                  ],
+                  [
+                    "message",
+                    "Call to undefined function speedyspec_compat_act_no_such_function()"
+                  ]
+                ]
+              }
+            ],
+            [
+              "log",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "plugin_loaded",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "act-error"
+                              ],
+                              [
+                                1,
+                                true
+                              ],
+                              [
+                                2,
+                                "act-error/act-error.php"
+                              ],
+                              [
+                                3,
+                                "act-error/act-error.php"
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ],
+            [
+              "buffers_left",
+              {
+                "array": []
+              }
+            ],
+            [
+              "active_plugins",
+              null
+            ],
+            [
+              "active_sitewide_plugins",
+              "not multisite"
+            ],
+            [
+              "networkwide",
+              null
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      }
+    ],
+    "sandbox-scrape-defined": [
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              null
+            ],
+            [
+              "log",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "plugin_loaded",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "act-plain"
+                              ],
+                              [
+                                1,
+                                false
+                              ],
+                              [
+                                2,
+                                "act-plain/act-plain.php"
+                              ],
+                              [
+                                3,
+                                "act-plain/act-plain.php"
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ],
+            [
+              "buffers_left",
+              {
+                "array": []
+              }
+            ],
+            [
+              "active_plugins",
+              null
+            ],
+            [
+              "active_sitewide_plugins",
+              "not multisite"
+            ],
+            [
+              "networkwide",
+              null
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              0,
+              true
+            ],
+            [
+              1,
+              false
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      }
+    ],
     "sort-uname": [
       {
         "returned": {
@@ -11365,6 +17559,833 @@
           ]
         },
         "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      }
+    ],
+    "validate-active": [
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              {
+                "array": []
+              }
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ],
+            [
+              "buffers_left",
+              {
+                "array": []
+              }
+            ],
+            [
+              "active_plugins",
+              null
+            ],
+            [
+              "active_sitewide_plugins",
+              "not multisite"
+            ],
+            [
+              "networkwide",
+              null
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              {
+                "array": [
+                  [
+                    "gone/gone.php",
+                    {
+                      "array": [
+                        [
+                          "wp_error",
+                          {
+                            "array": [
+                              [
+                                "codes",
+                                {
+                                  "array": [
+                                    [
+                                      0,
+                                      "plugin_not_found"
+                                    ]
+                                  ]
+                                }
+                              ],
+                              [
+                                "messages",
+                                {
+                                  "array": [
+                                    [
+                                      0,
+                                      "Plugin file does not exist."
+                                    ]
+                                  ]
+                                }
+                              ],
+                              [
+                                "data",
+                                null
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "../escape.php",
+                    {
+                      "array": [
+                        [
+                          "wp_error",
+                          {
+                            "array": [
+                              [
+                                "codes",
+                                {
+                                  "array": [
+                                    [
+                                      0,
+                                      "plugin_invalid"
+                                    ]
+                                  ]
+                                }
+                              ],
+                              [
+                                "messages",
+                                {
+                                  "array": [
+                                    [
+                                      0,
+                                      "Invalid plugin path."
+                                    ]
+                                  ]
+                                }
+                              ],
+                              [
+                                "data",
+                                null
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    "noheader.php",
+                    {
+                      "array": [
+                        [
+                          "wp_error",
+                          {
+                            "array": [
+                              [
+                                "codes",
+                                {
+                                  "array": [
+                                    [
+                                      0,
+                                      "no_plugin_header"
+                                    ]
+                                  ]
+                                }
+                              ],
+                              [
+                                "messages",
+                                {
+                                  "array": [
+                                    [
+                                      0,
+                                      "The plugin does not have a valid header."
+                                    ]
+                                  ]
+                                }
+                              ],
+                              [
+                                "data",
+                                null
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ],
+            [
+              "log",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "deprecated_argument",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "get_plugin_data"
+                              ],
+                              [
+                                1,
+                                "The <code>Site Wide Only: true</code> plugin header is deprecated. Use <code>Network: true</code> instead."
+                              ],
+                              [
+                                2,
+                                "3.0.0"
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ],
+            [
+              "buffers_left",
+              {
+                "array": []
+              }
+            ],
+            [
+              "active_plugins",
+              {
+                "array": [
+                  [
+                    0,
+                    "act-plain/act-plain.php"
+                  ],
+                  [
+                    2,
+                    "hello.php"
+                  ]
+                ]
+              }
+            ],
+            [
+              "active_sitewide_plugins",
+              "not multisite"
+            ],
+            [
+              "networkwide",
+              null
+            ]
+          ]
+        },
+        "invocations": [
+          {
+            "fixture": "wp_error_added",
+            "args": {
+              "array": [
+                [
+                  0,
+                  "plugin_not_found"
+                ],
+                [
+                  1,
+                  "Plugin file does not exist."
+                ],
+                [
+                  2,
+                  ""
+                ]
+              ]
+            }
+          },
+          {
+            "fixture": "is_wp_error_instance",
+            "args": {
+              "array": [
+                [
+                  0,
+                  {
+                    "array": [
+                      [
+                        "wp_error",
+                        {
+                          "array": [
+                            [
+                              "codes",
+                              {
+                                "array": [
+                                  [
+                                    0,
+                                    "plugin_not_found"
+                                  ]
+                                ]
+                              }
+                            ],
+                            [
+                              "messages",
+                              {
+                                "array": [
+                                  [
+                                    0,
+                                    "Plugin file does not exist."
+                                  ]
+                                ]
+                              }
+                            ],
+                            [
+                              "data",
+                              null
+                            ]
+                          ]
+                        }
+                      ]
+                    ]
+                  }
+                ]
+              ]
+            }
+          },
+          {
+            "fixture": "update_option_active_plugins",
+            "args": {
+              "array": [
+                [
+                  0,
+                  {
+                    "array": [
+                      [
+                        0,
+                        "act-plain/act-plain.php"
+                      ],
+                      [
+                        1,
+                        "gone/gone.php"
+                      ],
+                      [
+                        2,
+                        "hello.php"
+                      ],
+                      [
+                        3,
+                        "../escape.php"
+                      ],
+                      [
+                        4,
+                        "noheader.php"
+                      ]
+                    ]
+                  }
+                ],
+                [
+                  1,
+                  {
+                    "array": [
+                      [
+                        0,
+                        "act-plain/act-plain.php"
+                      ],
+                      [
+                        2,
+                        "hello.php"
+                      ],
+                      [
+                        3,
+                        "../escape.php"
+                      ],
+                      [
+                        4,
+                        "noheader.php"
+                      ]
+                    ]
+                  }
+                ],
+                [
+                  2,
+                  "active_plugins"
+                ]
+              ]
+            }
+          },
+          {
+            "fixture": "wp_error_added",
+            "args": {
+              "array": [
+                [
+                  0,
+                  "plugin_invalid"
+                ],
+                [
+                  1,
+                  "Invalid plugin path."
+                ],
+                [
+                  2,
+                  ""
+                ]
+              ]
+            }
+          },
+          {
+            "fixture": "is_wp_error_instance",
+            "args": {
+              "array": [
+                [
+                  0,
+                  {
+                    "array": [
+                      [
+                        "wp_error",
+                        {
+                          "array": [
+                            [
+                              "codes",
+                              {
+                                "array": [
+                                  [
+                                    0,
+                                    "plugin_invalid"
+                                  ]
+                                ]
+                              }
+                            ],
+                            [
+                              "messages",
+                              {
+                                "array": [
+                                  [
+                                    0,
+                                    "Invalid plugin path."
+                                  ]
+                                ]
+                              }
+                            ],
+                            [
+                              "data",
+                              null
+                            ]
+                          ]
+                        }
+                      ]
+                    ]
+                  }
+                ]
+              ]
+            }
+          },
+          {
+            "fixture": "update_option_active_plugins",
+            "args": {
+              "array": [
+                [
+                  0,
+                  {
+                    "array": [
+                      [
+                        0,
+                        "act-plain/act-plain.php"
+                      ],
+                      [
+                        2,
+                        "hello.php"
+                      ],
+                      [
+                        3,
+                        "../escape.php"
+                      ],
+                      [
+                        4,
+                        "noheader.php"
+                      ]
+                    ]
+                  }
+                ],
+                [
+                  1,
+                  {
+                    "array": [
+                      [
+                        0,
+                        "act-plain/act-plain.php"
+                      ],
+                      [
+                        2,
+                        "hello.php"
+                      ],
+                      [
+                        4,
+                        "noheader.php"
+                      ]
+                    ]
+                  }
+                ],
+                [
+                  2,
+                  "active_plugins"
+                ]
+              ]
+            }
+          },
+          {
+            "fixture": "wp_error_added",
+            "args": {
+              "array": [
+                [
+                  0,
+                  "no_plugin_header"
+                ],
+                [
+                  1,
+                  "The plugin does not have a valid header."
+                ],
+                [
+                  2,
+                  ""
+                ]
+              ]
+            }
+          },
+          {
+            "fixture": "is_wp_error_instance",
+            "args": {
+              "array": [
+                [
+                  0,
+                  {
+                    "array": [
+                      [
+                        "wp_error",
+                        {
+                          "array": [
+                            [
+                              "codes",
+                              {
+                                "array": [
+                                  [
+                                    0,
+                                    "no_plugin_header"
+                                  ]
+                                ]
+                              }
+                            ],
+                            [
+                              "messages",
+                              {
+                                "array": [
+                                  [
+                                    0,
+                                    "The plugin does not have a valid header."
+                                  ]
+                                ]
+                              }
+                            ],
+                            [
+                              "data",
+                              null
+                            ]
+                          ]
+                        }
+                      ]
+                    ]
+                  }
+                ]
+              ]
+            }
+          },
+          {
+            "fixture": "update_option_active_plugins",
+            "args": {
+              "array": [
+                [
+                  0,
+                  {
+                    "array": [
+                      [
+                        0,
+                        "act-plain/act-plain.php"
+                      ],
+                      [
+                        2,
+                        "hello.php"
+                      ],
+                      [
+                        4,
+                        "noheader.php"
+                      ]
+                    ]
+                  }
+                ],
+                [
+                  1,
+                  {
+                    "array": [
+                      [
+                        0,
+                        "act-plain/act-plain.php"
+                      ],
+                      [
+                        2,
+                        "hello.php"
+                      ]
+                    ]
+                  }
+                ],
+                [
+                  2,
+                  "active_plugins"
+                ]
+              ]
+            }
+          }
+        ],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              {
+                "array": []
+              }
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ],
+            [
+              "buffers_left",
+              {
+                "array": []
+              }
+            ],
+            [
+              "active_plugins",
+              {
+                "array": [
+                  [
+                    0,
+                    "act-plain/act-plain.php"
+                  ],
+                  [
+                    2,
+                    "hello.php"
+                  ]
+                ]
+              }
+            ],
+            [
+              "active_sitewide_plugins",
+              "not multisite"
+            ],
+            [
+              "networkwide",
+              null
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [
+          {
+            "fixture": "update_option_active_plugins",
+            "args": {
+              "array": [
+                [
+                  0,
+                  {
+                    "array": [
+                      [
+                        0,
+                        "act-plain/act-plain.php"
+                      ],
+                      [
+                        2,
+                        "hello.php"
+                      ]
+                    ]
+                  }
+                ],
+                [
+                  1,
+                  "not an array"
+                ],
+                [
+                  2,
+                  "active_plugins"
+                ]
+              ]
+            }
+          }
+        ],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              {
+                "array": []
+              }
+            ],
+            [
+              "log",
+              {
+                "array": []
+              }
+            ],
+            [
+              "buffers_left",
+              {
+                "array": []
+              }
+            ],
+            [
+              "active_plugins",
+              {
+                "array": []
+              }
+            ],
+            [
+              "active_sitewide_plugins",
+              "not multisite"
+            ],
+            [
+              "networkwide",
+              null
+            ]
+          ]
+        },
+        "invocations": [
+          {
+            "fixture": "update_option_active_plugins",
+            "args": {
+              "array": [
+                [
+                  0,
+                  "not an array"
+                ],
+                [
+                  1,
+                  {
+                    "array": []
+                  }
+                ],
+                [
+                  2,
+                  "active_plugins"
+                ]
+              ]
+            }
+          }
+        ],
         "globals": {
           "wp_filter": null,
           "wp_actions": null,

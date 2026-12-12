@@ -1,7 +1,8 @@
 //! WordPress's tests of the plugin functions run with PHPUnit inside the embedded PHP, over the native functions
 //! beside the native Hook API, object cache and options API, single site and multisite, each run in a process of its
-//! own: the header and path functions' (tests/php/wordpress/plugins, from 7.2-RC2) and the admin's plugin reads'
-//! (tests/php/wordpress/admin-plugins: `admin/includesPlugin.php`). A test marked `@group documented-break` must be
+//! own: the header and path functions' (tests/php/wordpress/plugins, from 7.2-RC2) and the admin's plugin reads' and
+//! activation's (tests/php/wordpress/admin-plugins: `admin/includesPlugin.php` and
+//! `admin/includes/plugin/pluginSandboxScrape.php`). A test marked `@group documented-break` must be
 //! listed in its area's breaks.json.
 //!
 //! Needs MySQL (`SPEEDYSPEC_TEST_MYSQL_URL`) and fetches the pinned PHPUnit phar once; without MySQL the test reports
@@ -116,21 +117,17 @@ const HEADERS: Suite = Suite {
 };
 
 /// Tests of `admin/includesPlugin.php` left out of both runs; they are untested here, not different, so none is a
-/// documented break. One reason each:
+/// documented break:
 ///
 /// - The menu tests (`test_menu_page_url`, `test_wp_admin_page_exists_*`, `test_submenu_*`, `test_position_*`,
 ///   `test_passing_*`): speedyspec-admin-php's native menu functions and the users area, which this suite does not
 ///   load.
-/// - `test_is_plugin_active_true`, `test_is_plugin_inactive_false`, `test_activate_plugins_single_no_array` and
-///   `test_activate_plugins_single_array`: they activate a plugin; activation is ported next (the activation PR),
-///   which runs them.
 const ADMIN_EXCLUDE_FILTER: &str = "/::(test_menu_page_url|test_wp_admin_page_exists_[a-z_]+|test_submenu_position\
     |test_submenu_helpers_position|test_position_when_parent_slug_child_slug_are_the_same\
-    |test_passing_string_as_position_fires_doing_it_wrong_submenu|test_passing_float_as_position_does_not_override_int\
-    |test_is_plugin_active_true|test_is_plugin_inactive_false|test_activate_plugins_single_no_array\
-    |test_activate_plugins_single_array)( |$)/";
+    |test_passing_string_as_position_fires_doing_it_wrong_submenu\
+    |test_passing_float_as_position_does_not_override_int)( |$)/";
 
-/// The admin's plugin reads' tests.
+/// The admin's plugin reads' and activation's tests.
 const ADMIN: Suite = Suite {
     dir: "wordpress/admin-plugins",
     config: "tests/php/phpunit-admin-plugins.xml",
@@ -168,14 +165,14 @@ const RUNS: &[Run] = &[
         suite: &ADMIN,
         multisite: false,
         exclude_groups: &["documented-break", "ms-required"],
-        min_tests: 17,
+        min_tests: 21,
     },
     Run {
         name: "admin_multisite",
         suite: &ADMIN,
         multisite: true,
         exclude_groups: &["documented-break", "ms-excluded"],
-        min_tests: 17,
+        min_tests: 21,
     },
 ];
 

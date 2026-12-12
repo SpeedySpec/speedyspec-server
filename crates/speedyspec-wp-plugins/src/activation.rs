@@ -9,7 +9,7 @@
 //! Plugin code that fails (a fatal, a throwable, an `exit`) ends the request in WordPress, so the service returns
 //! [`ActivationError::Code`] at once: no option is written after it and the capture is left open, as PHP leaves its
 //! output buffer, for the caller's guard to unwind. A hook or option callback that throws, outside the plugin code,
-//! comes back as [`ActivationError::Plugin`] coded by [`State::plugin_error`], also at once.
+//! comes back as [`ActivationError::Thrown`], keeping the thrown object, also at once.
 //!
 //! `WP_Error` objects keep RC2's identity and order: each is built through
 //! [`WpErrors::build`](crate::WpErrors::build) where RC2 constructs it (so `wp_error_added` fires there) and tested
@@ -37,9 +37,11 @@ use crate::version::php_trim;
 /// How an activation or a resume failed.
 #[derive(Debug, Clone)]
 pub enum ActivationError {
-    /// A throw (a hook or option callback, a port), coded as the driving ports report it. RC2 holds no `WP_Error`
-    /// object here.
-    Plugin(PluginError),
+    /// A throw (a hook or option callback, a port), as the state reports it: the thrown object stays in the
+    /// [`StateError`] (or, for [`StateError::Port`], with the port's adapter), so a PHP caller rethrows the same
+    /// object; [`Activation::plugin_error`] codes it as the driving ports report it. RC2 holds no `WP_Error` object
+    /// here.
+    Thrown(StateError),
     /// The `WP_Error` object RC2 returns, opaque, to hand back whole: built ([`WpErrors::build`](crate::WpErrors::build))
     /// where RC2 constructs it (`plugin_not_found`, `plugin_php_incompatible`, `unexpected_output`,
     /// `plugins_invalid` with each plugin's object as its data, `could_not_resume_plugin`, …), or the one the
@@ -53,7 +55,7 @@ pub enum ActivationError {
 impl fmt::Display for ActivationError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            ActivationError::Plugin(e) => f.write_str(&e.message),
+            ActivationError::Thrown(e) => write!(f, "{e}"),
             ActivationError::WpError(_) => f.write_str("a WP_Error object"),
             ActivationError::Code(e) => f.write_str(&e.message),
         }
@@ -127,12 +129,18 @@ impl Activation {
         }
     }
 
-    /// A stop as the driving ports report it.
-    fn report(&self, stop: Stop) -> ActivationError {
+    /// A stop as activation reports it.
+    fn report(stop: Stop) -> ActivationError {
         match stop {
-            Stop::Thrown(e) => ActivationError::Plugin(self.state.plugin_error(&e)),
+            Stop::Thrown(e) => ActivationError::Thrown(e),
             Stop::Code(e) => ActivationError::Code(e),
         }
+    }
+
+    /// A throw coded as the driving ports report it ([`State::plugin_error`]).
+    #[must_use]
+    pub fn plugin_error(&self, thrown: &StateError) -> PluginError {
+        self.state.plugin_error(thrown)
     }
 
     /// `activate_plugin( $plugin, $redirect, $network_wide, $silent )`.
@@ -152,7 +160,7 @@ impl Activation {
         match self.activate_plugin(plugin, redirect, network_wide, silent) {
             Ok(Ok(())) => Ok(()),
             Ok(Err(object)) => Err(ActivationError::WpError(object)),
-            Err(stop) => Err(self.report(stop)),
+            Err(stop) => Err(Self::report(stop)),
         }
     }
 
@@ -303,7 +311,7 @@ impl Activation {
                 redirect = self
                     .query_args
                     .add_query_arg("plugin", plugin, &redirect)
-                    .map_err(ActivationError::Plugin)?;
+                    .map_err(|e| ActivationError::Thrown(StateError::Port(e)))?;
             }
             match self.activate_plugin(plugin, &redirect, network_wide, silent) {
                 Ok(Ok(())) => {}
@@ -311,7 +319,7 @@ impl Activation {
                 Ok(Err(object)) => {
                     if !wp_errors
                         .is_wp_error(&object)
-                        .map_err(ActivationError::Plugin)?
+                        .map_err(|e| ActivationError::Thrown(StateError::Port(e)))?
                     {
                         continue;
                     }
@@ -321,7 +329,7 @@ impl Activation {
                         None => errors.push((key, object)),
                     }
                 }
-                Err(stop) => return Err(self.report(stop)),
+                Err(stop) => return Err(Self::report(stop)),
             }
         }
         if errors.is_empty() {
@@ -330,7 +338,7 @@ impl Activation {
         let message = self.state.translate("One of the plugins is invalid.");
         let object = wp_errors
             .build("plugins_invalid", &message, Some(HookValue::Array(errors)))
-            .map_err(ActivationError::Plugin)?;
+            .map_err(|e| ActivationError::Thrown(StateError::Port(e)))?;
         Err(ActivationError::WpError(object))
     }
 
@@ -382,7 +390,7 @@ impl Activation {
             self.code.discard_capture();
         }
         match deps.paused.delete(slug(plugin)) {
-            Err(thrown) => Err(ActivationError::Plugin(thrown)),
+            Err(thrown) => Err(ActivationError::Thrown(StateError::Port(thrown))),
             // return new WP_Error( 'could_not_resume_plugin', … ) (line 2643).
             Ok(false) => {
                 let error = self
@@ -390,7 +398,7 @@ impl Activation {
                     .wp_error("could_not_resume_plugin", "Could not resume the plugin.");
                 match self.state.build_wp_error(&error) {
                     Ok(object) => Err(ActivationError::WpError(object)),
-                    Err(thrown) => Err(ActivationError::Plugin(self.state.plugin_error(&thrown))),
+                    Err(thrown) => Err(ActivationError::Thrown(thrown)),
                 }
             }
             Ok(true) => Ok(()),
@@ -400,8 +408,12 @@ impl Activation {
 
 impl State {
     /// `deactivate_plugins( $plugins, $silent, $network_wide )` for any value PHP passes it (`(array) $plugins`),
-    /// as [`Activation::deactivate`] and `validate_active_plugins()` call it.
-    pub(crate) fn deactivate(
+    /// as [`Activation::deactivate`], `validate_active_plugins()` and the PHP function call it. A throw comes back
+    /// as the [`StateError`] that carries it, at once: no option is written after it.
+    ///
+    /// `$network_wide` is `null`, `true` or `false` here; RC2 tests it strictly in two places and by truthiness in
+    /// one, so a non-boolean truthy value (such as `1`) has no exact counterpart.
+    pub fn deactivate(
         &self,
         plugins: &PhpValue,
         silent: bool,

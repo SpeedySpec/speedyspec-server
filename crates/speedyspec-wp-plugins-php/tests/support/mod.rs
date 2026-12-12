@@ -74,6 +74,15 @@ pub fn prepared() -> PathBuf {
 /// Boots PHP with the twins, the container, the Hook API (with its testing class for WordPress's suites when
 /// `testing`), `wpdb`, the object cache, the options API and the plugins area, over `url`.
 pub fn boot(url: &str, testing: bool) -> Php {
+    boot_with(url, testing, |_| Vec::new())
+}
+
+/// [`boot`], with the areas `extra` builds over the same container after the plugins area.
+pub fn boot_with(
+    url: &str,
+    testing: bool,
+    extra: impl FnOnce(&Rc<Container>) -> Vec<Rc<dyn NativeArea>>,
+) -> Php {
     let container = Rc::new(Container::new());
     let mut hooks = WpHooksArea::new(container.clone(), Rc::new(MemoryHookStore::new()));
     if testing {
@@ -111,7 +120,8 @@ pub fn boot(url: &str, testing: bool) -> Php {
         options.network_api(),
         cache.api(),
     );
-    let areas: Vec<Rc<dyn NativeArea>> = vec![
+    let extra = extra(&container);
+    let mut areas: Vec<Rc<dyn NativeArea>> = vec![
         twins_area(),
         Rc::new(PluginsArea::ports(ContainerArea::new(
             "tests",
@@ -123,6 +133,7 @@ pub fn boot(url: &str, testing: bool) -> Php {
         Rc::new(options),
         Rc::new(plugins),
     ];
+    areas.extend(extra);
     Php::boot(BootOptions {
         hooks: Rc::new(MemoryHooks::new()),
         preload: &[],
