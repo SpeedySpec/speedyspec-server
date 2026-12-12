@@ -60,7 +60,8 @@ wp_parse_auth_cookie(), wp_set_auth_cookie(), wp_clear_auth_cookie() and auth_re
 cookie constants (wp_cookie_constants(), ms_cookie_constants()). The area wires default-filters.php's username, email,
 spam and cookie callbacks at request start, and defines the cookie constants on `muplugins_loaded`, which
 users-bootstrap.php fires where wp-settings.php does. WordPress's test case resets $_SERVER's REQUEST_METHOD and
-REMOTE_ADDR before each test (tests_reset__SERVER()); WP_UnitTestCase.php does too, and empties HTTP_USER_AGENT.
+REMOTE_ADDR before each test (tests_reset__SERVER()); users-bootstrap.php does too, through a PHPUnit subscriber, and
+removes HTTP_USER_AGENT, which RC2's command-line run has none of.
 auth.php's password reset and application password tests still run on WordPress's own PHP until the users port's
 phase 8; users-bootstrap.php loads what they reach (the application password callbacks, the user request and
 application password classes, the fake hasher).

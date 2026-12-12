@@ -119,6 +119,23 @@ require_once ABSPATH . WPINC . '/default-constants.php';
 wp_plugin_directory_constants();
 do_action('muplugins_loaded');
 
+// WordPress's test case resets $_SERVER before each test (set_up() calls tests_reset__SERVER(), in
+// tests/phpunit/includes/functions.php): the request method and address a test changed go back to 'GET' and
+// '127.0.0.1', so a session a test creates records the same `ip`. RC2's reset never touches HTTP_USER_AGENT, which a
+// command-line run has none of; the harness removes it before each test so a value the embedded runtime or an earlier
+// test left can't add a `ua` to a session (not RC2's: a guard to RC2's starting state). Kept to this suite through a
+// PHPUnit event subscriber, so the shared WP_UnitTestCase is untouched.
+final class SpeedySpec_Users_Reset_Server implements PHPUnit\Event\Test\PreparationStartedSubscriber
+{
+    public function notify(PHPUnit\Event\Test\PreparationStarted $event): void
+    {
+        $_SERVER['REQUEST_METHOD'] = 'GET';
+        $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
+        unset($_SERVER['HTTP_USER_AGENT']);
+    }
+}
+PHPUnit\Event\Facade::instance()->registerSubscriber(new SpeedySpec_Users_Reset_Server());
+
 // WordPress's test bootstrap overrides PHPMailer (tests/phpunit/includes/bootstrap.php L372-L375): user.php's tests
 // reset it in set_up() and read the mails wp_new_user_notification() and the email-change confirmations send.
 require_once __DIR__ . '/includes/mock-mailer.php';
