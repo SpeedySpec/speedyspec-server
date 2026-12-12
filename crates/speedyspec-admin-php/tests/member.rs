@@ -841,11 +841,12 @@ fn case_token_scopes(member: &Member) -> Result<(), String> {
     let linked = Assertion::linked(alice, EffectiveRole::Role("editor".into()), 1);
     let (during, _) = member.token_scopes(Request::with(Some(linked.sign_scoped(Some(&[])))))?;
     check(during == Some(Vec::new()), || format!("{during:?}"))?;
-    // Without a token at the hub, none; and none for a refused assertion.
+    // Without a token at the hub, none.
     let (during, _) = member.token_scopes(Request::with(Some(linked.sign())))?;
     check(during.is_none(), || format!("{during:?}"))?;
+    // A refused assertion fails closed: no scope at all, never "no token".
     let (during, _) = member.token_scopes(Request::with(Some("not.a.token".into())))?;
-    check(during.is_none(), || format!("{during:?}"))
+    check(during == Some(Vec::new()), || format!("{during:?}"))
 }
 
 fn case_no_assertion(member: &Member) -> Result<(), String> {

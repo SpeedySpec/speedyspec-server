@@ -631,6 +631,10 @@ fn a_form_body_that_picks_another_route_or_method_never_reaches_the_remote() {
     for content_type in [
         "application/x-www-form-urlencoded",
         "Application/X-WWW-Form-Urlencoded; charset=UTF-8",
+        // PHP's SAPI cuts the media type at `;`, `,` or a space.
+        "application/x-www-form-urlencoded,x",
+        "application/x-www-form-urlencoded x",
+        " application/x-www-form-urlencoded",
     ] {
         for body in [
             "rest_route=/wp/v2/users",
@@ -739,6 +743,19 @@ fn a_multipart_body_that_picks_another_route_or_method_never_reaches_the_remote(
         "Multipart/Form-Data; charset=UTF-8; boundary=\"XyZ\"".to_owned(),
         "--XyZ\nContent-Disposition: form-data; name=\"_method\"\n\nDELETE\n--XyZ--\n".to_owned(),
     ));
+    // PHP's SAPI cuts the media type at `;`, `,` or a space.
+    for content_type in [
+        "multipart/form-data,x; boundary=XyZ",
+        "multipart/form-data x; boundary=XyZ",
+    ] {
+        bodies.push((
+            content_type.to_owned(),
+            multipart(
+                "XyZ",
+                &[(r#"form-data; name="rest_route""#, "/wp/v2/users")],
+            ),
+        ));
+    }
     // Fails closed: no boundary, or a body that never opens a part with it.
     bodies.push((
         "multipart/form-data".to_owned(),

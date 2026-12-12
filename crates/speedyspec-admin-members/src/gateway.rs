@@ -306,7 +306,12 @@ fn safe_form_body(call: &ForwardedCall) -> bool {
         .iter()
         .filter(|(name, _)| name.eq_ignore_ascii_case("Content-Type"))
         .all(|(_, value)| {
-            let media = value.split(';').next().unwrap_or_default().trim();
+            // PHP's SAPI cuts the media type at the first `;`, `,` or space before it matches a form type.
+            let media = value
+                .trim_start()
+                .split([';', ',', ' '])
+                .next()
+                .unwrap_or_default();
             if media.eq_ignore_ascii_case("application/x-www-form-urlencoded") {
                 safe_keys(&String::from_utf8_lossy(&call.body))
             } else if media.eq_ignore_ascii_case("multipart/form-data") {

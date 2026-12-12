@@ -572,14 +572,21 @@ pub(crate) fn read_only(container: &Container, auth: &MemberAuth) -> bool {
 }
 
 /// The scopes of the API token that authenticated the hub's request, which the assertion carries, once the assertion
-/// signed a user in; `None` otherwise. The member's admin routes hold the request to them as the hub's hold a token
-/// request ([`crate::request_token_scopes`]). They are read once the assertion is decided, which
-/// `rest_authentication_errors` does before the REST server dispatches anything; a request it refuses is never
-/// dispatched.
+/// signed a user in. The member's admin routes hold the request to them as the hub's hold a token request
+/// ([`crate::request_token_scopes`]).
+///
+/// Fails closed: while a request's assertion is not decided yet (read before `rest_authentication_errors`, or during
+/// the decision) or once it was refused, the answer is no scope at all (`Some([])`), never "no token". `None` only
+/// for a request that brought no assertion, or one that signed in without a token behind it.
 pub(crate) fn assertion_token_scopes() -> Option<Vec<TokenScope>> {
+    if DECIDING.with(Cell::get) {
+        return Some(Vec::new());
+    }
     OUTCOME.with(|o| match &*o.borrow() {
         Some(Outcome::SignedIn { scopes, .. }) => scopes.clone(),
-        _ => None,
+        Some(Outcome::Refused(_)) => Some(Vec::new()),
+        None if ASSERTION.with(|a| a.borrow().is_some()) => Some(Vec::new()),
+        None => None,
     })
 }
 
@@ -859,6 +866,41 @@ pub(crate) fn soil(dirty: bool) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn token_scopes_fail_closed_until_the_assertion_signs_a_user_in() {
+        request_end();
+        assert_eq!(
+            assertion_token_scopes(),
+            None,
+            "no assertion: not a member's request"
+        );
+
+        // An assertion not decided yet (read too early), or being decided: no scope at all.
+        ASSERTION.with(|a| *a.borrow_mut() = Some(Zeroizing::new("a.b.c".into())));
+        assert_eq!(assertion_token_scopes(), Some(Vec::new()));
+        ASSERTION.with(|a| *a.borrow_mut() = None);
+        DECIDING.with(|d| d.set(true));
+        assert_eq!(assertion_token_scopes(), Some(Vec::new()));
+        DECIDING.with(|d| d.set(false));
+
+        // A refused assertion: no scope at all.
+        OUTCOME.with(|o| *o.borrow_mut() = Some(invalid_assertion()));
+        assert_eq!(assertion_token_scopes(), Some(Vec::new()));
+
+        // Signed in: the scopes it carries, or none (no token at the hub).
+        let signed_in = |scopes: Option<Vec<TokenScope>>| Outcome::SignedIn {
+            user: 1,
+            read_only: false,
+            blog: None,
+            scopes,
+        };
+        OUTCOME.with(|o| *o.borrow_mut() = Some(signed_in(None)));
+        assert_eq!(assertion_token_scopes(), None);
+        OUTCOME.with(|o| *o.borrow_mut() = Some(signed_in(Some(Vec::new()))));
+        assert_eq!(assertion_token_scopes(), Some(Vec::new()));
+        request_end();
+    }
 
     fn env(access: Option<&str>) -> Vec<(String, String)> {
         let mut env = vec![
