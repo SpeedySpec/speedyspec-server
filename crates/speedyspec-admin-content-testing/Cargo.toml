@@ -1,6 +1,6 @@
 [package]
 name = "speedyspec-admin-content-testing"
-version = "0.1.0"
+version = "0.2.0"
 publish = false
 description = "The fakes the admin content areas' tests share: WordPress's helpers, an identity that records its checks, posts, answer builders and hooks."
 edition.workspace = true

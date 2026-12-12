@@ -1,6 +1,6 @@
 [package]
 name = "speedyspec-wp-plugins"
-version = "0.1.0"
+version = "0.2.0"
 publish = false
 description = "WordPress's plugin API rules: plugin paths, the catalog, state and activation."
 edition.workspace = true
