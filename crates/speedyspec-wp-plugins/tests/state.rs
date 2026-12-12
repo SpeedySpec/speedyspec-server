@@ -12,16 +12,12 @@ use std::sync::atomic::{AtomicUsize, Ordering as AtomicOrdering};
 use std::any::Any;
 
 use speedyspec_php_serialize::{PhpKey, PhpValue, from_hook_value, to_hook_value};
-use speedyspec_wp_hooks_contracts::{
-    Callback, CallbackId, Count, HasFilterResult, HookApi, HookError, HookName, HookValue, Key,
-};
+use speedyspec_wp_hooks_contracts::{HookApi, HookName, HookValue, Key};
 use speedyspec_wp_kses_contracts::{AllowedSpec, Kses, KsesError, Protocols};
-use speedyspec_wp_object_cache_contracts::{ObjectCache, ObjectCacheError};
 use speedyspec_wp_options_contracts::{NetworkOptions, Options, OptionsError};
 use speedyspec_wp_plugins::{
     ActiveList, Catalog, CatalogDeps, NetworkMap, PluginPaths, Requirements, SiteList, State,
-    StateDeps, Throwables, WpErrors, is_php_version_compatible, is_wp_version_compatible,
-    version_compare,
+    StateDeps, WpErrors, is_php_version_compatible, is_wp_version_compatible, version_compare,
 };
 use speedyspec_wp_plugins_contracts::testing::{
     FakeDependencies, FakeEnvironment, FakePausedPlugins, FakeTextDomains,
@@ -30,259 +26,14 @@ use speedyspec_wp_plugins_contracts::{
     Dependency, Dirs, PHP_ERROR_CODE, PHP_EXCEPTION_CODE, PluginEnvironment, PluginError,
     PluginFile, PluginState,
 };
-use speedyspec_wp_text_contracts::{Diagnostics, ErrorLevel, TextError};
+
+mod common;
+
+use common::{FakeCache, FakeDiagnostics, FakeHooks, FakeThrowables, Thrown};
 
 // ---------------------------------------------------------------------------------------------------------------
 // Fakes the contracts' `testing` module doesn't have.
 // ---------------------------------------------------------------------------------------------------------------
-
-fn text(value: &HookValue) -> String {
-    match value {
-        HookValue::Str(s) => s.clone(),
-        HookValue::Bytes(b) => String::from_utf8_lossy(b).into_owned(),
-        HookValue::Int(i) => i.to_string(),
-        _ => String::new(),
-    }
-}
-
-/// `wp_cache_*` over a list.
-#[derive(Default)]
-struct FakeCache {
-    entries: RefCell<Vec<(String, HookValue)>>,
-}
-
-impl FakeCache {
-    fn held(&self, key: &HookValue, group: &HookValue) -> Option<HookValue> {
-        let slot = format!("{}/{}", text(group), text(key));
-        self.entries
-            .borrow()
-            .iter()
-            .find(|(k, _)| *k == slot)
-            .map(|(_, v)| v.clone())
-    }
-}
-
-impl ObjectCache for FakeCache {
-    fn get(
-        &self,
-        key: &HookValue,
-        group: &HookValue,
-        _force: bool,
-    ) -> Result<Option<HookValue>, ObjectCacheError> {
-        Ok(self.held(key, group))
-    }
-    fn read_with(
-        &self,
-        key: &HookValue,
-        group: &HookValue,
-        _force: bool,
-        reader: &mut dyn FnMut(Option<&HookValue>),
-    ) -> Result<(), ObjectCacheError> {
-        reader(self.held(key, group).as_ref());
-        Ok(())
-    }
-    fn get_multiple(
-        &self,
-        _keys: &[HookValue],
-        _group: &HookValue,
-        _force: bool,
-    ) -> Result<Vec<(Key, HookValue)>, ObjectCacheError> {
-        unimplemented!()
-    }
-    fn peek(&self, key: &HookValue, group: &HookValue) -> Option<HookValue> {
-        self.held(key, group)
-    }
-    fn add(
-        &self,
-        _: &HookValue,
-        _: HookValue,
-        _: &HookValue,
-        _: i64,
-    ) -> Result<bool, ObjectCacheError> {
-        unimplemented!()
-    }
-    fn add_multiple(
-        &self,
-        _: Vec<(Key, HookValue)>,
-        _: &HookValue,
-        _: i64,
-    ) -> Result<Vec<(Key, bool)>, ObjectCacheError> {
-        unimplemented!()
-    }
-    fn set(
-        &self,
-        key: &HookValue,
-        data: HookValue,
-        group: &HookValue,
-        _expire: i64,
-    ) -> Result<bool, ObjectCacheError> {
-        let slot = format!("{}/{}", text(group), text(key));
-        let mut entries = self.entries.borrow_mut();
-        entries.retain(|(k, _)| *k != slot);
-        entries.push((slot, data));
-        Ok(true)
-    }
-    fn set_multiple(
-        &self,
-        _: Vec<(Key, HookValue)>,
-        _: &HookValue,
-        _: i64,
-    ) -> Result<Vec<(Key, bool)>, ObjectCacheError> {
-        unimplemented!()
-    }
-    fn delete(&self, key: &HookValue, group: &HookValue) -> Result<bool, ObjectCacheError> {
-        let slot = format!("{}/{}", text(group), text(key));
-        self.entries.borrow_mut().retain(|(k, _)| *k != slot);
-        Ok(true)
-    }
-    fn delete_multiple(
-        &self,
-        _: &[HookValue],
-        _: &HookValue,
-    ) -> Result<Vec<(Key, bool)>, ObjectCacheError> {
-        unimplemented!()
-    }
-    fn add_global_groups(&self, _groups: &[HookValue]) {}
-    fn is_persistent(&self) -> bool {
-        false
-    }
-}
-
-type Filter = Rc<dyn Fn(HookValue, &[HookValue]) -> HookValue>;
-
-/// A PHP throwable as the fakes carry it: whether it is an `Error` or any other throwable.
-#[derive(Debug, Clone, Copy)]
-struct Thrown {
-    error: bool,
-}
-
-/// `$thrown instanceof Error`, over [`Thrown`] payloads.
-struct FakeThrowables;
-
-impl Throwables for FakeThrowables {
-    fn is_error(&self, payload: &dyn std::any::Any) -> bool {
-        payload.downcast_ref::<Thrown>().is_some_and(|t| t.error)
-    }
-}
-
-/// The Hook API with one Rust filter per hook, recording every filter and action in one log, in order.
-#[derive(Default)]
-struct FakeHooks {
-    filters: RefCell<Vec<(String, Filter)>>,
-    log: RefCell<Vec<String>>,
-    throws: RefCell<Vec<(String, HookError)>>,
-}
-
-impl FakeHooks {
-    fn on(&self, hook: &str, filter: impl Fn(HookValue, &[HookValue]) -> HookValue + 'static) {
-        self.filters
-            .borrow_mut()
-            .push((hook.to_owned(), Rc::new(filter)));
-    }
-
-    fn throw_on(&self, hook: &str, error: bool, message: &str) {
-        self.throws.borrow_mut().push((
-            hook.to_owned(),
-            HookError {
-                message: message.to_owned(),
-                payload: Some(Rc::new(Thrown { error })),
-            },
-        ));
-    }
-
-    fn fired(&self, hook: &str) -> usize {
-        self.log.borrow().iter().filter(|h| *h == hook).count()
-    }
-
-    fn actions(&self) -> Vec<String> {
-        self.log
-            .borrow()
-            .iter()
-            .filter_map(|h| h.strip_prefix("action ").map(str::to_owned))
-            .collect()
-    }
-}
-
-impl HookApi for FakeHooks {
-    fn skip_if_empty(&self, _hook: &HookName, _count: Count) -> Result<bool, HookError> {
-        Ok(false)
-    }
-    fn add_filter(
-        &self,
-        _: &HookName,
-        _: Callback,
-        _: &HookValue,
-        _: i64,
-    ) -> Result<bool, HookError> {
-        unimplemented!()
-    }
-    fn has_filter(
-        &self,
-        _: &HookName,
-        _: Option<&CallbackId>,
-        _: Option<i64>,
-    ) -> Result<HasFilterResult, HookError> {
-        Ok(HasFilterResult::No)
-    }
-    fn remove_filter(&self, _: &HookName, _: CallbackId, _: &HookValue) -> Result<bool, HookError> {
-        unimplemented!()
-    }
-    fn apply_filters(
-        &self,
-        hook: &HookName,
-        value: HookValue,
-        args: Vec<HookValue>,
-    ) -> Result<HookValue, HookError> {
-        let name = text(hook.value());
-        self.log.borrow_mut().push(name.clone());
-        if let Some((_, thrown)) = self.throws.borrow().iter().find(|(h, _)| *h == name) {
-            return Err(thrown.clone());
-        }
-        let filter = self
-            .filters
-            .borrow()
-            .iter()
-            .find(|(h, _)| *h == name)
-            .map(|(_, f)| f.clone());
-        Ok(match filter {
-            Some(f) => f(value, &args),
-            None => value,
-        })
-    }
-    fn do_action(&self, hook: &HookName, _args: Vec<HookValue>) -> Result<(), HookError> {
-        self.log
-            .borrow_mut()
-            .push(format!("action {}", text(hook.value())));
-        Ok(())
-    }
-    fn do_action_ref_array(&self, hook: &HookName, args: Vec<HookValue>) -> Result<(), HookError> {
-        self.do_action(hook, args)
-    }
-    fn do_action_deprecated(
-        &self,
-        hook: &HookName,
-        args: Vec<HookValue>,
-        _: &HookValue,
-        _: &HookValue,
-        _: &HookValue,
-    ) -> Result<(), HookError> {
-        self.do_action(hook, args)
-    }
-}
-
-struct NoDiagnostics;
-
-impl Diagnostics for NoDiagnostics {
-    fn deprecated_function(&self, _: &str, _: &str, _: &str) -> Result<(), TextError> {
-        Ok(())
-    }
-    fn deprecated_argument(&self, _: &str, _: &str, _: &str) -> Result<(), TextError> {
-        Ok(())
-    }
-    fn trigger_error(&self, _: &str, _: &str, _: ErrorLevel) -> Result<(), TextError> {
-        Ok(())
-    }
-}
 
 /// `wp_kses()` that keeps its input.
 struct KeepKses;
@@ -465,6 +216,9 @@ impl PluginEnvironment for RecordingEnv {
     fn wp_version(&self) -> String {
         self.inner.wp_version()
     }
+    fn bloginfo_version(&self) -> String {
+        self.inner.bloginfo_version()
+    }
     fn php_version(&self) -> String {
         self.inner.php_version()
     }
@@ -608,6 +362,8 @@ struct Setup {
     recovery_mode: bool,
     delete_error: Option<PluginError>,
     unmet_error: Option<PluginError>,
+    /// `get_bloginfo( 'version' )` when it differs from `wp_get_wp_version()`.
+    bloginfo: Option<String>,
 }
 
 fn world(site: Site, setup: Setup) -> World {
@@ -616,6 +372,7 @@ fn world(site: Site, setup: Setup) -> World {
         multisite: setup.multisite,
         can_manage_network_plugins: setup.can_manage_network,
         wp_version: "7.2-RC2".to_owned(),
+        bloginfo_version: setup.bloginfo.clone(),
         php_version: "8.5.12".to_owned(),
         update_php_url: UPDATE_PHP.to_owned(),
         update_php_annotation: setup.annotation.clone(),
@@ -638,7 +395,7 @@ fn world(site: Site, setup: Setup) -> World {
         env: env.clone(),
         cache: Rc::new(FakeCache::default()),
         hooks: hooks.clone(),
-        diagnostics: Rc::new(NoDiagnostics),
+        diagnostics: Rc::new(FakeDiagnostics::default()),
         paths: paths.clone(),
         kses: Rc::new(KeepKses),
         text_domains: Rc::new(FakeTextDomains::default()),
@@ -802,7 +559,8 @@ fn validate_accepts_an_installed_plugin() {
 #[test]
 fn validate_returns_a_hook_throw_from_get_plugins() {
     let w = world(site_with_plugins(), Setup::default());
-    w.hooks.throw_on("extra_plugin_headers", false, "boom");
+    w.hooks
+        .throw_on("extra_plugin_headers", Thrown { error: false }, "boom");
     let thrown = w.state.validate("hello/hello.php").unwrap_err();
     let mapped = w.state.plugin_error(&thrown);
     assert_eq!(mapped.code, PHP_EXCEPTION_CODE);
@@ -892,7 +650,8 @@ fn is_active_ignores_the_network_map_on_a_single_site() {
 #[test]
 fn is_active_returns_an_option_hook_throw() {
     let w = world(site_with_plugins(), Setup::default());
-    w.hooks.throw_on("option_active_plugins", true, "bad");
+    w.hooks
+        .throw_on("option_active_plugins", Thrown { error: true }, "bad");
     let thrown = w.state.is_active("hello/hello.php").unwrap_err();
     assert_eq!(w.state.plugin_error(&thrown), error(PHP_ERROR_CODE, "bad"));
 }
@@ -963,7 +722,7 @@ fn requirements_report_an_incompatible_php() {
     );
     assert_eq!(e.data, PhpValue::Null);
     // A core check failed, so the filter never ran.
-    assert_eq!(w.hooks.fired("validate_plugin_requirements"), 0);
+    assert_eq!(w.hooks.applied("validate_plugin_requirements"), 0);
 }
 
 #[test]
@@ -1158,7 +917,7 @@ fn requirements_met_answer_the_filter() {
         Requirements::Filtered(v) => assert_eq!(v, HookValue::Bool(true)),
         Requirements::Unmet(e) => panic!("{e:?}"),
     }
-    assert_eq!(w.hooks.fired("validate_plugin_requirements"), 1);
+    assert_eq!(w.hooks.applied("validate_plugin_requirements"), 1);
 
     // The filter's answer comes back as it is, even a value that is neither true nor a WP_Error.
     w.hooks.on("validate_plugin_requirements", |_, args| {
@@ -1176,8 +935,11 @@ fn requirements_return_a_filter_throw() {
     let site = site_with_plugins();
     site.write("ok/ok.php", &plugin("Ok", ""));
     let w = world(site, Setup::default());
-    w.hooks
-        .throw_on("validate_plugin_requirements", false, "nope");
+    w.hooks.throw_on(
+        "validate_plugin_requirements",
+        Thrown { error: false },
+        "nope",
+    );
     let thrown = w.state.validate_requirements("ok/ok.php").unwrap_err();
     assert_eq!(
         w.state.plugin_error(&thrown),
@@ -1598,8 +1360,11 @@ fn plugin_state_maps_the_domain() {
         port.validate_requirements(&PluginFile::for_tests("hello/hello.php")),
         Err(refused)
     );
-    w.hooks
-        .throw_on("validate_plugin_requirements", true, "fatal");
+    w.hooks.throw_on(
+        "validate_plugin_requirements",
+        Thrown { error: true },
+        "fatal",
+    );
     assert_eq!(
         port.validate_requirements(&PluginFile::for_tests("hello/hello.php")),
         Err(error(PHP_ERROR_CODE, "fatal"))
@@ -1633,4 +1398,52 @@ fn plugin_state_maps_the_domain() {
         Some(PhpValue::Str(b"fatal".to_vec()))
     );
     assert_eq!(port.error("dep/dep.php"), None);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Fix round 1: the messages print get_bloginfo( 'version' ); the check reads wp_get_wp_version().
+// ---------------------------------------------------------------------------------------------------------------
+
+#[test]
+fn requirement_messages_print_the_bloginfo_version() {
+    let site = site_with_plugins();
+    site.write(
+        "wp/wp.php",
+        &plugin("Needs WP", " * Requires at least: 7.3\n"),
+    );
+    site.write(
+        "both/both.php",
+        &plugin(
+            "Needs Both",
+            " * Requires at least: 7.3\n * Requires PHP: 99\n",
+        ),
+    );
+    // 7.2 is met by wp_get_wp_version() (7.2-RC2), though a hidden $wp_version (1.0) would fail it.
+    site.write("ok/ok.php", &plugin("Ok", " * Requires at least: 7.2\n"));
+    let w = world(
+        site,
+        Setup {
+            bloginfo: Some("1.0-hidden".to_owned()),
+            ..Setup::default()
+        },
+    );
+
+    let e = unmet(w.state.validate_requirements("wp/wp.php").unwrap());
+    assert_eq!(
+        e.message,
+        "<p><strong>Error:</strong> Current WordPress version (1.0-hidden) does not meet minimum requirements for \
+         Needs WP. The plugin requires WordPress 7.3.</p>"
+    );
+    let e = unmet(w.state.validate_requirements("both/both.php").unwrap());
+    assert!(
+        e.message.starts_with(
+            "<p><strong>Error:</strong> Current versions of WordPress (1.0-hidden) and PHP (8.5.12) do not meet"
+        ),
+        "{}",
+        e.message
+    );
+    assert!(matches!(
+        w.state.validate_requirements("ok/ok.php").unwrap(),
+        Requirements::Filtered(HookValue::Bool(true))
+    ));
 }

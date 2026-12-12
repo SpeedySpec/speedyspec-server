@@ -65,6 +65,7 @@ impl State {
         let name = headers.text("Name");
 
         let env = &self.deps.env;
+        // The check reads wp_get_wp_version(); the messages print get_bloginfo( 'version' ) ($wp_version).
         let wp_version = env.wp_version();
         let php_version = env.php_version();
         let compatible_wp = is_wp_version_compatible(&requires, &wp_version);
@@ -94,7 +95,13 @@ impl State {
             );
             let body = format(
                 &text,
-                &[&wp_version, &php_version, &name, &requires, &requires_php],
+                &[
+                    &env.bloginfo_version(),
+                    &php_version,
+                    &name,
+                    &requires,
+                    &requires_php,
+                ],
             )?;
             return unmet(
                 "plugin_wp_php_incompatible",
@@ -115,7 +122,7 @@ impl State {
                 "<strong>Error:</strong> Current WordPress version (%1$s) does not meet minimum requirements for %2$s. \
                  The plugin requires WordPress %3$s.",
             );
-            let body = format(&text, &[&wp_version, &name, &requires])?;
+            let body = format(&text, &[&env.bloginfo_version(), &name, &requires])?;
             return unmet("plugin_wp_incompatible", format!("<p>{body}</p>"));
         }
 

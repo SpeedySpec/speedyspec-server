@@ -369,13 +369,13 @@ pub(crate) fn try_sprintf(format: &str, args: &[&str]) -> Result<String, String>
         (out, None) => Ok(out),
         (_, Some(argnum)) => Err(format!(
             "{} arguments are required, {} given",
-            argnum + 2,
+            argnum.saturating_add(2),
             args.len() + 1
         )),
     }
 }
 
-/// The formatted string, a missing argument as `""`, and the first missing argument's index.
+/// The formatted string, a missing argument as `""`, and the highest missing argument's index.
 fn render(format: &str, args: &[&str]) -> (String, Option<usize>) {
     let mut out = String::with_capacity(format.len());
     let mut missing = None;
@@ -387,7 +387,8 @@ fn render(format: &str, args: &[&str]) -> (String, Option<usize>) {
         }
         Some(arg) => out.push_str(arg),
         None => {
-            missing.get_or_insert(at);
+            // PHP counts from the highest argument the format names, not the first missing one.
+            missing = Some(missing.map_or(at, |m: usize| m.max(at)));
         }
     };
     while let Some(at) = rest.find('%') {
@@ -944,6 +945,23 @@ mod tests {
         assert_eq!(
             try_sprintf("%s %s", &["a"]).unwrap_err(),
             "3 arguments are required, 2 given"
+        );
+        // PHP counts from the highest argument the format names (checked against PHP 8.5.12).
+        assert_eq!(
+            try_sprintf("%s %s %s", &["a"]).unwrap_err(),
+            "4 arguments are required, 2 given"
+        );
+        assert_eq!(
+            try_sprintf("%3$s %s", &["a"]).unwrap_err(),
+            "4 arguments are required, 2 given"
+        );
+        assert_eq!(
+            try_sprintf("%s %1$s %5$s", &["a"]).unwrap_err(),
+            "6 arguments are required, 2 given"
+        );
+        assert_eq!(
+            try_sprintf("%s %s %s", &[]).unwrap_err(),
+            "4 arguments are required, 1 given"
         );
         // The catalog's lenient form reads a missing argument as "".
         assert_eq!(sprintf("%s-%s", &["a"]), "a-");
