@@ -9,7 +9,11 @@
 //! The front is started the way a worker is: the spec, credentials included, on standard input only (never in argv),
 //! and an environment of the allowlisted variables alone. Its sockets live in the release's private (`0700`) socket
 //! directory: the main one (`f.sock`) and the internal one (`i.sock`, `SPEEDYSPEC_FRONT_INTERNAL_LISTEN`), which only
-//! the server knows and which serves the server's own calls on reserved hub workers, one per lane. The pool sizing
+//! the server knows and which serves the server's own calls on reserved hub workers, one per lane. Member code runs
+//! as the same OS user and can open that socket too, so the server tags each of its calls there
+//! ([`PhpFront::internal_signer`]) under a key of that front's own, which it generates here and passes in the spec on
+//! standard input alone ([`wire::INTERNAL_KEY_ENV`]); the front takes it out of the spec and serves no untagged call.
+//! The pool sizing
 //! the server's config holds (`app.<id>.php`) is written into the front's environment ([`front_env`]), so operators
 //! set it in one place. Retiring the release drains the front: after [`DRAIN_GRACE`] it gets SIGTERM, stops accepting,
 //! finishes its open requests and stops its workers.
@@ -20,6 +24,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use speedyspec_front_wire::internal::InternalSigner;
 use speedyspec_front_wire::server as wire;
 use speedyspec_runtime_contract::WorkerSpec;
 
@@ -43,6 +48,7 @@ const DRAIN_SLACK: Duration = Duration::from_secs(5);
 const SERVER_OWNED: &[&str] = &[
     wire::LISTEN_ENV,
     wire::INTERNAL_LISTEN_ENV,
+    wire::INTERNAL_KEY_ENV,
     wire::HUB_MIN_ENV,
     wire::HUB_MAX_ENV,
     wire::MAX_REQUESTS_ENV,
@@ -112,6 +118,8 @@ struct Inner {
     version: String,
     socket: PathBuf,
     internal: PathBuf,
+    /// Tags the server's calls on `internal`.
+    signer: Arc<InternalSigner>,
     dir: PathBuf,
     request_timeout: Duration,
     /// How long a draining front may take for its open requests: the longer of the request timeout and the internal
@@ -159,7 +167,16 @@ impl PhpFront {
             &internal,
             internal_timeout,
         );
-        let json = serde_json::to_string(&spec).map_err(|err| err.to_string())?;
+        // The internal socket's key: this front's alone, on its standard input alone.
+        let (signer, key) = InternalSigner::generate().map_err(|err| err.to_string())?;
+        spec.env
+            .push((wire::INTERNAL_KEY_ENV.to_string(), key.as_str().to_owned()));
+        drop(key);
+        let json = serde_json::to_string(&spec).map(zeroize::Zeroizing::new);
+        if let Some((_, key)) = spec.env.pop() {
+            drop(zeroize::Zeroizing::new(key));
+        }
+        let json = json.map_err(|err| err.to_string())?;
         // The spec (the app's credentials) goes on stdin, never in argv; the front gets only the allowlisted parts
         // of the server's environment, and its app's own (in the spec), as a worker does.
         let mut child = Command::new(&exe)
@@ -221,6 +238,7 @@ impl PhpFront {
                 version,
                 socket,
                 internal,
+                signer: Arc::new(signer),
                 dir,
                 request_timeout: settings.request_timeout,
                 drain_patience: settings.request_timeout.max(internal_timeout),
@@ -238,6 +256,11 @@ impl PhpFront {
     /// The socket the server's own calls go to, each naming its lane.
     pub fn internal_socket(&self) -> &Path {
         &self.inner.internal
+    }
+
+    /// What tags each of the server's calls on [`PhpFront::internal_socket`]: the front serves no other.
+    pub fn internal_signer(&self) -> &Arc<InternalSigner> {
+        &self.inner.signer
     }
 
     pub fn request_timeout(&self) -> Duration {
@@ -400,6 +423,7 @@ mod tests {
                     "unix:/tmp/elsewhere".into(),
                 ),
                 (wire::HUB_MAX_ENV.into(), "99".into()),
+                (wire::INTERNAL_KEY_ENV.into(), "00".repeat(32)),
                 ("SPEEDYSPEC_APP_ROLE".into(), "admin-api".into()),
             ],
             &settings(),
@@ -416,6 +440,10 @@ mod tests {
             ["unix:/run/ss/i.sock"]
         );
         assert_eq!(value(&env, wire::HUB_MAX_ENV), ["6"]);
+        assert!(
+            value(&env, wire::INTERNAL_KEY_ENV).is_empty(),
+            "an app never sets the internal key: the server makes one per front"
+        );
         assert_eq!(value(&env, "SPEEDYSPEC_APP_ROLE"), ["admin-api"]);
     }
 

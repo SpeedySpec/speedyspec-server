@@ -613,3 +613,200 @@ fn a_nul_byte_in_a_value_only_is_forwarded_unchanged() {
         "https://m.example/wp-json/ss-admin-api/v1/settings/general?per_page=5%00"
     );
 }
+
+fn form(method: &str, content_type: &str, body: &str) -> ForwardedCall {
+    ForwardedCall {
+        body: body.as_bytes().to_vec(),
+        ..call(
+            method,
+            "settings/general",
+            "",
+            &[("Content-Type", content_type)],
+        )
+    }
+}
+
+#[test]
+fn a_form_body_that_picks_another_route_or_method_never_reaches_the_remote() {
+    for content_type in [
+        "application/x-www-form-urlencoded",
+        "Application/X-WWW-Form-Urlencoded; charset=UTF-8",
+        // PHP's SAPI cuts the media type at `;`, `,` or a space.
+        "application/x-www-form-urlencoded,x",
+        "application/x-www-form-urlencoded x",
+        " application/x-www-form-urlencoded",
+    ] {
+        for body in [
+            "rest_route=/wp/v2/users",
+            "blogname=x&rest_route=%2Fwp%2Fv2%2Fusers",
+            "rest.route=/wp/v2/users",
+            "rest%5Broute=/wp/v2/users",
+            "rest_route%00x=/wp/v2/users",
+            "_method=DELETE",
+            "_envelope=1",
+            "_jsonp=x\r\n",
+        ] {
+            let remote = Remote::answering(200, &[], "{}");
+            let reply = gateway(&remote, secrets_with_token()).forward(
+                &token_member(),
+                form("POST", content_type, body),
+                None,
+                MEMBER_ROOT,
+            );
+            assert_eq!(reply.status, 404, "{content_type} {body:?}");
+            assert_eq!(
+                reply.body.get("code"),
+                Some(&Value::from("rest_no_route")),
+                "{body:?}"
+            );
+            assert!(remote.seen.borrow().is_empty(), "{body:?}");
+        }
+    }
+}
+
+#[test]
+fn an_ordinary_form_body_and_a_json_body_naming_rest_route_still_pass() {
+    for call in [
+        form(
+            "POST",
+            "application/x-www-form-urlencoded",
+            "blogname=Rest+route&route=x\r\n",
+        ),
+        form(
+            "POST",
+            "application/json",
+            r#"{"rest_route":"/wp/v2/users"}"#,
+        ),
+        form("POST", "text/plain", "rest_route=/wp/v2/users"),
+    ] {
+        let remote = Remote::answering(200, &[], "{}");
+        let reply = gateway(&remote, secrets_with_token()).forward(
+            &token_member(),
+            call,
+            None,
+            MEMBER_ROOT,
+        );
+        assert_eq!(reply.status, 200);
+        assert_eq!(remote.seen.borrow().len(), 1);
+    }
+}
+
+/// A `multipart/form-data` body with one text part per `(name header, value)`.
+fn multipart(boundary: &str, parts: &[(&str, &str)]) -> String {
+    let mut body = String::new();
+    for (disposition, value) in parts {
+        body.push_str(&format!(
+            "--{boundary}\r\nContent-Disposition: {disposition}\r\n\r\n{value}\r\n"
+        ));
+    }
+    body.push_str(&format!("--{boundary}--\r\n"));
+    body
+}
+
+#[test]
+fn a_multipart_body_that_picks_another_route_or_method_never_reaches_the_remote() {
+    let content_type = "multipart/form-data; boundary=XyZ";
+    let mut bodies: Vec<(String, String)> = [
+        r#"form-data; name="rest_route""#,
+        r#"form-data; name=rest_route"#,
+        r#"form-data; name='rest_route'"#,
+        r#"form-data; NAME="_method""#,
+        r#"form-data; name="_envelope""#,
+        r#"form-data; name="_jsonp""#,
+        r#"form-data; name="rest.route""#,
+        r#"form-data; name="rest_route[]""#,
+        r#"form-data; name="rest\_route""#,
+        r#"form-data; name*="rest_route""#,
+        r#"form-data; name="rest_route"; filename="x.txt""#,
+        "form-data; name=\"rest_route\0x\"",
+    ]
+    .iter()
+    .map(|disposition| {
+        (
+            content_type.to_owned(),
+            multipart(
+                "XyZ",
+                &[
+                    (r#"form-data; name="blogname""#, "x"),
+                    (disposition, "/wp/v2/users"),
+                ],
+            ),
+        )
+    })
+    .collect();
+    // A folded header line, a header name in another case, LF line endings.
+    bodies.push((
+        content_type.to_owned(),
+        "--XyZ\r\ncontent-disposition: form-data;\r\n name=\"rest_route\"\r\n\r\n/wp/v2/users\r\n--XyZ--\r\n".to_owned(),
+    ));
+    bodies.push((
+        "Multipart/Form-Data; charset=UTF-8; boundary=\"XyZ\"".to_owned(),
+        "--XyZ\nContent-Disposition: form-data; name=\"_method\"\n\nDELETE\n--XyZ--\n".to_owned(),
+    ));
+    // PHP's SAPI cuts the media type at `;`, `,` or a space.
+    for content_type in [
+        "multipart/form-data,x; boundary=XyZ",
+        "multipart/form-data x; boundary=XyZ",
+    ] {
+        bodies.push((
+            content_type.to_owned(),
+            multipart(
+                "XyZ",
+                &[(r#"form-data; name="rest_route""#, "/wp/v2/users")],
+            ),
+        ));
+    }
+    // Fails closed: no boundary, or a body that never opens a part with it.
+    bodies.push((
+        "multipart/form-data".to_owned(),
+        multipart("XyZ", &[(r#"form-data; name="a""#, "1")]),
+    ));
+    bodies.push((
+        "multipart/form-data; boundary=".to_owned(),
+        multipart("XyZ", &[(r#"form-data; name="a""#, "1")]),
+    ));
+    bodies.push((
+        content_type.to_owned(),
+        multipart("Other", &[(r#"form-data; name="a""#, "1")]),
+    ));
+    for (content_type, body) in bodies {
+        let remote = Remote::answering(200, &[], "{}");
+        let reply = gateway(&remote, secrets_with_token()).forward(
+            &token_member(),
+            form("POST", &content_type, &body),
+            None,
+            MEMBER_ROOT,
+        );
+        assert_eq!(reply.status, 404, "{content_type} {body:?}");
+        assert_eq!(
+            reply.body.get("code"),
+            Some(&Value::from("rest_no_route")),
+            "{body:?}"
+        );
+        assert!(remote.seen.borrow().is_empty(), "{body:?}");
+    }
+}
+
+#[test]
+fn an_ordinary_multipart_body_still_passes() {
+    let body = multipart(
+        "XyZ",
+        &[
+            (r#"form-data; name="blogname""#, "rest_route=/wp/v2/users"),
+            (r#"form-data; name="route""#, "_method"),
+            (
+                r#"form-data; name="file"; filename="rest_route.txt""#,
+                "hello",
+            ),
+        ],
+    );
+    let remote = Remote::answering(200, &[], "{}");
+    let reply = gateway(&remote, secrets_with_token()).forward(
+        &token_member(),
+        form("POST", "multipart/form-data; boundary=XyZ", &body),
+        None,
+        MEMBER_ROOT,
+    );
+    assert_eq!(reply.status, 200);
+    assert_eq!(remote.seen.borrow().len(), 1);
+}

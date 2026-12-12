@@ -27,6 +27,7 @@ use speedyspec_front_wire::server::Lane;
 use speedyspec_runtime_contract::WorkerSpec;
 use tokio::time::Instant;
 
+use crate::hop::HopSigner;
 use crate::member_spec::{MemberLaunch, hub_spec, member_spec};
 use crate::pool::{Fate, Lease, PoolConfig, WorkerPool};
 use crate::settings::{FrontSettings, PoolSettings};
@@ -92,11 +93,14 @@ impl PoolSupervisor {
         dir: PathBuf,
         key: Arc<FrontKey>,
     ) -> Result<PoolSupervisor, FrontError> {
+        // The hub's and the lanes' workers hold the front key, and serve the front's tagged requests alone.
+        let hop = Arc::new(HopSigner::new(key.bytes()));
         let pool = WorkerPool::new(PoolConfig {
             name: "hub".into(),
             exe: exe.clone(),
             spec: hub_spec(hub.clone(), key.bytes()),
             dir: dir.clone(),
+            hop: Some(hop.clone()),
             settings: settings.hub,
         });
         pool.fill().await?;
@@ -109,6 +113,7 @@ impl PoolSupervisor {
                         exe: exe.clone(),
                         spec: hub_spec(hub.clone(), key.bytes()),
                         dir: dir.clone(),
+                        hop: Some(hop.clone()),
                         settings: PoolSettings {
                             // The cron worker starts on first use, as the server's own cron lane does.
                             min: usize::from(lane != Lane::Cron),
@@ -204,6 +209,7 @@ impl PoolSupervisor {
             exe: self.inner.exe.clone(),
             spec,
             dir: self.inner.dir.clone(),
+            hop: None,
             settings: self.inner.settings.member,
         });
         // Registered before it boots, so a member whose workers fail at boot keeps its restart gate between requests.

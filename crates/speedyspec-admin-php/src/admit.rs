@@ -5,6 +5,10 @@
 //! A token member's call the admit route forwards itself, over https ([`UreqRemoteAdminApi`]), under the member root
 //! and with the query the front sent.
 //!
+//! On a request an API token authenticated, the admit route holds the request to the token's scopes
+//! ([`crate::request_token_scopes`]) against the site and the hub's own admin route that serves the forwarded path
+//! (found by an [`AdminRouter`] over the app's route registry).
+//!
 //! The front signs a proof (`Hs256` under [`FRONT_PROOF_CONTEXT`], claims [`ProofClaims`]: `iat`, `jti`, a purpose
 //! and its target) with the key it gave this worker, and sends it in [`FRONT_PROOF_PARAM`], a param the front strips
 //! from every client request. A proof is good for `PROOF_TTL_SECS` after its `iat` (and up to `PROOF_LEEWAY_SECS`
@@ -21,13 +25,13 @@
 use std::rc::Rc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use speedyspec_admin::optional_port;
-use speedyspec_admin_contracts::Registrar;
+use speedyspec_admin::{AdminRouter, optional_port};
+use speedyspec_admin_contracts::{Registrar, RouteRegistry};
 use speedyspec_admin_members::{
     AdmitService, FrontPorts, FrontRequest, HmacAssertionSigner, MembersStore, RemoteAdminApi,
-    Viewer, front_registrar,
+    ScopedAssertionSigner, Viewer, front_registrar,
 };
-use speedyspec_admin_members_contracts::{AssertionSigner, InstallationId};
+use speedyspec_admin_members_contracts::InstallationId;
 use speedyspec_admin_members_http::UreqRemoteAdminApi;
 use speedyspec_container::Container;
 use speedyspec_front_wire::{
@@ -186,13 +190,16 @@ fn viewer(user: u64) -> Option<Viewer> {
 }
 
 /// The front's routes, over the ports bound as each request starts. `key` is `None` when no front started this
-/// worker; `hub` is the hub's own installation id, without which nothing is admitted (501 area `members`).
+/// worker; `hub` is the hub's own installation id, without which nothing is admitted (501 area `members`). `routes`
+/// is the app's route registry, whose route serving a forwarded path the admit route holds a token request to.
 pub(crate) fn registrar(
     container: Rc<Container>,
     key: Option<Rc<FrontKey>>,
     hub: Option<InstallationId>,
+    routes: Rc<dyn RouteRegistry>,
 ) -> Registrar {
     let remote: Rc<dyn RemoteAdminApi> = Rc::new(UreqRemoteAdminApi::new());
+    let router = Rc::new(AdminRouter::new(routes));
     Rc::new(move |pages, routes| {
         let store = crate::members::store(&container);
         let admit = match (&store, &key, hub) {
@@ -208,6 +215,15 @@ pub(crate) fn registrar(
             viewer: Rc::new(viewer),
             rest_origin: Rc::new(hub_rest_origin),
             remote: remote.clone(),
+            token_scopes: Rc::new(crate::auth::request_token_scopes),
+            route_name: {
+                let router = router.clone();
+                Rc::new(move |method, path| {
+                    router
+                        .find(method, path)
+                        .map(|found| found.route.name.as_str().to_owned())
+                })
+            },
         };
         front_registrar(ports)(pages, routes);
     })
@@ -225,7 +241,7 @@ fn admit_service(
     key: &FrontKey,
     hub: InstallationId,
 ) -> AdmitService {
-    let signer: Rc<dyn AssertionSigner> = Rc::new(HmacAssertionSigner::new(key.bytes(), hub));
+    let signer: Rc<dyn ScopedAssertionSigner> = Rc::new(HmacAssertionSigner::new(key.bytes(), hub));
     AdmitService::new(
         store.registry.clone(),
         store.grants.clone(),

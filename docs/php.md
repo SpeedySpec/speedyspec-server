@@ -380,8 +380,10 @@ members = { workers = { min = 0, max = 2 }, max_pools = 32, idle_timeout = "5m" 
 - **The server's own calls keep their lanes.** The front gets a second socket, `SPEEDYSPEC_FRONT_INTERNAL_LISTEN`,
   beside its main one in the release's private socket directory, served by reserved hub workers per lane (probe,
   calls, cron), as the pool's internal workers are. Each call names its lane in a param the front reads on that socket
-  alone; on the main socket it is stripped like every `SPEEDYSPEC_*` param, so a visitor can never reach a lane. A
-  front run by Nginx or Apache leaves the internal socket unset and runs no lane workers.
+  alone; on the main socket it is stripped like every `SPEEDYSPEC_*` param, so a visitor can never reach a lane. The
+  socket's mode does not keep member code out (see the trust model below): the front serves only calls the server
+  tagged. A front run by Nginx or Apache leaves the internal socket unset and runs no lane workers; a front given an
+  internal socket without its key refuses to start.
 - **Worker reports go through.** The front reads each hub worker's after-request report (recycling it past
   `memory_limit` or with a poisoned engine) and passes it on, so the server's cron scheduler still hears `next_cron`.
   A member's report stays in the front.
@@ -391,6 +393,39 @@ members = { workers = { min = 0, max = 2 }, max_pools = 32, idle_timeout = "5m" 
 
 Events: `php_front_started`, `php_front_drained`, and the front's own lines (`php_front_worker_recycled`,
 `php_front_draining`, …).
+
+### Trust model: members are untrusted, and share the front's OS user
+
+A connected installation's PHP (a member) is untrusted code, and today it runs as the same OS user as the front, its
+hub workers and every other member. File modes and the private socket directory keep other users out, not members.
+So:
+
+- **Run the front under a dedicated OS user**, used for nothing else, and keep the installations root
+  (`SPEEDYSPEC_INSTALLATIONS_ROOT`, default `/usr/speedyspec`, one `/usr/speedyspec/{uuid}` per installation)
+  readable by that user alone.
+- **Members can read each other.** Every member shares that user, so one member's code can read another's
+  `wp-content` and `secrets/master.key`, call another member's worker sockets, and signal (or, where Yama allows,
+  ptrace) the front. Per-member OS users are a planned follow-up; until then, connect only installations whose code you
+  trust as much as each other's.
+- **What members cannot do** is act as speedyspec-server or the front. Three checks hold that line, none of which
+  rests on a socket's mode:
+  - **The internal key and the internal-call tag.** When the server starts a front it generates a key for that front
+    alone and passes it in the spec on standard input only (`SPEEDYSPEC_FRONT_INTERNAL_KEY`; never in argv or any
+    process environment). The front takes it out of the spec before any worker starts, so no worker, hub or member,
+    ever holds it. Each of the server's calls on the internal socket carries a tag (`SPEEDYSPEC_FRONT_CALL`: a counter
+    and an HMAC under that key over the lane, the counter and every param), and the front checks it before it reads
+    the lane or the client address. A call without a valid tag, or with one already used, is answered 403
+    `ss_front_internal_refused` (event `php_front_internal_refused`) and its connection closed.
+  - **The hop tag.** The front tags every request it sends a hub or lane worker (`SPEEDYSPEC_FRONT_HOP`: a counter and
+    an HMAC under a key derived from the front's own key, which members never get, over the worker's socket, the
+    counter and every param). A hub or lane worker refuses any request without a valid, newer tag before any script
+    runs: 403 `ss_front_hop_refused` (event `php_worker_hop_refused`), connection closed. Member workers' sockets carry
+    no tag yet; that goes with per-member users.
+  - **No server address on the public socket.** The hub knows the server's own calls (the gate's revocation feed,
+    migrations, cron) by an empty `REMOTE_ADDR`. On the front's main socket an empty or missing `REMOTE_ADDR` becomes
+    `0.0.0.0`, so only a tagged call on the internal socket can carry an empty one.
+- **Occupation is not stopped.** Member code can hold a worker's socket open without sending, or signal the front; the
+  tags stop impersonation, not denial of service.
 
 ## Scheduled cron calls
 

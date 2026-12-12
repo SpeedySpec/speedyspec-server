@@ -61,9 +61,12 @@ thread_local! {
 }
 
 /// The scopes of the API token the current request authenticated with; `None` when it did not authenticate with one
-/// (no bearer, a session token, or a token that was refused).
+/// (no bearer, a session token, or a token that was refused). On a connected installation's worker, the scopes the
+/// hub's assertion carries for a request a token authenticated at the hub.
 pub fn request_token_scopes() -> Option<Vec<TokenScope>> {
-    SCOPES.with(|s| s.borrow().clone())
+    SCOPES
+        .with(|s| s.borrow().clone())
+        .or_else(crate::member::assertion_token_scopes)
 }
 
 /// Whether an API token authenticated the current request.

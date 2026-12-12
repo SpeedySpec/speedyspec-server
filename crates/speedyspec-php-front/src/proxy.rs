@@ -94,6 +94,7 @@ impl Gateway {
     fn of(err: &FrontError, scope: Scope) -> Gateway {
         match err {
             FrontError::MembersOff | FrontError::PoolsFull => Gateway::MemberBusy,
+            FrontError::BodiesFull => Gateway::BodiesFull,
             _ => Gateway::unavailable(scope),
         }
     }
@@ -143,7 +144,8 @@ impl Gateway {
 /// The limits on held member bodies: one request's, and all of them together.
 pub(crate) struct HeldBodies {
     pub(crate) max_body: usize,
-    pub(crate) budget: usize,
+    /// The front-wide budget, which the hub's admit adapter holds token members' answers under too.
+    pub(crate) budget: Arc<BodyBudget>,
 }
 
 /// Routes each request to its pool (Front Controller) and proxies it, within the request timeout.
@@ -179,7 +181,7 @@ impl Proxy {
             internal_timeout: internal_timeout.max(timeout),
             rest_prefix,
             max_body: bodies.max_body,
-            budget: BodyBudget::new(bodies.budget),
+            budget: bodies.budget,
             stale: Mutex::new(HashMap::new()),
         }
     }
@@ -247,6 +249,9 @@ impl Proxy {
             .await
             .map_err(|_| Gateway::timeout(scope))?
             .map_err(|err| Gateway::of(&err, scope))?;
+        // A hub or lane worker serves the front's tagged requests alone.
+        let mut params = params;
+        lease.tag(&mut params);
         let params = params
             .into_iter()
             .map(|(name, value)| (name.into_bytes(), value.into_bytes()))
@@ -307,13 +312,18 @@ impl Proxy {
             Ok(Ok(admission)) => admission,
         };
         match admission {
-            Admission::Answered(answer) => Ok(Exchange::new(
-                Source::Held(Some(answer.bytes().to_vec())),
-                deadline,
-                Scope::Hub,
-                Policy::Hub,
-            )
-            .holding(reservation)),
+            Admission::Answered(answer) => {
+                // A token member's answer stays reserved until the client has it, beside the request's body.
+                let (bytes, held) = answer.into_held();
+                let mut reservation = reservation;
+                if let Some(held) = held {
+                    reservation.absorb(held);
+                }
+                Ok(
+                    Exchange::new(Source::Held(Some(bytes)), deadline, Scope::Hub, Policy::Hub)
+                        .holding(reservation),
+                )
+            }
             Admission::Blog { blog } => {
                 let params = rewrite(request.params.clone(), rewritten, Some(blog));
                 let body = held(&request.body);

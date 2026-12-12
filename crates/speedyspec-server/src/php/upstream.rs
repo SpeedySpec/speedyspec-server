@@ -7,10 +7,14 @@
 //!   became of it (recycled on `max_requests`, `memory_limit`, a crash or a timeout). Public apps use this.
 //! - [`Upstream::Front`] connects to the release's front ([`PhpFront`]), one connection per request, many at once;
 //!   the front leases and recycles its own workers. The server's own calls go to the front's internal socket, naming
-//!   their lane ([`speedyspec_front_wire::server::LANE_PARAM`]); a visitor's request never can.
+//!   their lane ([`speedyspec_front_wire::server::LANE_PARAM`]) and tagged under that front's internal key
+//!   ([`speedyspec_front_wire::internal::InternalSigner`]); a visitor's request never can.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
+
+use speedyspec_front_wire::internal::InternalSigner;
 
 use speedyspec_front_wire::server::{LANE_PARAM, Lane};
 
@@ -44,8 +48,8 @@ pub(crate) enum Conn {
     },
     Front {
         socket: PathBuf,
-        /// The lane of one of the server's own calls; `None` for a visitor's request.
-        lane: Option<Lane>,
+        /// One of the server's own calls: its lane, and what tags it. `None` for a visitor's request.
+        internal: Option<(Lane, Arc<InternalSigner>)>,
     },
 }
 
@@ -95,7 +99,7 @@ impl Upstream {
         };
         Ok(Conn::Front {
             socket: socket.to_path_buf(),
-            lane,
+            internal: lane.map(|lane| (lane, front.internal_signer().clone())),
         })
     }
 
@@ -140,16 +144,19 @@ impl Conn {
         }
     }
 
-    /// The request's params as this way to PHP needs them: an internal call to a front names its lane.
+    /// The request's params as this way to PHP needs them: an internal call to a front names its lane, and is tagged
+    /// last, over every param.
     pub(crate) fn params(&self, mut params: Vec<(Vec<u8>, Vec<u8>)>) -> Vec<(Vec<u8>, Vec<u8>)> {
         if let Conn::Front {
-            lane: Some(lane), ..
+            internal: Some((lane, signer)),
+            ..
         } = self
         {
             params.push((
                 LANE_PARAM.as_bytes().to_vec(),
                 lane.as_str().as_bytes().to_vec(),
             ));
+            signer.tag_bytes(&mut params);
         }
         params
     }
@@ -167,6 +174,7 @@ impl Conn {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use speedyspec_front_wire::hop::INTERNAL_TAG_PARAM;
 
     #[test]
     fn internal_lanes_map_to_the_fronts_by_name() {
@@ -180,17 +188,30 @@ mod tests {
         let base = vec![(b"REQUEST_URI".to_vec(), b"/".to_vec())];
         let visitor = Conn::Front {
             socket: PathBuf::from("/f.sock"),
-            lane: None,
+            internal: None,
         };
         assert_eq!(visitor.params(base.clone()), base);
+        let (signer, _) = InternalSigner::generate().unwrap();
         let probe = Conn::Front {
             socket: PathBuf::from("/i.sock"),
-            lane: Some(Lane::Probe),
+            internal: Some((Lane::Probe, Arc::new(signer))),
         };
         let params = probe.params(base.clone());
         assert_eq!(
-            params.last().unwrap(),
-            &(LANE_PARAM.as_bytes().to_vec(), b"probe".to_vec())
+            params[params.len() - 2],
+            (LANE_PARAM.as_bytes().to_vec(), b"probe".to_vec())
+        );
+        // Tagged last, with a fresh counter each call.
+        let tag = |params: &[(Vec<u8>, Vec<u8>)]| {
+            let (name, value) = params.last().unwrap().clone();
+            assert_eq!(name, INTERNAL_TAG_PARAM.as_bytes());
+            String::from_utf8(value).unwrap()
+        };
+        let first = tag(&params);
+        let second = tag(&probe.params(base.clone()));
+        assert!(
+            first.starts_with("1.") && second.starts_with("2."),
+            "{first} {second}"
         );
     }
 }

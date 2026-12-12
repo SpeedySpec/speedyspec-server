@@ -13,6 +13,10 @@
 //! WordPress's 404 `rest_no_route`), logs the request to `hub-log`, and answers the admit request from `admit.json`
 //! (signing the assertion it names), a launch from `launch.json`, and a link with 204. See `tests/admit.rs`.
 //!
+//! A worker whose spec holds the front key (a hub or lane worker the front started) checks each request's hop tag as
+//! the real worker does (`HopGuard`), and answers one without a good tag 403 `ss_front_hop_refused`, closing the
+//! connection.
+//!
 //! A worker whose spec names a site directory appends a line to `{site_dir}/echo-boots` as it starts, and exits at
 //! once if `{site_dir}/echo-exit-at-boot` exists (a member's environment is built by the front alone, so a marker
 //! file is how a test tells one member's workers to fail).
@@ -55,6 +59,9 @@ fn main() {
         unsafe { std::env::set_var(key, value) };
     }
     exit_with_parent(started_by);
+    // As the real worker: one a front started with its key (a hub or lane worker) serves tagged requests alone.
+    let mut hop = speedyspec_php_front::HopGuard::from_env(&spec.env, &spec.socket)
+        .expect("a well-formed front key");
     let _ = std::fs::remove_file(&spec.socket);
     let listener = UnixListener::bind(&spec.socket).expect("binding the worker socket");
     for stream in listener.incoming() {
@@ -72,7 +79,7 @@ fn main() {
                     }
                 }
             }
-            let params: Vec<(String, String)> = head
+            let mut params: Vec<(String, String)> = head
                 .params
                 .iter()
                 .map(|(k, v)| {
@@ -82,6 +89,14 @@ fn main() {
                     )
                 })
                 .collect();
+            if let Some(hop) = &mut hop
+                && !hop.admit(&mut params)
+            {
+                let refused = b"Status: 403 Forbidden\r\nContent-Type: application/json\r\n\r\n{\"code\":\"ss_front_hop_refused\"}";
+                let _ = responder.write_stdout(refused);
+                let _ = responder.end_request(0);
+                break;
+            }
             if let Some((_, ms)) = params.iter().find(|(k, _)| k == "ECHO_SLEEP_MS") {
                 std::thread::sleep(Duration::from_millis(ms.parse().unwrap_or(0)));
             }
