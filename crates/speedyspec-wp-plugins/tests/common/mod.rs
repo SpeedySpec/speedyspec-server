@@ -1,17 +1,26 @@
 //! Fakes the plugin tests share and the contracts' `testing` module doesn't have: the object cache, the Hook API,
-//! the diagnostics port and PHP throwables.
+//! the diagnostics port, PHP throwables, kses, the site and network options, `is_wp_error()`, and a temporary
+//! directory of fixture plugins.
 
 // Each test binary uses its own subset.
 #![allow(dead_code)]
 
+use std::any::Any;
 use std::cell::RefCell;
+use std::fs;
+use std::path::PathBuf;
 use std::rc::Rc;
+use std::sync::atomic::{AtomicUsize, Ordering as AtomicOrdering};
 
+use speedyspec_php_serialize::{PhpValue, from_hook_value};
 use speedyspec_wp_hooks_contracts::{
     Callback, CallbackId, Count, HasFilterResult, HookApi, HookError, HookName, HookValue, Key,
 };
+use speedyspec_wp_kses_contracts::{AllowedSpec, Kses, KsesError, Protocols};
 use speedyspec_wp_object_cache_contracts::{ObjectCache, ObjectCacheError};
-use speedyspec_wp_plugins::Throwables;
+use speedyspec_wp_options_contracts::{NetworkOptions, Options, OptionsError};
+use speedyspec_wp_plugins::{Throwables, WpErrors};
+use speedyspec_wp_plugins_contracts::{Dirs, PluginError};
 use speedyspec_wp_text_contracts::{Diagnostics, ErrorLevel, TextError};
 
 pub fn text(value: &HookValue) -> String {
@@ -150,6 +159,8 @@ pub struct FakeHooks {
     pub filters: RefCell<Vec<(String, Filter)>>,
     pub applied: RefCell<Vec<(String, Vec<HookValue>)>>,
     pub log: RefCell<Vec<String>>,
+    /// Every `do_action` call and its arguments, in order.
+    pub fired: RefCell<Vec<(String, Vec<HookValue>)>>,
     /// Hooks whose callback throws, and what it throws.
     throws: RefCell<Vec<(String, HookError)>>,
 }
@@ -246,10 +257,13 @@ impl HookApi for FakeHooks {
             None => value,
         })
     }
-    fn do_action(&self, hook: &HookName, _args: Vec<HookValue>) -> Result<(), HookError> {
-        self.log
-            .borrow_mut()
-            .push(format!("action {}", text(hook.value())));
+    fn do_action(&self, hook: &HookName, args: Vec<HookValue>) -> Result<(), HookError> {
+        let name = text(hook.value());
+        self.log.borrow_mut().push(format!("action {name}"));
+        self.fired.borrow_mut().push((name.clone(), args));
+        if let Some((_, thrown)) = self.throws.borrow().iter().find(|(h, _)| *h == name) {
+            return Err(thrown.clone());
+        }
         Ok(())
     }
     fn do_action_ref_array(&self, hook: &HookName, args: Vec<HookValue>) -> Result<(), HookError> {
@@ -313,4 +327,241 @@ impl Diagnostics for FakeDiagnostics {
     fn trigger_error(&self, _: &str, _: &str, _: ErrorLevel) -> Result<(), TextError> {
         Ok(())
     }
+}
+
+/// `wp_kses()` that keeps its input.
+pub struct KeepKses;
+
+impl Kses for KeepKses {
+    fn kses(
+        &self,
+        content: &[u8],
+        _: &AllowedSpec,
+        _: Option<&Protocols>,
+    ) -> Result<Vec<u8>, KsesError> {
+        Ok(content.to_vec())
+    }
+    fn one_attr(&self, _: &[u8], _: &[u8]) -> Result<Vec<u8>, KsesError> {
+        unimplemented!()
+    }
+    fn post(&self, _: &[u8]) -> Result<Vec<u8>, KsesError> {
+        unimplemented!()
+    }
+    fn data(&self, _: &[u8]) -> Result<Vec<u8>, KsesError> {
+        unimplemented!()
+    }
+}
+
+/// Site and network options over lists, logging each call (`get active_plugins`, `update active_plugins`,
+/// `get_network active_sitewide_plugins`, …) in the hooks' log so their order shows.
+pub struct FakeOptions {
+    pub site: RefCell<Vec<(String, HookValue)>>,
+    pub network: RefCell<Vec<(String, HookValue)>>,
+    pub hooks: Rc<FakeHooks>,
+}
+
+impl FakeOptions {
+    pub fn site(&self, name: &str) -> Option<PhpValue> {
+        self.site
+            .borrow()
+            .iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, v)| from_hook_value(v).unwrap())
+    }
+
+    pub fn network(&self, name: &str) -> Option<PhpValue> {
+        self.network
+            .borrow()
+            .iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, v)| from_hook_value(v).unwrap())
+    }
+
+    fn log(&self, entry: String) {
+        self.hooks.log.borrow_mut().push(entry);
+    }
+
+    pub fn put(list: &RefCell<Vec<(String, HookValue)>>, name: &str, value: HookValue) {
+        let mut list = list.borrow_mut();
+        list.retain(|(n, _)| n != name);
+        list.push((name.to_owned(), value));
+    }
+}
+
+impl Options for FakeOptions {
+    fn get_option(
+        &self,
+        name: &str,
+        default: Option<HookValue>,
+    ) -> Result<HookValue, OptionsError> {
+        self.log(format!("get {name}"));
+        self.hooks
+            .apply_filters(
+                &HookName::from(format!("option_{name}").as_str()),
+                HookValue::Null,
+                vec![],
+            )
+            .map_err(OptionsError::Hook)?;
+        self.hooks.log.borrow_mut().pop();
+        Ok(self
+            .site
+            .borrow()
+            .iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, v)| v.clone())
+            .or(default)
+            .unwrap_or(HookValue::Bool(false)))
+    }
+    fn add_option(
+        &self,
+        _: &str,
+        _: HookValue,
+        _: HookValue,
+        _: HookValue,
+    ) -> Result<bool, OptionsError> {
+        unimplemented!()
+    }
+    fn update_option(
+        &self,
+        name: &str,
+        value: HookValue,
+        _: HookValue,
+    ) -> Result<bool, OptionsError> {
+        self.log(format!("update {name}"));
+        Self::put(&self.site, name, value);
+        Ok(true)
+    }
+    fn delete_option(&self, _: &str) -> Result<bool, OptionsError> {
+        unimplemented!()
+    }
+}
+
+impl NetworkOptions for FakeOptions {
+    fn get_network_option(
+        &self,
+        network_id: Option<u64>,
+        name: &str,
+        default: Option<HookValue>,
+    ) -> Result<HookValue, OptionsError> {
+        assert_eq!(
+            network_id, None,
+            "get_site_option() reads the current network"
+        );
+        let with_default = if default.is_some() { " (default)" } else { "" };
+        self.log(format!("get_network {name}{with_default}"));
+        Ok(self
+            .network
+            .borrow()
+            .iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, v)| v.clone())
+            .or(default)
+            .unwrap_or(HookValue::Bool(false)))
+    }
+    fn add_network_option(
+        &self,
+        _: Option<u64>,
+        _: &str,
+        _: HookValue,
+    ) -> Result<bool, OptionsError> {
+        unimplemented!()
+    }
+    fn update_network_option(
+        &self,
+        network_id: Option<u64>,
+        name: &str,
+        value: HookValue,
+    ) -> Result<bool, OptionsError> {
+        assert_eq!(network_id, None);
+        self.log(format!("update_network {name}"));
+        Self::put(&self.network, name, value);
+        Ok(true)
+    }
+    fn delete_network_option(&self, _: Option<u64>, _: &str) -> Result<bool, OptionsError> {
+        unimplemented!()
+    }
+}
+
+/// A `WP_Error` object as the fakes carry it through a hook.
+#[derive(Debug, Clone)]
+pub struct FakeWpError(pub PluginError);
+
+/// `is_wp_error()` over [`FakeWpError`] payloads.
+pub struct FakeWpErrors;
+
+impl WpErrors for FakeWpErrors {
+    fn wp_error(&self, value: &dyn Any) -> Option<PluginError> {
+        match value.downcast_ref::<HookValue>() {
+            Some(HookValue::Opaque(object)) => {
+                object.downcast_ref::<FakeWpError>().map(|e| e.0.clone())
+            }
+            _ => None,
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Fixtures.
+// ---------------------------------------------------------------------------------------------------------------
+
+pub struct Site {
+    pub root: PathBuf,
+}
+
+impl Site {
+    pub fn new() -> Self {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let root = std::env::temp_dir().join(format!(
+            "speedyspec-wp-plugins-state-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, AtomicOrdering::Relaxed)
+        ));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("plugins")).unwrap();
+        fs::create_dir_all(root.join("mu-plugins")).unwrap();
+        Self { root }
+    }
+
+    pub fn write(&self, relative: &str, contents: &str) {
+        let path = self.root.join("plugins").join(relative);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, contents).unwrap();
+    }
+
+    pub fn dirs(&self) -> Dirs {
+        Dirs {
+            plugins: self.root.join("plugins"),
+            must_use: self.root.join("mu-plugins"),
+            content: self.root.clone(),
+        }
+    }
+}
+
+impl Drop for Site {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.root);
+    }
+}
+
+pub fn plugin(name: &str, extra: &str) -> String {
+    format!("<?php\n/**\n * Plugin Name: {name}\n * Version: 1.0\n{extra} */\n")
+}
+
+pub fn list(items: &[&str]) -> HookValue {
+    HookValue::Array(
+        items
+            .iter()
+            .enumerate()
+            .map(|(i, s)| (Key::Int(i as i64), HookValue::Str((*s).to_owned())))
+            .collect(),
+    )
+}
+
+pub fn map(items: &[(&str, i64)]) -> HookValue {
+    HookValue::Array(
+        items
+            .iter()
+            .map(|(k, v)| (Key::Str((*k).to_owned()), HookValue::Int(*v)))
+            .collect(),
+    )
 }

@@ -4,21 +4,14 @@
 
 use std::cell::RefCell;
 use std::cmp::Ordering;
-use std::fs;
-use std::path::PathBuf;
 use std::rc::Rc;
-use std::sync::atomic::{AtomicUsize, Ordering as AtomicOrdering};
-
-use std::any::Any;
 
 use speedyspec_php_serialize::{PhpKey, PhpValue, from_hook_value, to_hook_value};
-use speedyspec_wp_hooks_contracts::{HookApi, HookName, HookValue, Key};
-use speedyspec_wp_kses_contracts::{AllowedSpec, Kses, KsesError, Protocols};
-use speedyspec_wp_options_contracts::{NetworkOptions, Options, OptionsError};
+use speedyspec_wp_hooks_contracts::{HookValue, Key};
+use speedyspec_wp_options_contracts::OptionsError;
 use speedyspec_wp_plugins::{
     ActiveList, Catalog, CatalogDeps, NetworkMap, PluginPaths, Requirements, SiteList, State,
-    StateDeps, StateError, WpErrors, is_php_version_compatible, is_wp_version_compatible,
-    version_compare,
+    StateDeps, StateError, is_php_version_compatible, is_wp_version_compatible, version_compare,
 };
 use speedyspec_wp_plugins_contracts::testing::{
     FakeDependencies, FakeEnvironment, FakePausedPlugins, FakeTextDomains,
@@ -30,164 +23,14 @@ use speedyspec_wp_plugins_contracts::{
 
 mod common;
 
-use common::{FakeCache, FakeDiagnostics, FakeHooks, FakeThrowables, Thrown};
+use common::{
+    FakeCache, FakeDiagnostics, FakeHooks, FakeOptions, FakeThrowables, FakeWpError, FakeWpErrors,
+    KeepKses, Site, Thrown, list, map, plugin,
+};
 
 // ---------------------------------------------------------------------------------------------------------------
 // Fakes the contracts' `testing` module doesn't have.
 // ---------------------------------------------------------------------------------------------------------------
-
-/// `wp_kses()` that keeps its input.
-struct KeepKses;
-
-impl Kses for KeepKses {
-    fn kses(
-        &self,
-        content: &[u8],
-        _: &AllowedSpec,
-        _: Option<&Protocols>,
-    ) -> Result<Vec<u8>, KsesError> {
-        Ok(content.to_vec())
-    }
-    fn one_attr(&self, _: &[u8], _: &[u8]) -> Result<Vec<u8>, KsesError> {
-        unimplemented!()
-    }
-    fn post(&self, _: &[u8]) -> Result<Vec<u8>, KsesError> {
-        unimplemented!()
-    }
-    fn data(&self, _: &[u8]) -> Result<Vec<u8>, KsesError> {
-        unimplemented!()
-    }
-}
-
-/// Site and network options over lists, logging each call (`get active_plugins`, `update active_plugins`,
-/// `get_network active_sitewide_plugins`, …) in the hooks' log so their order shows.
-struct FakeOptions {
-    site: RefCell<Vec<(String, HookValue)>>,
-    network: RefCell<Vec<(String, HookValue)>>,
-    hooks: Rc<FakeHooks>,
-}
-
-impl FakeOptions {
-    fn site(&self, name: &str) -> Option<PhpValue> {
-        self.site
-            .borrow()
-            .iter()
-            .find(|(n, _)| n == name)
-            .map(|(_, v)| from_hook_value(v).unwrap())
-    }
-
-    fn network(&self, name: &str) -> Option<PhpValue> {
-        self.network
-            .borrow()
-            .iter()
-            .find(|(n, _)| n == name)
-            .map(|(_, v)| from_hook_value(v).unwrap())
-    }
-
-    fn log(&self, entry: String) {
-        self.hooks.log.borrow_mut().push(entry);
-    }
-
-    fn put(list: &RefCell<Vec<(String, HookValue)>>, name: &str, value: HookValue) {
-        let mut list = list.borrow_mut();
-        list.retain(|(n, _)| n != name);
-        list.push((name.to_owned(), value));
-    }
-}
-
-impl Options for FakeOptions {
-    fn get_option(
-        &self,
-        name: &str,
-        default: Option<HookValue>,
-    ) -> Result<HookValue, OptionsError> {
-        self.log(format!("get {name}"));
-        self.hooks
-            .apply_filters(
-                &HookName::from(format!("option_{name}").as_str()),
-                HookValue::Null,
-                vec![],
-            )
-            .map_err(OptionsError::Hook)?;
-        self.hooks.log.borrow_mut().pop();
-        Ok(self
-            .site
-            .borrow()
-            .iter()
-            .find(|(n, _)| n == name)
-            .map(|(_, v)| v.clone())
-            .or(default)
-            .unwrap_or(HookValue::Bool(false)))
-    }
-    fn add_option(
-        &self,
-        _: &str,
-        _: HookValue,
-        _: HookValue,
-        _: HookValue,
-    ) -> Result<bool, OptionsError> {
-        unimplemented!()
-    }
-    fn update_option(
-        &self,
-        name: &str,
-        value: HookValue,
-        _: HookValue,
-    ) -> Result<bool, OptionsError> {
-        self.log(format!("update {name}"));
-        Self::put(&self.site, name, value);
-        Ok(true)
-    }
-    fn delete_option(&self, _: &str) -> Result<bool, OptionsError> {
-        unimplemented!()
-    }
-}
-
-impl NetworkOptions for FakeOptions {
-    fn get_network_option(
-        &self,
-        network_id: Option<u64>,
-        name: &str,
-        default: Option<HookValue>,
-    ) -> Result<HookValue, OptionsError> {
-        assert_eq!(
-            network_id, None,
-            "get_site_option() reads the current network"
-        );
-        let with_default = if default.is_some() { " (default)" } else { "" };
-        self.log(format!("get_network {name}{with_default}"));
-        Ok(self
-            .network
-            .borrow()
-            .iter()
-            .find(|(n, _)| n == name)
-            .map(|(_, v)| v.clone())
-            .or(default)
-            .unwrap_or(HookValue::Bool(false)))
-    }
-    fn add_network_option(
-        &self,
-        _: Option<u64>,
-        _: &str,
-        _: HookValue,
-    ) -> Result<bool, OptionsError> {
-        unimplemented!()
-    }
-    fn update_network_option(
-        &self,
-        network_id: Option<u64>,
-        name: &str,
-        value: HookValue,
-    ) -> Result<bool, OptionsError> {
-        assert_eq!(network_id, None);
-        self.log(format!("update_network {name}"));
-        Self::put(&self.network, name, value);
-        Ok(true)
-    }
-    fn delete_network_option(&self, _: Option<u64>, _: &str) -> Result<bool, OptionsError> {
-        unimplemented!()
-    }
-}
 
 /// Each environment call that can fire a filter or translate, in order.
 type EnvLog = Rc<RefCell<Vec<String>>>;
@@ -275,71 +118,6 @@ impl PluginEnvironment for RecordingEnv {
         self.record("list_item_separator");
         self.inner.list_item_separator()
     }
-}
-
-/// A `WP_Error` object as the fakes carry it through a hook.
-#[derive(Debug, Clone)]
-struct FakeWpError(PluginError);
-
-/// `is_wp_error()` over [`FakeWpError`] payloads.
-struct FakeWpErrors;
-
-impl WpErrors for FakeWpErrors {
-    fn wp_error(&self, value: &dyn Any) -> Option<PluginError> {
-        match value.downcast_ref::<HookValue>() {
-            Some(HookValue::Opaque(object)) => {
-                object.downcast_ref::<FakeWpError>().map(|e| e.0.clone())
-            }
-            _ => None,
-        }
-    }
-}
-
-// ---------------------------------------------------------------------------------------------------------------
-// Fixtures.
-// ---------------------------------------------------------------------------------------------------------------
-
-struct Site {
-    root: PathBuf,
-}
-
-impl Site {
-    fn new() -> Self {
-        static NEXT: AtomicUsize = AtomicUsize::new(0);
-        let root = std::env::temp_dir().join(format!(
-            "speedyspec-wp-plugins-state-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, AtomicOrdering::Relaxed)
-        ));
-        let _ = fs::remove_dir_all(&root);
-        fs::create_dir_all(root.join("plugins")).unwrap();
-        fs::create_dir_all(root.join("mu-plugins")).unwrap();
-        Self { root }
-    }
-
-    fn write(&self, relative: &str, contents: &str) {
-        let path = self.root.join("plugins").join(relative);
-        fs::create_dir_all(path.parent().unwrap()).unwrap();
-        fs::write(path, contents).unwrap();
-    }
-
-    fn dirs(&self) -> Dirs {
-        Dirs {
-            plugins: self.root.join("plugins"),
-            must_use: self.root.join("mu-plugins"),
-            content: self.root.clone(),
-        }
-    }
-}
-
-impl Drop for Site {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.root);
-    }
-}
-
-fn plugin(name: &str, extra: &str) -> String {
-    format!("<?php\n/**\n * Plugin Name: {name}\n * Version: 1.0\n{extra} */\n")
 }
 
 const UPDATE_PHP: &str = "https://wordpress.org/support/update-php/";
@@ -448,25 +226,6 @@ fn site_with_plugins() -> Site {
     site.write("dep/dep.php", &plugin("Dep", ""));
     site.write("headerless/headerless.php", "<?php\n// No header.\n");
     site
-}
-
-fn list(items: &[&str]) -> HookValue {
-    HookValue::Array(
-        items
-            .iter()
-            .enumerate()
-            .map(|(i, s)| (Key::Int(i as i64), HookValue::Str((*s).to_owned())))
-            .collect(),
-    )
-}
-
-fn map(items: &[(&str, i64)]) -> HookValue {
-    HookValue::Array(
-        items
-            .iter()
-            .map(|(k, v)| (Key::Str((*k).to_owned()), HookValue::Int(*v)))
-            .collect(),
-    )
 }
 
 fn str_list(items: &[(i64, &str)]) -> PhpValue {

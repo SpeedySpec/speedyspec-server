@@ -1,6 +1,203 @@
-//! PHP's natural-order comparison, as `_sort_uname_callback()` and `get_dropins()`'s `uksort()` use it.
+//! PHP's natural-order comparison, as `_sort_uname_callback()` and `get_dropins()`'s `uksort()` use it, and PHP 8's
+//! standard comparison, as `sort()` uses it.
 
 use std::cmp::Ordering;
+
+use speedyspec_php_serialize::semantics::{is_empty, to_php_string};
+use speedyspec_php_serialize::{PhpKey, PhpValue};
+
+/// A numeric string's value, as `is_numeric_string()` reads it.
+#[derive(Debug, Clone, Copy)]
+enum Number {
+    Int(i64),
+    Float(f64),
+}
+
+impl Number {
+    fn as_f64(self) -> f64 {
+        match self {
+            Number::Int(i) => i as f64,
+            Number::Float(f) => f,
+        }
+    }
+}
+
+/// PHP 8's `is_numeric_string()`: optional leading and trailing whitespace around a sign, digits with an optional
+/// fraction, and an optional exponent. Digits alone that fit an int are an int; anything else a float.
+fn numeric_string(bytes: &[u8]) -> Option<Number> {
+    let ws = |c: &u8| matches!(c, b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c);
+    let start = bytes.iter().position(|c| !ws(c))?;
+    let end = bytes.iter().rposition(|c| !ws(c))? + 1;
+    let s = &bytes[start..end];
+    let mut i = usize::from(matches!(s.first(), Some(b'+' | b'-')));
+    let digits = |i: &mut usize| {
+        let from = *i;
+        while s.get(*i).is_some_and(u8::is_ascii_digit) {
+            *i += 1;
+        }
+        *i - from
+    };
+    let mut whole = digits(&mut i);
+    let mut integer = true;
+    if s.get(i) == Some(&b'.') {
+        i += 1;
+        integer = false;
+        whole += digits(&mut i);
+    }
+    if whole == 0 {
+        return None;
+    }
+    if matches!(s.get(i), Some(b'e' | b'E')) {
+        let mut j = i + 1;
+        if matches!(s.get(j), Some(b'+' | b'-')) {
+            j += 1;
+        }
+        if digits(&mut j) > 0 {
+            i = j;
+            integer = false;
+        }
+    }
+    if i != s.len() {
+        return None;
+    }
+    let text = std::str::from_utf8(s).ok()?;
+    if integer && let Ok(n) = text.parse::<i64>() {
+        return Some(Number::Int(n));
+    }
+    text.parse::<f64>().ok().map(Number::Float)
+}
+
+fn compare_numbers(a: Number, b: Number) -> Ordering {
+    match (a, b) {
+        (Number::Int(a), Number::Int(b)) => a.cmp(&b),
+        // ZEND_THREEWAY_COMPARE: NAN compares as greater.
+        (a, b) => a
+            .as_f64()
+            .partial_cmp(&b.as_f64())
+            .unwrap_or(Ordering::Greater),
+    }
+}
+
+/// `zend_binary_strcmp()`.
+fn binary_strcmp(a: &[u8], b: &[u8]) -> Ordering {
+    a.cmp(b)
+}
+
+/// A number compared with a string: numerically when the string is numeric, else as the number's text.
+fn compare_number_to_string(n: Number, s: &[u8]) -> Ordering {
+    match numeric_string(s) {
+        Some(m) => compare_numbers(n, m),
+        None => {
+            let text = match n {
+                Number::Int(i) => to_php_string(&PhpValue::Int(i)),
+                Number::Float(f) => to_php_string(&PhpValue::Float(f)),
+            };
+            binary_strcmp(&text, s)
+        }
+    }
+}
+
+fn truthy(value: &PhpValue) -> bool {
+    !is_empty(value)
+}
+
+/// PHP 8's `zend_compare()` (the `<=>` operator), as `sort()`'s default `SORT_REGULAR` uses it, for the values the
+/// active plugins option can hold; `None` for an object, which Rust can't compare.
+pub(crate) fn php_compare(a: &PhpValue, b: &PhpValue) -> Option<Ordering> {
+    use PhpValue::{Array, Bool, Float, Int, Null, Str};
+    let number = |v: &PhpValue| match v {
+        Int(i) => Some(Number::Int(*i)),
+        Float(f) => Some(Number::Float(*f)),
+        _ => None,
+    };
+    Some(match (a, b) {
+        (Null, Null) => Ordering::Equal,
+        (Null, Str(s)) => {
+            if s.is_empty() {
+                Ordering::Equal
+            } else {
+                Ordering::Less
+            }
+        }
+        (Str(s), Null) => {
+            if s.is_empty() {
+                Ordering::Equal
+            } else {
+                Ordering::Greater
+            }
+        }
+        (Str(x), Str(y)) => match (numeric_string(x), numeric_string(y)) {
+            (Some(m), Some(n)) => compare_numbers(m, n),
+            _ => binary_strcmp(x, y),
+        },
+        (Int(_) | Float(_), Int(_) | Float(_)) => compare_numbers(number(a)?, number(b)?),
+        (Int(_) | Float(_), Str(s)) => compare_number_to_string(number(a)?, s),
+        (Str(s), Int(_) | Float(_)) => compare_number_to_string(number(b)?, s).reverse(),
+        (Array(x), Array(y)) => compare_arrays(x, y)?,
+        (Null | Bool(false), other) if !is_object(other) => {
+            if truthy(other) {
+                Ordering::Less
+            } else {
+                Ordering::Equal
+            }
+        }
+        (Bool(true), other) if !is_object(other) => {
+            if truthy(other) {
+                Ordering::Equal
+            } else {
+                Ordering::Greater
+            }
+        }
+        (other, Null | Bool(false)) if !is_object(other) => {
+            if truthy(other) {
+                Ordering::Greater
+            } else {
+                Ordering::Equal
+            }
+        }
+        (other, Bool(true)) if !is_object(other) => {
+            if truthy(other) {
+                Ordering::Equal
+            } else {
+                Ordering::Less
+            }
+        }
+        (Array(_), Int(_) | Float(_) | Str(_)) => Ordering::Greater,
+        (Int(_) | Float(_) | Str(_), Array(_)) => Ordering::Less,
+        _ => return None,
+    })
+}
+
+fn is_object(value: &PhpValue) -> bool {
+    !matches!(
+        value,
+        PhpValue::Null
+            | PhpValue::Bool(_)
+            | PhpValue::Int(_)
+            | PhpValue::Float(_)
+            | PhpValue::Str(_)
+            | PhpValue::Array(_)
+    )
+}
+
+/// `zend_compare_arrays()`: the shorter array is smaller; otherwise each of the first array's entries against the
+/// second's entry under the same key, the first difference deciding, and a key the second lacks making the first
+/// greater.
+fn compare_arrays(a: &[(PhpKey, PhpValue)], b: &[(PhpKey, PhpValue)]) -> Option<Ordering> {
+    if a.len() != b.len() {
+        return Some(a.len().cmp(&b.len()));
+    }
+    for (key, value) in a {
+        let Some((_, other)) = b.iter().find(|(k, _)| k == key) else {
+            return Some(Ordering::Greater);
+        };
+        match php_compare(value, other)? {
+            Ordering::Equal => {}
+            order => return Some(order),
+        }
+    }
+    Some(Ordering::Equal)
+}
 
 /// PHP's `strnatcasecmp()`: `strnatcmp_ex( $a, $b, true )` from `ext/standard/strnatcmp.c`, over bytes.
 ///

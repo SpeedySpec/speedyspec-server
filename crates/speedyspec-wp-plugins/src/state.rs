@@ -1,11 +1,13 @@
 //! Plugin state: `is_plugin_active()`, `is_plugin_inactive()`, `is_plugin_active_for_network()`,
-//! `is_network_only_plugin()`, `validate_plugin()`, `validate_active_plugins()` (with the silent
-//! `deactivate_plugins()` it calls), `is_plugin_paused()` and `wp_get_plugin_error()` (wp-admin/includes/plugin.php,
-//! WordPress 7.2-RC2). `validate_plugin_requirements()` is in the `requirements` module.
+//! `is_network_only_plugin()`, `validate_plugin()`, `validate_active_plugins()`, `is_plugin_paused()` and
+//! `wp_get_plugin_error()` (wp-admin/includes/plugin.php, WordPress 7.2-RC2). `validate_plugin_requirements()` is in
+//! the `requirements` module; `deactivate_plugins()`, which `validate_active_plugins()` calls silently, is in the
+//! `activation` module.
 //!
 //! The active plugins live in two options: the site's `active_plugins` list and the network's
 //! `active_sitewide_plugins` map (file => activation time). [`ActiveList`] is the Strategy over the two
-//! ([`SiteList`], [`NetworkMap`]), each with the reads and removals WordPress does on it, PHP quirks included.
+//! ([`SiteList`], [`NetworkMap`]), each with the reads, additions and removals WordPress does on it, PHP quirks
+//! included.
 //!
 //! Each method returns `Err(StateError)` when PHP would have thrown (a hook callback, an option filter, a type
 //! error), keeping what was thrown so the caller can rethrow it; WordPress's own `WP_Error` returns are the inner
@@ -19,7 +21,7 @@ use std::rc::Rc;
 use speedyspec_php_serialize::semantics::{
     array_merge, is_integer_key, key_to_string, to_array, to_array_key, to_php_string,
 };
-use speedyspec_php_serialize::{PhpKey, PhpValue, from_hook_value, to_hook_value};
+use speedyspec_php_serialize::{PhpKey, PhpValue, from_hook_value};
 use speedyspec_wp_hooks_contracts::{HookApi, HookError, HookValue};
 use speedyspec_wp_options_contracts::{NetworkOptions, Options, OptionsError};
 use speedyspec_wp_plugins_contracts::{
@@ -30,10 +32,11 @@ use crate::catalog::{Basenames, Catalog, CatalogError, Throwables, thrown_error}
 use crate::headers::{string_key, type_name};
 use crate::paths::normalize_path;
 use crate::requirements::Requirements;
+use crate::sort::php_compare;
 use crate::version::php_trim;
 
-const ACTIVE_PLUGINS: &str = "active_plugins";
-const ACTIVE_SITEWIDE_PLUGINS: &str = "active_sitewide_plugins";
+pub(crate) const ACTIVE_PLUGINS: &str = "active_plugins";
+pub(crate) const ACTIVE_SITEWIDE_PLUGINS: &str = "active_sitewide_plugins";
 
 /// How a state read failed: what PHP would have thrown, kept so the caller can rethrow it.
 #[derive(Debug, Clone)]
@@ -130,12 +133,16 @@ pub struct State {
     pub(crate) deps: StateDeps,
 }
 
-/// One of the two active-plugin options, with the reads and removals WordPress does on it (Strategy: the site list
-/// or the network map, chosen where WordPress branches on `$network_wide`).
+/// One of the two active-plugin options, with the reads, additions and removals WordPress does on it (Strategy: the
+/// site list or the network map, chosen where `activate_plugin()` branches on `$network_wide`).
 pub trait ActiveList {
-    /// Whether the plugin is in the list: `in_array( $plugin, (array) $list, true )` for the site list,
-    /// `isset( $map[ $plugin ] )` for the network map.
+    /// Whether the plugin is in the list: `in_array( $plugin, $list, true )` for the site list (a `TypeError` when
+    /// the list isn't an array), `isset( $map[ $plugin ] )` for the network map.
     fn contains(&self, plugin: &[u8]) -> Result<bool, StateError>;
+
+    /// Adds the plugin as `activate_plugin()` does: `$list[] = $plugin; sort( $list );` for the site list,
+    /// `$map[ $plugin ] = time();` (`now`) for the network map.
+    fn add(&mut self, plugin: &[u8], now: i64) -> Result<(), StateError>;
 
     /// Removes the plugin as `deactivate_plugins()` does, answering whether an entry went: the first match of
     /// `array_search( $plugin, $list, true )` unset for the site list, `unset( $map[ $plugin ] )` for the network
@@ -159,11 +166,63 @@ impl SiteList {
     }
 }
 
+/// What PHP throws for `$value[ … ] = …` on a value that can't become an array (`[]` on a string, a key on a
+/// string, a scalar).
+fn write_error(value: &PhpValue, append: bool) -> StateError {
+    match value {
+        PhpValue::Str(_) if append => {
+            StateError::Error("[] operator not supported for strings".to_owned())
+        }
+        PhpValue::Str(_) => {
+            StateError::Type("Cannot access offset of type string on string".to_owned())
+        }
+        PhpValue::Bool(true) | PhpValue::Int(_) | PhpValue::Float(_) => {
+            StateError::Error("Cannot use a scalar value as an array".to_owned())
+        }
+        other => foreign_object(other),
+    }
+}
+
 impl ActiveList for SiteList {
     fn contains(&self, plugin: &[u8]) -> Result<bool, StateError> {
-        Ok(to_array(self.0.clone())
+        let PhpValue::Array(items) = &self.0 else {
+            return Err(StateError::Type(format!(
+                "in_array(): Argument #2 ($haystack) must be of type array, {} given",
+                type_name(&self.0)
+            )));
+        };
+        Ok(items
             .iter()
             .any(|(_, v)| matches!(v, PhpValue::Str(s) if s.as_slice() == plugin)))
+    }
+
+    fn add(&mut self, plugin: &[u8], _now: i64) -> Result<(), StateError> {
+        // `$list[] = $plugin`: null and false become an array (false with a deprecation notice).
+        let mut items = match std::mem::replace(&mut self.0, PhpValue::Null) {
+            PhpValue::Array(items) => items,
+            PhpValue::Null | PhpValue::Bool(false) => Vec::new(),
+            other => {
+                let error = write_error(&other, true);
+                self.0 = other;
+                return Err(error);
+            }
+        };
+        // sort() compares objects through their handlers, which Rust can't reach.
+        if let Some((_, object)) = items.iter().find(|(_, v)| php_compare(v, v).is_none()) {
+            let error = foreign_object(object);
+            self.0 = PhpValue::Array(items);
+            return Err(error);
+        }
+        items.push((PhpKey::Int(0), PhpValue::Str(plugin.to_vec())));
+        // sort(): SORT_REGULAR, stable since PHP 8.0, keys renumbered.
+        items.sort_by(|(_, a), (_, b)| php_compare(a, b).unwrap_or(std::cmp::Ordering::Equal));
+        self.0 = PhpValue::Array(
+            (0i64..)
+                .zip(items)
+                .map(|(i, (_, v))| (PhpKey::Int(i), v))
+                .collect(),
+        );
+        Ok(())
     }
 
     fn remove(&mut self, plugin: &[u8]) -> Result<bool, StateError> {
@@ -229,6 +288,40 @@ impl ActiveList for NetworkMap {
         })
     }
 
+    fn add(&mut self, plugin: &[u8], now: i64) -> Result<(), StateError> {
+        let key = string_key(plugin.to_vec());
+        match &mut self.0 {
+            PhpValue::Array(items) => {
+                match items.iter_mut().find(|(k, _)| *k == key) {
+                    Some(slot) => slot.1 = PhpValue::Int(now),
+                    None => items.push((key, PhpValue::Int(now))),
+                }
+                Ok(())
+            }
+            // null and false become an array (false with a deprecation notice).
+            PhpValue::Null | PhpValue::Bool(false) => {
+                self.0 = PhpValue::Array(vec![(key, PhpValue::Int(now))]);
+                Ok(())
+            }
+            // `$string[ '3' ] = 123`: an integer-like key writes the first byte of the value at that offset.
+            PhpValue::Str(s) if matches!(key, PhpKey::Int(_)) => {
+                let PhpKey::Int(at) = key else { unreachable!() };
+                let byte = now.to_string().as_bytes()[0];
+                let at = if at < 0 { s.len() as i64 + at } else { at };
+                // A negative offset before the start only warns ("Illegal string offset") and writes nothing.
+                if at >= 0 {
+                    let at = at as usize;
+                    if at >= s.len() {
+                        s.resize(at + 1, b' ');
+                    }
+                    s[at] = byte;
+                }
+                Ok(())
+            }
+            other => Err(write_error(other, false)),
+        }
+    }
+
     fn remove(&mut self, plugin: &[u8]) -> Result<bool, StateError> {
         match &mut self.0 {
             PhpValue::Array(items) => {
@@ -266,7 +359,7 @@ fn php_value(value: &HookValue, what: &str) -> Result<PhpValue, StateError> {
 }
 
 /// `list( $slug ) = explode( '/', $plugin )`.
-fn slug(plugin: &str) -> &str {
+pub(crate) fn slug(plugin: &str) -> &str {
     plugin.split('/').next().unwrap_or(plugin)
 }
 
@@ -342,7 +435,7 @@ impl State {
     }
 
     /// `get_option( 'active_plugins', array() )`.
-    fn site_list(&self) -> Result<SiteList, StateError> {
+    pub(crate) fn site_list(&self) -> Result<SiteList, StateError> {
         let value = self
             .deps
             .options
@@ -352,7 +445,7 @@ impl State {
 
     /// `get_site_option( 'active_sitewide_plugins' )`, with `array()` as the default when `with_default`, or PHP's
     /// `false` default without one.
-    fn network_map(&self, with_default: bool) -> Result<NetworkMap, StateError> {
+    pub(crate) fn network_map(&self, with_default: bool) -> Result<NetworkMap, StateError> {
         let default = with_default.then(|| HookValue::Array(Vec::new()));
         let value = self
             .deps
@@ -366,7 +459,8 @@ impl State {
 
     /// `is_plugin_active( $plugin )`: in the site list (strictly), or active for the network.
     pub fn is_active(&self, plugin: &str) -> Result<bool, StateError> {
-        Ok(self.site_list()?.contains(plugin.as_bytes())? || self.is_active_for_network(plugin)?)
+        let site = SiteList::new(PhpValue::Array(to_array(self.site_list()?.0)));
+        Ok(site.contains(plugin.as_bytes())? || self.is_active_for_network(plugin)?)
     }
 
     /// `is_plugin_inactive( $plugin )`.
@@ -450,7 +544,7 @@ impl State {
     }
 
     /// `new WP_Error( $code, __( $message ) )`.
-    fn wp_error(&self, code: &str, message: &str) -> PluginError {
+    pub(crate) fn wp_error(&self, code: &str, message: &str) -> PluginError {
         PluginError {
             code: code.to_owned(),
             message: self.translate(message),
@@ -506,69 +600,25 @@ impl State {
                     Some(slot) => slot.1 = error,
                     None => invalid.push((key, error)),
                 }
-                self.deactivate_silently(&plugin)?;
+                self.deactivate(&plugin, true, None)?;
             }
         }
         Ok(invalid)
     }
 
-    /// `deactivate_plugins( $plugins, true )`: silent (no action fires) and with `$network_wide` null, so the plugin
-    /// leaves the network map when it is network active and the site list when it is in it.
-    fn deactivate_silently(&self, plugins: &PhpValue) -> Result<(), StateError> {
-        let mut network_current = if self.deps.env.is_multisite() {
-            Some(self.network_map(true)?)
-        } else {
-            None
-        };
-        let mut current = self.site_list()?;
-        let (mut do_blog, mut do_network) = (false, false);
-
-        // foreach ( (array) $plugins as $plugin ): null is no plugin at all.
-        for (_, plugin) in to_array(plugins.clone()) {
-            let plugin = self
-                .deps
-                .paths
-                .basename(php_trim(&String::from_utf8_lossy(&to_php_string(&plugin))));
-            if !self.is_active(&plugin)? {
-                continue;
+    /// `is_wp_error( validate_plugin_requirements( $plugin ) )`, as `activate_plugin()` tests it: an unmet core
+    /// check is its `WP_Error`, and the filter's answer is one only when it is a `WP_Error` object ([`WpErrors`]).
+    pub(crate) fn requirements_error(
+        &self,
+        plugin: &str,
+    ) -> Result<Option<PluginError>, StateError> {
+        Ok(match self.validate_requirements(plugin)? {
+            Requirements::Unmet(error) => Some(error),
+            Requirements::Filtered(object @ HookValue::Opaque(_)) => {
+                self.deps.wp_errors.wp_error(&object)
             }
-            // $network_deactivating is worked out (and the option read) even though only the actions use it.
-            let _network_deactivating = self.is_active_for_network(&plugin)?;
-
-            // false !== $network_wide:
-            if self.is_active_for_network(&plugin)? {
-                do_network = true;
-                if let Some(map) = network_current.as_mut() {
-                    map.remove(plugin.as_bytes())?;
-                }
-            }
-            // true !== $network_wide:
-            if current.remove(plugin.as_bytes())? {
-                do_blog = true;
-            }
-            if do_blog && self.deps.paused.is_recovery_mode() {
-                self.deps
-                    .paused
-                    .delete(slug(&plugin))
-                    .map_err(StateError::Port)?;
-            }
-        }
-
-        if do_blog {
-            self.deps.options.update_option(
-                ACTIVE_PLUGINS,
-                to_hook_value(current.value()),
-                HookValue::Null,
-            )?;
-        }
-        if do_network && let Some(map) = network_current {
-            self.deps.network.update_network_option(
-                None,
-                ACTIVE_SITEWIDE_PLUGINS,
-                to_hook_value(map.value()),
-            )?;
-        }
-        Ok(())
+            Requirements::Filtered(_) => None,
+        })
     }
 
     /// `is_plugin_paused( $plugin )`: the `_paused_plugins` global is set, the plugin is active, and its slug (the
@@ -605,16 +655,10 @@ impl PluginState for State {
     /// it is a `WP_Error` ([`WpErrors`]), as `activate_plugin()` tests `is_wp_error()` alone; a throw is coded by
     /// [`State::plugin_error`].
     fn validate_requirements(&self, file: &PluginFile) -> Result<(), PluginError> {
-        match State::validate_requirements(self, file.as_str()) {
+        match self.requirements_error(file.as_str()) {
             Err(thrown) => Err(self.plugin_error(&thrown)),
-            Ok(Requirements::Unmet(error)) => Err(error),
-            Ok(Requirements::Filtered(object @ HookValue::Opaque(_))) => {
-                match self.deps.wp_errors.wp_error(&object) {
-                    Some(error) => Err(error),
-                    None => Ok(()),
-                }
-            }
-            Ok(Requirements::Filtered(_)) => Ok(()),
+            Ok(Some(error)) => Err(error),
+            Ok(None) => Ok(()),
         }
     }
 
