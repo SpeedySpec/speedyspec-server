@@ -181,3 +181,64 @@ fn an_assertion_for_one_installation_does_not_verify_for_another() {
     assert!(member_a.sign(&claims(b, hub)).is_err());
     assert!(member_a.sign(&claims(a, hub)).is_ok());
 }
+
+fn scopes(routes: usize) -> Vec<speedyspec_wp_tokens_contracts::TokenScope> {
+    use speedyspec_wp_tokens_contracts::{BlogScope, TokenAccess, TokenScope};
+    vec![
+        TokenScope::new(
+            (0..routes)
+                .map(|n| format!("ss-admin-api/route-{n}"))
+                .collect(),
+            TokenAccess::Read,
+            BlogScope::All,
+        )
+        .unwrap(),
+    ]
+}
+
+#[test]
+fn an_assertion_carries_a_tokens_scopes_and_only_the_scoped_verifier_returns_them() {
+    use speedyspec_admin_members::ScopedAssertionSigner;
+    let (hub, m) = ids();
+    let s = HmacAssertionSigner::new(KEY, hub);
+    let secret = speedyspec_jws::member_assertion_secret(KEY, &m.as_str());
+    let member = HmacAssertionSigner::member(secret.as_slice(), m, hub);
+    let c = claims(m, hub);
+    let token = s.sign_scoped(&c, Some(&scopes(2))).unwrap();
+    let verified = member.verify_scoped(&token, &m, 1_010).unwrap();
+    assert_eq!(verified.claims, c);
+    assert_eq!(verified.scopes, Some(scopes(2)));
+    // A verifier that cannot return the scopes refuses the assertion rather than serve it without them.
+    assert_eq!(
+        member.verify(&token, &m, 1_010),
+        Err(AssertionRejected::Malformed)
+    );
+    // Without scopes, both read it, and it is what `sign` makes.
+    let plain = s.sign_scoped(&c, None).unwrap();
+    assert_eq!(plain, s.sign(&c).unwrap());
+    assert_eq!(member.verify(&plain, &m, 1_010).unwrap(), c);
+    assert_eq!(
+        member.verify_scoped(&plain, &m, 1_010).unwrap().scopes,
+        None
+    );
+    // An empty list is still a token's: it allows nothing, and is not dropped.
+    let none_allowed = s.sign_scoped(&c, Some(&[])).unwrap();
+    assert_eq!(
+        member
+            .verify_scoped(&none_allowed, &m, 1_010)
+            .unwrap()
+            .scopes,
+        Some(Vec::new())
+    );
+}
+
+#[test]
+fn an_assertion_too_long_to_carry_is_not_signed() {
+    use speedyspec_admin_members::ScopedAssertionSigner;
+    let (hub, m) = ids();
+    let s = HmacAssertionSigner::new(KEY, hub);
+    assert!(
+        s.sign_scoped(&claims(m, hub), Some(&scopes(1_000)))
+            .is_err()
+    );
+}

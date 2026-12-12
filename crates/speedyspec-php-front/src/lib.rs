@@ -63,6 +63,7 @@ pub use settings::{FrontSettings, Listen, PoolSettings};
 pub use supervisor::{PoolKey, PoolSupervisor};
 
 use crate::admit::HubAdmit;
+use crate::budget::BodyBudget;
 use crate::listen::{Door, Listener};
 use crate::pool::WorkerDir;
 use crate::proxy::{HeldBodies, Proxy};
@@ -101,6 +102,8 @@ pub enum FrontError {
     StaleLaunch,
     /// A hub worker gave no answer the front can act on, for one of its own requests (admit, launch, link).
     Hub(&'static str),
+    /// Holding a token member's answer would take the front past its `buffered_budget`.
+    BodiesFull,
 }
 
 impl FrontError {
@@ -122,6 +125,7 @@ impl FrontError {
             FrontError::Stopped => "the pool was stopped",
             FrontError::StaleLaunch => "the member's launch is older than its admitted revision",
             FrontError::Hub(_) => "the hub gave no usable answer",
+            FrontError::BodiesFull => "the front holds as many bytes as its budget allows",
         }
     }
 }
@@ -242,9 +246,11 @@ pub async fn run_front_until(
         .to_owned();
     let timeout = settings.request_timeout;
     let internal_timeout = settings.internal_timeout.max(timeout);
+    // One budget for every byte the front holds: members' request bodies and token members' answers alike.
+    let budget = BodyBudget::new(settings.buffered_budget);
     let bodies = HeldBodies {
         max_body: settings.max_buffered_body,
-        budget: settings.buffered_budget,
+        budget: budget.clone(),
     };
     let supervisor = PoolSupervisor::start_with_key(
         spec,
@@ -259,6 +265,7 @@ pub async fn run_front_until(
             supervisor.clone(),
             key.clone(),
             rest_prefix.clone(),
+            budget,
         ))
     });
     let proxy = Arc::new(Proxy::new(

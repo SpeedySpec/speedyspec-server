@@ -16,12 +16,15 @@ use std::process::ExitCode;
 use std::rc::Rc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use speedyspec_admin_members::{HmacAssertionSigner, READ_ONLY_SESSION, ReadOnlySession};
-use speedyspec_admin_members_contracts::{
-    AssertedAccess, AssertionClaims, AssertionSigner, EffectiveRole, InstallationId, LinkRequest,
-    MemberId,
+use speedyspec_admin_members::{
+    HmacAssertionSigner, READ_ONLY_SESSION, ReadOnlySession, ScopedAssertionSigner,
 };
-use speedyspec_admin_php::{AdminArea, AdminHosting, INSTALLATION_ID_ENV, MembersServices};
+use speedyspec_admin_members_contracts::{
+    AssertedAccess, AssertionClaims, EffectiveRole, InstallationId, LinkRequest, MemberId,
+};
+use speedyspec_admin_php::{
+    AdminArea, AdminHosting, INSTALLATION_ID_ENV, MembersServices, request_token_scopes,
+};
 use speedyspec_admin_rest::{APP_ROLE_ENV, MEMBER_ROLE};
 use speedyspec_container::{Container, Lifetime};
 use speedyspec_front_wire::{
@@ -37,6 +40,7 @@ use speedyspec_secrets::CurrentScope;
 use speedyspec_secrets_contracts::SecretsError;
 use speedyspec_wp_hooks_memory::MemoryHookStore;
 use speedyspec_wp_hooks_php::WpHooksArea;
+use speedyspec_wp_tokens_contracts::{BlogScope, TokenAccess, TokenScope};
 use speedyspec_wp_users_contracts::{
     SESSION_TOKENS, SessionClaims, SessionMethod, SessionTokens, SignedIn, TokenIssueError,
     TokenRejected, USER_WRITES, UserError, UserId, UserWriteError, UserWriteResult, UserWrites,
@@ -293,26 +297,37 @@ impl Assertion {
 
     /// Signed as the hub `self.hub` signs it under the front key.
     fn sign(&self) -> String {
+        self.sign_scoped(None)
+    }
+
+    /// [`Assertion::sign`], carrying an API token's `scopes`.
+    fn sign_scoped(&self, scopes: Option<&[TokenScope]>) -> String {
         HmacAssertionSigner::new(&FRONT_KEY, id(self.hub))
-            .sign(&AssertionClaims {
-                hub: id(self.hub),
-                audience: id(self.audience),
-                hub_user: 7,
-                member: MemberId::new(12).unwrap(),
-                blog: None,
-                local_user: self.local_user,
-                link: self.link.clone(),
-                role: self.role.clone(),
-                access: self.access,
-                grant_revision: self.revision,
-                admin_base: None,
-                issued: self.issued,
-                expires: self.issued + 30,
-                id: "j".into(),
-            })
+            .sign_scoped(
+                &AssertionClaims {
+                    hub: id(self.hub),
+                    audience: id(self.audience),
+                    hub_user: 7,
+                    member: MemberId::new(12).unwrap(),
+                    blog: None,
+                    local_user: self.local_user,
+                    link: self.link.clone(),
+                    role: self.role.clone(),
+                    access: self.access,
+                    grant_revision: self.revision,
+                    admin_base: None,
+                    issued: self.issued,
+                    expires: self.issued + 30,
+                    id: "j".into(),
+                },
+                scopes,
+            )
             .unwrap()
     }
 }
+
+/// An API token's scopes, when a token authenticated the request.
+type Scopes = Option<Vec<TokenScope>>;
 
 /// `UserWrites` over the PHP stand-ins.
 struct FakeWrites;
@@ -555,6 +570,16 @@ impl Member {
     /// `request` through the area's request start, `probe`, and the request end: what `probe` returned, or how it
     /// failed (an `exit` is an error).
     fn send_to(&self, request: Request<'_>, probe: &str) -> Result<Value, String> {
+        self.send_then(request, probe, || {})
+    }
+
+    /// [`Member::send_to`], running `then` after `probe` and before the request ends.
+    fn send_then(
+        &self,
+        request: Request<'_>,
+        probe: &str,
+        then: impl FnOnce(),
+    ) -> Result<Value, String> {
         run(
             &self.php,
             "header_remove(); foreach (['SPEEDYSPEC_ASSERTION', 'SPEEDYSPEC_ADMIN_BASE', 'HTTP_X_SS_ADMIN_BASE', 'HTTP_AUTHORIZATION'] as $k) { unset($_SERVER[$k]); }",
@@ -588,9 +613,21 @@ impl Member {
         drop(_scope);
         self.area.request_start();
         let out = run(&self.php, probe);
+        then();
         self.area.request_end();
         self.container.end_request();
         out
+    }
+
+    /// The API token scopes the member's admin routes hold `request` to, once its assertion is decided (as
+    /// `rest_authentication_errors` decides it before any dispatch), and after the request ends.
+    fn token_scopes(&self, request: Request<'_>) -> Result<(Scopes, Scopes), String> {
+        let probe = format!("return member_probe({});", request.cookie_user);
+        let during = std::cell::RefCell::new(None);
+        self.send_then(request, &probe, || {
+            *during.borrow_mut() = request_token_scopes();
+        })?;
+        Ok((during.into_inner(), request_token_scopes()))
     }
 
     /// `request` to the REST server's last check before `method route`'s callbacks.
@@ -676,6 +713,10 @@ type Case = fn(&Member) -> Result<(), String>;
 
 const CASES: &[(&str, Case)] = &[
     ("no_assertion_is_401", case_no_assertion),
+    (
+        "a_tokens_scopes_in_the_assertion_are_the_requests",
+        case_token_scopes,
+    ),
     ("a_bearer_valid_at_the_hub_is_still_401", case_hub_bearer),
     (
         "an_assertion_for_another_installation_is_401",
@@ -775,6 +816,37 @@ const CASES: &[(&str, Case)] = &[
         case_super_admins_in_code,
     ),
 ];
+
+/// I-1: an assertion for a request an API token authenticated at the hub carries its scopes; the member's admin
+/// routes (and `sites`) hold the request to them, through `request_token_scopes`, for this request only.
+fn case_token_scopes(member: &Member) -> Result<(), String> {
+    member.reset()?;
+    let scopes = vec![
+        TokenScope::new(
+            vec!["ss-admin-api/settings-*".into()],
+            TokenAccess::Read,
+            BlogScope::All,
+        )
+        .map_err(|e| format!("{e:?}"))?,
+    ];
+    let first = Assertion::first(EffectiveRole::Role("editor".into()));
+    let (during, after) =
+        member.token_scopes(Request::with(Some(first.sign_scoped(Some(&scopes)))))?;
+    check(during.as_ref() == Some(&scopes), || format!("{during:?}"))?;
+    check(after.is_none(), || {
+        format!("kept after the request: {after:?}")
+    })?;
+    // An empty list allows nothing, and is still a token's.
+    let alice = user_id(member, "alice")?;
+    let linked = Assertion::linked(alice, EffectiveRole::Role("editor".into()), 1);
+    let (during, _) = member.token_scopes(Request::with(Some(linked.sign_scoped(Some(&[])))))?;
+    check(during == Some(Vec::new()), || format!("{during:?}"))?;
+    // Without a token at the hub, none; and none for a refused assertion.
+    let (during, _) = member.token_scopes(Request::with(Some(linked.sign())))?;
+    check(during.is_none(), || format!("{during:?}"))?;
+    let (during, _) = member.token_scopes(Request::with(Some("not.a.token".into())))?;
+    check(during.is_none(), || format!("{during:?}"))
+}
 
 fn case_no_assertion(member: &Member) -> Result<(), String> {
     member.reset()?;

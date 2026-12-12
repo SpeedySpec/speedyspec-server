@@ -13,6 +13,10 @@
 //! local user, 501 `ss_admin_unavailable` area `users` when the users area is not bound, and `true` once signed in
 //! (an assertion is not an ambient credential, so no cookie nonce is asked for).
 //!
+//! An assertion for a request an API token authenticated at the hub carries the token's scopes as they reach this
+//! member (`scp`); the member's admin routes hold the request to them exactly as the hub's hold a token request
+//! ([`crate::request_token_scopes`] answers them here), and `sites` lists what they reach.
+//!
 //! While the assertion is being decided, a user write that asks for the current user (`wp_update_user()` and user
 //! hooks call `wp_get_current_user()`) re-enters `determine_current_user`: it is answered `false` and nothing is
 //! remembered, so only the outer decision counts.
@@ -51,10 +55,11 @@ use speedyspec_admin::optional_port;
 use speedyspec_admin_contracts::{AdminError, UNAVAILABLE_CODE, UNAVAILABLE_MESSAGE};
 use speedyspec_admin_members::{
     HmacAssertionSigner, LocalUsers, MEMBER_GRANT_ROLES, MemberGrantRoles, NewLocalUser,
-    READ_ONLY_SESSION, ReadOnlySession, WordPressMemberRoles, is_write, read_only_refusal, sign_in,
+    READ_ONLY_SESSION, ReadOnlySession, ScopedAssertionSigner, ScopedClaims, WordPressMemberRoles,
+    is_write, read_only_refusal, sign_in,
 };
 use speedyspec_admin_members_contracts::{
-    AssertedAccess, AssertionSigner, InstallationId, MEMBER_ROLES, MemberRoles, MembersError,
+    AssertedAccess, InstallationId, MEMBER_ROLES, MemberRoles, MembersError,
 };
 use speedyspec_container::Container;
 use speedyspec_front_wire::{
@@ -64,6 +69,7 @@ use speedyspec_front_wire::{
 use speedyspec_hooks::{Key, Value};
 use speedyspec_php::native::NativeError;
 use speedyspec_php_serialize::{PhpKey, PhpValue};
+use speedyspec_wp_tokens_contracts::TokenScope;
 use speedyspec_wp_users_contracts::{USER_WRITES, UserWrites};
 use zeroize::{Zeroize, Zeroizing};
 
@@ -181,12 +187,13 @@ pub(crate) struct Refusal {
 /// What the assertion decided for this request.
 #[derive(Clone)]
 enum Outcome {
-    /// The local user, whether it may only read (the assertion's access or the member's connection), and the blog of
-    /// the network the assertion was signed for.
+    /// The local user, whether it may only read (the assertion's access or the member's connection), the blog of
+    /// the network the assertion was signed for, and the scopes of the API token that authenticated the hub's request.
     SignedIn {
         user: i64,
         read_only: bool,
         blog: Option<u64>,
+        scopes: Option<Vec<TokenScope>>,
     },
     Refused(Refusal),
 }
@@ -325,7 +332,9 @@ fn decide(container: &Container, auth: &MemberAuth) -> Outcome {
     let Some(token) = ASSERTION.with(|a| a.borrow_mut().take()) else {
         return invalid_assertion();
     };
-    let Ok(claims) = auth.signer.verify(&token, &auth.installation, now()) else {
+    let Ok(ScopedClaims { claims, scopes }) =
+        auth.signer.verify_scoped(&token, &auth.installation, now())
+    else {
         return invalid_assertion();
     };
     drop(token);
@@ -353,6 +362,7 @@ fn decide(container: &Container, auth: &MemberAuth) -> Outcome {
                 user: signed.user,
                 read_only,
                 blog: claims.blog,
+                scopes,
             }
         }
         Ok(_) => refused(MembersError::Storage("no local user id")),
@@ -559,6 +569,18 @@ pub(crate) fn read_only(container: &Container, auth: &MemberAuth) -> bool {
         Some(Outcome::SignedIn { read_only, .. }) => read_only,
         _ => true,
     }
+}
+
+/// The scopes of the API token that authenticated the hub's request, which the assertion carries, once the assertion
+/// signed a user in; `None` otherwise. The member's admin routes hold the request to them as the hub's hold a token
+/// request ([`crate::request_token_scopes`]). They are read once the assertion is decided, which
+/// `rest_authentication_errors` does before the REST server dispatches anything; a request it refuses is never
+/// dispatched.
+pub(crate) fn assertion_token_scopes() -> Option<Vec<TokenScope>> {
+    OUTCOME.with(|o| match &*o.borrow() {
+        Some(Outcome::SignedIn { scopes, .. }) => scopes.clone(),
+        _ => None,
+    })
 }
 
 /// The local user the assertion signed in and the blog it was signed for, once it is decided.
@@ -824,6 +846,7 @@ pub(crate) fn soil(dirty: bool) -> bool {
                 user: 1,
                 read_only: false,
                 blog: None,
+                scopes: Some(Vec::new()),
             });
         });
         DECIDING.with(|d| d.set(true));

@@ -94,6 +94,9 @@ pub const PROOF_TTL_SECS: i64 = 30;
 pub const PROOF_LEEWAY_SECS: i64 = 5;
 /// The longest proof a hub worker reads.
 pub const MAX_PROOF_LEN: usize = 512;
+/// The longest assertion the hub signs, and the front and a member's worker read: room for the API token scopes it
+/// may carry (`speedyspec_admin_members::ScopedAssertionSigner`).
+pub const MAX_ASSERTION_LEN: usize = 16 * 1024;
 
 /// What a proof is for. A proof for one purpose is refused by every other route.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -156,8 +159,9 @@ pub enum AdmitDecision {
         hub_rest_origin: Option<String>,
     },
     /// A token member: the hub forwarded the request to the member's own admin API itself, and its admit answer is
-    /// that call's answer, of whatever status, for the client as it is.
-    Token,
+    /// that call's answer, of whatever status, for the client as it is. `site` is the member the hub admitted, which
+    /// the front holds to the site it routed, as it holds a [`AdmitDecision::Blog`]'s `blog`.
+    Token { site: u64 },
 }
 
 /// The origin of `url`, `scheme://host[:port]` lowercased, when it is a plain `http` or `https` URL: a host name,

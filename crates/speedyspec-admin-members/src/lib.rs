@@ -11,7 +11,8 @@
 //! Patterns: Strategy ([`ConnectionStrategy`], one per way to reach a member), Decorator ([`ReadOnly`]), Policy
 //! ([`effective`]), Application Service ([`AdmitService`], [`sign_in`]), Adapter ([`WordPressMemberRoles`]
 //! implements the contracts' `MemberRoles` over [`LocalUsers`]), Adapter ([`HmacAssertionSigner`] implements the
-//! contracts' `AssertionSigner`), Registrar ([`registrar`]: the super admin's management routes, plain Rust over ports;
+//! contracts' `AssertionSigner`, and [`ScopedAssertionSigner`], which carries an API token's scopes to the member),
+//! Registrar ([`registrar`]: the super admin's management routes, plain Rust over ports;
 //! [`front_registrar`]: the routes only the runtime front calls, admit, launch and link, a token member's call
 //! forwarded within admit; [`tokens_registrar`]: the caller's API tokens over the tokens contracts' port), Port
 //! ([`ReadOnlySession`]: the member's database session, locked read-only for one request), Gateway ([`TokenGateway`]:
@@ -25,9 +26,10 @@ mod roles;
 mod routes;
 mod session;
 mod strategy;
+mod token_scope;
 
 pub use admit::AdmitService;
-pub use assertion::{ASSERTION_TTL_SECS, HmacAssertionSigner};
+pub use assertion::{ASSERTION_TTL_SECS, HmacAssertionSigner, ScopedAssertionSigner, ScopedClaims};
 pub use gateway::{
     ADMIN_BASE_HEADER, FORWARDED_REQUEST_HEADERS, ForwardedCall, REMOTE_NAMESPACE,
     REMOTE_RESPONSE_LIMIT, REMOTE_TIMEOUT, RETURNED_RESPONSE_HEADERS, RemoteAdminApi, RemoteReply,
@@ -41,10 +43,11 @@ pub use roles::{
 };
 pub use routes::{
     ADMIT_ROUTE, FrontPorts, FrontRequest, LAUNCH_ROUTE, LINK_ROUTE, MembersPorts, MembersStore,
-    TokensPorts, front_registrar, registrar, tokens_registrar,
+    RouteNamer, TokensPorts, front_registrar, registrar, tokens_registrar,
 };
 pub use session::{READ_ONLY_SESSION, ReadOnlySession};
 pub use strategy::{
     AssertionContext, ConnectionStrategy, DatabaseMember, READ_ONLY_CODE, READ_ONLY_MESSAGE,
     ReadOnly, TokenMember, is_write, read_only_refusal, strategy_for,
 };
+pub use token_scope::{admit_allows, carried_scopes};

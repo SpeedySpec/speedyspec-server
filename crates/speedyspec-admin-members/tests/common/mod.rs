@@ -5,9 +5,10 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use speedyspec_admin_contracts::AdminError;
-use speedyspec_admin_members::{AdmitService, Viewer};
+use speedyspec_admin_members::{AdmitService, ScopedAssertionSigner, ScopedClaims, Viewer};
 use speedyspec_admin_members_contracts::*;
 use speedyspec_wp_sites_contracts::{MySites, UserSite};
+use speedyspec_wp_tokens_contracts::TokenScope;
 use speedyspec_wp_users_contracts::UserId;
 
 pub const HUB: &str = "11111111-1111-4111-8111-111111111111";
@@ -148,12 +149,12 @@ impl MemberLinks for Links {
     }
 }
 
+/// Counts what it signs, and keeps the scopes of the last.
 #[derive(Default)]
-pub struct CountingSigner(pub Cell<u32>);
+pub struct CountingSigner(pub Cell<u32>, pub RefCell<Option<Vec<TokenScope>>>);
 impl AssertionSigner for CountingSigner {
-    fn sign(&self, _: &AssertionClaims) -> Result<String, MembersError> {
-        self.0.set(self.0.get() + 1);
-        Ok("signed".into())
+    fn sign(&self, claims: &AssertionClaims) -> Result<String, MembersError> {
+        self.sign_scoped(claims, None)
     }
     fn verify(
         &self,
@@ -161,6 +162,26 @@ impl AssertionSigner for CountingSigner {
         _: &InstallationId,
         _: i64,
     ) -> Result<AssertionClaims, AssertionRejected> {
+        unimplemented!()
+    }
+}
+
+impl ScopedAssertionSigner for CountingSigner {
+    fn sign_scoped(
+        &self,
+        _: &AssertionClaims,
+        scopes: Option<&[TokenScope]>,
+    ) -> Result<String, MembersError> {
+        self.0.set(self.0.get() + 1);
+        *self.1.borrow_mut() = scopes.map(<[TokenScope]>::to_vec);
+        Ok("signed".into())
+    }
+    fn verify_scoped(
+        &self,
+        _: &str,
+        _: &InstallationId,
+        _: i64,
+    ) -> Result<ScopedClaims, AssertionRejected> {
         unimplemented!()
     }
 }

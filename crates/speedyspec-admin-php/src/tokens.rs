@@ -20,7 +20,8 @@ pub(crate) fn registrar(container: Rc<Container>) -> Registrar {
                 .ok()
                 .flatten(),
             is_super_admin: Rc::new(crate::members::is_super_admin),
-            token_request: Rc::new(crate::auth::token_authenticated),
+            // A token's request, at the hub or carried to a member: neither manages tokens.
+            token_request: Rc::new(|| crate::auth::request_token_scopes().is_some()),
             now: Rc::new(unix_now),
         };
         speedyspec_admin_members::tokens_registrar(ports)(pages, routes);

@@ -24,7 +24,9 @@ use speedyspec_operation_contracts::Value;
 use speedyspec_rest_contracts::RestMethod;
 use speedyspec_wp_users_contracts::UserLookup;
 
-pub use front::{ADMIT_ROUTE, FrontPorts, FrontRequest, LAUNCH_ROUTE, LINK_ROUTE, front_registrar};
+pub use front::{
+    ADMIT_ROUTE, FrontPorts, FrontRequest, LAUNCH_ROUTE, LINK_ROUTE, RouteNamer, front_registrar,
+};
 pub use tokens::{TokensPorts, tokens_registrar};
 
 /// The stores the routes need together: a member without its secret is unusable, so they bind as one.

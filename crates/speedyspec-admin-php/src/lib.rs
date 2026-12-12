@@ -344,6 +344,7 @@ impl AdminArea {
                 self.state.container.clone(),
                 front_key.map(Rc::new),
                 installation,
+                self.state.routes.clone(),
             ));
             self.state.hub_installation.set(installation);
         }

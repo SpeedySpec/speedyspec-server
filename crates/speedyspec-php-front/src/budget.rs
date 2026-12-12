@@ -1,7 +1,8 @@
-//! The front-wide budget of held request bodies (P50).
+//! The front-wide budget of held request bodies (P50) and token members' answers.
 //!
 //! A member request's body is held whole before the hub admits it, so before anyone is signed in: one front serves
-//! the whole hub, and slow concurrent uploads must not exhaust its memory. Every held byte is reserved from one
+//! the whole hub, and slow concurrent uploads must not exhaust its memory. A token member's answer is held whole too
+//! (the hub's admit answer carries it, up to 64 MiB), from the same budget. Every held byte is reserved from one
 //! [`BodyBudget`] first; a [`Reservation`] gives its bytes back when it is dropped, whichever way the request ends
 //! (answered, failed, timed out, or abandoned by its client).
 //!
@@ -72,6 +73,13 @@ impl Reservation {
         true
     }
 
+    /// Takes over `other`'s bytes (of the same budget): both are given back when this one is dropped.
+    pub(crate) fn absorb(&mut self, mut other: Reservation) {
+        debug_assert!(Arc::ptr_eq(&self.budget, &other.budget));
+        self.bytes += other.bytes;
+        other.bytes = 0;
+    }
+
     /// Gives back what is reserved beyond `bytes`.
     pub(crate) fn shrink_to(&mut self, bytes: usize) {
         if bytes < self.bytes {
@@ -106,6 +114,17 @@ mod tests {
         one.shrink_to(30);
         assert_eq!(budget.used(), 30);
         drop(one);
+        assert_eq!(budget.used(), 0);
+    }
+
+    #[test]
+    fn an_absorbed_reservation_is_given_back_with_the_one_that_took_it() {
+        let budget = BodyBudget::new(100);
+        let mut body = budget.reserve(10).unwrap();
+        let answer = budget.reserve(50).unwrap();
+        body.absorb(answer);
+        assert_eq!(budget.used(), 60);
+        drop(body);
         assert_eq!(budget.used(), 0);
     }
 
