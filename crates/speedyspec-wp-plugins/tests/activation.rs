@@ -5,7 +5,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use speedyspec_php_serialize::{PhpKey, PhpValue, from_hook_value};
-use speedyspec_wp_hooks_contracts::HookValue;
+use speedyspec_wp_hooks_contracts::{HookValue, Key};
 use speedyspec_wp_plugins::{
     Activation, ActivationDeps, ActivationError, ActiveList, Catalog, CatalogDeps, NetworkMap,
     PluginPaths, QueryArgs, SiteList, State, StateDeps,
@@ -20,8 +20,8 @@ use speedyspec_wp_plugins_contracts::{
 mod common;
 
 use common::{
-    FakeCache, FakeDiagnostics, FakeHooks, FakeOptions, FakeThrowables, FakeWpErrors, KeepKses,
-    Site, Thrown, list, map, plugin,
+    FakeBuiltWpError, FakeCache, FakeDiagnostics, FakeHooks, FakeOptions, FakeThrowables,
+    FakeWpError, FakeWpErrors, KeepKses, Site, Thrown, list, map, plugin,
 };
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -54,9 +54,13 @@ impl PluginCode for LoggedCode {
         self.log("start_capture".to_owned());
         self.inner.start_capture();
     }
-    fn finish_capture(&self) -> String {
+    fn finish_capture(&self) -> Vec<u8> {
         self.log("finish_capture".to_owned());
         self.inner.finish_capture()
+    }
+    fn discard_capture(&self) {
+        self.log("discard_capture".to_owned());
+        self.inner.discard_capture();
     }
     fn scrape(&self, file: &PluginFile) -> Result<(), CodeFailure> {
         self.log(format!("scrape:{}", file.as_str()));
@@ -111,7 +115,7 @@ struct Setup {
     recovery_mode: bool,
     paused: Option<Vec<(String, PhpValue)>>,
     delete_error: Option<PluginError>,
-    output: String,
+    output: Vec<u8>,
     scrape_failures: Vec<(String, CodeFailure)>,
     fire_failures: Vec<(String, CodeFailure)>,
     query_error: Option<PluginError>,
@@ -183,7 +187,9 @@ fn world(setup: Setup) -> World {
         dependencies: Rc::new(FakeDependencies::default()),
         paths,
         throwables: Rc::new(FakeThrowables),
-        wp_errors: Rc::new(FakeWpErrors),
+        wp_errors: Rc::new(FakeWpErrors {
+            hooks: Some(hooks.clone()),
+        }),
         catalog,
     }));
     let code = Rc::new(LoggedCode {
@@ -272,6 +278,23 @@ fn wp_error(result: Result<(), ActivationError>) -> PluginError {
     match result {
         Err(ActivationError::Plugin(e)) => e,
         other => panic!("expected a WP_Error, got {other:?}"),
+    }
+}
+
+fn wp_object(result: Result<(), ActivationError>) -> HookValue {
+    match result {
+        Err(ActivationError::WpError(object)) => object,
+        other => panic!("expected a WP_Error object, got {other:?}"),
+    }
+}
+
+fn built(object: &HookValue) -> FakeBuiltWpError {
+    match object {
+        HookValue::Opaque(o) => o
+            .downcast_ref::<FakeBuiltWpError>()
+            .expect("a built WP_Error")
+            .clone(),
+        other => panic!("expected an object, got {other:?}"),
     }
 }
 
@@ -492,7 +515,7 @@ fn activate_network_wide_on_a_single_site_checks_the_site_list_and_writes_the_ne
 #[test]
 fn activate_stops_at_a_fatal_scrape_without_writing_or_closing_the_capture() {
     let w = world(Setup {
-        output: "partial".to_owned(),
+        output: b"partial".to_vec(),
         scrape_failures: vec![(
             "hello/hello.php".to_owned(),
             failure(CodeFailureKind::Fatal),
@@ -539,9 +562,19 @@ fn activate_stops_at_an_exit_in_activated_plugin_after_the_write() {
 }
 
 #[test]
+fn activate_reports_unexpected_output_bytes_exactly() {
+    let w = world(Setup {
+        output: vec![0xff, b'x'],
+        ..Setup::default()
+    });
+    let e = wp_error(w.activation.activate("hello/hello.php", "", false, false));
+    assert_eq!(e.data, PhpValue::Str(vec![0xff, b'x']));
+}
+
+#[test]
 fn activate_reports_unexpected_output_after_writing() {
     let w = world(Setup {
-        output: "x".to_owned(),
+        output: b"x".to_vec(),
         ..Setup::default()
     });
     let e = wp_error(w.activation.activate("hello/hello.php", "", false, false));
@@ -610,44 +643,142 @@ fn activate_refuses_a_site_list_that_is_not_an_array_as_in_array_does() {
 #[test]
 fn activate_many_collects_errors_under_plugins_invalid() {
     let w = world(Setup::default());
-    let e = wp_error(w.activation.activate_many(
+    let outer = wp_object(w.activation.activate_many(
         &strings(&["missing/missing.php", "hello/hello.php", "old/old.php"]),
         "",
         false,
         false,
     ));
-    assert_eq!(e.code, "plugins_invalid");
-    assert_eq!(e.message, "One of the plugins is invalid.");
-    let PhpValue::Array(errors) = &e.data else {
-        panic!("data is the errors array: {:?}", e.data);
+    let outer = built(&outer);
+    assert_eq!(outer.code, "plugins_invalid");
+    assert_eq!(outer.message, "One of the plugins is invalid.");
+    let Some(HookValue::Array(errors)) = &outer.data else {
+        panic!("data is the errors array: {:?}", outer.data);
     };
     let keys: Vec<_> = errors.iter().map(|(k, _)| k.clone()).collect();
     assert_eq!(
         keys,
         [
-            PhpKey::Str(b"missing/missing.php".to_vec()),
-            PhpKey::Str(b"old/old.php".to_vec())
+            Key::Str("missing/missing.php".to_owned()),
+            Key::Str("old/old.php".to_owned())
         ]
     );
-    let PhpValue::Object { class, properties } = &errors[0].1 else {
-        panic!("each error is a WP_Error: {:?}", errors[0].1);
-    };
-    assert_eq!(class, "WP_Error");
-    assert_eq!(
-        properties[0],
-        (
-            PhpKey::Str(b"errors".to_vec()),
-            PhpValue::Array(vec![(
-                PhpKey::Str(b"plugin_not_found".to_vec()),
-                PhpValue::Array(vec![(PhpKey::Int(0), s("Plugin file does not exist."))])
-            )])
-        )
-    );
+    let first = built(&errors[0].1);
+    assert_eq!(first.code, "plugin_not_found");
+    assert_eq!(first.message, "Plugin file does not exist.");
+    // A two-argument WP_Error: no data.
+    assert!(first.data.is_none());
+    assert_eq!(built(&errors[1].1).code, "plugin_php_incompatible");
     // The valid one was still activated.
     assert_eq!(
         w.options.site("active_plugins").unwrap(),
         php_list(&["hello/hello.php"])
     );
+}
+
+#[test]
+fn activate_many_builds_each_wp_error_in_its_plugins_turn() {
+    let w = world(Setup::default());
+    let _ = w.activation.activate_many(
+        &strings(&[
+            "missing/missing.php",
+            "hello/hello.php",
+            "missing/missing.php",
+        ]),
+        "",
+        false,
+        false,
+    );
+    let trail: Vec<_> = w
+        .trail()
+        .into_iter()
+        .filter(|e| e == "action wp_error_added" || e.starts_with("code start_capture"))
+        .collect();
+    // The first error is built before hello's turn, the repeat (a second WP_Error, as RC2 makes one per call)
+    // after it, and plugins_invalid last.
+    assert_eq!(
+        trail,
+        [
+            "action wp_error_added",
+            "code start_capture",
+            "action wp_error_added",
+            "action wp_error_added",
+        ]
+    );
+    let codes: Vec<_> = w
+        .actions()
+        .into_iter()
+        .filter(|(h, _)| h == "wp_error_added")
+        .map(|(_, a)| a[0].clone())
+        .collect();
+    assert_eq!(
+        codes,
+        [
+            HookValue::Str("plugin_not_found".to_owned()),
+            HookValue::Str("plugin_not_found".to_owned()),
+            HookValue::Str("plugins_invalid".to_owned()),
+        ]
+    );
+}
+
+#[test]
+fn a_filter_wp_error_is_returned_as_the_same_object() {
+    let w = world(Setup::default());
+    let object: Rc<dyn std::any::Any> = Rc::new(FakeWpError(PluginError {
+        code: "too_old".to_owned(),
+        message: "No.".to_owned(),
+        data: PhpValue::Null,
+    }));
+    let returned = object.clone();
+    w.hooks.on("validate_plugin_requirements", move |_, _| {
+        HookValue::Opaque(returned.clone())
+    });
+
+    let HookValue::Opaque(got) =
+        wp_object(w.activation.activate("hello/hello.php", "", false, false))
+    else {
+        panic!("an object");
+    };
+    assert!(Rc::ptr_eq(&got, &object));
+
+    let outer =
+        wp_object(
+            w.activation
+                .activate_many(&strings(&["hello/hello.php"]), "", false, false),
+        );
+    let Some(HookValue::Array(errors)) = &built(&outer).data else {
+        panic!("errors");
+    };
+    let HookValue::Opaque(inner) = &errors[0].1 else {
+        panic!("an object");
+    };
+    assert!(Rc::ptr_eq(inner, &object));
+    // Only plugins_invalid was built: the filter's object is not rebuilt.
+    assert_eq!(
+        w.actions()
+            .iter()
+            .filter(|(h, _)| h == "wp_error_added")
+            .count(),
+        1
+    );
+    assert!(w.code.calls().is_empty());
+}
+
+#[test]
+fn activate_many_returns_a_wp_error_added_throw() {
+    let w = world(Setup::default());
+    w.hooks
+        .throw_on("wp_error_added", Thrown { error: false }, "added");
+    let e = wp_error(w.activation.activate_many(
+        &strings(&["missing/missing.php", "hello/hello.php"]),
+        "",
+        false,
+        false,
+    ));
+    assert_eq!(e.code, PHP_EXCEPTION_CODE);
+    assert_eq!(e.message, "added");
+    // It stopped at once: hello never ran.
+    assert!(w.code.calls().is_empty());
 }
 
 #[test]
@@ -979,7 +1110,7 @@ fn resume_clears_the_paused_entry() {
 fn resume_scrapes_first_when_redirecting() {
     let w = world(Setup {
         recovery_mode: true,
-        output: "noise".to_owned(),
+        output: b"noise".to_vec(),
         paused: Some(vec![("hello".to_owned(), s("fatal"))]),
         ..Setup::default()
     });
@@ -993,8 +1124,10 @@ fn resume_scrapes_first_when_redirecting() {
     );
     assert_eq!(
         w.code.calls(),
-        ["start_capture", "scrape:hello/hello.php", "finish_capture"]
+        ["start_capture", "scrape:hello/hello.php", "discard_capture"]
     );
+    // ob_clean() keeps the capture open: it is never finished.
+    assert!(!w.code.calls().contains(&"finish_capture".to_owned()));
 }
 
 #[test]
@@ -1119,4 +1252,118 @@ fn the_network_map_stores_the_time_in_place() {
         let mut bad = NetworkMap::new(value);
         assert_eq!(bad.add(b"a.php", NOW).unwrap_err().to_string(), message);
     }
+}
+
+#[test]
+fn deactivate_on_multisite_writes_the_site_list_then_the_network_map() {
+    let w = world(Setup {
+        multisite: true,
+        site: vec![("active_plugins", list(&["hello/hello.php"]))],
+        network: vec![("active_sitewide_plugins", map(&[("hello/hello.php", 1)]))],
+        ..Setup::default()
+    });
+    w.activation
+        .deactivate(&strings(&["hello/hello.php"]), false, None)
+        .unwrap();
+    assert_eq!(
+        w.trail(),
+        [
+            "get_network active_sitewide_plugins (default)",
+            "get active_plugins",
+            // is_plugin_active(): the site list has it.
+            "get active_plugins",
+            // $network_deactivating.
+            "get_network active_sitewide_plugins",
+            "action deactivate_plugin",
+            "get_network active_sitewide_plugins",
+            "action deactivate_hello/hello.php",
+            "action deactivated_plugin",
+            "update active_plugins",
+            "update_network active_sitewide_plugins",
+        ]
+    );
+    assert_eq!(
+        w.options.site("active_plugins").unwrap(),
+        PhpValue::Array(vec![])
+    );
+    assert_eq!(
+        w.options.network("active_sitewide_plugins").unwrap(),
+        PhpValue::Array(vec![])
+    );
+}
+
+#[test]
+fn deactivate_reads_and_fires_in_rc2_order_on_a_single_site() {
+    let w = world(Setup {
+        site: vec![("active_plugins", list(&["dep/dep.php", "hello/hello.php"]))],
+        ..Setup::default()
+    });
+    w.activation
+        .deactivate(&strings(&["hello/hello.php", "dep/dep.php"]), false, None)
+        .unwrap();
+    assert_eq!(
+        w.trail(),
+        [
+            "get active_plugins",
+            "get active_plugins",
+            "action deactivate_plugin",
+            "action deactivate_hello/hello.php",
+            "action deactivated_plugin",
+            "get active_plugins",
+            "action deactivate_plugin",
+            "action deactivate_dep/dep.php",
+            "action deactivated_plugin",
+            "update active_plugins",
+        ]
+    );
+}
+
+#[test]
+fn activate_network_wide_skips_the_network_only_check() {
+    // RC2's `$network_wide || is_network_only_plugin()` short-circuits: no get_plugin_data() before the read.
+    let w = world(Setup {
+        multisite: true,
+        ..Setup::default()
+    });
+    w.activation
+        .activate("hello/hello.php", "", true, true)
+        .unwrap();
+    assert_eq!(
+        w.hooks.log.borrow()[0],
+        "get_network active_sitewide_plugins (default)"
+    );
+
+    let w = world(Setup {
+        multisite: true,
+        ..Setup::default()
+    });
+    w.activation
+        .activate("hello/hello.php", "", false, true)
+        .unwrap();
+    // Not network-wide: is_network_only_plugin() reads the header first.
+    assert_eq!(w.hooks.log.borrow()[0], "extra_plugin_headers");
+}
+
+#[test]
+fn the_site_list_sorts_a_non_transitive_list_as_zend_sort_does() {
+    // PHP 8.5's sort() over a list where numeric and non-numeric strings compare in a cycle.
+    let input: Vec<&str> = vec![
+        "0", "5x", "p9", "21", "3x", "p3", "19", "1x", "p10", "17", "16x", "p4", "15", "14x",
+        "p11", "13", "12x", "p5", "11", "10x", "p12", "9", "8x", "p6", "7", "6x", "p0", "5", "4x",
+        "p7", "3", "2x", "p1", "1", "0x", "p8", "22", "15x", "p2", "20",
+    ];
+    let mut site = SiteList::new(php_list(&input));
+    site.add(b"5", NOW).unwrap();
+    assert_eq!(
+        site.value(),
+        &php_list(&[
+            "0", "0x", "1", "10x", "12x", "14x", "15x", "16x", "1x", "2x", "3", "3x", "4x", "5",
+            "5", "7", "9", "11", "13", "15", "17", "19", "20", "21", "22", "5x", "6x", "8x", "p0",
+            "p1", "p10", "p11", "p12", "p2", "p3", "p4", "p5", "p6", "p7", "p8", "p9",
+        ])
+    );
+
+    let mut small = SiteList::new(php_list(&["1a", "10", "9", "a.php"]));
+    small.add(b"2b", NOW).unwrap();
+    assert_eq!(small.value(), &php_list(&["9", "10", "1a", "2b", "a.php"]));
 }

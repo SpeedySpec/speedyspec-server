@@ -486,17 +486,72 @@ impl NetworkOptions for FakeOptions {
 #[derive(Debug, Clone)]
 pub struct FakeWpError(pub PluginError);
 
-/// `is_wp_error()` over [`FakeWpError`] payloads.
-pub struct FakeWpErrors;
+/// A `WP_Error` the fakes built with [`WpErrors::build`]: its constructor's arguments, data kept whole (it may hold
+/// other built errors).
+#[derive(Debug, Clone)]
+pub struct FakeBuiltWpError {
+    pub code: String,
+    pub message: String,
+    pub data: Option<HookValue>,
+}
+
+/// `is_wp_error()` over [`FakeWpError`] and [`FakeBuiltWpError`] payloads, and `new WP_Error()`, which fires
+/// `wp_error_added` with `( $code, $message, $data )` on `hooks` when set (the `''` default when there is no data).
+#[derive(Default)]
+pub struct FakeWpErrors {
+    pub hooks: Option<Rc<FakeHooks>>,
+}
 
 impl WpErrors for FakeWpErrors {
     fn wp_error(&self, value: &dyn Any) -> Option<PluginError> {
         match value.downcast_ref::<HookValue>() {
             Some(HookValue::Opaque(object)) => {
-                object.downcast_ref::<FakeWpError>().map(|e| e.0.clone())
+                if let Some(e) = object.downcast_ref::<FakeWpError>() {
+                    return Some(e.0.clone());
+                }
+                object
+                    .downcast_ref::<FakeBuiltWpError>()
+                    .map(|e| PluginError {
+                        code: e.code.clone(),
+                        message: e.message.clone(),
+                        data: e
+                            .data
+                            .as_ref()
+                            .and_then(|d| from_hook_value(d).ok())
+                            .unwrap_or(PhpValue::Null),
+                    })
             }
             _ => None,
         }
+    }
+
+    fn build(
+        &self,
+        code: &str,
+        message: &str,
+        data: Option<HookValue>,
+    ) -> Result<HookValue, PluginError> {
+        if let Some(hooks) = &self.hooks {
+            hooks
+                .do_action(
+                    &HookName::from("wp_error_added"),
+                    vec![
+                        HookValue::Str(code.to_owned()),
+                        HookValue::Str(message.to_owned()),
+                        data.clone().unwrap_or(HookValue::Str(String::new())),
+                    ],
+                )
+                .map_err(|e| PluginError {
+                    code: speedyspec_wp_plugins_contracts::PHP_EXCEPTION_CODE.to_owned(),
+                    message: e.message,
+                    data: PhpValue::Null,
+                })?;
+        }
+        Ok(HookValue::Opaque(Rc::new(FakeBuiltWpError {
+            code: code.to_owned(),
+            message: message.to_owned(),
+            data,
+        })))
     }
 }
 

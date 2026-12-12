@@ -6,6 +6,201 @@ use std::cmp::Ordering;
 use speedyspec_php_serialize::semantics::{is_empty, to_php_string};
 use speedyspec_php_serialize::{PhpKey, PhpValue};
 
+/// PHP's `zend_sort()` (Zend/zend_sort.c): insertion sort up to 16 elements (sorting networks up to 5), else a
+/// quicksort whose pivot is the median of 3 (or of 5 from 1024 elements), recursing into the smaller side. Ported
+/// index for index, so an inconsistent comparison (PHP's `<=>` is not transitive across numeric and non-numeric
+/// strings) gives PHP's order and never panics.
+pub(crate) fn zend_sort<T>(v: &mut [T], cmp: &mut impl FnMut(&T, &T) -> Ordering) {
+    sort_range(v, 0, v.len(), cmp);
+}
+
+/// `cmp( a, b ) > 0`.
+fn gt<T>(v: &[T], a: usize, b: usize, cmp: &mut impl FnMut(&T, &T) -> Ordering) -> bool {
+    cmp(&v[a], &v[b]) == Ordering::Greater
+}
+
+fn sort2<T>(v: &mut [T], a: usize, b: usize, cmp: &mut impl FnMut(&T, &T) -> Ordering) {
+    if gt(v, a, b, cmp) {
+        v.swap(a, b);
+    }
+}
+
+fn sort3<T>(v: &mut [T], a: usize, b: usize, c: usize, cmp: &mut impl FnMut(&T, &T) -> Ordering) {
+    if !gt(v, a, b, cmp) {
+        if !gt(v, b, c, cmp) {
+            return;
+        }
+        v.swap(b, c);
+        if gt(v, a, b, cmp) {
+            v.swap(a, b);
+        }
+        return;
+    }
+    if !gt(v, c, b, cmp) {
+        v.swap(a, c);
+        return;
+    }
+    v.swap(a, b);
+    if gt(v, b, c, cmp) {
+        v.swap(b, c);
+    }
+}
+
+fn sort4<T>(v: &mut [T], [a, b, c, d]: [usize; 4], cmp: &mut impl FnMut(&T, &T) -> Ordering) {
+    sort3(v, a, b, c, cmp);
+    if gt(v, c, d, cmp) {
+        v.swap(c, d);
+        if gt(v, b, c, cmp) {
+            v.swap(b, c);
+            if gt(v, a, b, cmp) {
+                v.swap(a, b);
+            }
+        }
+    }
+}
+
+fn sort5<T>(v: &mut [T], [a, b, c, d, e]: [usize; 5], cmp: &mut impl FnMut(&T, &T) -> Ordering) {
+    sort4(v, [a, b, c, d], cmp);
+    if gt(v, d, e, cmp) {
+        v.swap(d, e);
+        if gt(v, c, d, cmp) {
+            v.swap(c, d);
+            if gt(v, b, c, cmp) {
+                v.swap(b, c);
+                if gt(v, a, b, cmp) {
+                    v.swap(a, b);
+                }
+            }
+        }
+    }
+}
+
+/// `swp( k, k - 1 )` from `i` down to `j`: moves the element at `i` to `j`.
+fn shift<T>(v: &mut [T], j: usize, i: usize) {
+    v[j..=i].rotate_right(1);
+}
+
+/// `zend_insert_sort()` over `n` elements from `start`.
+fn insert_sort<T>(v: &mut [T], start: usize, n: usize, cmp: &mut impl FnMut(&T, &T) -> Ordering) {
+    match n {
+        0 | 1 => {}
+        2 => sort2(v, start, start + 1, cmp),
+        3 => sort3(v, start, start + 1, start + 2, cmp),
+        4 => sort4(v, [start, start + 1, start + 2, start + 3], cmp),
+        5 => sort5(v, [start, start + 1, start + 2, start + 3, start + 4], cmp),
+        _ => {
+            let end = start + n;
+            let sentry = start + 6;
+            for i in start + 1..sentry {
+                let mut j = i - 1;
+                if !gt(v, j, i, cmp) {
+                    continue;
+                }
+                while j != start {
+                    j -= 1;
+                    if !gt(v, j, i, cmp) {
+                        j += 1;
+                        break;
+                    }
+                }
+                shift(v, j, i);
+            }
+            for i in sentry..end {
+                let mut j = i - 1;
+                if !gt(v, j, i, cmp) {
+                    continue;
+                }
+                loop {
+                    j -= 2;
+                    if !gt(v, j, i, cmp) {
+                        j += 1;
+                        if !gt(v, j, i, cmp) {
+                            j += 1;
+                        }
+                        break;
+                    }
+                    if j == start {
+                        break;
+                    }
+                    if j == start + 1 {
+                        j -= 1;
+                        if gt(v, i, j, cmp) {
+                            j += 1;
+                        }
+                        break;
+                    }
+                }
+                shift(v, j, i);
+            }
+        }
+    }
+}
+
+/// `zend_sort()` over `n` elements from `base`.
+fn sort_range<T>(
+    v: &mut [T],
+    mut base: usize,
+    mut n: usize,
+    cmp: &mut impl FnMut(&T, &T) -> Ordering,
+) {
+    loop {
+        if n <= 16 {
+            insert_sort(v, base, n, cmp);
+            return;
+        }
+        let start = base;
+        let end = start + n;
+        let offset = n >> 1;
+        let pivot = start + offset;
+        if n >> 10 != 0 {
+            let delta = offset >> 1;
+            sort5(
+                v,
+                [start, start + delta, pivot, pivot + delta, end - 1],
+                cmp,
+            );
+        } else {
+            sort3(v, start, pivot, end - 1, cmp);
+        }
+        v.swap(start + 1, pivot);
+        let pivot = start + 1;
+        let mut i = pivot + 1;
+        let mut j = end - 1;
+        'done: loop {
+            while gt(v, pivot, i, cmp) {
+                i += 1;
+                if i == j {
+                    break 'done;
+                }
+            }
+            j -= 1;
+            if j == i {
+                break 'done;
+            }
+            while gt(v, j, pivot, cmp) {
+                j -= 1;
+                if j == i {
+                    break 'done;
+                }
+            }
+            v.swap(i, j);
+            i += 1;
+            if i == j {
+                break 'done;
+            }
+        }
+        v.swap(pivot, i - 1);
+        if (i - 1) - start < end - i {
+            sort_range(v, start, i - start - 1, cmp);
+            base = i;
+            n = end - i;
+        } else {
+            sort_range(v, i, end - i, cmp);
+            n = i - start - 1;
+        }
+    }
+}
+
 /// A numeric string's value, as `is_numeric_string()` reads it.
 #[derive(Debug, Clone, Copy)]
 enum Number {

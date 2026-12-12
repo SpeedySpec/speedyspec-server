@@ -32,7 +32,7 @@ use crate::catalog::{Basenames, Catalog, CatalogError, Throwables, thrown_error}
 use crate::headers::{string_key, type_name};
 use crate::paths::normalize_path;
 use crate::requirements::Requirements;
-use crate::sort::php_compare;
+use crate::sort::{php_compare, zend_sort};
 use crate::version::php_trim;
 
 pub(crate) const ACTIVE_PLUGINS: &str = "active_plugins";
@@ -126,6 +126,18 @@ pub trait WpErrors {
     /// answered, whole, so a bridge can hand the object back to its language) is a `WP_Error`; `None` for any other
     /// object.
     fn wp_error(&self, value: &dyn Any) -> Option<PluginError>;
+
+    /// `new WP_Error( $code, $message[, $data] )`, as an opaque handle the caller hands back to its language whole.
+    /// `data` is `None` for WordPress's two-argument calls (PHP's `''` default applies); it may hold other handles.
+    ///
+    /// Hooks inside: `wp_error_added` (through `WP_Error::add()`). A throw from a callback comes back as `Err`, coded
+    /// as the driving ports report it.
+    fn build(
+        &self,
+        code: &str,
+        message: &str,
+        data: Option<HookValue>,
+    ) -> Result<HookValue, PluginError>;
 }
 
 /// The plugins' state: which are active, valid, able to run, and paused.
@@ -214,8 +226,14 @@ impl ActiveList for SiteList {
             return Err(error);
         }
         items.push((PhpKey::Int(0), PhpValue::Str(plugin.to_vec())));
-        // sort(): SORT_REGULAR, stable since PHP 8.0, keys renumbered.
-        items.sort_by(|(_, a), (_, b)| php_compare(a, b).unwrap_or(std::cmp::Ordering::Equal));
+        // sort(): zend_sort() with SORT_REGULAR, made stable by the original position (PHP 8.0+), keys renumbered.
+        let mut items: Vec<(usize, PhpValue)> =
+            items.into_iter().map(|(_, v)| v).enumerate().collect();
+        zend_sort(&mut items, &mut |(i, a), (j, b)| {
+            php_compare(a, b)
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then(i.cmp(j))
+        });
         self.0 = PhpValue::Array(
             (0i64..)
                 .zip(items)
@@ -304,8 +322,12 @@ impl ActiveList for NetworkMap {
                 Ok(())
             }
             // `$string[ '3' ] = 123`: an integer-like key writes the first byte of the value at that offset.
-            PhpValue::Str(s) if matches!(key, PhpKey::Int(_)) => {
-                let PhpKey::Int(at) = key else { unreachable!() };
+            PhpValue::Str(s) => {
+                let PhpKey::Int(at) = key else {
+                    return Err(StateError::Type(
+                        "Cannot access offset of type string on string".to_owned(),
+                    ));
+                };
                 let byte = now.to_string().as_bytes()[0];
                 let at = if at < 0 { s.len() as i64 + at } else { at };
                 // A negative offset before the start only warns ("Illegal string offset") and writes nothing.

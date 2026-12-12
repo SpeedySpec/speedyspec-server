@@ -207,7 +207,7 @@ fn world(site: Site, setup: Setup) -> World {
         }),
         paths,
         throwables: Rc::new(FakeThrowables),
-        wp_errors: Rc::new(FakeWpErrors),
+        wp_errors: Rc::new(FakeWpErrors::default()),
         catalog,
     });
     World {

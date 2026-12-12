@@ -10,17 +10,22 @@
 //! [`ActivationError::Code`] at once: no option is written after it and the capture is left open, as PHP leaves its
 //! output buffer, for the caller's guard to unwind. A hook or option callback that throws, outside the plugin code,
 //! comes back as [`ActivationError::Plugin`] coded by [`State::plugin_error`], also at once.
+//!
+//! `WP_Error` objects keep RC2's identity and order: the requirements filter's own object returns untouched
+//! ([`ActivationError::WpError`]), and `activate_plugins()` builds each plugin's `WP_Error` through
+//! [`WpErrors::build`](crate::WpErrors::build) in that plugin's turn, so `wp_error_added` fires where RC2 fires it.
 
 use std::fmt;
 use std::rc::Rc;
 
 use speedyspec_php_serialize::semantics::{to_array, to_array_key, to_php_string};
 use speedyspec_php_serialize::{PhpKey, PhpValue, to_hook_value};
-use speedyspec_wp_hooks_contracts::{HookName, HookValue};
+use speedyspec_wp_hooks_contracts::{HookName, HookValue, Key};
 use speedyspec_wp_plugins_contracts::{
     CodeFailure, PluginCode, PluginError, PluginFile, PluginState,
 };
 
+use crate::requirements::Requirements;
 use crate::state::{
     ACTIVE_PLUGINS, ACTIVE_SITEWIDE_PLUGINS, ActiveList, NetworkMap, SiteList, State, StateError,
     slug,
@@ -33,6 +38,10 @@ pub enum ActivationError {
     /// WordPress's `WP_Error` (`plugin_not_found`, `unexpected_output`, `plugins_invalid`,
     /// `could_not_resume_plugin`, …), or a hook or option throw coded as the driving ports report it.
     Plugin(PluginError),
+    /// A `WP_Error` object as PHP holds it, opaque, to hand back whole: the one the `validate_plugin_requirements`
+    /// filter returned (all its codes, and no new `wp_error_added`), or `plugins_invalid` built where RC2 builds it,
+    /// its data the array of each plugin's `WP_Error`, each built in that plugin's turn.
+    WpError(HookValue),
     /// The plugin's code failed: a fatal, a throwable or an `exit`, as the runtime reported it, for the caller to
     /// rethrow.
     Code(CodeFailure),
@@ -42,6 +51,7 @@ impl fmt::Display for ActivationError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             ActivationError::Plugin(e) => f.write_str(&e.message),
+            ActivationError::WpError(_) => f.write_str("a WP_Error object"),
             ActivationError::Code(e) => f.write_str(&e.message),
         }
     }
@@ -95,35 +105,27 @@ fn empty(text: &str) -> bool {
     text.is_empty() || text == "0"
 }
 
-/// A `WP_Error` object as PHP's own properties hold it: `errors` (code => messages), `error_data` (code => data,
-/// when there is data) and the protected `additional_data`, so the PHP layer can build the object a `WP_Error`
-/// array element is.
-fn wp_error_object(error: &PluginError) -> PhpValue {
-    let code = to_array_key(&PhpValue::Str(error.code.as_bytes().to_vec()))
-        .unwrap_or(PhpKey::Str(Vec::new()));
-    let messages = PhpValue::Array(vec![(
-        PhpKey::Int(0),
-        PhpValue::Str(error.message.as_bytes().to_vec()),
-    )]);
-    // WP_Error::add() stores the data only when ! empty( $data ).
-    let data = if speedyspec_php_serialize::semantics::is_empty(&error.data) {
-        Vec::new()
-    } else {
-        vec![(code.clone(), error.data.clone())]
-    };
-    PhpValue::Object {
-        class: "WP_Error".to_owned(),
-        properties: vec![
-            (
-                PhpKey::Str(b"errors".to_vec()),
-                PhpValue::Array(vec![(code, messages)]),
-            ),
-            (PhpKey::Str(b"error_data".to_vec()), PhpValue::Array(data)),
-            (
-                PhpKey::Str(b"\0*\0additional_data".to_vec()),
-                PhpValue::Array(Vec::new()),
-            ),
-        ],
+/// What `activate_plugin()` returned instead of `null`: a `WP_Error` the domain describes (built by the caller, or
+/// by [`WpErrors::build`](crate::WpErrors::build) in `activate_plugins()`), or the requirements filter's own object.
+enum Refusal {
+    Error(PluginError),
+    Object(HookValue),
+}
+
+impl From<Refusal> for ActivationError {
+    fn from(refusal: Refusal) -> Self {
+        match refusal {
+            Refusal::Error(e) => ActivationError::Plugin(e),
+            Refusal::Object(o) => ActivationError::WpError(o),
+        }
+    }
+}
+
+/// An array key as the hooks carry it.
+fn hook_key(text: &str) -> Key {
+    match to_array_key(&PhpValue::Str(text.as_bytes().to_vec())) {
+        Some(PhpKey::Int(i)) => Key::Int(i),
+        _ => Key::Str(text.to_owned()),
     }
 }
 
@@ -162,7 +164,7 @@ impl Activation {
     ) -> Result<(), ActivationError> {
         match self.activate_plugin(plugin, redirect, network_wide, silent) {
             Ok(Ok(())) => Ok(()),
-            Ok(Err(error)) => Err(ActivationError::Plugin(error)),
+            Ok(Err(refusal)) => Err(refusal.into()),
             Err(stop) => Err(self.report(stop)),
         }
     }
@@ -174,7 +176,7 @@ impl Activation {
         redirect: &str,
         mut network_wide: bool,
         silent: bool,
-    ) -> Result<Result<(), PluginError>, Stop> {
+    ) -> Result<Result<(), Refusal>, Stop> {
         let state = &*self.state;
         let deps = &state.deps;
         let plugin = deps.paths.basename(php_trim(plugin));
@@ -191,10 +193,17 @@ impl Activation {
 
         let file = match state.validate(&plugin)? {
             Ok(file) => file,
-            Err(error) => return Ok(Err(error)),
+            Err(error) => return Ok(Err(Refusal::Error(error))),
         };
-        if let Some(error) = state.requirements_error(&plugin)? {
-            return Ok(Err(error));
+        // is_wp_error( $requirements ): an unmet check is RC2's WP_Error; a filter's WP_Error returns as it is.
+        match state.validate_requirements(&plugin)? {
+            Requirements::Unmet(error) => return Ok(Err(Refusal::Error(error))),
+            Requirements::Filtered(object @ HookValue::Opaque(_))
+                if deps.wp_errors.wp_error(&object).is_some() =>
+            {
+                return Ok(Err(Refusal::Object(object)));
+            }
+            Requirements::Filtered(_) => {}
         }
 
         // The Strategy RC2 picks by $network_wide, over whichever option it read: isset() or in_array().
@@ -243,11 +252,11 @@ impl Activation {
         // ob_get_length() > 0: ob_get_clean() and report it; otherwise ob_end_clean().
         let output = self.code.finish_capture();
         if !output.is_empty() {
-            return Ok(Err(PluginError {
+            return Ok(Err(Refusal::Error(PluginError {
                 code: "unexpected_output".to_owned(),
                 message: state.translate("The plugin generated unexpected output."),
-                data: PhpValue::Str(output.into_bytes()),
-            }));
+                data: PhpValue::Str(output),
+            })));
         }
         Ok(Ok(()))
     }
@@ -273,11 +282,13 @@ impl Activation {
 
     /// `activate_plugins( $plugins, $redirect, $network_wide, $silent )`: each plugin through
     /// [`Activation::activate`], its redirect given `plugin=` by `add_query_arg()` (cumulatively, as RC2 reassigns
-    /// `$redirect`). Every `WP_Error` is collected under its plugin path, and any make `plugins_invalid` ("One of
-    /// the plugins is invalid."), its data the array of `WP_Error` objects (see [`QueryArgs`] for the redirect).
+    /// `$redirect`). Each refusal becomes a `WP_Error` object in that plugin's turn ([`WpErrors::build`](crate::WpErrors::build), or the
+    /// requirements filter's own object), kept under its plugin path; any make `plugins_invalid` ("One of the
+    /// plugins is invalid."), built last with that array as its data and returned as [`ActivationError::WpError`].
     /// A throw or a code failure stops at once.
     ///
-    /// Hooks inside: [`Activation::activate`]'s for each plugin, and `add_query_arg()`'s when redirecting.
+    /// Hooks inside: [`Activation::activate`]'s for each plugin, `add_query_arg()`'s when redirecting, and
+    /// `wp_error_added` for each `WP_Error` built.
     pub fn activate_many(
         &self,
         plugins: &[String],
@@ -286,7 +297,8 @@ impl Activation {
         silent: bool,
     ) -> Result<(), ActivationError> {
         let mut redirect = redirect.to_owned();
-        let mut errors: Vec<(PhpKey, PhpValue)> = Vec::new();
+        let wp_errors = &self.state.deps.wp_errors;
+        let mut errors: Vec<(Key, HookValue)> = Vec::new();
         for plugin in plugins {
             if !empty(&redirect) {
                 redirect = self
@@ -296,10 +308,19 @@ impl Activation {
             }
             match self.activate_plugin(plugin, &redirect, network_wide, silent) {
                 Ok(Ok(())) => {}
-                Ok(Err(error)) => {
-                    let key = to_array_key(&PhpValue::Str(plugin.as_bytes().to_vec()))
-                        .unwrap_or(PhpKey::Str(Vec::new()));
-                    let object = wp_error_object(&error);
+                Ok(Err(refusal)) => {
+                    // RC2's activate_plugin() constructs the WP_Error as it returns, before the next plugin.
+                    let object = match refusal {
+                        Refusal::Object(object) => object,
+                        Refusal::Error(e) => {
+                            let data =
+                                (!matches!(e.data, PhpValue::Null)).then(|| to_hook_value(&e.data));
+                            wp_errors
+                                .build(&e.code, &e.message, data)
+                                .map_err(ActivationError::Plugin)?
+                        }
+                    };
+                    let key = hook_key(plugin);
                     match errors.iter_mut().find(|(k, _)| *k == key) {
                         Some(slot) => slot.1 = object,
                         None => errors.push((key, object)),
@@ -311,11 +332,11 @@ impl Activation {
         if errors.is_empty() {
             return Ok(());
         }
-        Err(ActivationError::Plugin(PluginError {
-            code: "plugins_invalid".to_owned(),
-            message: self.state.translate("One of the plugins is invalid."),
-            data: PhpValue::Array(errors),
-        }))
+        let message = self.state.translate("One of the plugins is invalid.");
+        let object = wp_errors
+            .build("plugins_invalid", &message, Some(HookValue::Array(errors)))
+            .map_err(ActivationError::Plugin)?;
+        Err(ActivationError::WpError(object))
     }
 
     /// `deactivate_plugins( $plugins, $silent, $network_wide )`.
@@ -362,8 +383,8 @@ impl Activation {
             self.code
                 .scrape(&PluginFile::from_validated(plugin.to_owned()))
                 .map_err(ActivationError::Code)?;
-            // ob_clean(): the output is dropped.
-            let _ = self.code.finish_capture();
+            // ob_clean(): the output is dropped and the capture stays open, as RC2 leaves its buffer.
+            self.code.discard_capture();
         }
         match deps.paused.delete(slug(plugin)) {
             Err(thrown) => Err(ActivationError::Plugin(thrown)),

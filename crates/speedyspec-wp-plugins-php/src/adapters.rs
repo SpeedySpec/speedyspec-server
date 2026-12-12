@@ -676,6 +676,19 @@ impl WpErrors for PhpWpErrors {
             data,
         })
     }
+    fn build(&self, code: &str, message: &str, data: Option<Value>) -> Result<Value, PluginError> {
+        match crate::reads_native::new_wp_error(code, message, data) {
+            Ok(built) => built.map_err(port_failure),
+            Err(error) => {
+                pending::keep(error);
+                Err(PluginError {
+                    code: PHP_ERROR_CODE.to_owned(),
+                    message: "the WP_Error object could not be created".to_owned(),
+                    data: PhpValue::Null,
+                })
+            }
+        }
+    }
 }
 
 #[cfg(test)]
