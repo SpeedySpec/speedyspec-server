@@ -109,7 +109,8 @@ impl Sessions {
     }
 
     /// `update_session( $verifier, $session )`'s change to the set: a truthy session is set under the verifier (in
-    /// place when it is there, else appended), anything else unsets it. [`UserMetaSessions::write`] then stores the set.
+    /// place when it is there, else appended), anything else unsets it. [`UserMetaSessions::write`] then stores the
+    /// set.
     pub fn update(&mut self, verifier: &str, session: Option<Session>) {
         let key = verifier_key(verifier);
         match session {
