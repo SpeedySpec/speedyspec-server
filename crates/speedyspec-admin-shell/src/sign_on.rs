@@ -3,10 +3,14 @@
 //!
 //! In WordPress's order: the arguments are checked (`has_valid_params()`), then the origin
 //! (`create_item_permissions_check()`), then the sign-in. Two ways in: a password (`username`, `password`) through
-//! `Authentication::sign_on`, with WordPress's cookies only for a same-site request; or, with neither, an application
-//! password WordPress's own `Authorization: Basic` check authenticated, through
-//! `Authentication::application_password_session`. Either way the answer is the session body, `next`, a JWT session
-//! `token` and its `expires`; a same-site sign-in also gets the carrier cookie.
+//! `Authentication::sign_on`; or, with neither, an application password WordPress's own `Authorization: Basic` check
+//! authenticated, through `Authentication::application_password_session`. Either way the answer is the session body,
+//! `next`, a JWT session `token` and its `expires`; a same-site sign-in also gets the carrier cookie.
+//!
+//! The JWT is the session: signing on never gives out WordPress's login cookies (`AUTH`, `SECURE_AUTH`,
+//! `LOGGED_IN`). It asks `Authentication` for none (`cookies: false`), and sends none of the `set_cookies` lines an
+//! `Authentication` answers anyway; the carrier cookie is the only cookie it sends. A WordPress login cookie would be
+//! an ambient credential for every WordPress request (CSRF), and would sign the user in to wp-admin and the front end.
 
 use speedyspec_admin_contracts::{AdminCall, AdminError, AdminReply, PlainRouteHandler};
 use speedyspec_operation_contracts::Value;
@@ -76,7 +80,7 @@ fn sign_on(ports: &ShellPorts, call: &AdminCall) -> Result<AdminReply, AdminErro
                 password,
                 remember: args.remember,
                 secure: ports.helpers.is_ssl(),
-                cookies: same_site,
+                cookies: false,
             };
             let signed_in = auth.sign_on(&credentials).map_err(|f| failure(ports, f))?;
             (signed_in, SessionMethod::Password)
@@ -101,7 +105,7 @@ fn sign_on(ports: &ShellPorts, call: &AdminCall) -> Result<AdminReply, AdminErro
     match answer(ports, &signed_in, &token, &args) {
         Ok(body) => {
             if same_site {
-                send_cookies(ports, &signed_in, &token, args.remember);
+                send_carrier_cookie(ports, &signed_in, &token, args.remember);
             }
             Ok(AdminReply::ok(body))
         }
@@ -135,12 +139,9 @@ fn answer(
     checked(ports, Ok(Value::Map(body)))
 }
 
-/// WordPress's cookies, then the carrier cookie (lasting as long as the session only when remembered, as WordPress's
-/// own), all through PHP.
-fn send_cookies(ports: &ShellPorts, signed_in: &SignedIn, token: &str, remember: bool) {
-    for line in &signed_in.set_cookies {
-        ports.cookies.set_cookie(line);
-    }
+/// The carrier cookie, lasting as long as the session only when remembered (as WordPress's own login cookies do),
+/// through PHP. Never `signed_in.set_cookies`: see the module docs.
+fn send_carrier_cookie(ports: &ShellPorts, signed_in: &SignedIn, token: &str, remember: bool) {
     ports.cookies.set_cookie(&carrier_cookie(
         ports,
         token,
