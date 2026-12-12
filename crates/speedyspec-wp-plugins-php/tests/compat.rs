@@ -1,8 +1,13 @@
-//! WordPress's plugin header and path functions, recorded from 7.2-RC2 (`compat/plugin-headers`, single site and
-//! multisite), replayed through the native `get_file_data()`, `_cleanup_header_comment()`, `plugin_basename()`,
-//! `wp_register_plugin_realpath()`, `plugin_dir_path()` and `register_*_hook()`. Every recorded step must be equal:
-//! the answer, `$wp_plugin_paths` after it, the `_doing_it_wrong()` notices and `uninstall_plugins` updates it
-//! caused, and the callbacks the plugin hooks ran.
+//! WordPress's plugin functions, recorded from 7.2-RC2, single site and multisite, replayed through the natives:
+//!
+//! - `compat/plugin-headers`: `get_file_data()`, `_cleanup_header_comment()`, `plugin_basename()`,
+//!   `wp_register_plugin_realpath()`, `plugin_dir_path()` and `register_*_hook()`. Every recorded step must be
+//!   equal: the answer, `$wp_plugin_paths` after it, the `_doing_it_wrong()` notices and `uninstall_plugins` updates
+//!   it caused, and the callbacks the plugin hooks ran.
+//! - `compat/plugins`: the admin's plugin reads (`get_plugins()`, `get_plugin_data()`, `get_mu_plugins()`,
+//!   `get_dropins()`, the active and paused state, `validate_plugin()`, `validate_plugin_requirements()` and the
+//!   rest) over a fixture content directory: the answer (a `WP_Error` as its codes, messages and data), the text
+//!   domain loads and deprecation notices it caused, and the hook callbacks it ran, in order.
 //!
 //! Needs MySQL (`SPEEDYSPEC_TEST_MYSQL_URL`); without it the test reports that it was skipped.
 
@@ -19,12 +24,12 @@ fn main() {
     };
     let php = support::boot(&url, false);
     let root = support::prepared();
-    let area = Rc::new(Cell::new("plugin-headers"));
+    let area: Rc<Cell<&'static str>> = Rc::new(Cell::new("plugin-headers"));
     let multisite = Rc::new(Cell::new(false));
     let mut runner = support::runner(php, root, area.clone(), multisite.clone());
     let only = std::env::var("SPEEDYSPEC_COMPAT_ONLY").ok();
     let mut failed = 0;
-    for name in ["plugin-headers"] {
+    for name in ["plugin-headers", "plugins"] {
         area.set(name);
         for network in [false, true] {
             multisite.set(network);
@@ -54,12 +59,9 @@ fn main() {
                 };
                 for (i, want) in expected.iter().enumerate() {
                     steps += 1;
-                    // A documented break (breaks.json): allowed to differ, and reported as such.
-                    let allowed = breaks
-                        .breaks
-                        .iter()
-                        .any(|b| b.scenario == scenario.name && b.step.is_none_or(|s| s == i));
-                    if allowed {
+                    // A documented break (breaks.json): the whole step, or the fields it names, allowed to
+                    // differ, and reported as such.
+                    if breaks.allows_step(&scenario.name, i) {
                         equal += 1;
                         println!(
                             "break {name} {} step {i}: documented in breaks.json",
@@ -67,10 +69,20 @@ fn main() {
                         );
                         continue;
                     }
-                    let want = want.clone();
-                    let got = actual.get(i).cloned();
+                    let fields = breaks.fields(&scenario.name, i);
+                    let want = speedyspec_compat::without_fields(want, &fields);
+                    let got = actual
+                        .get(i)
+                        .map(|step| speedyspec_compat::without_fields(step, &fields));
                     if got.as_ref() == Some(&want) {
                         equal += 1;
+                        if !fields.is_empty() {
+                            println!(
+                                "break {name} {} step {i}: {} documented in breaks.json, the rest equal",
+                                scenario.name,
+                                fields.join(", ")
+                            );
+                        }
                         continue;
                     }
                     failed += 1;
@@ -98,8 +110,8 @@ fn main() {
         }
     }
     if failed > 0 {
-        eprintln!("FAIL: plugin_headers_replay_matches: {failed} steps differ");
+        eprintln!("FAIL: plugins_replay_matches: {failed} steps differ");
         std::process::exit(1);
     }
-    println!("ok: plugin_headers_replay_matches");
+    println!("ok: plugins_replay_matches");
 }

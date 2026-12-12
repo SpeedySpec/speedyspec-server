@@ -1,7 +1,8 @@
-//! WordPress's tests of the plugin header and path functions (tests/php/wordpress/plugins, from 7.2-RC2) run with
-//! PHPUnit inside the embedded PHP, over the native functions beside the native Hook API and options API, single
-//! site and multisite, each run in a process of its own. A test marked `@group documented-break` must be listed in
-//! compat/plugin-headers/breaks.json.
+//! WordPress's tests of the plugin functions run with PHPUnit inside the embedded PHP, over the native functions
+//! beside the native Hook API, object cache and options API, single site and multisite, each run in a process of its
+//! own: the header and path functions' (tests/php/wordpress/plugins, from 7.2-RC2) and the admin's plugin reads'
+//! (tests/php/wordpress/admin-plugins: `admin/includesPlugin.php`). A test marked `@group documented-break` must be
+//! listed in its area's breaks.json.
 //!
 //! Needs MySQL (`SPEEDYSPEC_TEST_MYSQL_URL`) and fetches the pinned PHPUnit phar once; without MySQL the test reports
 //! that it was skipped.
@@ -95,41 +96,96 @@ fn marked_breaks(dir: &str) -> Vec<String> {
     found
 }
 
-/// One suite of WordPress's tests: where they are, the PHPUnit configuration and test suite that runs them, the area
-/// whose breaks.json lists its documented breaks, and the tests it leaves out.
+/// One suite of WordPress's tests: where they are, the PHPUnit configuration and test suite that runs them, the compat
+/// area whose breaks.json lists its documented breaks, and the tests it leaves out by name.
+struct Suite {
+    dir: &'static str,
+    config: &'static str,
+    testsuite: &'static str,
+    area: &'static str,
+    exclude_filter: Option<&'static str>,
+}
+
+/// The header and path functions' tests.
+const HEADERS: Suite = Suite {
+    dir: "wordpress/plugins",
+    config: "tests/php/phpunit-plugins.xml",
+    testsuite: "wordpress-plugins",
+    area: "plugin-headers",
+    exclude_filter: None,
+};
+
+/// Tests of `admin/includesPlugin.php` left out of both runs; they are untested here, not different, so none is a
+/// documented break. One reason each:
+///
+/// - The menu tests (`test_menu_page_url`, `test_wp_admin_page_exists_*`, `test_submenu_*`, `test_position_*`,
+///   `test_passing_*`): speedyspec-admin-php's native menu functions and the users area, which this suite does not
+///   load.
+/// - `test_is_plugin_active_true`, `test_is_plugin_inactive_false`, `test_activate_plugins_single_no_array` and
+///   `test_activate_plugins_single_array`: they activate a plugin; activation is ported next (the activation PR),
+///   which runs them.
+const ADMIN_EXCLUDE_FILTER: &str = "/::(test_menu_page_url|test_wp_admin_page_exists_[a-z_]+|test_submenu_position\
+    |test_submenu_helpers_position|test_position_when_parent_slug_child_slug_are_the_same\
+    |test_passing_string_as_position_fires_doing_it_wrong_submenu|test_passing_float_as_position_does_not_override_int\
+    |test_is_plugin_active_true|test_is_plugin_inactive_false|test_activate_plugins_single_no_array\
+    |test_activate_plugins_single_array)( |$)/";
+
+/// The admin's plugin reads' tests.
+const ADMIN: Suite = Suite {
+    dir: "wordpress/admin-plugins",
+    config: "tests/php/phpunit-admin-plugins.xml",
+    testsuite: "wordpress-admin-plugins",
+    area: "plugins",
+    exclude_filter: Some(ADMIN_EXCLUDE_FILTER),
+};
+
+/// One run of a suite: single site or multisite, the groups it leaves out, and how many tests it must run at least.
 struct Run {
     name: &'static str,
+    suite: &'static Suite,
     multisite: bool,
     exclude_groups: &'static [&'static str],
     min_tests: i64,
 }
 
-/// The suite's directory, its config and testsuite, and the compat area whose breaks.json lists its breaks.
-const DIR: &str = "wordpress/plugins";
-const CONFIG: &str = "tests/php/phpunit-plugins.xml";
-const TESTSUITE: &str = "wordpress-plugins";
-const AREA: &str = "plugin-headers";
-
 const RUNS: &[Run] = &[
     Run {
         name: "single_site",
+        suite: &HEADERS,
         multisite: false,
         exclude_groups: &["documented-break", "ms-required"],
         min_tests: 21,
     },
     Run {
         name: "multisite",
+        suite: &HEADERS,
         multisite: true,
         exclude_groups: &["documented-break", "ms-excluded"],
         min_tests: 21,
+    },
+    Run {
+        name: "admin_single_site",
+        suite: &ADMIN,
+        multisite: false,
+        exclude_groups: &["documented-break", "ms-required"],
+        min_tests: 17,
+    },
+    Run {
+        name: "admin_multisite",
+        suite: &ADMIN,
+        multisite: true,
+        exclude_groups: &["documented-break", "ms-excluded"],
+        min_tests: 17,
     },
 ];
 
 const RUN_VAR: &str = "SPEEDYSPEC_WORDPRESS_PLUGINS_RUN";
 
-fn unlisted_breaks() -> Vec<String> {
+/// Tests of `suite` marked `@group documented-break` that its breaks.json does not list.
+fn unlisted_breaks(suite: &Suite) -> Vec<String> {
     let breaks: serde_json::Value = serde_json::from_str(
-        &std::fs::read_to_string(root().join(format!("compat/{AREA}/breaks.json"))).unwrap(),
+        &std::fs::read_to_string(root().join(format!("compat/{}/breaks.json", suite.area)))
+            .unwrap(),
     )
     .unwrap();
     let listed: Vec<String> = breaks["wordpress_tests"]
@@ -141,14 +197,17 @@ fn unlisted_breaks() -> Vec<String> {
                 .collect()
         })
         .unwrap_or_default();
-    marked_breaks(DIR)
+    marked_breaks(suite.dir)
         .into_iter()
         .filter(|t| !listed.contains(t))
         .collect()
 }
 
 fn main() {
-    let unlisted = unlisted_breaks();
+    let unlisted: Vec<String> = [&HEADERS, &ADMIN]
+        .into_iter()
+        .flat_map(unlisted_breaks)
+        .collect();
     if !check(
         "documented_breaks_are_listed",
         unlisted.is_empty(),
@@ -197,7 +256,7 @@ fn run_one(run: &Run, url: &str) {
     unsafe { std::env::set_var("SPEEDYSPEC_PLUGINS_WP_ROOT", &prepared) };
     let phar = phpunit();
     let php = support::boot(url, true);
-    let config = root().join(CONFIG);
+    let config = root().join(run.suite.config);
     let junit = Path::new(env!("CARGO_TARGET_TMPDIR"))
         .join(format!("wordpress-plugins-{}.junit.xml", run.name));
     std::fs::remove_file(&junit).ok();
@@ -205,12 +264,15 @@ fn run_one(run: &Run, url: &str) {
         "--configuration".to_string(),
         config.display().to_string(),
         "--testsuite".to_string(),
-        TESTSUITE.to_string(),
+        run.suite.testsuite.to_string(),
         "--log-junit".to_string(),
         junit.display().to_string(),
     ];
     for group in run.exclude_groups {
         argv.extend(["--exclude-group".to_string(), group.to_string()]);
+    }
+    if let Some(filter) = run.suite.exclude_filter {
+        argv.extend(["--exclude-filter".to_string(), filter.to_string()]);
     }
     let status = php.run_file(&phar, &argv);
     let log = std::fs::read_to_string(&junit).unwrap_or_default();

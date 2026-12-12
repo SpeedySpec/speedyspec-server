@@ -17,12 +17,16 @@ speedyspec-container.workspace = true
 speedyspec-container-php.workspace = true
 speedyspec-php.workspace = true
 speedyspec-php-ext.workspace = true
+speedyspec-php-serialize.workspace = true
 speedyspec-wp-file-header = { path = "../speedyspec-wp-file-header" }
 speedyspec-wp-hooks-contracts.workspace = true
 speedyspec-wp-hooks-php.workspace = true
+speedyspec-wp-kses-contracts.workspace = true
 speedyspec-wp-object-cache-contracts.workspace = true
 speedyspec-wp-options-contracts.workspace = true
 speedyspec-wp-plugins = { path = "../speedyspec-wp-plugins" }
+speedyspec-wp-plugins-contracts.workspace = true
+speedyspec-wp-text-contracts.workspace = true
 
 [dev-dependencies]
 speedyspec-admin-php = { path = "../speedyspec-admin-php" }
