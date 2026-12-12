@@ -4,14 +4,17 @@
 //! The header is fixed. A token whose header is anything but exactly [`HEADER`], byte for byte, is refused before
 //! the signature is looked at, so neither `alg` nor any other header field is ever chosen by the token.
 //!
-//! It also holds the two other primitives the runtime front shares with its hub: per-installation key derivation
-//! ([`member_assertion_secret`]) and the sealed box ([`Sealer`], ChaCha20-Poly1305) the launch secret travels in.
+//! It also holds the three other primitives the runtime front shares with its hub: per-installation key derivation
+//! ([`member_assertion_secret`]), the sealed box ([`Sealer`], ChaCha20-Poly1305) the launch secret travels in, and the
+//! per-request hop MAC ([`HopKey`]) every request to a hub worker carries.
 //!
 //! Patterns: Value Object ([`Hs256`] and [`Sealer`] are immutable derived keys), Strategy by context (each purpose
 //! derives its own key from the same secret, so a token or box for one purpose never opens for another).
 
+mod hop;
 mod seal;
 
+pub use hop::{FRONT_HOP_CONTEXT, HopKey};
 pub use seal::{SealRejected, Sealer};
 
 use std::fmt;

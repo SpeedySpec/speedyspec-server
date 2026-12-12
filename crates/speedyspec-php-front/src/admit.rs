@@ -345,6 +345,8 @@ impl HubAdmit {
         forwards: bool,
     ) -> Result<HubAnswer, FrontError> {
         let lease = self.pools.acquire(&PoolKey::Hub).await?;
+        let mut params = params;
+        lease.tag(&mut params);
         let params = params
             .into_iter()
             .map(|(name, value)| (name.into_bytes(), value.into_bytes()))

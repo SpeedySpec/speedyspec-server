@@ -29,6 +29,7 @@ use speedyspec_runtime_contract::WorkerReport;
 use tokio::sync::Notify;
 use tokio::time::{Instant, timeout};
 
+use crate::hop::HopSigner;
 use crate::member_spec::SealedSpec;
 use crate::settings::PoolSettings;
 use crate::{FrontError, log};
@@ -128,6 +129,9 @@ pub(crate) struct PoolConfig {
     pub spec: SealedSpec,
     /// The private directory the sockets go in.
     pub dir: PathBuf,
+    /// The signer of the front's hop tags, for a pool whose workers hold the front key (the hub's and the lanes'):
+    /// they serve tagged requests alone. `None` for a member's pool.
+    pub hop: Option<Arc<HopSigner>>,
     pub settings: PoolSettings,
 }
 
@@ -274,6 +278,15 @@ impl Lease {
             .as_ref()
             .expect("a lease holds its worker")
             .socket
+    }
+
+    /// Tags `params` for this worker when its pool's workers serve tagged requests alone (the hub's and the lanes':
+    /// see `speedyspec_front_wire::hop`): call it last, once the params are final, right before they are sent. A
+    /// member's worker asks for no tag, and `params` are left as they are.
+    pub fn tag(&self, params: &mut Vec<(String, String)>) {
+        if let Some(hop) = &self.pool.config.hop {
+            hop.tag(self.socket(), params);
+        }
     }
 
     /// Gives the worker back after it answered, with its after-request report (as the server's own pools read it):

@@ -247,6 +247,9 @@ impl Proxy {
             .await
             .map_err(|_| Gateway::timeout(scope))?
             .map_err(|err| Gateway::of(&err, scope))?;
+        // A hub or lane worker serves the front's tagged requests alone.
+        let mut params = params;
+        lease.tag(&mut params);
         let params = params
             .into_iter()
             .map(|(name, value)| (name.into_bytes(), value.into_bytes()))

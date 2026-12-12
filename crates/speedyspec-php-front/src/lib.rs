@@ -10,6 +10,7 @@
 //! - `budget`: the front-wide budget of held member bodies.
 //! - `admit`: the hub's decision on a member request ([`MemberDirectory`]), asked of a hub worker (`HubAdmit`).
 //! - `proof`: the front proof a hub worker checks before it admits, launches or links anything.
+//! - `hop`: the tag on every request the front sends a hub worker, and the worker's check of it ([`HopGuard`]).
 //! - `cgi`: an answer's head, and the front's header policy.
 //! - `route`: which pool a request goes to, the hub's or one member's ([`route`]), and the member's rewrite.
 //! - `supervisor`: the pools, the hub's and one per member installation ([`PoolSupervisor`]).
@@ -19,12 +20,15 @@
 //! The front generates the **front key** (32 bytes from the OS RNG) at start and gives it to the hub's workers alone
 //! as `SPEEDYSPEC_FRONT_KEY` (hex), in the spec it writes on the worker's standard input: never in argv, a log, an
 //! error or `Debug` output. The hub's workers verify the front proof with it, sign each member's assertions under
-//! that member's own secret derived from it, and seal the launch password to it. A member's worker gets only its own
+//! that member's own secret derived from it, seal the launch password to it, and check the hop tag the front puts on
+//! every request it sends them (`hop`), so that member code, which runs as the same OS user and can open their
+//! sockets, cannot send them anything. A member's worker gets only its own
 //! secret (`SPEEDYSPEC_MEMBER_ASSERTION_KEY`, P34) and its database password, the same way.
 
 mod admit;
 mod budget;
 mod cgi;
+mod hop;
 mod listen;
 mod member_spec;
 mod params;
@@ -47,6 +51,7 @@ pub use admit::{
     Admission, AdmitRequest, HubAnswer, MemberAdmission, MemberDirectory, read_admit_answer,
     read_launch_answer,
 };
+pub use hop::HopGuard;
 pub use member_spec::{MemberLaunch, SealedSpec, SpecJson, member_spec};
 pub use params::{
     PLACEHOLDER_REMOTE_ADDR, public_remote_addr, strip_client_credentials, strip_reserved,
