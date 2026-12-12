@@ -131,6 +131,9 @@ impl TokenGateway {
     /// `{admin_base}{member_root relative part}` in `X-SS-Admin-Base`. `member_root` is the client-visible prefix up to
     /// and including `sites/{site}/` (and `sites/{blog}/`); a `sites` answer's `adminRoot`s are rewritten under it.
     ///
+    /// A path that would leave the remote's admin namespace, or a query or form-encoded body with a key that would make
+    /// the remote pick another route or method, answers 404 `rest_no_route` and calls nothing.
+    ///
     /// A transport failure, a timeout, an answer too long or not JSON, or a redirect answers 502
     /// `ss_admin_member_unreachable`. So does a remote 401, with `data.reason` `"token"`: the token is the hub's, not
     /// the user's, so it must not sign the user out.
@@ -144,7 +147,7 @@ impl TokenGateway {
         let Connection::Token(conn) = &member.connection else {
             return unreachable(None);
         };
-        if !safe_path(&call.path) || !safe_query(&call.query) {
+        if !safe_path(&call.path) || !safe_query(&call.query) || !safe_form_body(&call) {
             return no_route();
         }
         let token = match self.secrets.reveal(&SecretRef::token(&member.installation)) {
@@ -277,15 +280,40 @@ fn safe_path(path: &str) -> bool {
 /// Whether `query` goes into the URL as it is: no fragment, no space, nothing outside printable ASCII, and no key
 /// that would make the remote pick another route or method, or wrap its answer (see [`REFUSED_QUERY_KEYS`]).
 fn safe_query(query: &str) -> bool {
-    query.bytes().all(|b| b.is_ascii_graphic() && b != b'#')
-        && query.split('&').all(|pair| {
-            let key = percent_decode(pair.split_once('=').map_or(pair, |(key, _)| key));
-            // PHP registers a key only up to its first NUL; no admin client sends one, so refuse it outright.
-            !key.contains('\0')
-                && !php_key_names(&key)
-                    .iter()
-                    .any(|name| REFUSED_QUERY_KEYS.contains(&name.as_str()))
-        })
+    query.bytes().all(|b| b.is_ascii_graphic() && b != b'#') && safe_keys(query)
+}
+
+/// Whether no key of the `&`-separated, form-encoded `pairs` is one PHP would register as a [`REFUSED_QUERY_KEYS`]
+/// key, nor holds a NUL byte (PHP registers a key only up to its first NUL; no admin client sends one, so it is
+/// refused outright).
+fn safe_keys(pairs: &str) -> bool {
+    pairs.split('&').all(|pair| {
+        let key = percent_decode(pair.split_once('=').map_or(pair, |(key, _)| key));
+        !key.contains('\0')
+            && !php_key_names(&key)
+                .iter()
+                .any(|name| REFUSED_QUERY_KEYS.contains(&name.as_str()))
+    })
+}
+
+/// Whether `call`'s body goes to the remote as it is: anything but a form-encoded body
+/// (`application/x-www-form-urlencoded`), and a form-encoded one whose keys pass [`safe_keys`]. PHP fills the remote's
+/// `$_POST` from such a body, and WordPress lets a POST `rest_route` win over the path: the hub would have admitted one
+/// route and the remote run another.
+fn safe_form_body(call: &ForwardedCall) -> bool {
+    let form = call
+        .headers
+        .iter()
+        .filter(|(name, _)| name.eq_ignore_ascii_case("Content-Type"))
+        .any(|(_, value)| {
+            value
+                .split(';')
+                .next()
+                .unwrap_or_default()
+                .trim()
+                .eq_ignore_ascii_case("application/x-www-form-urlencoded")
+        });
+    !form || safe_keys(&String::from_utf8_lossy(&call.body))
 }
 
 /// `query` without its `rest_route` pairs (as PHP names a key), the rest as it was: what a token member gets of an

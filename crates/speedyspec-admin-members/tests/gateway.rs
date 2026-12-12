@@ -613,3 +613,63 @@ fn a_nul_byte_in_a_value_only_is_forwarded_unchanged() {
         "https://m.example/wp-json/ss-admin-api/v1/settings/general?per_page=5%00"
     );
 }
+
+fn form(method: &str, content_type: &str, body: &str) -> ForwardedCall {
+    ForwardedCall {
+        body: body.as_bytes().to_vec(),
+        ..call(method, "settings/general", "", &[("Content-Type", content_type)])
+    }
+}
+
+#[test]
+fn a_form_body_that_picks_another_route_or_method_never_reaches_the_remote() {
+    for content_type in [
+        "application/x-www-form-urlencoded",
+        "Application/X-WWW-Form-Urlencoded; charset=UTF-8",
+    ] {
+        for body in [
+            "rest_route=/wp/v2/users",
+            "blogname=x&rest_route=%2Fwp%2Fv2%2Fusers",
+            "rest.route=/wp/v2/users",
+            "rest%5Broute=/wp/v2/users",
+            "rest_route%00x=/wp/v2/users",
+            "_method=DELETE",
+            "_envelope=1",
+            "_jsonp=x\r\n",
+        ] {
+            let remote = Remote::answering(200, &[], "{}");
+            let reply = gateway(&remote, secrets_with_token()).forward(
+                &token_member(),
+                form("POST", content_type, body),
+                None,
+                MEMBER_ROOT,
+            );
+            assert_eq!(reply.status, 404, "{content_type} {body:?}");
+            assert_eq!(
+                reply.body.get("code"),
+                Some(&Value::from("rest_no_route")),
+                "{body:?}"
+            );
+            assert!(remote.seen.borrow().is_empty(), "{body:?}");
+        }
+    }
+}
+
+#[test]
+fn an_ordinary_form_body_and_a_json_body_naming_rest_route_still_pass() {
+    for call in [
+        form(
+            "POST",
+            "application/x-www-form-urlencoded",
+            "blogname=Rest+route&route=x\r\n",
+        ),
+        form("POST", "application/json", r#"{"rest_route":"/wp/v2/users"}"#),
+        form("POST", "text/plain", "rest_route=/wp/v2/users"),
+    ] {
+        let remote = Remote::answering(200, &[], "{}");
+        let reply =
+            gateway(&remote, secrets_with_token()).forward(&token_member(), call, None, MEMBER_ROOT);
+        assert_eq!(reply.status, 200);
+        assert_eq!(remote.seen.borrow().len(), 1);
+    }
+}
