@@ -617,7 +617,12 @@ fn a_nul_byte_in_a_value_only_is_forwarded_unchanged() {
 fn form(method: &str, content_type: &str, body: &str) -> ForwardedCall {
     ForwardedCall {
         body: body.as_bytes().to_vec(),
-        ..call(method, "settings/general", "", &[("Content-Type", content_type)])
+        ..call(
+            method,
+            "settings/general",
+            "",
+            &[("Content-Type", content_type)],
+        )
     }
 }
 
@@ -663,12 +668,20 @@ fn an_ordinary_form_body_and_a_json_body_naming_rest_route_still_pass() {
             "application/x-www-form-urlencoded",
             "blogname=Rest+route&route=x\r\n",
         ),
-        form("POST", "application/json", r#"{"rest_route":"/wp/v2/users"}"#),
+        form(
+            "POST",
+            "application/json",
+            r#"{"rest_route":"/wp/v2/users"}"#,
+        ),
         form("POST", "text/plain", "rest_route=/wp/v2/users"),
     ] {
         let remote = Remote::answering(200, &[], "{}");
-        let reply =
-            gateway(&remote, secrets_with_token()).forward(&token_member(), call, None, MEMBER_ROOT);
+        let reply = gateway(&remote, secrets_with_token()).forward(
+            &token_member(),
+            call,
+            None,
+            MEMBER_ROOT,
+        );
         assert_eq!(reply.status, 200);
         assert_eq!(remote.seen.borrow().len(), 1);
     }
