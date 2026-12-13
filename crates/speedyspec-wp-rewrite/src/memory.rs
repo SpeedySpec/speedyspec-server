@@ -10,7 +10,7 @@ use speedyspec_wp_hooks_contracts::HookValue;
 use crate::{
     Multisite, PostTypes, PublicQueryVars, QueryableTaxonomy, RandomablePostType, RewriteError,
     RewriteOptions, RewriteState, RewriteStateSource, SiteTranslations, SiteUrls, Taxonomies,
-    UriIndex, ViewablePosts, WpLoaded,
+    ViewablePosts, WpLoaded,
 };
 
 /// Options in a map; `rewrite_rules` kept as rules.
