@@ -154,8 +154,14 @@ fn port<P: ?Sized + 'static>(key: &str) -> Result<Rc<P>, NativeError> {
         .map_err(|e| NativeError::throw("Error", format!("{key}: {e}")))
 }
 
+/// `apply_filters()`: the result read (a PHP string or array a callback passed through comes back carried, not
+/// converted).
 fn filter(hook: &str, value: Value, args: Vec<Value>) -> R {
-    state()?.api.filter(hook, value, args).map_err(native_error)
+    let filtered = state()?
+        .api
+        .filter(hook, value, args)
+        .map_err(native_error)?;
+    Ok(filtered.read().into_owned())
 }
 
 fn action(hook: &str, args: Vec<Value>) -> Result<(), NativeError> {

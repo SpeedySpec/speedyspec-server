@@ -228,6 +228,7 @@ fn main() {
     );
 
     registry_cases(&php, &container);
+    loading_cases(&php);
 
     let r = php.eval(
         "speedyspec://test/schema",
@@ -572,5 +573,224 @@ fn registry_cases(php: &Php, container: &Rc<Container>) {
             Some(None),
         ),
         &set,
+    );
+}
+
+/// The text domain loading functions (Task 5's review focus: the shared NOOP reference, unloaded domains, and
+/// non-string domains).
+fn loading_cases(php: &Php) {
+    let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("../speedyspec-wp-i18n-files/tests/data");
+    let simple = data.join("simple.mo").display().to_string();
+    let eval = |name: &str, code: &str| {
+        php.eval(
+            &format!("speedyspec://test/{name}"),
+            &format!(
+                "$GLOBALS['wp_textdomain_registry'] = new WP_Textdomain_Registry(); {}",
+                code.replace("SIMPLE_MO", &format!("{simple:?}"))
+            ),
+        )
+    };
+
+    let r = eval(
+        "loading-native",
+        "$names = array('load_textdomain', 'unload_textdomain', 'load_default_textdomain', 'load_plugin_textdomain',
+             'load_muplugin_textdomain', 'load_theme_textdomain', 'load_child_theme_textdomain',
+             '_load_textdomain_just_in_time', 'get_translations_for_domain', 'is_textdomain_loaded', 'has_translation',
+             'get_available_languages', 'wp_get_installed_translations', 'wp_get_pomo_file_data',
+             'wp_get_l10n_php_file_data');
+         $php = array();
+         foreach ($names as $name) { if (!(new ReflectionFunction($name))->isInternal()) { $php[] = $name; } }
+         return json_encode($php);",
+    );
+    check("loading_functions_are_native", text(&r) == "[]", &r);
+
+    let r = eval(
+        "loading-noop-shared",
+        "unset($GLOBALS['l10n']['none'], $GLOBALS['l10n']['other']);
+         $a = get_translations_for_domain('none');
+         $b = get_translations_for_domain('none');
+         $c = get_translations_for_domain('other');
+         $l10n = $GLOBALS['l10n'];
+         $refs = array(ReflectionReference::fromArrayElement($GLOBALS['l10n'], 'none'),
+             ReflectionReference::fromArrayElement($GLOBALS['l10n'], 'other'));
+         $same = $a instanceof NOOP_Translations && $a === $b && $a === $c
+             && $GLOBALS['l10n']['none'] === $GLOBALS['l10n']['other']
+             && null !== $refs[0] && null !== $refs[1] && $refs[0]->getId() === $refs[1]->getId();
+         $loaded = load_textdomain('none', SIMPLE_MO, 'de_DE');
+         return json_encode(array($same, $loaded, get_class($GLOBALS['l10n']['none']),
+             get_class($GLOBALS['l10n']['other']), is_textdomain_loaded('none'), is_textdomain_loaded('other'),
+             null === ReflectionReference::fromArrayElement($GLOBALS['l10n'], 'none')));",
+    );
+    check(
+        "noop_translations_are_one_reference_and_loading_replaces_one_domain",
+        text(&r) == r#"[true,true,"WP_Translations","NOOP_Translations",true,false,true]"#,
+        &r,
+    );
+
+    let r = eval(
+        "loading-unloaded",
+        "function speedyspec_test_locale_de() { return 'de_DE'; }
+         add_filter('pre_determine_locale', 'speedyspec_test_locale_de');
+         $first = _load_textdomain_just_in_time('internationalized-plugin');
+         $unloaded = unload_textdomain('internationalized-plugin');
+         $marked = isset($GLOBALS['l10n_unloaded']['internationalized-plugin']);
+         $again = _load_textdomain_just_in_time('internationalized-plugin');
+         $entry = get_class(get_translations_for_domain('internationalized-plugin'));
+         remove_filter('pre_determine_locale', 'speedyspec_test_locale_de');
+         return json_encode(array($first, $unloaded, $marked, $again, $entry));",
+    );
+    check(
+        "a_domain_unloaded_for_good_is_not_loaded_just_in_time",
+        text(&r) == r#"[true,true,true,false,"NOOP_Translations"]"#,
+        &r,
+    );
+
+    let r = eval(
+        "loading-pre-clears",
+        "function speedyspec_test_true() { return true; }
+         $GLOBALS['l10n_unloaded']['pre'] = true;
+         $GLOBALS['l10n_unloaded']['over'] = true;
+         add_filter('pre_load_textdomain', 'speedyspec_test_true');
+         $pre = load_textdomain('pre', '/nowhere.mo');
+         remove_filter('pre_load_textdomain', 'speedyspec_test_true');
+         add_filter('override_load_textdomain', 'speedyspec_test_true');
+         $over = load_textdomain('over', '/nowhere.mo');
+         remove_filter('override_load_textdomain', 'speedyspec_test_true');
+         return json_encode(array($pre, $over, isset($GLOBALS['l10n_unloaded']['pre']),
+             isset($GLOBALS['l10n_unloaded']['over'])));",
+    );
+    check(
+        "pre_load_textdomain_true_clears_unloaded",
+        text(&r) == "[true,true,false,false]",
+        &r,
+    );
+
+    let r = eval(
+        "loading-non-string",
+        "$GLOBALS['speedyspec_hooked'] = array();
+         function speedyspec_test_record($value) { $GLOBALS['speedyspec_hooked'][] = current_filter(); return $value; }
+         $hooks = array('pre_load_textdomain', 'override_load_textdomain', 'load_textdomain', 'load_textdomain_mofile');
+         foreach ($hooks as $hook) { add_filter($hook, 'speedyspec_test_record'); }
+         $GLOBALS['l10n_unloaded'] = null;
+         $results = array(load_textdomain(5, 'x.mo'), load_textdomain(null, 'x.mo'), load_textdomain(array(), 'x.mo'),
+             load_plugin_textdomain(5), load_muplugin_textdomain(null), load_theme_textdomain(array()));
+         $cast = $GLOBALS['l10n_unloaded'];
+         $none = $GLOBALS['speedyspec_hooked'];
+         load_textdomain('recorded', '/nowhere.mo', 'de_DE');
+         foreach ($hooks as $hook) { remove_filter($hook, 'speedyspec_test_record'); }
+         return json_encode(array($results, $cast, $none, $GLOBALS['speedyspec_hooked']));",
+    );
+    check(
+        "a_non_string_domain_returns_false_before_any_hook",
+        text(&r)
+            == r#"[[false,false,false,false,false,false],[],[],["pre_load_textdomain","override_load_textdomain","load_textdomain","load_textdomain_mofile"]]"#,
+        &r,
+    );
+
+    let r = eval(
+        "loading-order",
+        "$GLOBALS['speedyspec_seen'] = array();
+         function speedyspec_test_seen(...$args) { $GLOBALS['speedyspec_seen'][] = array(current_filter(), $args); return $args[0] ?? null; }
+         $hooks = array('pre_load_textdomain' => 4, 'override_load_textdomain' => 4, 'load_textdomain' => 2,
+             'load_textdomain_mofile' => 2, 'translation_file_format' => 2, 'load_translation_file' => 3);
+         foreach ($hooks as $hook => $n) { add_filter($hook, 'speedyspec_test_seen', 10, $n); }
+         $loaded = load_textdomain('order', SIMPLE_MO, 'de_DE');
+         foreach ($hooks as $hook => $n) { remove_filter($hook, 'speedyspec_test_seen', 10); }
+         $GLOBALS['speedyspec_seen'][] = $loaded;
+         $GLOBALS['speedyspec_seen'][] = has_translation('baba', 'order', 'de_DE');
+         try { has_translation(array()); } catch (TypeError $e) { $GLOBALS['speedyspec_seen'][] = 'TypeError'; }
+         return json_encode($GLOBALS['speedyspec_seen'], JSON_UNESCAPED_SLASHES);",
+    );
+    let php_candidate = simple.replace(".mo", ".l10n.php");
+    let expected = serde_json::json!([
+        ["pre_load_textdomain", [null, "order", simple, "de_DE"]],
+        [
+            "override_load_textdomain",
+            [false, "order", simple, "de_DE"]
+        ],
+        ["load_textdomain", ["order", simple]],
+        ["load_textdomain_mofile", [simple, "order"]],
+        ["translation_file_format", ["php", "order"]],
+        ["load_translation_file", [php_candidate, "order", "de_DE"]],
+        ["load_translation_file", [simple, "order", "de_DE"]],
+        true,
+        true,
+        "TypeError"
+    ]);
+    check(
+        "load_textdomain_fires_wordpress_hooks_in_order",
+        serde_json::from_str::<serde_json::Value>(&text(&r)).ok() == Some(expected),
+        &r,
+    );
+
+    let r = eval(
+        "loading-unload",
+        "function speedyspec_test_override_unload() { return true; }
+         load_textdomain('reload', SIMPLE_MO, 'de_DE');
+         $reloadable = unload_textdomain('reload', true);
+         $kept = isset($GLOBALS['l10n_unloaded']['reload']);
+         get_translations_for_domain('noop-only');
+         $noop = unload_textdomain('noop-only');
+         add_filter('override_unload_textdomain', 'speedyspec_test_override_unload');
+         $over = unload_textdomain('override-me');
+         remove_filter('override_unload_textdomain', 'speedyspec_test_override_unload');
+         return json_encode(array($reloadable, $kept, $noop, isset($GLOBALS['l10n']['noop-only']), $over,
+             isset($GLOBALS['l10n_unloaded']['override-me'])));",
+    );
+    check(
+        "unload_textdomain_follows_wordpress",
+        text(&r) == "[true,false,false,false,true,true]",
+        &r,
+    );
+
+    let r = eval(
+        "loading-too-early",
+        "$GLOBALS['speedyspec_wrong'] = array();
+         load_plugin_textdomain('internationalized-plugin');
+         $GLOBALS['wp_textdomain_registry']->set('early', 'en_US', WP_LANG_DIR . '/plugins/');
+         unset($GLOBALS['l10n']['early']);
+         _load_textdomain_just_in_time('early');
+         return json_encode($GLOBALS['speedyspec_wrong']);",
+    );
+    check(
+        "just_in_time_before_after_setup_theme_is_doing_it_wrong",
+        text(&r) == r#"["_load_textdomain_just_in_time"]"#,
+        &r,
+    );
+
+    // WordPress RC2's bodies, under other names, to compare with.
+    let r = eval(
+        "loading-languages",
+        "function speedyspec_rc2_get_available_languages( $dir = null ) {
+             global $wp_textdomain_registry;
+             $languages = array();
+             $path       = $dir ?? WP_LANG_DIR;
+             $lang_files = $wp_textdomain_registry->get_language_files_from_path( $path );
+             if ( $lang_files ) {
+                 foreach ( $lang_files as $lang_file ) {
+                     $lang_file = basename( $lang_file, '.mo' );
+                     $lang_file = basename( $lang_file, '.l10n.php' );
+                     if ( ! str_starts_with( $lang_file, 'continents-cities' ) && ! str_starts_with( $lang_file, 'ms-' ) &&
+                         ! str_starts_with( $lang_file, 'admin-' ) ) {
+                         $languages[] = $lang_file;
+                     }
+                 }
+             }
+             return apply_filters( 'get_available_languages', array_unique( $languages ), $dir );
+         }
+         $file = WP_LANG_DIR . '/plugins/internationalized-plugin-2-de_DE.l10n.php';
+         $data = wp_get_l10n_php_file_data($file);
+         $expected = (array) include $file;
+         return json_encode(array(
+             get_available_languages() === speedyspec_rc2_get_available_languages(),
+             get_available_languages(WP_LANG_DIR . '/plugins') === speedyspec_rc2_get_available_languages(WP_LANG_DIR . '/plugins'),
+             array_keys($data), $data['Project-Id-Version'] === ($expected['project-id-version'] ?? ''),
+             count(get_available_languages()) > 0));",
+    );
+    check(
+        "available_languages_and_l10n_php_data_match_wordpress",
+        text(&r)
+            == r#"[true,true,["POT-Creation-Date","PO-Revision-Date","Project-Id-Version","X-Generator"],true,true]"#,
+        &r,
     );
 }

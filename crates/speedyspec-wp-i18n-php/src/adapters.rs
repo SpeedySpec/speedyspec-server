@@ -9,7 +9,7 @@ use crate::state::shared;
 
 /// PHP's truthiness of a value.
 pub(crate) fn truthy(v: &Value) -> bool {
-    match v {
+    match &*v.read() {
         Value::Null | Value::Bool(false) => false,
         Value::Bool(true) => true,
         Value::Int(n) => *n != 0,
