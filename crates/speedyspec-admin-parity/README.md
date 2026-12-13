@@ -118,3 +118,14 @@ A scenario left disabled says why in its `note`: the area it waits on (`needs up
 
 `WORKER_LOG=<file>` keeps the worker's stderr after the run, the seed restore's mysql messages first (never the
 password). A failed restore or a worker that stops prints the end of that log.
+
+## Documented breaks
+
+`breaks.json` lists the scenarios whose answer differs from stock WordPress on purpose, as `compat/<area>/breaks.json`
+does for the ported areas. Each entry names the scenario (`<scenario dir>/<name>`), the crate whose answer differs,
+what WordPress answers (`php`), what the admin API answers (`port`) and why (`reason`). A listed scenario stays
+disabled, its `note` pointing here; `tests/breaks.rs` checks both.
+
+| Scenario | Crate | Difference |
+| --- | --- | --- |
+| `extensions/plugins-activate-exit` | `speedyspec-admin-php` | A plugin that prints and exits while it activates: WordPress sends the printed text ahead of the JSON, the admin API only the JSON. |
