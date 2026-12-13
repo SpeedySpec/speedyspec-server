@@ -9,9 +9,9 @@ use speedyspec_routing::{QueryVars, Rule};
 use speedyspec_wp_hooks_contracts::HookValue;
 
 use crate::{
-    Multisite, Permalinks, PostLookup, PostQuery, PostRef, PostStatusFlags, PostTypes, PublicQueryVars,
-    QueryableTaxonomy, RandomablePostType, RewriteError, RewriteOptions, RewriteState,
-    RewriteStateSource, SiteTranslations, SiteUrls, Taxonomies, UrlParsing, UrlParts,
+    Multisite, Permalinks, PostLookup, PostQuery, PostRef, PostStatusFlags, PostTypes,
+    PublicQueryVars, QueryableTaxonomy, RandomablePostType, RewriteError, RewriteOptions,
+    RewriteState, RewriteStateSource, SiteTranslations, SiteUrls, Taxonomies, UrlParsing, UrlParts,
     ViewablePosts, WpLoaded,
 };
 
@@ -214,12 +214,53 @@ impl MemoryQueryVars {
 
 /// `WP::$public_query_vars` as WordPress declares it.
 pub const DEFAULT_PUBLIC_QUERY_VARS: &[&str] = &[
-    "m", "p", "posts", "w", "cat", "withcomments", "withoutcomments", "s", "search", "exact",
-    "sentence", "calendar", "page", "paged", "more", "tb", "pb", "author", "order", "orderby",
-    "year", "monthnum", "day", "hour", "minute", "second", "name", "category_name", "tag", "feed",
-    "author_name", "pagename", "page_id", "error", "attachment", "attachment_id", "subpost",
-    "subpost_id", "preview", "robots", "favicon", "taxonomy", "term", "cpage", "post_type",
-    "embed", "random",
+    "m",
+    "p",
+    "posts",
+    "w",
+    "cat",
+    "withcomments",
+    "withoutcomments",
+    "s",
+    "search",
+    "exact",
+    "sentence",
+    "calendar",
+    "page",
+    "paged",
+    "more",
+    "tb",
+    "pb",
+    "author",
+    "order",
+    "orderby",
+    "year",
+    "monthnum",
+    "day",
+    "hour",
+    "minute",
+    "second",
+    "name",
+    "category_name",
+    "tag",
+    "feed",
+    "author_name",
+    "pagename",
+    "page_id",
+    "error",
+    "attachment",
+    "attachment_id",
+    "subpost",
+    "subpost_id",
+    "preview",
+    "robots",
+    "favicon",
+    "taxonomy",
+    "term",
+    "cpage",
+    "post_type",
+    "embed",
+    "random",
 ];
 
 impl PublicQueryVars for MemoryQueryVars {
@@ -254,16 +295,29 @@ pub struct MemoryPostLookup {
 impl PostLookup for MemoryPostLookup {
     /// The post named like the path's last segment, of `post_type` or an attachment (the type first).
     fn page_by_path(&self, path: &str, post_type: &str) -> Result<Option<PostRef>, RewriteError> {
-        self.lookups.borrow_mut().push((path.into(), post_type.into()));
-        let name = path.trim_matches('/').rsplit('/').next().unwrap_or_default();
+        self.lookups
+            .borrow_mut()
+            .push((path.into(), post_type.into()));
+        let name = path
+            .trim_matches('/')
+            .rsplit('/')
+            .next()
+            .unwrap_or_default();
         let posts = self.posts.borrow();
-        let named = |t: &str| posts.iter().find(|p| p.post_name == name && p.post_type == t).cloned();
+        let named = |t: &str| {
+            posts
+                .iter()
+                .find(|p| p.post_name == name && p.post_type == t)
+                .cloned()
+        };
         Ok(named(post_type).or_else(|| named("attachment")))
     }
 
     /// [`MemoryPostLookup::page_by_path`]'s page, recorded the same way.
     fn verbose_page_status(&self, path: &str) -> Result<Option<String>, RewriteError> {
-        Ok(self.page_by_path(path, "page")?.map(|page| page.post_status))
+        Ok(self
+            .page_by_path(path, "page")?
+            .map(|page| page.post_status))
     }
 
     fn post_status_object(&self, status: &str) -> Result<Option<PostStatusFlags>, RewriteError> {
@@ -310,7 +364,12 @@ impl Permalinks for FixedPermalinks {
             None => url.to_string(),
         };
         Ok(match url.find("://") {
-            Some(i) if i > 0 && url[..i].bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') => {
+            Some(i)
+                if i > 0
+                    && url[..i]
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b == b'_') =>
+            {
                 format!("{scheme}{}", &url[i..])
             }
             _ => url,

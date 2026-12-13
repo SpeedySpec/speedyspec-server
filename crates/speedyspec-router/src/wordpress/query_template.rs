@@ -19,7 +19,10 @@ pub struct QueryTemplate {
 /// ([`matches_map_bytes`] over UTF-8).
 pub fn matches_map(subject: &str, captures: &[Option<String>]) -> String {
     let mapped = matches_map_bytes(subject.as_bytes(), |n| {
-        captures.get(n).and_then(Option::as_deref).map(str::as_bytes)
+        captures
+            .get(n)
+            .and_then(Option::as_deref)
+            .map(str::as_bytes)
     });
     // Captures are URL-encoded (ASCII) into UTF-8 text.
     String::from_utf8_lossy(&mapped).into_owned()

@@ -476,20 +476,42 @@ fn plain_rule(found: &Option<RouteMatch>) -> Option<&str> {
 #[test]
 fn plain_matching_is_url_to_postid_loop() {
     for s in strategies() {
-        let list = rules(&[("(.*)", "index.php?all=$matches[1]"), ("$", "index.php?home=1")]);
-        assert_eq!(plain_rule(&plain_with(s.as_ref(), list, "", &Guard::accept())), Some("(.*)"));
-        let list = rules(&[("café/?$", "index.php?b=1"), ("caf%C3%A9/?$", "index.php?a=1")]);
+        let list = rules(&[
+            ("(.*)", "index.php?all=$matches[1]"),
+            ("$", "index.php?home=1"),
+        ]);
+        assert_eq!(
+            plain_rule(&plain_with(s.as_ref(), list, "", &Guard::accept())),
+            Some("(.*)")
+        );
+        let list = rules(&[
+            ("café/?$", "index.php?b=1"),
+            ("caf%C3%A9/?$", "index.php?a=1"),
+        ]);
         assert_eq!(
             plain_rule(&plain_with(s.as_ref(), list, "caf%C3%A9", &Guard::accept())),
             Some("caf%C3%A9/?$")
         );
         let list = rules(&[("café/?$", "index.php?b=1")]);
-        assert_eq!(plain_with(s.as_ref(), list, "caf%C3%A9", &Guard::accept()), None);
+        assert_eq!(
+            plain_with(s.as_ref(), list, "caf%C3%A9", &Guard::accept()),
+            None
+        );
         let reject_first = Guard::new(|rule, _| {
-            if rule.pattern == "(.+)$" { GuardAnswer::Reject } else { GuardAnswer::Accept }
+            if rule.pattern == "(.+)$" {
+                GuardAnswer::Reject
+            } else {
+                GuardAnswer::Accept
+            }
         });
-        let list = rules(&[("(.+)$", "index.php?pagename=$matches[1]"), ("([^/]+)$", "index.php?name=$matches[1]")]);
-        assert_eq!(plain_rule(&plain_with(s.as_ref(), list, "x", &reject_first)), Some("([^/]+)$"));
+        let list = rules(&[
+            ("(.+)$", "index.php?pagename=$matches[1]"),
+            ("([^/]+)$", "index.php?name=$matches[1]"),
+        ]);
+        assert_eq!(
+            plain_rule(&plain_with(s.as_ref(), list, "x", &reject_first)),
+            Some("([^/]+)$")
+        );
         let list = rules(&[("a(?<=a)b/?$", "index.php?p=1"), (".*", "index.php?any=1")]);
         assert_eq!(
             plain_with(s.as_ref(), list, "zzz", &Guard::accept()),

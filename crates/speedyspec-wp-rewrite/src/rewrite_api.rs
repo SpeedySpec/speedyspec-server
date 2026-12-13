@@ -32,7 +32,10 @@ pub struct ServiceRewriteObject {
 }
 
 impl ServiceRewriteObject {
-    pub fn new(service: Rc<RewriteService>, source: Rc<dyn RewriteStateSource>) -> ServiceRewriteObject {
+    pub fn new(
+        service: Rc<RewriteService>,
+        source: Rc<dyn RewriteStateSource>,
+    ) -> ServiceRewriteObject {
         ServiceRewriteObject { service, source }
     }
 
@@ -49,7 +52,9 @@ impl RewriteObject for ServiceRewriteObject {
     fn wp_rewrite_rules(&self) -> Result<Vec<Rule>, RewriteError> {
         let mut state = self.state()?;
         let before = state.clone();
-        let rules = self.service.wp_rewrite_rules(&mut state, self.source.as_ref());
+        let rules = self
+            .service
+            .wp_rewrite_rules(&mut state, self.source.as_ref());
         if state != before {
             self.source.store(&state);
         }

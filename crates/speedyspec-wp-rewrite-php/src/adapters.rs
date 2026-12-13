@@ -10,8 +10,8 @@ use speedyspec_wp_hooks_contracts::HookName;
 use speedyspec_wp_rewrite::{
     Multisite, PageHierarchy, PageRow, Permalinks, PostLookup, PostQuery, PostRef, PostStatusFlags,
     PostTypes, PregMatch, PublicQueryVars, QueryableTaxonomy, RandomContentRedirects,
-    RandomablePostType, RewriteError, RewriteObject, RuleMatcher, SiteTranslations, SiteUrls, Taxonomies,
-    UrlParsing, UrlParts, ViewablePosts, WpLoaded,
+    RandomablePostType, RewriteError, RewriteObject, RuleMatcher, SiteTranslations, SiteUrls,
+    Taxonomies, UrlParsing, UrlParts, ViewablePosts, WpLoaded,
 };
 
 use crate::values::{int, items, key_text, list, text, truthy};
@@ -243,14 +243,18 @@ impl PostTypes for PhpPostTypes {
             }
             return $vars;
         };"#;
-        Ok(list(&run("speedyspec://wp-rewrite-post-type-query-vars", code, &[])?)
-            .iter()
-            .map(|pair| {
-                let fields = list(pair);
-                let at = |i: usize| fields.get(i).map(text).unwrap_or_default();
-                (at(0), at(1))
-            })
-            .collect())
+        Ok(list(&run(
+            "speedyspec://wp-rewrite-post-type-query-vars",
+            code,
+            &[],
+        )?)
+        .iter()
+        .map(|pair| {
+            let fields = list(pair);
+            let at = |i: usize| fields.get(i).map(text).unwrap_or_default();
+            (at(0), at(1))
+        })
+        .collect())
     }
 }
 
@@ -349,7 +353,11 @@ impl PublicQueryVars for PhpQueryVars {
     /// an override's exception is the error's cause, so the natives rethrow it unchanged.
     fn add_query_var(&self, name: &str) -> Result<(), RewriteError> {
         let code = "return static function ($qv) { global $wp; $wp->add_query_var($qv); };";
-        run("speedyspec://wp-rewrite-query-var", code, &[Value::Str(name.into())])?;
+        run(
+            "speedyspec://wp-rewrite-query-var",
+            code,
+            &[Value::Str(name.into())],
+        )?;
         Ok(())
     }
 
@@ -363,10 +371,14 @@ impl PublicQueryVars for PhpQueryVars {
             }
             return array_values(array_filter($vars, 'is_string'));
         };"#;
-        Ok(list(&run("speedyspec://wp-rewrite-public-query-vars", code, &[])?)
-            .iter()
-            .map(text)
-            .collect())
+        Ok(list(&run(
+            "speedyspec://wp-rewrite-public-query-vars",
+            code,
+            &[],
+        )?)
+        .iter()
+        .map(text)
+        .collect())
     }
 }
 
@@ -449,7 +461,9 @@ fn query_args(query: &PostQuery) -> Value {
     let mut args = query_vars_value(&query.vars);
     if query.page_is_int
         && let Value::Array(entries) = &mut args
-        && let Some(entry) = entries.iter_mut().find(|(key, _)| matches!(key, Key::Str(k) if k == "page"))
+        && let Some(entry) = entries
+            .iter_mut()
+            .find(|(key, _)| matches!(key, Key::Str(k) if k == "page"))
     {
         entry.1 = Value::Int(int(&entry.1));
     }
@@ -646,7 +660,11 @@ impl RewriteObject for PhpRewriteObject {
 
     /// `$wp_rewrite->index . '/'` without the slash: PHP's string conversion.
     fn index(&self) -> Result<String, RewriteError> {
-        Self::read("speedyspec://url-to-postid/index", "(string) $wp_rewrite->index").map(|value| text(&value))
+        Self::read(
+            "speedyspec://url-to-postid/index",
+            "(string) $wp_rewrite->index",
+        )
+        .map(|value| text(&value))
     }
 
     fn use_verbose_page_rules(&self) -> Result<bool, RewriteError> {

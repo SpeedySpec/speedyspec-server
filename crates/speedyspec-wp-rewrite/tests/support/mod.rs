@@ -4,12 +4,12 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use speedyspec_wp_hooks::{IgnoreDeprecations, WpHookApi};
-use speedyspec_wp_hooks_contracts::{Callback, HookName, HookValue};
-use speedyspec_wp_hooks_memory::MemoryHookStore;
 use speedyspec_router::TableCache;
 use speedyspec_router::dispatch::ChunkedAlternation;
 use speedyspec_router_store_memory::MemoryRouteTableStore;
+use speedyspec_wp_hooks::{IgnoreDeprecations, WpHookApi};
+use speedyspec_wp_hooks_contracts::{Callback, HookName, HookValue};
+use speedyspec_wp_hooks_memory::MemoryHookStore;
 use speedyspec_wp_rewrite::memory::{
     FixedPermalinks, FixedUrls, FlagWpLoaded, MemoryPostLookup, MemoryPostTypes, MemoryQueryVars,
     MemoryRewriteOptions, MemoryRewriteStateSource, MemoryTaxonomies, MemoryViewablePosts,

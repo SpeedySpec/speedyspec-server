@@ -239,17 +239,17 @@ fn wp_resolve_numeric_slug_conflicts(args: &[Value]) -> Result<Value, NativeErro
     else {
         return Ok(Value::Array(entries));
     };
-    let set = |entries: &mut Vec<(Key, Value)>, name: &str, value: Value| {
-        match entries
-            .iter_mut()
-            .find(|(key, _)| matches!(key, Key::Str(k) if k == name))
-        {
-            Some(entry) => entry.1 = value,
-            None => entries.push((Key::Str(name.into()), value)),
-        }
+    let set = |entries: &mut Vec<(Key, Value)>, name: &str, value: Value| match entries
+        .iter_mut()
+        .find(|(key, _)| matches!(key, Key::Str(k) if k == name))
+    {
+        Some(entry) => entry.1 = value,
+        None => entries.push((Key::Str(name.into()), value)),
     };
     set(&mut entries, "page", Value::Int(resolution.page));
-    entries.retain(|(key, _)| !matches!(key, Key::Str(k) if matches!(k.as_str(), "year" | "monthnum" | "day")));
+    entries.retain(
+        |(key, _)| !matches!(key, Key::Str(k) if matches!(k.as_str(), "year" | "monthnum" | "day")),
+    );
     set(&mut entries, "name", Value::Str(resolution.name));
     Ok(Value::Array(entries))
 }

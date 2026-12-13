@@ -14,7 +14,9 @@ pub fn php_urlencode_bytes(value: &[u8]) -> Vec<u8> {
         match b {
             b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' => out.push(b),
             b' ' => out.push(b'+'),
-            _ => out.extend_from_slice(&[b'%', HEX[usize::from(b >> 4)], HEX[usize::from(b & 0xF)]]),
+            _ => {
+                out.extend_from_slice(&[b'%', HEX[usize::from(b >> 4)], HEX[usize::from(b & 0xF)]])
+            }
         }
     }
     out
@@ -94,7 +96,10 @@ pub fn query_after_question_mark(query: &[u8]) -> &[u8] {
 /// `WP_MatchesMapRegex::apply()`, byte for byte: each `$matches[N]` (`N` not starting with `0`) replaced by the
 /// URL-encoded capture `capture( N )`, or by nothing when there is none. Captures are looked up by index, as a PHP
 /// array may have any integer key.
-pub fn matches_map_bytes<'a>(subject: &[u8], capture: impl Fn(usize) -> Option<&'a [u8]>) -> Vec<u8> {
+pub fn matches_map_bytes<'a>(
+    subject: &[u8],
+    capture: impl Fn(usize) -> Option<&'a [u8]>,
+) -> Vec<u8> {
     const OPEN: &[u8] = b"$matches[";
     let mut out = Vec::with_capacity(subject.len());
     let mut i = 0;

@@ -58,8 +58,8 @@ impl RewriteService {
         // as "Array"; kept so the text matches.
         let site_root = url_path(&self.deps.urls.site_url()?)
             .map_or("Array".to_string(), |p| trailingslashit(&p));
-        let home_root =
-            url_path(&self.deps.permalinks.home_url("")?).map_or("/".to_string(), |p| trailingslashit(&p));
+        let home_root = url_path(&self.deps.permalinks.home_url("")?)
+            .map_or("/".to_string(), |p| trailingslashit(&p));
 
         let mut rules = String::from("<IfModule mod_rewrite.c>\nRewriteEngine On\n");
         rules.push_str("RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]\n");

@@ -58,7 +58,11 @@ pub(crate) fn php_int(value: &str) -> i64 {
         .bytes()
         .try_fold(0i64, |acc, d| {
             let d = i64::from(d - b'0');
-            if negative { acc.checked_mul(10)?.checked_sub(d) } else { acc.checked_mul(10)?.checked_add(d) }
+            if negative {
+                acc.checked_mul(10)?.checked_sub(d)
+            } else {
+                acc.checked_mul(10)?.checked_add(d)
+            }
         })
         .unwrap_or(if negative { i64::MIN } else { i64::MAX })
 }
@@ -114,7 +118,11 @@ impl RewriteService {
     /// reads them, after the filter, the host check, the `p=` parameters and the front page, so those steps need no
     /// rewrite object. Every collaborator is called as WordPress calls it, in the same order, and an error from any of
     /// them (a PHP exception, in PHP) ends the call.
-    pub fn url_to_postid(&self, object: &dyn RewriteObject, url: &str) -> Result<u64, RewriteError> {
+    pub fn url_to_postid(
+        &self,
+        object: &dyn RewriteObject,
+        url: &str,
+    ) -> Result<u64, RewriteError> {
         let d = &self.deps;
         let filtered = d.hooks.apply_filters(
             &HookName::from("url_to_postid"),
@@ -188,7 +196,10 @@ impl RewriteService {
                 .and_then(|p| p.path)
                 .unwrap_or_default();
             let slashed = trailingslashit(&url);
-            url = slashed.strip_prefix(home_path.as_str()).unwrap_or(&slashed).to_string();
+            url = slashed
+                .strip_prefix(home_path.as_str())
+                .unwrap_or(&slashed)
+                .to_string();
         }
 
         let request = url.trim_matches('/');
@@ -216,8 +227,10 @@ impl RewriteService {
                 }
                 assign(&mut query, &key, value.clone());
                 // A later registration of the same query variable wins, as the PHP array's key does.
-                if let Some((_, post_type)) =
-                    post_type_query_vars.iter().rev().find(|(var, _)| *var == key)
+                if let Some((_, post_type)) = post_type_query_vars
+                    .iter()
+                    .rev()
+                    .find(|(var, _)| *var == key)
                 {
                     assign(&mut query, "post_type", QueryValue::Text(post_type.clone()));
                     assign(&mut query, "name", value);

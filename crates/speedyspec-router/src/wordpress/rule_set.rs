@@ -185,7 +185,9 @@ impl RuleSetMatcher {
             (Some((index, captures)), _) => match guard.check(&self.rules[index], &captures) {
                 GuardAnswer::Accept => Ok(Some(self.matched(index, &captures))),
                 GuardAnswer::Reject => Err(index + 1),
-                GuardAnswer::Unavailable => Ok(Some(RouteMatch::PendingGuard { rule_index: index })),
+                GuardAnswer::Unavailable => {
+                    Ok(Some(RouteMatch::PendingGuard { rule_index: index }))
+                }
             },
         }
     }

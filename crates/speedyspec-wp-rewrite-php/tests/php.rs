@@ -8,9 +8,9 @@ use speedyspec_cqrs::{QueryHandler, bind_query_handler};
 use speedyspec_hooks_memory::MemoryHooks;
 use speedyspec_php::{BootOptions, NativeArea, Php, PhpError};
 use speedyspec_php_ext::{Value, twins_area};
+use speedyspec_routing::Rule;
 use speedyspec_wp_hooks_memory::MemoryHookStore;
 use speedyspec_wp_hooks_php::WpHooksArea;
-use speedyspec_routing::Rule;
 use speedyspec_wp_rewrite::memory::MemoryRewriteOptions;
 use speedyspec_wp_rewrite::{
     NumericSlugResolution, ResolveNumericSlugConflicts, Rewrite, RewriteError, RewriteOptions, keys,
@@ -1120,9 +1120,17 @@ return true;
 
 fn url_to_postid_checks(php: &Php, container: &Container) {
     let loaded = eval(php, &reference_functions());
-    check("reference_functions_load", matches!(loaded, Ok(Value::Bool(true))), &loaded);
+    check(
+        "reference_functions_load",
+        matches!(loaded, Ok(Value::Bool(true))),
+        &loaded,
+    );
     let stubs = eval(php, URL_TO_POSTID_STUBS);
-    check("url_to_postid_stubs_load", matches!(stubs, Ok(Value::Bool(true))), &stubs);
+    check(
+        "url_to_postid_stubs_load",
+        matches!(stubs, Ok(Value::Bool(true))),
+        &stubs,
+    );
     yes(
         php,
         "url_to_postid_and_numeric_slugs_exist",
@@ -1226,8 +1234,16 @@ fn url_to_postid_checks(php: &Php, container: &Container) {
     let bound = container
         .make_port::<dyn Rewrite>(keys::REWRITE)
         .map_err(|err| err.to_string())
-        .and_then(|rewrite| rewrite.url_to_postid("https://example.test/?p=5").map_err(|err| err.message));
-    check("rewrite_contract_is_bound_in_the_container", bound == Ok(5), &bound);
+        .and_then(|rewrite| {
+            rewrite
+                .url_to_postid("https://example.test/?p=5")
+                .map_err(|err| err.message)
+        });
+    check(
+        "rewrite_contract_is_bound_in_the_container",
+        bound == Ok(5),
+        &bound,
+    );
     yes(
         php,
         "numeric_slug_conflicts_match_wordpress",
@@ -1287,7 +1303,10 @@ fn url_to_postid_checks(php: &Php, container: &Container) {
 struct FixedSlugs;
 
 impl QueryHandler<ResolveNumericSlugConflicts> for FixedSlugs {
-    fn handle(&self, _: ResolveNumericSlugConflicts) -> Result<Option<NumericSlugResolution>, RewriteError> {
+    fn handle(
+        &self,
+        _: ResolveNumericSlugConflicts,
+    ) -> Result<Option<NumericSlugResolution>, RewriteError> {
         Ok(Some(NumericSlugResolution {
             page: 4,
             name: "bound".into(),

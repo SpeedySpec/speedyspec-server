@@ -6,8 +6,8 @@ use speedyspec_wp_hooks::WpHookApi;
 use crate::WpRouting;
 use speedyspec_wp_rewrite_contracts::{
     Multisite, PageHierarchy, Permalinks, PostLookup, PostTypes, PublicQueryVars,
-    RandomContentRedirects, RewriteOptions, RewriteStateSource, RuleMatcher, SiteTranslations, SiteUrls,
-    Taxonomies, UrlParsing, ViewablePosts, WpLoaded,
+    RandomContentRedirects, RewriteOptions, RewriteStateSource, RuleMatcher, SiteTranslations,
+    SiteUrls, Taxonomies, UrlParsing, ViewablePosts, WpLoaded,
 };
 
 /// What the rewrite service needs from the rest of WordPress.

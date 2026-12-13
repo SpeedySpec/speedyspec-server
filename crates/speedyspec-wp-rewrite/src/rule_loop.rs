@@ -139,9 +139,14 @@ pub(crate) fn wordpress_loop(
         if anchors(&rule.pattern, subject) {
             request_match = &anchored;
         }
-        if let Step::Matched(found) =
-            try_rule(&rule.pattern, &rule.query, request_match, matcher, guard, Tries::RawThenDecoded)?
-        {
+        if let Step::Matched(found) = try_rule(
+            &rule.pattern,
+            &rule.query,
+            request_match,
+            matcher,
+            guard,
+            Tries::RawThenDecoded,
+        )? {
             return Ok(RulesOutcome::MatchedQuery(found));
         }
     }
@@ -162,7 +167,10 @@ pub fn verbose_page_index(query: &str) -> Option<usize> {
     const NEEDLE: &str = "pagename=$matches[";
     query.match_indices(NEEDLE).find_map(|(at, _)| {
         let start = at + NEEDLE.len();
-        let digits = query[start..].bytes().take_while(u8::is_ascii_digit).count();
+        let digits = query[start..]
+            .bytes()
+            .take_while(u8::is_ascii_digit)
+            .count();
         (digits > 0 && query[start + digits..].starts_with(']'))
             .then(|| query[start..start + digits].parse().ok())
             .flatten()

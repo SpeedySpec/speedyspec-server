@@ -11,7 +11,8 @@ use speedyspec_cqrs::{
 use speedyspec_routing::{EndpointMask, PermastructArgs, QueryVars, Rule, RulePriority};
 
 use crate::{
-    EndpointQueryVar, NumericSlugResolution, RewriteError, RewriteObject, RewriteService, RewriteStateSource, RuleQuery,
+    EndpointQueryVar, NumericSlugResolution, RewriteError, RewriteObject, RewriteService,
+    RewriteStateSource, RuleQuery,
 };
 
 macro_rules! rewrite_message {

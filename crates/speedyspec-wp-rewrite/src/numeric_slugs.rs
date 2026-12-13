@@ -74,7 +74,11 @@ impl RewriteService {
         }
 
         // Identify the 'postname' position in the permastruct array (array_filter drops "" and "0").
-        let structure = self.deps.options.get("permalink_structure")?.unwrap_or_default();
+        let structure = self
+            .deps
+            .options
+            .get("permalink_structure")?
+            .unwrap_or_default();
         let permastructs: Vec<&str> = structure
             .split('/')
             .filter(|part| !part.is_empty() && *part != "0")
