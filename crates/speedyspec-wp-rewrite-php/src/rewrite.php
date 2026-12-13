@@ -368,47 +368,35 @@ namespace
         }
 
         /**
-         * As WordPress has it: a read this frequent and this simple stays in PHP.
+         * @since 1.5.0 WordPress
          */
         public function using_permalinks()
         {
-            return ! empty($this->permalink_structure);
+            return N\call($this, __FUNCTION__, func_get_args());
         }
 
         /**
-         * As WordPress has it: a read this frequent and this simple stays in PHP.
+         * @since 1.5.0 WordPress
          */
         public function using_index_permalinks()
         {
-            if (empty($this->permalink_structure)) {
-                return false;
-            }
-
-            return preg_match('#^/*' . $this->index . '#', $this->permalink_structure);
+            return N\call($this, __FUNCTION__, func_get_args());
         }
 
         /**
-         * As WordPress has it: a read this frequent and this simple stays in PHP.
+         * @since 1.5.0 WordPress
          */
         public function using_mod_rewrite_permalinks()
         {
-            return $this->using_permalinks() && ! $this->using_index_permalinks();
+            return N\call($this, __FUNCTION__, func_get_args());
         }
 
         /**
-         * As WordPress has it: a read this frequent and this simple stays in PHP.
+         * @since 1.5.0 WordPress
          */
         public function preg_index($number)
         {
-            $match_prefix = '$';
-            $match_suffix = '';
-
-            if (! empty($this->matches)) {
-                $match_prefix = '$' . $this->matches . '[';
-                $match_suffix = ']';
-            }
-
-            return "$match_prefix$number$match_suffix";
+            return N\call($this, __FUNCTION__, func_get_args());
         }
 
         /**

@@ -3,7 +3,6 @@
 use std::sync::OnceLock;
 
 use regex::Regex;
-use speedyspec_router::wordpress::preg_index;
 use speedyspec_wp_hooks_contracts::{HookName, HookValue};
 
 use crate::{RewriteError, RewriteService, RewriteState};
@@ -39,7 +38,7 @@ impl RewriteService {
             .find('%')
             .map_or(String::new(), |i| state.permalink_structure[..i].into());
         state.root = String::new();
-        if self.using_index_permalinks(state) {
+        if self.using_index_permalinks(state) == crate::IndexPermalinks::Yes {
             state.root = format!("{}/", state.index);
         }
         state.random_base = self
@@ -56,28 +55,6 @@ impl RewriteService {
         state.use_trailing_slashes = state.permalink_structure.ends_with('/');
         state.use_verbose_page_rules = verbose_page_rules(&state.permalink_structure);
         Ok(())
-    }
-
-    pub fn using_permalinks(&self, state: &RewriteState) -> bool {
-        !state.permalink_structure.is_empty()
-    }
-
-    /// `preg_match( '#^/*' . $this->index . '#', $this->permalink_structure )`; the index is used as a regex, as in
-    /// WordPress.
-    pub fn using_index_permalinks(&self, state: &RewriteState) -> bool {
-        if state.permalink_structure.is_empty() {
-            return false;
-        }
-        Regex::new(&format!("^/*{}", state.index))
-            .is_ok_and(|re| re.is_match(&state.permalink_structure))
-    }
-
-    pub fn using_mod_rewrite_permalinks(&self, state: &RewriteState) -> bool {
-        self.using_permalinks(state) && !self.using_index_permalinks(state)
-    }
-
-    pub fn preg_index(&self, state: &RewriteState, number: usize) -> String {
-        preg_index(number, &state.matches)
     }
 
     /// Answers a cached structure, or caches `""` and answers `None` (`false`) under plain permalinks.

@@ -105,6 +105,49 @@ fn main() {
     );
     yes(
         &php,
+        "using_index_permalinks_returns_int",
+        r#"global $wp_rewrite;
+        $keep = [$wp_rewrite->permalink_structure, $wp_rewrite->index];
+        $wp_rewrite->permalink_structure = '/index.php/%postname%/';
+        $wp_rewrite->index = 'index.php';
+        $a = $wp_rewrite->using_index_permalinks() === 1 && $wp_rewrite->using_mod_rewrite_permalinks() === false;
+        $wp_rewrite->permalink_structure = '/indexXphp/%postname%/';
+        $b = $wp_rewrite->using_index_permalinks() === 1;
+        $wp_rewrite->permalink_structure = '/blog/%postname%/';
+        $c = $wp_rewrite->using_index_permalinks() === 0 && $wp_rewrite->using_mod_rewrite_permalinks() === true;
+        $wp_rewrite->permalink_structure = '';
+        $d = $wp_rewrite->using_index_permalinks() === false && $wp_rewrite->using_permalinks() === false
+            && $wp_rewrite->using_mod_rewrite_permalinks() === false;
+        [$wp_rewrite->permalink_structure, $wp_rewrite->index] = $keep;
+        return $a && $b && $c && $d;"#,
+    );
+    yes(
+        &php,
+        "invalid_index_pattern_returns_pcres_false",
+        r#"global $wp_rewrite;
+        $keep = [$wp_rewrite->permalink_structure, $wp_rewrite->index];
+        $wp_rewrite->permalink_structure = '/index.php/%postname%/';
+        $wp_rewrite->index = 'a(b';
+        $warned = false;
+        set_error_handler(function () use (&$warned) { $warned = true; return true; });
+        $r = $wp_rewrite->using_index_permalinks();
+        restore_error_handler();
+        [$wp_rewrite->permalink_structure, $wp_rewrite->index] = $keep;
+        return $r === false && $warned === true;"#,
+    );
+    yes(
+        &php,
+        "matches_written_then_read",
+        r#"global $wp_rewrite;
+        $wp_rewrite->matches = '';
+        $a = $wp_rewrite->preg_index(2) === '$2';
+        $wp_rewrite->matches = 'm';
+        $b = $wp_rewrite->preg_index(2) === '$m[2]' && $wp_rewrite->preg_index('x') === '$m[x]';
+        $wp_rewrite->matches = '';
+        return $a && $b;"#,
+    );
+    yes(
+        &php,
         "init_reads_permalink_structure",
         r#"global $wp_rewrite; return $wp_rewrite->permalink_structure === '/%postname%/'
             && $wp_rewrite->front === '/' && $wp_rewrite->use_verbose_page_rules === true

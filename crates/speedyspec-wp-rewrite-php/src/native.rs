@@ -14,9 +14,10 @@ use speedyspec_routing::{EndpointMask, PermastructArgs, Rule, RulePriority};
 use speedyspec_wp_rewrite::{
     AddExternalRule, AddPermastruct, AddRewriteEndpoint, AddRewriteRule, AddRewriteTag,
     EndpointQueryVar, FlushRewriteRules, GenerateAllRewriteRules, GenerateRandomRewriteRules,
-    GetIis7RewriteRules, GetModRewriteRules, GetRewriteRules, InitRewrite, RemovePermastruct,
-    RemoveRewriteTag, RewriteError, RewriteService, RewriteStateSource, RuleQuery, SetCategoryBase,
-    SetPermalinkStructure, SetRandomBase, SetTagBase, WpOutcome, WpRouting,
+    GetIis7RewriteRules, GetModRewriteRules, GetRewriteRules, IndexPermalinks, InitRewrite,
+    RemovePermastruct, RemoveRewriteTag, RewriteError, RewriteService, RewriteState,
+    RewriteStateSource, RuleQuery, SetCategoryBase, SetPermalinkStructure, SetRandomBase,
+    SetTagBase, WpOutcome, WpRouting,
 };
 
 use crate::values::{arg, int, items, key_text, rules_value, text, truthy};
@@ -182,6 +183,26 @@ fn rules_or_empty(rules: Vec<Rule>) -> Value {
     rules_value(&rules)
 }
 
+/// `using_index_permalinks()`'s result: `preg_match()`'s `1` or `0`, or `false`. An empty structure is `false` without
+/// a match; an index Rust cannot answer for goes to PHP's own `preg_match`, so its warning and result are WordPress's.
+fn index_permalinks(service: &RewriteService, state: &RewriteState) -> Result<Value, NativeError> {
+    if state.permalink_structure.is_empty() {
+        return Ok(Value::Bool(false));
+    }
+    Ok(match service.using_index_permalinks(state) {
+        IndexPermalinks::Yes => Value::Int(1),
+        IndexPermalinks::No => Value::Int(0),
+        IndexPermalinks::InvalidPattern => speedyspec_php::call(
+            &Value::Str("preg_match".into()),
+            &[
+                Value::Str(format!("#^/*{}#", state.index)),
+                Value::Str(state.permalink_structure.clone()),
+            ],
+        )
+        .map_err(fail)?,
+    })
+}
+
 /// Runs one `WP_Rewrite` method on `object`.
 fn call_method(
     shared: &Shared,
@@ -304,6 +325,12 @@ fn call_method(
             base: string(0)
         }),
         "random_rewrite_rules" => query!(GenerateRandomRewriteRules { source }).map(rules_or_empty),
+        "using_permalinks" => direct!(|st| Value::Bool(s.using_permalinks(&st))),
+        "using_index_permalinks" => direct!(|st| index_permalinks(s, &st)?),
+        "using_mod_rewrite_permalinks" => direct!(|st| Value::Bool(
+            s.using_permalinks(&st) && !truthy(&index_permalinks(s, &st)?)
+        )),
+        "preg_index" => direct!(|st| Value::Str(s.preg_index(&st, &string(0)))),
         "get_random_base" => {
             direct!(|st| Value::Str(s.get_random_base(&st).map_err(rewrite_error)?))
         }

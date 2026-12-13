@@ -28,7 +28,10 @@ fn init_reads_options() {
 fn index_permalinks_set_root() {
     let (f, state) = init("/index.php/%postname%/");
     assert_eq!(state.root, "index.php/");
-    assert!(f.service.using_index_permalinks(&state));
+    assert_eq!(
+        f.service.using_index_permalinks(&state),
+        speedyspec_wp_rewrite::IndexPermalinks::Yes
+    );
     assert!(!f.service.using_mod_rewrite_permalinks(&state));
     let (f, state) = init("");
     assert!(!f.service.using_permalinks(&state));

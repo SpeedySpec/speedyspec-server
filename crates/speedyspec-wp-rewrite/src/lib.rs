@@ -9,6 +9,7 @@ mod generate;
 pub mod memory;
 mod messages;
 mod ports;
+mod reads;
 mod registration;
 mod routing;
 mod server_rules;
@@ -20,6 +21,7 @@ pub use messages::*;
 pub use ports::{
     FilteredRandomContentRedirects, OptionsRewriteOptions, rules_from_value, rules_to_value,
 };
+pub use reads::IndexPermalinks;
 pub use registration::{EndpointQueryVar, RuleQuery};
 pub use routing::{WpOutcome, WpRouting};
 pub use service::{RewriteDeps, RewriteService};
