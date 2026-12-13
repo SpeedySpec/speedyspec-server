@@ -33,13 +33,18 @@ impl NativeWpdb {
 
     /// Runs after each statement: with `SAVEQUERIES`, logs it as `_do_query` does.
     pub(crate) fn after_run(&self, _stmt: &Statement, saving: bool) {
+        self.log_run(saving, || self.last_query_text());
+    }
+
+    /// Logs the statement just run, with `SAVEQUERIES`; `query` gives the text logged.
+    pub(crate) fn log_run(&self, saving: bool, query: impl FnOnce() -> String) {
         let timing = self.timed().take_timing();
         if !saving {
             return;
         }
         let Some(timing) = timing else { return };
         self.modify(|s| s.time_start = Some(timing.start));
-        let query = self.last_query_text();
+        let query = query();
         let caller = self.host.caller();
         self.append_log(
             &query,
