@@ -427,6 +427,24 @@ fn main() {
         $wpdb->last_result = [(object) ['a' => 'x']];
         return is_array($info) && $info[0]->name === 'k' && $wpdb->get_var(null) === 'x' && $wpdb->last_result[0]->a === 'x';"#,
     );
+    // ----- the private methods, native as their public callers are
+    yes(
+        "private_escape_identifier_value_is_declared",
+        r#"global $wpdb; $m = new ReflectionMethod('wpdb', '_escape_identifier_value');
+        $call = Closure::bind(function ($v) { return $this->_escape_identifier_value($v); }, $wpdb, 'wpdb');
+        return $m->isPrivate() && $call('a`b') === 'a``b' && $call("\xff`") === "\xff``" && $call('x') === 'x';"#,
+    );
+    yes(
+        "private_do_query_runs_unfiltered",
+        r#"global $wpdb; $m = new ReflectionMethod('wpdb', '_do_query');
+        $before = $wpdb->num_queries;
+        $wpdb->query('SELECT k, v FROM two'); $rows = $wpdb->num_rows;
+        add_filter('query', '__return_empty_string');
+        $call = Closure::bind(function ($q) { return $this->_do_query($q); }, $wpdb, 'wpdb');
+        $ret = $call('SELECT k, v FROM two');
+        remove_all_filters('query');
+        return $m->isPrivate() && $ret === null && $wpdb->num_queries === $before + 2 && $wpdb->num_rows === $rows;"#,
+    );
     let tmp = tempfile::tempdir().unwrap();
     std::fs::write(tmp.path().join("db.php"), "<?php").unwrap();
     let refused = WpDbArea::check_drop_in(tmp.path());

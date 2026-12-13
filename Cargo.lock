@@ -7355,6 +7355,7 @@ dependencies = [
  "speedyspec-wp-kses-contracts",
  "speedyspec-wp-kses-lexical",
  "speedyspec-wp-kses-testkit",
+ "speedyspec-wp-text-corpus",
  "tempfile",
  "ureq",
 ]
@@ -8378,6 +8379,7 @@ dependencies = [
  "speedyspec-wp-html-split",
  "speedyspec-wp-text-contracts",
  "speedyspec-wp-text-memory",
+ "tempfile",
 ]
 
 [[package]]

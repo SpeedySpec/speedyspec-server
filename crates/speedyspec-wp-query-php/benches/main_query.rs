@@ -46,34 +46,9 @@ use speedyspec_php_ext::Value;
 
 /// The seed and the functions the cases call; the loops are in PHP, and each timing function returns the
 /// nanoseconds the timed work took.
-const FUNCTIONS: &str = r#"
-function bench_seed() {
-    global $wpdb;
-    foreach (array('wp_posts', 'wp_postmeta', 'wp_terms', 'wp_term_taxonomy', 'wp_term_relationships',
-        'wp_termmeta', 'wp_comments', 'wp_commentmeta') as $table) {
-        $wpdb->query("TRUNCATE TABLE $table");
-    }
-    $categories = array(1 => 'news', 2 => 'sports', 3 => 'tech', 4 => 'life');
-    foreach ($categories as $id => $slug) {
-        $wpdb->insert('wp_terms', array('term_id' => $id, 'name' => ucfirst($slug), 'slug' => $slug));
-        $wpdb->insert('wp_term_taxonomy', array(
-            'term_taxonomy_id' => $id, 'term_id' => $id, 'taxonomy' => 'category', 'description' => '',
-            'parent' => 0, 'count' => 50,
-        ));
-    }
-    for ($id = 1; $id <= 200; $id++) {
-        $date = compat_run_date(10 + $id);
-        $wpdb->insert('wp_posts', compat_run_post_row($id, 'post', 'publish', 1, 0, array(
-            'post_date' => $date, 'post_date_gmt' => $date, 'post_modified' => $date, 'post_modified_gmt' => $date,
-            'post_content' => str_repeat("Paragraph of post $id. ", 40),
-        )));
-        $wpdb->insert('wp_term_relationships', array('object_id' => $id, 'term_taxonomy_id' => ($id - 1) % 4 + 1));
-    }
-    update_option('sticky_posts', array());
-    update_option('posts_per_page', '10');
-    wp_cache_flush();
-    return true;
-}
+const FUNCTIONS: &str = concat!(
+    include_str!("seed.inc"),
+    r#"
 function bench_vars($case) {
     switch ($case) {
         case 'home': return array();
@@ -123,7 +98,8 @@ function bench_once($case) {
         . (count($GLOBALS['compat_notices']) + count($GLOBALS['compat_php_errors']));
 }
 return true;
-"#;
+"#
+);
 
 /// The statements one run of each case issues on either side (Task 14's table): a cold run reads the options, the
 /// request and the posts; a warm one is answered from the caches.

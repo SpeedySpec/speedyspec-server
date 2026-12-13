@@ -25,6 +25,7 @@ speedyspec-wp-text-contracts = { workspace = true, optional = true }
 [dev-dependencies]
 criterion = "0.8"
 speedyspec-wp-html-split.workspace = true
+tempfile = "3"
 
 [features]
 # Converting recorded values to and from the Hook API's, and recorded diagnostics, for crates that test PHP-shaped

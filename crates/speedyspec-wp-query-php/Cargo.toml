@@ -135,3 +135,7 @@ harness = false
 [[bench]]
 name = "main_query"
 harness = false
+
+[[bench]]
+name = "seam_symbols"
+harness = false
