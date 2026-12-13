@@ -947,7 +947,7 @@ fn activate_route(code: String) -> AdminReply {
 }
 
 /// The fatal error's JSON, as the route and the shutdown function answer it.
-const ACTIVATION_FATAL: &str = r#"{"code":"plugin_activation_fatal","message":"Plugin could not be activated because it triggered a fatal error.","data":{"status":500,"redirect":"plugins.php?error=true&plugin=hello%2Fhello.php&plugin_status=all&paged=1&s=&_error_nonce=n-plugin-activation-error_hello\/hello.php","location":null}}"#;
+const ACTIVATION_FATAL: &str = r#"{"code":"plugin_activation_fatal","message":"Plugin could not be activated because it triggered a fatal error.","data":{"status":500,"redirect":"plugins.php?error=true&plugin=hello%2Fhello.php&plugin_status=all&paged=1&s&_error_nonce=n-plugin-activation-error_hello\/hello.php","location":null}}"#;
 
 /// A plugin that redirects, prints and exits while it activates: the script ends, and the shutdown function answers
 /// the redirect's target as JSON (the list's without one), with no `Location` header and nothing the plugin printed.

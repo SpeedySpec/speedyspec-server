@@ -21,10 +21,9 @@ use speedyspec_php_serialize::PhpValue;
 use speedyspec_wp_themes_contracts::{ThemeData, Themes};
 use speedyspec_wp_updates_contracts::ExtensionKind;
 
-use super::theme_card::{
-    INLINE_MARKUP, add_query_arg, incompatible_message, list_table_text, relative_url,
-};
+use super::theme_card::{INLINE_MARKUP, incompatible_message, list_table_text, relative_url};
 use crate::credentials::{hook_of, value_of};
+use crate::query_args::add_query_arg;
 use crate::value::{is_empty, scalar_string, urlencode};
 use crate::{ExtError, ExtensionHelpers, ExtensionPorts, checked, failed};
 
