@@ -67,3 +67,36 @@ To re-record a single directory against a running site (`KEEP=1`), restore the s
 docker compose -p wp-record-people exec -T mysql sh -c 'mysql -uroot -ppassword' < <site dir>/seed.sql
 PARITY_TRACE_DIR=<site dir>/parity-trace speedyspec-admin-parity record http://localhost:8990 scenarios/people
 ```
+
+## Replaying against the admin API worker
+
+A replay sends each enabled scenario to a `speedyspec-php-runtime worker` with `SPEEDYSPEC_APP_ROLE=admin-api`, over
+the recording site's MySQL restored to its seed. The worker serves the stand-in app `fixtures/apps/admin-api-content`:
+WordPress cannot boot in the runtime yet, so the stand-in gives the routes what they still call in PHP, signs in the
+seeded login a scenario's `user` names (`X-Parity-User`; `administrator` is `admin`) and loads the recorder, so the
+replay compares the same hooks, options and rows the recording traced. Neither replay runs in CI: both need Docker.
+
+| Replay | Site | Scenarios | Order |
+| --- | --- | --- | --- |
+| `fixtures/recording/content/replay.sh` | compose project `ss-p7-content` | `scenarios/content/<folder>` (`DIRS`) | the seed before each folder; before each scenario of the folders `EACH` names |
+| `fixtures/recording/extensions/replay.sh` | compose project `wp-record-extensions` (MySQL `127.0.0.1:8976`) | `scenarios/extensions` matching `ONLY` (a shell pattern, default `*`) | the seed once, then file-name order, as record.sh records them |
+
+The extensions replay passes `PARITY_WP_CONTENT_DIR` (the site's `wp-content`), and the stand-in then loads
+`extensions.php`: `WP_CONTENT_DIR`, `WP_PLUGIN_DIR` and `WPMU_PLUGIN_DIR` are the site's own, so the plugin routes
+activate and deactivate the site's plugins, and `ABSPATH` is a prepared copy of the files WordPress code requires
+through it (without the functions the runtime declares). It also puts the fixture files back (`seed.sh <dir> files`)
+before it starts, since a recording deletes `parity-doomed`.
+
+```sh
+# Once: a recording site left up. The checkout must be at the inventory's reference_commit, with its built files.
+KEEP=1 PARITY=<built speedyspec-admin-parity> \
+  fixtures/recording/extensions/record.sh <wordpress-develop checkout at the pin, built> <new site dir>
+# Then, as often as needed:
+PARITY=<built speedyspec-admin-parity> ONLY='plugins-*' \
+  fixtures/recording/extensions/replay.sh <site dir> <built speedyspec-php-runtime>
+# Done: take the project down.
+docker compose -p wp-record-extensions down -v
+```
+
+A scenario left disabled says why in its `note`: the area it waits on (`needs upgrader`, `needs updates`,
+`needs extension-directory`, `needs uploads`, `needs screen`), or the crate whose answer differs from the reference.
