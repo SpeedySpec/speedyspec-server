@@ -473,7 +473,7 @@ fn activation_fatal_is_500_with_location_and_nonce() {
             (
                 "redirect",
                 s(
-                    "plugins.php?error=true&plugin=hello%2Fhello.php&plugin_status=all&paged=1&s=&_error_nonce=nonce-plugin-activation-error_hello/hello.php"
+                    "plugins.php?error=true&plugin=hello%2Fhello.php&plugin_status=all&paged=1&s&_error_nonce=nonce-plugin-activation-error_hello/hello.php"
                 )
             ),
             ("location", Value::Null),
@@ -520,7 +520,7 @@ fn unexpected_output_is_a_success_with_charsout() {
         reply.body,
         target(
             Some(
-                "plugins.php?error=true&charsout=5&plugin=hello%2Fhello.php&plugin_status=all&paged=1&s=&_error_nonce=nonce-plugin-activation-error_hello/hello.php"
+                "plugins.php?error=true&charsout=5&plugin=hello%2Fhello.php&plugin_status=all&paged=1&s&_error_nonce=nonce-plugin-activation-error_hello/hello.php"
             ),
             None
         )
@@ -594,7 +594,7 @@ fn exit_during_activation_answers_the_recorded_redirect() {
     assert_eq!(
         fatal.get("data").and_then(|d| d.get("redirect")),
         Some(&s(
-            "plugins.php?error=true&plugin=hello%2Fhello.php&plugin_status=all&paged=1&s=&_error_nonce=nonce-plugin-activation-error_hello/hello.php"
+            "plugins.php?error=true&plugin=hello%2Fhello.php&plugin_status=all&paged=1&s&_error_nonce=nonce-plugin-activation-error_hello/hello.php"
         ))
     );
     // An off-site redirect answers the admin.
@@ -794,7 +794,7 @@ fn resume_success_and_fatal() {
     assert_eq!(
         data(&reply, "redirect"),
         Some(&s(
-            "plugins.php?error=resuming&plugin_status=all&paged=1&s=&_error_nonce=nonce-plugin-resume-error_hello/hello.php"
+            "plugins.php?error=resuming&plugin_status=all&paged=1&s&_error_nonce=nonce-plugin-resume-error_hello/hello.php"
         ))
     );
 }
