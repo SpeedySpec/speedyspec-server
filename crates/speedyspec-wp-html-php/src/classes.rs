@@ -29,7 +29,9 @@ impl Default {
             Default::Str(s) => zv.set_interned_string(s, true).expect("an interned string"),
             Default::EmptyArray => {
                 use ext_php_rs::convert::IntoZval;
-                ext_php_rs::types::ZendEmptyArray.set_zval(&mut zv, true).expect("the empty array");
+                ext_php_rs::types::ZendEmptyArray
+                    .set_zval(&mut zv, true)
+                    .expect("the empty array");
             }
         }
         zv
@@ -80,7 +82,8 @@ impl Entry {
             return unsafe { found.cast::<ClassEntry>().as_ref() };
         }
         let ce = ClassEntry::try_find(self.name)?;
-        self.ce.with(|c| c.set(std::ptr::from_ref(ce).cast_mut().cast()));
+        self.ce
+            .with(|c| c.set(std::ptr::from_ref(ce).cast_mut().cast()));
         Some(ce)
     }
 }

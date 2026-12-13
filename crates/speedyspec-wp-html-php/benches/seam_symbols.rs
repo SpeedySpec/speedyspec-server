@@ -93,7 +93,11 @@ fn criterion_dir() -> PathBuf {
 }
 
 fn boot(side: &str) -> Php {
-    let areas: Vec<Rc<dyn NativeArea>> = if side == "native" { vec![Rc::new(HtmlArea)] } else { Vec::new() };
+    let areas: Vec<Rc<dyn NativeArea>> = if side == "native" {
+        vec![Rc::new(HtmlArea)]
+    } else {
+        Vec::new()
+    };
     let php = Php::boot(BootOptions {
         hooks: Rc::new(MemoryHooks::new()),
         preload: &[],
@@ -107,10 +111,16 @@ fn boot(side: &str) -> Php {
         let mut load = format!(
             "require {:?}; require {:?};",
             wpinc.join("class-wp-token-map.php").display().to_string(),
-            wpinc.join("html-api/html5-named-character-references.php").display().to_string()
+            wpinc
+                .join("html-api/html5-named-character-references.php")
+                .display()
+                .to_string()
         );
         for name in speedyspec_wp_html_php::CLASS_FILES {
-            load.push_str(&format!("require {:?};", release.join(name).display().to_string()));
+            load.push_str(&format!(
+                "require {:?};",
+                release.join(name).display().to_string()
+            ));
         }
         php.eval("speedyspec://bench/load", &format!("{load} return true;"))
             .expect("WordPress's HTML API loads");
@@ -118,7 +128,10 @@ fn boot(side: &str) -> Php {
     let internal = php
         .eval("speedyspec://bench/side", "return (new ReflectionClass('WP_HTML_Decoder'))->isInternal() ? 'native' : 'wordpress';")
         .expect("the side answers");
-    assert!(matches!(&internal, Value::Str(s) if s == side), "{side} side runs {internal:?}");
+    assert!(
+        matches!(&internal, Value::Str(s) if s == side),
+        "{side} side runs {internal:?}"
+    );
     php
 }
 
@@ -181,7 +194,11 @@ fn main() {
                 .arg("--check-only")
                 .output()
                 .expect("the check runs");
-            assert!(out.status.success(), "{side} check: {}", String::from_utf8_lossy(&out.stderr));
+            assert!(
+                out.status.success(),
+                "{side} check: {}",
+                String::from_utf8_lossy(&out.stderr)
+            );
             String::from_utf8(out.stdout).expect("UTF-8")
         })
         .collect();
@@ -204,13 +221,19 @@ fn main() {
         .duration_since(std::time::UNIX_EPOCH)
         .expect("after 1970")
         .as_secs_f64();
-    let groups: Vec<String> = CASES.iter().map(|c| format!("{}/{}", c.bench, c.id)).collect();
+    let groups: Vec<String> = CASES
+        .iter()
+        .map(|c| format!("{}/{}", c.bench, c.id))
+        .collect();
     std::fs::write(
         dir.join("seam_symbols.json"),
         serde_json::json!({ "started": started, "groups": groups }).to_string(),
     )
     .expect("the run manifest");
-    let passthrough: Vec<String> = std::env::args().skip(1).filter(|a| a != "--bench").collect();
+    let passthrough: Vec<String> = std::env::args()
+        .skip(1)
+        .filter(|a| a != "--bench")
+        .collect();
     for side in ["native", "wordpress"] {
         let status = Command::new(&me)
             .env("SPEEDYSPEC_BENCH_SIDE", side)

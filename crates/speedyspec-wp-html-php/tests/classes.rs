@@ -8,8 +8,8 @@
 use std::path::Path;
 use std::rc::Rc;
 
-use speedyspec_hooks_memory::MemoryHooks;
 use speedyspec_hooks::Value;
+use speedyspec_hooks_memory::MemoryHooks;
 use speedyspec_php::{BootOptions, NativeArea, Php};
 use speedyspec_wp_html_php::HtmlArea;
 
@@ -24,14 +24,18 @@ fn main() {
     let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data");
     let runner = data.join("run-cases.php");
     let answer = php
-        .eval("speedyspec://test/html-classes", &format!("return require {:?};", runner.display().to_string()))
+        .eval(
+            "speedyspec://test/html-classes",
+            &format!("return require {:?};", runner.display().to_string()),
+        )
         .expect("the cases run");
     let Value::Str(answer) = answer else {
         panic!("run-cases.php answered {answer:?}");
     };
     let actual: serde_json::Value = serde_json::from_str(&answer).expect("JSON");
     let expected: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(data.join("expected.json")).unwrap()).unwrap();
+        serde_json::from_str(&std::fs::read_to_string(data.join("expected.json")).unwrap())
+            .unwrap();
 
     let mut failed = 0;
     for section in ["classes", "cases"] {

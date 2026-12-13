@@ -119,11 +119,8 @@ fn main() {
 
     let release = speedyspec_compat::wordpress_release(&speedyspec_compat::pinned_wordpress())
         .expect("the pinned release");
-    let prepared = prepare_release(
-        &release,
-        &release.with_file_name("wordpress-html-port"),
-    )
-    .expect("release prepared");
+    let prepared = prepare_release(&release, &release.with_file_name("wordpress-html-port"))
+        .expect("release prepared");
     // SAFETY: set before PHP boots, while this process has one thread.
     unsafe { std::env::set_var("SPEEDYSPEC_HTML_WP_ROOT", &prepared) };
 

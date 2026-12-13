@@ -159,7 +159,10 @@ fn span(s: &[u8], at: usize, end: usize, accept: bool, set: &[u8]) -> usize {
     if at >= end {
         return 0;
     }
-    s[at..end].iter().take_while(|b| set.contains(b) == accept).count()
+    s[at..end]
+        .iter()
+        .take_while(|b| set.contains(b) == accept)
+        .count()
 }
 
 /// `str_replace( "\0", "\u{FFFD}", … )`.
@@ -199,7 +202,9 @@ pub fn from_doctype_token(doctype_html: &[u8]) -> Option<DoctypeInfo> {
     }
     let mut end = doctype_html.len() - 1;
     let mut at = 9;
-    if doctype_html[end] != b'>' || span(doctype_html, at, doctype_html.len(), false, b">") + at < end {
+    if doctype_html[end] != b'>'
+        || span(doctype_html, at, doctype_html.len(), false, b">") + at < end
+    {
         return None;
     }
 
@@ -227,7 +232,9 @@ pub fn from_doctype_token(doctype_html: &[u8]) -> Option<DoctypeInfo> {
     }
 
     let name_length = span(html, at, end, false, WHITESPACE);
-    name = Some(replace_nulls(&html[at..at + name_length].to_ascii_lowercase()));
+    name = Some(replace_nulls(
+        &html[at..at + name_length].to_ascii_lowercase(),
+    ));
     at += name_length;
     at += span(html, at, end, true, WHITESPACE);
     if at >= end {

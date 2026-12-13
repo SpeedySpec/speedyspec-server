@@ -18,7 +18,8 @@ pub const CLASS_FILES: [&str; 8] = [
     "wp-includes/html-api/class-wp-html-doctype-info.php",
 ];
 
-const STUB: &str = "<?php\n// Declared natively by speedyspec-wp-html-php, so this file declares nothing.\n";
+const STUB: &str =
+    "<?php\n// Declared natively by speedyspec-wp-html-php, so this file declares nothing.\n";
 
 /// Prepares `release` in `out` for the native HTML API. Returns `out`.
 pub fn prepare_release(release: &Path, out: &Path) -> Result<PathBuf, String> {

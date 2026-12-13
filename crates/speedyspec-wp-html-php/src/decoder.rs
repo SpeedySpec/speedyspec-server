@@ -10,7 +10,10 @@ use std::ffi::CString;
 use ext_php_rs::args::Arg;
 use ext_php_rs::builders::{ClassBuilder, FunctionBuilder};
 use ext_php_rs::exception::PhpException;
-use ext_php_rs::ffi::{E_DEPRECATED, IS_LONG, IS_NULL, IS_STRING, zend_ce_type_error, zend_class_entry, zend_error, zend_string, zval};
+use ext_php_rs::ffi::{
+    E_DEPRECATED, IS_LONG, IS_NULL, IS_STRING, zend_ce_type_error, zend_class_entry, zend_error,
+    zend_string, zval,
+};
 use ext_php_rs::flags::{DataType, MethodFlags};
 use ext_php_rs::types::{ZendStr, Zval};
 use speedyspec_wp_html::Decoder;
@@ -50,20 +53,30 @@ fn text(arg: Option<&mut Zval>, function: &str, param: &str) -> Result<Vec<u8>, 
         return Ok(Vec::new());
     };
     match engine::type_of(arg) {
-        IS_STRING => Ok(arg.zend_str().map(|s| s.as_bytes().to_vec()).unwrap_or_default()),
+        IS_STRING => Ok(arg
+            .zend_str()
+            .map(|s| s.as_bytes().to_vec())
+            .unwrap_or_default()),
         IS_NULL => {
-            deprecated(&format!("{function}(): Passing null to parameter #1 (${param}) of type string is deprecated"));
+            deprecated(&format!(
+                "{function}(): Passing null to parameter #1 (${param}) of type string is deprecated"
+            ));
             Ok(Vec::new())
         }
         _ => {
             let mut copy = arg.shallow_clone();
             let mut out: *mut zend_string = std::ptr::null_mut();
-            if unsafe { zend_parse_arg_str_weak(std::ptr::from_mut(&mut copy).cast(), &mut out, 1) } && !out.is_null() {
+            if unsafe { zend_parse_arg_str_weak(std::ptr::from_mut(&mut copy).cast(), &mut out, 1) }
+                && !out.is_null()
+            {
                 return Ok(unsafe { &*out.cast::<ZendStr>() }.as_bytes().to_vec());
             }
             Err(throwable(
                 unsafe { zend_ce_type_error },
-                format!("{function}(): Argument #1 (${param}) must be of type string, {} given", given(arg)),
+                format!(
+                    "{function}(): Argument #1 (${param}) must be of type string, {} given",
+                    given(arg)
+                ),
             ))
         }
     }
@@ -75,54 +88,87 @@ fn context(arg: Option<&mut Zval>) -> DecodeContext {
         .map(engine::deref)
         .and_then(|a| a.zend_str().map(|s| s.as_bytes() == b"attribute"))
         .unwrap_or(false);
-    if is_attribute { DecodeContext::Attribute } else { DecodeContext::Data }
+    if is_attribute {
+        DecodeContext::Attribute
+    } else {
+        DecodeContext::Data
+    }
 }
 
-handler!(attribute_starts_with, "WP_HTML_Decoder::attribute_starts_with", |call| {
-    call.require(2, 3)?;
-    let search_text = text(call.arg(1), "strlen", "string")?;
-    let haystack = text(call.arg(0), "strlen", "string")?;
-    let loose = call
-        .arg(2)
-        .map(engine::deref)
-        .and_then(|a| a.zend_str().map(|s| s.as_bytes() == b"ascii-case-insensitive"))
-        .unwrap_or(false);
-    let sensitivity = if loose { CaseSensitivity::AsciiCaseInsensitive } else { CaseSensitivity::CaseSensitive };
-    Ok(Some(engine::bool_zval(Decoder.attribute_starts_with(&haystack, &search_text, sensitivity))))
-});
+handler!(
+    attribute_starts_with,
+    "WP_HTML_Decoder::attribute_starts_with",
+    |call| {
+        call.require(2, 3)?;
+        let search_text = text(call.arg(1), "strlen", "string")?;
+        let haystack = text(call.arg(0), "strlen", "string")?;
+        let loose = call
+            .arg(2)
+            .map(engine::deref)
+            .and_then(|a| {
+                a.zend_str()
+                    .map(|s| s.as_bytes() == b"ascii-case-insensitive")
+            })
+            .unwrap_or(false);
+        let sensitivity = if loose {
+            CaseSensitivity::AsciiCaseInsensitive
+        } else {
+            CaseSensitivity::CaseSensitive
+        };
+        Ok(Some(engine::bool_zval(Decoder.attribute_starts_with(
+            &haystack,
+            &search_text,
+            sensitivity,
+        ))))
+    }
+);
 
 /// `static::decode( $context, $text )`: natively, unless the called class overrides `decode()`.
 fn decode_static(call: &Call<'_>, context_name: &str) -> Result<Option<Zval>, PhpException> {
     call.require(1, 1)?;
     let called = call.called_scope();
-    let ours = DECODER.get().map(|ce| std::ptr::from_ref(ce).cast_mut().cast::<zend_class_entry>());
+    let ours = DECODER
+        .get()
+        .map(|ce| std::ptr::from_ref(ce).cast_mut().cast::<zend_class_entry>());
     if Some(called) != ours
-        && let Some(name) = unsafe { called.cast::<ext_php_rs::zend::ClassEntry>().as_ref() }.and_then(|ce| ce.name())
+        && let Some(name) = unsafe { called.cast::<ext_php_rs::zend::ClassEntry>().as_ref() }
+            .and_then(|ce| ce.name())
         && overrides_decode(called)
     {
         let mut callable = Zval::new();
-        callable.set_string(&format!("{name}::decode"), false).map_err(|e| engine::fail(e.to_string()))?;
+        callable
+            .set_string(&format!("{name}::decode"), false)
+            .map_err(|e| engine::fail(e.to_string()))?;
         let mut context = Zval::new();
-        context.set_string(context_name, false).map_err(|e| engine::fail(e.to_string()))?;
+        context
+            .set_string(context_name, false)
+            .map_err(|e| engine::fail(e.to_string()))?;
         let text = engine::deref(call.arg(0).expect("required")).shallow_clone();
         return callable
             .try_call(vec![&context, &text])
             .map(Some)
             .map_err(|e| engine::fail(e.to_string()));
     }
-    let context = if context_name == "attribute" { DecodeContext::Attribute } else { DecodeContext::Data };
+    let context = if context_name == "attribute" {
+        DecodeContext::Attribute
+    } else {
+        DecodeContext::Data
+    };
     decoded(context, call.arg(0))
 }
 
 /// `WP_HTML_Decoder::decode( $context, $text )`'s answer. Text holding no character reference comes back as given,
 /// so `null` fails `decode()`'s `string` return type, as in WordPress.
 fn decoded(context: DecodeContext, arg: Option<&mut Zval>) -> Result<Option<Zval>, PhpException> {
-    let is_null = arg.as_deref().is_some_and(|a| engine::deref(&mut a.shallow_clone()).is_null());
+    let is_null = arg
+        .as_deref()
+        .is_some_and(|a| engine::deref(&mut a.shallow_clone()).is_null());
     let text = text(arg, "strlen", "string")?;
     if is_null {
         return Err(throwable(
             unsafe { zend_ce_type_error },
-            "WP_HTML_Decoder::decode(): Return value must be of type string, null returned".to_owned(),
+            "WP_HTML_Decoder::decode(): Return value must be of type string, null returned"
+                .to_owned(),
         ));
     }
     Ok(Some(string_zval(&Decoder.decode(context, &text))))
@@ -134,78 +180,100 @@ fn overrides_decode(ce: *mut zend_class_entry) -> bool {
         let table = &(*ce).function_table;
         let found = ext_php_rs::ffi::zend_hash_str_find_ptr_lc(table, c"decode".as_ptr(), 6);
         !found.is_null()
-            && u32::from((*found.cast::<ext_php_rs::ffi::zend_function>()).type_) == ext_php_rs::ffi::ZEND_USER_FUNCTION
+            && u32::from((*found.cast::<ext_php_rs::ffi::zend_function>()).type_)
+                == ext_php_rs::ffi::ZEND_USER_FUNCTION
     }
 }
 
-handler!(decode_text_node, "WP_HTML_Decoder::decode_text_node", |call| { decode_static(&call, "data") });
+handler!(
+    decode_text_node,
+    "WP_HTML_Decoder::decode_text_node",
+    |call| { decode_static(&call, "data") }
+);
 
-handler!(decode_attribute, "WP_HTML_Decoder::decode_attribute", |call| { decode_static(&call, "attribute") });
+handler!(
+    decode_attribute,
+    "WP_HTML_Decoder::decode_attribute",
+    |call| { decode_static(&call, "attribute") }
+);
 
 handler!(decode, "WP_HTML_Decoder::decode", |call| {
     call.require(2, 2)?;
     decoded(context(call.arg(0)), call.arg(1))
 });
 
-handler!(read_character_reference, "WP_HTML_Decoder::read_character_reference", |call| {
-    call.require(2, 4)?;
-    let context = context(call.arg(0));
-    let text = text(call.arg(1), "strlen", "string")?;
-    let at = match call.arg(2).map(engine::deref) {
-        None => 0,
-        Some(a) if engine::type_of(a) == IS_LONG => a.long().unwrap_or_default(),
-        Some(a) if a.is_null() => 0,
-        Some(a) => {
-            let mut n = 0;
-            if unsafe { zend_parse_arg_long_weak(std::ptr::from_ref(a).cast(), &mut n, 3) } {
-                n
-            } else {
-                return Err(throwable(
-                    unsafe { zend_ce_type_error },
-                    format!("Unsupported operand types: {} + int", given(a)),
-                ));
+handler!(
+    read_character_reference,
+    "WP_HTML_Decoder::read_character_reference",
+    |call| {
+        call.require(2, 4)?;
+        let context = context(call.arg(0));
+        let text = text(call.arg(1), "strlen", "string")?;
+        let at = match call.arg(2).map(engine::deref) {
+            None => 0,
+            Some(a) if engine::type_of(a) == IS_LONG => a.long().unwrap_or_default(),
+            Some(a) if a.is_null() => 0,
+            Some(a) => {
+                let mut n = 0;
+                if unsafe { zend_parse_arg_long_weak(std::ptr::from_ref(a).cast(), &mut n, 3) } {
+                    n
+                } else {
+                    return Err(throwable(
+                        unsafe { zend_ce_type_error },
+                        format!("Unsupported operand types: {} + int", given(a)),
+                    ));
+                }
             }
-        }
-    };
-    // A negative offset reads from the end of the text in PHP; that is a documented break.
-    let Ok(at) = usize::try_from(at) else {
-        return Ok(Some(null_zval()));
-    };
-    match Decoder.read_character_reference(context, &text, at) {
-        None => Ok(Some(null_zval())),
-        Some((replacement, length)) => {
-            if let Some(out) = call.arg(3) {
-                engine::deref(out).set_long(length as i64);
+        };
+        // A negative offset reads from the end of the text in PHP; that is a documented break.
+        let Ok(at) = usize::try_from(at) else {
+            return Ok(Some(null_zval()));
+        };
+        match Decoder.read_character_reference(context, &text, at) {
+            None => Ok(Some(null_zval())),
+            Some((replacement, length)) => {
+                if let Some(out) = call.arg(3) {
+                    engine::deref(out).set_long(length as i64);
+                }
+                Ok(Some(string_zval(&replacement)))
             }
-            Ok(Some(string_zval(&replacement)))
         }
     }
-});
+);
 
-handler!(code_point_to_utf8_bytes, "WP_HTML_Decoder::code_point_to_utf8_bytes", |call| {
-    call.require(1, 1)?;
-    let arg = engine::deref(call.arg(0).expect("required"));
-    let code_point = if engine::type_of(arg) == IS_LONG {
-        arg.long().unwrap_or_default()
-    } else if arg.is_null() {
-        deprecated("mb_chr(): Passing null to parameter #1 ($codepoint) of type int is deprecated");
-        0
-    } else {
-        let mut n = 0;
-        if !unsafe { zend_parse_arg_long_weak(std::ptr::from_ref(arg).cast(), &mut n, 1) } {
-            return Err(throwable(
-                unsafe { zend_ce_type_error },
-                format!("mb_chr(): Argument #1 ($codepoint) must be of type int, {} given", given(arg)),
-            ));
-        }
-        n
-    };
-    let bytes = u32::try_from(code_point)
-        .map(|c| Decoder.code_point_to_utf8_bytes(c))
-        .unwrap_or_else(|_| "\u{FFFD}".as_bytes().to_vec());
-    let _ = long_zval;
-    Ok(Some(string_zval(&bytes)))
-});
+handler!(
+    code_point_to_utf8_bytes,
+    "WP_HTML_Decoder::code_point_to_utf8_bytes",
+    |call| {
+        call.require(1, 1)?;
+        let arg = engine::deref(call.arg(0).expect("required"));
+        let code_point = if engine::type_of(arg) == IS_LONG {
+            arg.long().unwrap_or_default()
+        } else if arg.is_null() {
+            deprecated(
+                "mb_chr(): Passing null to parameter #1 ($codepoint) of type int is deprecated",
+            );
+            0
+        } else {
+            let mut n = 0;
+            if !unsafe { zend_parse_arg_long_weak(std::ptr::from_ref(arg).cast(), &mut n, 1) } {
+                return Err(throwable(
+                    unsafe { zend_ce_type_error },
+                    format!(
+                        "mb_chr(): Argument #1 ($codepoint) must be of type int, {} given",
+                        given(arg)
+                    ),
+                ));
+            }
+            n
+        };
+        let bytes = u32::try_from(code_point)
+            .map(|c| Decoder.code_point_to_utf8_bytes(c))
+            .unwrap_or_else(|_| "\u{FFFD}".as_bytes().to_vec());
+        let _ = long_zval;
+        Ok(Some(string_zval(&bytes)))
+    }
+);
 
 /// Registers `WP_HTML_Decoder`.
 pub fn register() -> Result<(), String> {

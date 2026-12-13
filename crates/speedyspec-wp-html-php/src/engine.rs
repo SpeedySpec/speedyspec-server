@@ -105,7 +105,11 @@ impl<'a> Call<'a> {
         if passed >= required {
             return Ok(());
         }
-        let how = if required == total { "exactly" } else { "at least" };
+        let how = if required == total {
+            "exactly"
+        } else {
+            "at least"
+        };
         Err(throwable(
             unsafe { zend_ce_argument_count_error },
             format!(
@@ -118,9 +122,10 @@ impl<'a> Call<'a> {
 
     /// PHP's `TypeError` for a userland parameter given the wrong type.
     pub fn type_error(&self, param: Param, given: &Zval) -> PhpException {
-        let given = unsafe { CStr::from_ptr(zend_zval_value_name(std::ptr::from_ref(given).cast())) }
-            .to_string_lossy()
-            .into_owned();
+        let given =
+            unsafe { CStr::from_ptr(zend_zval_value_name(std::ptr::from_ref(given).cast())) }
+                .to_string_lossy()
+                .into_owned();
         throwable(
             unsafe { zend_ce_type_error },
             format!(
@@ -147,7 +152,9 @@ impl<'a> Call<'a> {
         let mut out = 0;
         if !self.strict()
             && !arg.is_null()
-            && unsafe { zend_parse_arg_long_weak(std::ptr::from_ref(arg).cast(), &mut out, param.num) }
+            && unsafe {
+                zend_parse_arg_long_weak(std::ptr::from_ref(arg).cast(), &mut out, param.num)
+            }
         {
             return Ok(out);
         }
@@ -167,7 +174,9 @@ impl<'a> Call<'a> {
         let mut out: *mut zend_string = std::ptr::null_mut();
         if !self.strict()
             && ty != IS_NULL
-            && unsafe { zend_parse_arg_str_weak(std::ptr::from_mut(arg).cast(), &mut out, param.num) }
+            && unsafe {
+                zend_parse_arg_str_weak(std::ptr::from_mut(arg).cast(), &mut out, param.num)
+            }
             && !out.is_null()
         {
             // SAFETY: the engine answered a live string (the argument, converted in place).
@@ -187,7 +196,9 @@ impl<'a> Call<'a> {
         let mut out = false;
         if !self.strict()
             && ty != IS_NULL
-            && unsafe { zend_parse_arg_bool_weak(std::ptr::from_ref(arg).cast(), &mut out, param.num) }
+            && unsafe {
+                zend_parse_arg_bool_weak(std::ptr::from_ref(arg).cast(), &mut out, param.num)
+            }
         {
             return Ok(out);
         }
@@ -236,7 +247,14 @@ pub fn read_property<'a>(object: *mut zend_object, name: &str) -> Option<&'a Zva
     let mut rv = Zval::new();
     unsafe {
         let ce = (*object).ce;
-        let found = zend_read_property(ce, object, name.as_ptr().cast(), name.len(), true, &raw mut rv);
+        let found = zend_read_property(
+            ce,
+            object,
+            name.as_ptr().cast(),
+            name.len(),
+            true,
+            &raw mut rv,
+        );
         found.cast::<Zval>().as_ref()
     }
 }

@@ -36,13 +36,27 @@ fn matches_wordpress() {
             )
         });
         let want = case["info"].as_array().map(|f| {
-            (hex(&f[0]), hex(&f[1]), hex(&f[2]), f[3].as_str().unwrap().to_owned())
+            (
+                hex(&f[0]),
+                hex(&f[1]),
+                hex(&f[2]),
+                f[3].as_str().unwrap().to_owned(),
+            )
         });
         if got != want {
-            failures.push(format!("{:?}: got {got:?}, want {want:?}", String::from_utf8_lossy(&html)));
+            failures.push(format!(
+                "{:?}: got {got:?}, want {want:?}",
+                String::from_utf8_lossy(&html)
+            ));
         }
     }
-    assert!(failures.is_empty(), "{} of {} differ:\n{}", failures.len(), cases.len(), failures.join("\n"));
+    assert!(
+        failures.is_empty(),
+        "{} of {} differ:\n{}",
+        failures.len(),
+        cases.len(),
+        failures.join("\n")
+    );
 }
 
 #[test]
