@@ -73,11 +73,11 @@ fn add_rewrite_tag(args: &[Value]) -> Result<Value, NativeError> {
     let mut query = arg(args, 2).cloned().unwrap_or(Value::Str(String::new()));
     if !truthy(&query) {
         let query_var = tag.trim_matches('%').to_string();
-        shared()?
-            .service
-            .deps()
-            .query_vars
-            .add_query_var(&query_var);
+        // `$wp->add_query_var( $qv )`, dispatched by PHP: a missing `$wp` is WordPress's `Error`, and an override's
+        // exception propagates unchanged.
+        let wp = speedyspec_php::eval("speedyspec://wp-global", "return $GLOBALS['wp'] ?? null;")
+            .map_err(fail)?;
+        call_on(&wp, "add_query_var", &[Value::Str(query_var.clone())])?;
         query = Value::Str(format!("{query_var}="));
     }
     rewrite_call("add_rewrite_tag", &[Value::Str(tag), regex, query])?;

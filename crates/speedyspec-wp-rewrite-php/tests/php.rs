@@ -392,6 +392,31 @@ fn main() {
     );
     yes(
         &php,
+        "add_rewrite_tag_without_wp_throws_error",
+        r#"global $wp_rewrite;
+        $keep = $GLOBALS['wp'];
+        unset($GLOBALS['wp']);
+        $before = $wp_rewrite->rewritecode;
+        $thrown = null;
+        try { add_rewrite_tag('%nowp%', '([^/]+)'); } catch (Throwable $e) { $thrown = $e; }
+        $GLOBALS['wp'] = $keep;
+        return $thrown instanceof Error && $wp_rewrite->rewritecode === $before;"#,
+    );
+    yes(
+        &php,
+        "add_rewrite_tag_propagates_wp_exception",
+        r#"global $wp_rewrite;
+        class Throwing_WP extends WP_Stub { public function add_query_var($qv) { throw new DomainException('qv ' . $qv); } }
+        $keep = $GLOBALS['wp'];
+        $GLOBALS['wp'] = new Throwing_WP();
+        $before = $wp_rewrite->rewritecode;
+        $thrown = null;
+        try { add_rewrite_tag('%boom%', '([^/]+)'); } catch (Throwable $e) { $thrown = $e; }
+        $GLOBALS['wp'] = $keep;
+        return $thrown instanceof DomainException && 'qv boom' === $thrown->getMessage() && $wp_rewrite->rewritecode === $before;"#,
+    );
+    yes(
+        &php,
         "add_permastruct_legacy_fourth_arg",
         r#"global $wp_rewrite;
         add_permastruct('x', '/x/%x%', false, EP_ALL);
