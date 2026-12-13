@@ -47,14 +47,25 @@ function parity_prepared_abspath( $root, $files ) {
 
 // The directories as wp_initial_constants(), wp_plugin_directory_constants() and wp-settings.php define them: the
 // content and plugin directories are the site's own, so the plugin routes read, activate and deactivate its plugins.
-define( 'WPINC', 'wp-includes' );
-define( 'WP_CONTENT_DIR', getenv( 'PARITY_WP_CONTENT_DIR' ) );
-define( 'WP_PLUGIN_DIR', WP_CONTENT_DIR . '/plugins' );
-define( 'WPMU_PLUGIN_DIR', WP_CONTENT_DIR . '/mu-plugins' );
-define(
-	'ABSPATH',
-	parity_prepared_abspath( dirname( WP_CONTENT_DIR ), array( WPINC . '/version.php', WPINC . '/admin/plugin.php' ) )
-);
+// Each only when nothing defined it first, as WordPress defines them.
+if ( ! defined( 'WPINC' ) ) {
+	define( 'WPINC', 'wp-includes' );
+}
+if ( ! defined( 'WP_CONTENT_DIR' ) ) {
+	define( 'WP_CONTENT_DIR', getenv( 'PARITY_WP_CONTENT_DIR' ) );
+}
+if ( ! defined( 'WP_PLUGIN_DIR' ) ) {
+	define( 'WP_PLUGIN_DIR', WP_CONTENT_DIR . '/plugins' );
+}
+if ( ! defined( 'WPMU_PLUGIN_DIR' ) ) {
+	define( 'WPMU_PLUGIN_DIR', WP_CONTENT_DIR . '/mu-plugins' );
+}
+if ( ! defined( 'ABSPATH' ) ) {
+	define(
+		'ABSPATH',
+		parity_prepared_abspath( dirname( WP_CONTENT_DIR ), array( WPINC . '/version.php', WPINC . '/admin/plugin.php' ) )
+	);
+}
 
 // The paused plugins' storage and the plugin dependencies, as the recording site has them.
 parity_load_wordpress_file( 'class-wp-paused-extensions-storage.php', 'WP_Paused_Extensions_Storage' );

@@ -53,7 +53,7 @@ compose() {
 	(cd "$SITE" && docker compose -p wp-record-extensions "$@")
 }
 # The worker's database: the address the project publishes for its MySQL, the one the seed restore writes to.
-PUBLISHED=$(compose port mysql 3306 | sed 's/^0\.0\.0\.0:/127.0.0.1:/')
+PUBLISHED=$(compose port mysql 3306 | head -n 1 | sed 's/^0\.0\.0\.0:/127.0.0.1:/')
 if [ -z "$PUBLISHED" ]; then
 	echo "wp-record-extensions publishes no MySQL port: is the project up?" >&2
 	exit 1
@@ -95,12 +95,17 @@ for file in "$CRATE/scenarios/extensions"/*.json; do
 	esac
 done
 
-# The recording seed's local test credentials.
-compose exec -T mysql sh -c 'mysql -uroot -ppassword 2>/dev/null' <"$SITE/seed.sql"
+# The recording seed's local test credentials. mysql's own stderr goes to the worker's log (WORKER_LOG keeps it): its
+# warnings and errors, never the password.
+if ! compose exec -T mysql sh -c 'mysql -uroot -ppassword' <"$SITE/seed.sql" 2>"$RUN/worker.log"; then
+	echo "the seed restore failed; the end of its log:" >&2
+	tail -n 20 "$RUN/worker.log" >&2
+	exit 1
+fi
 "$HERE/seed.sh" "$SITE" files
 
 PARITY_TRACE_DIR=$TRACE PARITY_WORDPRESS=$SITE/src PARITY_WP_CONTENT_DIR=$SITE/src/wp-content DB_HOST=$DB_ADDR DB_NAME=wordpress_develop DB_USER=root DB_PASSWORD=password \
-	DB_CHARSET=utf8mb4 "$WORKER" worker --spec "$SPEC" 2>"$RUN/worker.log" &
+	DB_CHARSET=utf8mb4 "$WORKER" worker --spec "$SPEC" 2>>"$RUN/worker.log" &
 PID=$!
 until [ -S "$SOCKET" ]; do
 	if ! kill -0 "$PID" 2>/dev/null; then

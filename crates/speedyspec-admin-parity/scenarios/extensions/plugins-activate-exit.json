@@ -1,7 +1,7 @@
 {
   "name": "plugins-activate-exit",
   "enabled": false,
-  "note": "admin-php: the exit path discards the plugin's output before it answers, where the reference echoes it ahead of the JSON",
+  "note": "documented break (breaks.json): the admin API discards the plugin's output and answers only the JSON, where the reference sends the output ahead of it",
   "origin": "wordpress",
   "mount": "rest",
   "route": "/plugins/activate",

@@ -113,4 +113,8 @@ docker compose -p wp-record-extensions down -v
 ```
 
 A scenario left disabled says why in its `note`: the area it waits on (`needs upgrader`, `needs updates`,
-`needs extension-directory`, `needs uploads`, `needs screen`), or the crate whose answer differs from the reference.
+`needs extension-directory`, `needs uploads`, `needs screen`), or a documented break from the reference
+(`documented break (breaks.json): …`, such as plugins-activate-exit), which stays disabled.
+
+`WORKER_LOG=<file>` keeps the worker's stderr after the run, the seed restore's mysql messages first (never the
+password). A failed restore or a worker that stops prints the end of that log.
