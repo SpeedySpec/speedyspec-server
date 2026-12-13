@@ -337,10 +337,12 @@ plugin code in `wp-content`, or in the site directory, is never stripped, and a 
 fatals as it would in WordPress. A content directory `wp-config.php` moves elsewhere inside the WordPress tree
 (`WP_CONTENT_DIR`, `WP_PLUGIN_DIR` or `WPMU_PLUGIN_DIR` under ABSPATH) can't be known when the worker boots, and
 would be stripped. When the release's manifest can't be read, the worker logs `php_worker_strip_roots_unavailable`
-and strips nothing. A declaration nested in an `if` or a function body is kept: those guarded by `function_exists()`
-never run, but 7.2-RC2's `wp-includes/utf8.php` declares `wp_is_valid_utf8()` and `wp_scrub_utf8()` inside
-`if ( extension_loaded( 'mbstring' ) ) :`, so a full stock request, through `wp-settings.php`, still fatals there over
-the UTF-8 area.
+and strips nothing. Declarations in the branches of an `if` (`elseif` and `else` too) are dropped the same way, so
+7.2-RC2's `wp-includes/utf8.php`, which declares `wp_is_valid_utf8()` and `wp_scrub_utf8()` in both branches of
+`if ( extension_loaded( 'mbstring' ) ) :`, loads over the UTF-8 area; a `function_exists()` guard around a native's
+name changes nothing, since the guard would have skipped it. Declarations in function or class bodies, loops,
+`switch` and `try` are kept: they bind only when that code runs. A stock `wp-settings.php` runs through every file it
+requires before `wp_not_installed()`; past that, with an installed site, it is not checked yet.
 
 Because each worker strips against its own names, a release's workers refuse to boot with `opcache.file_cache` set
 (the file cache is shared across processes): leave it unset in the release's `ini`.

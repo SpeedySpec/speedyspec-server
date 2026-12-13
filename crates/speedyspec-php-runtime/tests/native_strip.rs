@@ -31,11 +31,9 @@ fn text(answer: &support::Answer) -> String {
 
 /// A probe under the site's `wp-content` that requires every `wp-includes` file `wp-settings.php` requires (in its
 /// order, without running the rest of it: there is no database), then `file` from the stock release, then reports
-/// whether each of `natives` is still the runtime's internal function.
-///
-/// `utf8.php` is left out: it declares `wp_is_valid_utf8()` and `wp_scrub_utf8()` inside
-/// `if ( extension_loaded( 'mbstring' ) ) :`, a conditional declaration the strip keeps by design, while the utf8
-/// area's facade declares both, so it still fatals with "Cannot redeclare".
+/// whether each of `natives` is still the runtime's internal function. `utf8.php` is among them: it declares
+/// `wp_is_valid_utf8()` and `wp_scrub_utf8()` in both branches of `if ( extension_loaded( 'mbstring' ) ) :`, and
+/// those are stripped too, as the utf8 area declares both.
 fn probe(site: &Path, release: &Path, name: &str, file: &str, natives: &[&str]) -> PathBuf {
     let checks: Vec<String> = natives
         .iter()
@@ -48,7 +46,7 @@ fn probe(site: &Path, release: &Path, name: &str, file: &str, natives: &[&str]) 
             "<?php\ndefine('ABSPATH', {abspath});\ndefine('WPINC', 'wp-includes');\ndefine('WP_ADMIN', true);\n\
              preg_match_all(\"/^require(?:_once)? ABSPATH \\. WPINC \\. '([^']+)';/m\", \
              file_get_contents(ABSPATH . 'wp-settings.php'), $m);\n\
-             foreach (array_diff($m[1], ['/utf8.php']) as $inc) {{ require_once ABSPATH . WPINC . $inc; }}\n\
+             foreach ($m[1] as $inc) {{ require_once ABSPATH . WPINC . $inc; }}\n\
              require_once ABSPATH . '{file}';\necho 'loaded:', json_encode([{checks}]);\n",
             abspath = quote(&release.join("")),
             checks = checks.join(", "),
@@ -208,4 +206,42 @@ async fn the_roots_follow_the_document_root() {
     )
     .unwrap();
     only_core_is_stripped(dir.path(), &release, &tree).await;
+}
+
+/// A stock `wp-settings.php` runs over the natives as far as a site without tables lets it: through every file it
+/// requires before `wp_not_installed()` (`compat-utf8.php`, `utf8.php`, `formatting.php`, `functions.php`,
+/// `default-filters.php` and the rest), to the redirect to `wp-admin/install.php`. Needs the test MySQL
+/// (`SPEEDYSPEC_TEST_MYSQL_URL`); the prefix has no tables, and none are created.
+#[tokio::test(flavor = "current_thread")]
+async fn stock_wp_settings_runs_until_the_install_check() {
+    let Some(env) = support::mysql_env("nativestrip_") else {
+        println!("skip: SPEEDYSPEC_TEST_MYSQL_URL is not set");
+        return;
+    };
+    let release = stock_release();
+    let dir = tempfile::tempdir().unwrap();
+    let site = site(dir.path());
+    let script = site.join("wp-content/settings.php");
+    std::fs::write(
+        &script,
+        format!(
+            "<?php\ndefine('ABSPATH', {abspath});\n$table_prefix = 'nativestrip_';\n\
+             require ABSPATH . 'wp-settings.php';\necho 'settings loaded';\n",
+            abspath = quote(&release.join("")),
+        ),
+    )
+    .unwrap();
+    let mut worker = support::spawn(dir.path(), &release, Some(&site), &env);
+    worker.ready().await;
+    let answer = worker.get(&script, "/wp-content/settings.php").await;
+    let all = text(&answer);
+    assert_eq!(answer.status(), 302, "{all}");
+    assert!(
+        answer
+            .headers()
+            .iter()
+            .any(|h| h.starts_with("Location: ") && h.ends_with("/wp-admin/install.php")),
+        "{all}"
+    );
+    assert!(!all.contains("Cannot redeclare"), "{all}");
 }
