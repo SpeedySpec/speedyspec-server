@@ -4,6 +4,7 @@
 use speedyspec_admin::redirect_target;
 use speedyspec_operation_contracts::Value;
 
+use crate::query_args::add_query_arg;
 use crate::value::{float_value, int_value, is_empty, rawurlencode, scalar_string, urlencode};
 use crate::{ExtensionHelpers, ExtensionPorts, KsesList};
 
@@ -455,17 +456,6 @@ pub(crate) fn relative_url(url: &str) -> String {
     }
 }
 
-/// `add_query_arg( array( $key => $value ), $url )` for an address without `key`: the argument appended, before a
-/// fragment.
-pub(crate) fn add_query_arg(url: &str, key: &str, value: &str) -> String {
-    let (base, fragment) = match url.split_once('#') {
-        Some((base, fragment)) => (base, format!("#{fragment}")),
-        None => (url, String::new()),
-    };
-    let separator = if base.contains('?') { "&" } else { "?" };
-    format!("{base}{separator}{key}={value}{fragment}")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -486,11 +476,5 @@ mod tests {
             "/wp-admin/theme-install.php"
         );
         assert_eq!(relative_url("https://site.test"), "/");
-    }
-
-    #[test]
-    fn query_args_are_appended() {
-        assert_eq!(add_query_arg("a.php", "k", "v"), "a.php?k=v");
-        assert_eq!(add_query_arg("a.php?x=1#f", "k", "v"), "a.php?x=1&k=v#f");
     }
 }

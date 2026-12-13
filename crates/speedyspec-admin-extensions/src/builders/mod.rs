@@ -25,6 +25,7 @@ use speedyspec_operation_contracts::Value;
 
 use crate::{ExtError, ExtensionPorts, failed};
 
+pub(crate) use crate::query_args::add_query_arg;
 pub use importer::import_part;
 pub(crate) use plugin_install::{
     action_button, card_unavailable, http_url, inline_markup, install_button, install_status,
@@ -34,7 +35,7 @@ pub use plugin_install::{plugin_install_card, plugin_install_part};
 pub use plugins_list::{PluginsList, plugins_list, plugins_part};
 pub(crate) use plugins_list::{as_map, header, incompatible as plugin_incompatible};
 pub use theme_card::theme_card;
-pub(crate) use theme_card::{INLINE_MARKUP, add_query_arg, list_table_text, relative_url};
+pub(crate) use theme_card::{INLINE_MARKUP, list_table_text, relative_url};
 pub use theme_install::theme_install_part;
 pub(crate) use themes_list::{InScreen, can, confirm_delete, display_name, in_themes_screen};
 pub use themes_list::{ThemesRead, themes_broken, themes_cards, themes_part, themes_read};
