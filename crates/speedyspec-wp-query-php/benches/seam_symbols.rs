@@ -1,7 +1,10 @@
 //! The query seam's native symbols, each native against stock WordPress 7.2-RC2, in the embedded PHP over one MySQL
 //! database. Only symbols whose dependencies are all native are here: the guide's `bench-eligible` stage lists them
-//! (a symbol is eligible when it and every WordPress function, method and class it reaches are in the runtime), and
-//! its `BenchmarkEligible` rule refuses a graph of any other.
+//! (a symbol is eligible when it and every WordPress function, method and class it reaches are in the runtime:
+//! through calls, the literal callbacks it hands to `array_map()` and the like, and the default listeners of the hooks
+//! it fires), and its `BenchmarkEligible` rule refuses a graph of any other. So `_prime_post_parent_id_caches()`
+//! (`_validate_cache_id`), `wp_transition_post_status()` (its hooks' default listeners) and
+//! `WP_Query::parse_orderby()` (`absint()`, the locale) wait for those to be native.
 //!
 //! The sides boot as `main_query.rs`'s do: `native` is the worker's areas over the prepared release, `wordpress` is
 //! RC2's own files from the unprepared release with no native areas. Both load compat/query-run/setup.php and the
@@ -12,10 +15,10 @@
 //! public ones for evenness, are called through `bench_invoker()`, a closure bound to the object's class; its cost is
 //! the same on both sides. Magic methods are called from outside, where PHP dispatches to them.
 //!
-//! Before anything is timed, a check process per side runs every case once and prints its fingerprint: the result
-//! (`bench_fingerprint()`, or the case's own check expression where the answer can't match across processes, such as
-//! the placeholder escape's random hash or a timer) and the statements one run issues. The two sides must print the
-//! same, or the bench stops before timing anything.
+//! Before anything is timed, a check process per side runs every case twice and prints both runs' fingerprints: the
+//! result (`bench_fingerprint()`, or the case's own check expression where the answer can't match across processes,
+//! such as the placeholder escape's random hash or a timer) and the statements the run issues. The second run is the
+//! warm path the timed loop sits in. The two sides must print the same, or the bench stops before timing anything.
 //!
 //! With `SPEEDYSPEC_BENCH_SIDE` unset this binary runs the checks, then itself once per side (`--check-only` stops
 //! after the checks). Criterion writes `<group>/<side>/new/{benchmark,estimates}.json`, the group being
@@ -287,13 +290,6 @@ const CASES: &[Case] = &[
         "method:WP_Query::parse_order",
         WQ,
         "$c('parse_order', 'asc')",
-        "",
-    ),
-    (
-        "wp_query",
-        "method:WP_Query::parse_orderby",
-        WQ_POSTS,
-        "$c('parse_orderby', 'post_title')",
         "",
     ),
     (
@@ -654,13 +650,6 @@ const CASES: &[Case] = &[
     ),
     (
         "post_registry",
-        "function:_prime_post_parent_id_caches",
-        "",
-        "_prime_post_parent_id_caches(array(1, 2, 3, 4, 5))",
-        "",
-    ),
-    (
-        "post_registry",
         "function:update_postmeta_cache",
         "",
         "update_postmeta_cache(array(1, 2, 3, 4, 5))",
@@ -748,13 +737,6 @@ const CASES: &[Case] = &[
         "function:is_post_status_viewable",
         "",
         "is_post_status_viewable('publish')",
-        "",
-    ),
-    (
-        "post_registry",
-        "function:wp_transition_post_status",
-        "$p = get_post(17);",
-        "wp_transition_post_status('publish', 'publish', $p)",
         "",
     ),
     // ----- wpdb (close() is left out: after its first call the loop would time the early return of a closed handle)
