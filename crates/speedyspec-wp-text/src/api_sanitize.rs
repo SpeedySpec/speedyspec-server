@@ -341,7 +341,8 @@ impl TextApi {
     /// @param context
     ///     `display` also encodes `&` and `'`; anything else (`db`) does not.
     /// @return
-    ///     `""` for `""` (no filter), otherwise what the `clean_url` filter returns (clean URL, original, context).
+    ///     `""` (no filter) for `""`, for a URL the characters filter empties and for a refused protocol; otherwise what
+    ///     the `clean_url` filter returns (clean URL, original, context).
     pub fn esc_url(
         &self,
         url: &[u8],
@@ -360,6 +361,11 @@ impl TextApi {
             context == b"display",
             (&html, &xml),
         )?;
+        // WordPress returns "" before `clean_url` when the characters filter empties the URL or its protocol is
+        // refused; the cleaned URL is never "" otherwise.
+        if good.is_empty() {
+            return Ok(HookValue::Str(String::new()));
+        }
         self.filter(&self.hook("clean_url"), bytes_value(good), || {
             vec![bytes_value(url.to_vec()), bytes_value(context.to_vec())]
         })
