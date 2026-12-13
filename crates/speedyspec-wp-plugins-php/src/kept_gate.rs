@@ -17,13 +17,18 @@
 //! - filters (`apply_filters`, the kses filters) answer their input unchanged;
 //! - `new WP_Error()` builds nothing (its constructor fires `wp_error_added`): `build` answers `null`, and
 //!   `is_wp_error` answers `false` without firing `is_wp_error_instance`;
-//! - the diagnostics (`_deprecated_function()` and the rest fire their `*_run` actions) report nothing.
+//! - the diagnostics (`_deprecated_function()` and the rest fire their `*_run` actions) report nothing;
+//! - option reads (`get_option`, `get_network_option`) answer the caller's default, or `false` when none is given (as
+//!   `get_option()` does), without calling the options API: its `pre_option_*`, `default_option_*` and `option_*`
+//!   filters (and the `pre_site_option_*`, `default_site_option_*` and `site_option_*` network forms) run plugin
+//!   callbacks, which RC2 never reaches after the throw. The native drops the domain's answer, and every write and
+//!   action behind it is gated, so the value the domain sees has no effect. Reads before a throw are unchanged.
 //!
-//! Reads pass through (`get_option`, `get_network_option`, `has_filter`, reading a `WP_Error`): they write nothing,
-//! and the domain needs their answers to reach its own answer, which the native drops anyway. The option reads'
-//! own filters (`pre_option_*`, `option_*`) still run inside the options API; that is the one place a callback can
-//! still be reached, and it changes no state. Hook registration (`add_filter`, `remove_filter`) also passes: the
-//! domain registers nothing.
+//! Other reads pass through (`has_filter`, reading a `WP_Error`): they run no callbacks, and the domain needs their
+//! answers to reach its own answer, which the native drops anyway. Hook registration (`add_filter`,
+//! `remove_filter`) also passes: the domain registers nothing. The object cache is not gated: the built-in cache runs
+//! no callbacks, so it is reached only if a PHP persistent object-cache drop-in is installed, whose
+//! `wp_cache_get`/`wp_cache_set` inside `get_plugins()` would still run after a throw (parked).
 //!
 //! Patterns: Proxy (a protection proxy over each port).
 
@@ -41,7 +46,7 @@ use speedyspec_wp_text_contracts::{Diagnostics, ErrorLevel, TextError};
 
 use crate::adapters::pending;
 
-/// `port`, refused every write, action and filter while a throw is kept (see the module).
+/// `port`, refused every write, action, filter and option read while a throw is kept (see the module).
 pub(crate) struct KeptGate<P: ?Sized>(Rc<P>);
 
 impl<P: ?Sized> KeptGate<P> {
@@ -129,12 +134,22 @@ impl HookApi for KeptGate<dyn HookApi> {
     }
 }
 
+/// What an option read answers after a kept throw, without calling the options API (whose `pre_option_*`,
+/// `default_option_*` and `option_*` filters would run plugin callbacks RC2 never reaches): the caller's default, or
+/// `false`, `get_option()`'s and `get_network_option()`'s own default when none is given.
+fn after_throw(default: Option<HookValue>) -> HookValue {
+    default.unwrap_or(HookValue::Bool(false))
+}
+
 impl Options for KeptGate<dyn Options> {
     fn get_option(
         &self,
         name: &str,
         default: Option<HookValue>,
     ) -> Result<HookValue, OptionsError> {
+        if pending::is_kept() {
+            return Ok(after_throw(default));
+        }
         self.0.get_option(name, default)
     }
 
@@ -178,6 +193,9 @@ impl NetworkOptions for KeptGate<dyn NetworkOptions> {
         name: &str,
         default: Option<HookValue>,
     ) -> Result<HookValue, OptionsError> {
+        if pending::is_kept() {
+            return Ok(after_throw(default));
+        }
         self.0.get_network_option(network_id, name, default)
     }
 
@@ -312,5 +330,183 @@ impl Kses for KeptGate<dyn Kses> {
             return Ok(data.to_vec());
         }
         self.0.data(data)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+
+    use speedyspec_php::native::NativeError;
+
+    use super::*;
+
+    /// The options API behind the gate: logs every read it is asked for and answers a stored value.
+    #[derive(Default)]
+    struct LoggingOptions(RefCell<Vec<String>>);
+
+    fn stored() -> HookValue {
+        HookValue::Str("stored".into())
+    }
+
+    impl Options for LoggingOptions {
+        fn get_option(
+            &self,
+            name: &str,
+            _default: Option<HookValue>,
+        ) -> Result<HookValue, OptionsError> {
+            self.0.borrow_mut().push(format!("get_option {name}"));
+            Ok(stored())
+        }
+
+        fn add_option(
+            &self,
+            _: &str,
+            _: HookValue,
+            _: HookValue,
+            _: HookValue,
+        ) -> Result<bool, OptionsError> {
+            unreachable!("only reads are asked")
+        }
+
+        fn update_option(&self, _: &str, _: HookValue, _: HookValue) -> Result<bool, OptionsError> {
+            unreachable!("only reads are asked")
+        }
+
+        fn delete_option(&self, _: &str) -> Result<bool, OptionsError> {
+            unreachable!("only reads are asked")
+        }
+    }
+
+    impl NetworkOptions for LoggingOptions {
+        fn get_network_option(
+            &self,
+            _network_id: Option<u64>,
+            name: &str,
+            _default: Option<HookValue>,
+        ) -> Result<HookValue, OptionsError> {
+            self.0
+                .borrow_mut()
+                .push(format!("get_network_option {name}"));
+            Ok(stored())
+        }
+
+        fn add_network_option(
+            &self,
+            _: Option<u64>,
+            _: &str,
+            _: HookValue,
+        ) -> Result<bool, OptionsError> {
+            unreachable!("only reads are asked")
+        }
+
+        fn update_network_option(
+            &self,
+            _: Option<u64>,
+            _: &str,
+            _: HookValue,
+        ) -> Result<bool, OptionsError> {
+            unreachable!("only reads are asked")
+        }
+
+        fn delete_network_option(&self, _: Option<u64>, _: &str) -> Result<bool, OptionsError> {
+            unreachable!("only reads are asked")
+        }
+    }
+
+    /// One logging options API behind both gates.
+    struct Gates {
+        inner: Rc<LoggingOptions>,
+        options: Rc<KeptGate<dyn Options>>,
+        network: Rc<KeptGate<dyn NetworkOptions>>,
+    }
+
+    fn gates() -> Gates {
+        let inner = Rc::new(LoggingOptions::default());
+        let options: Rc<dyn Options> = inner.clone();
+        let network: Rc<dyn NetworkOptions> = inner.clone();
+        Gates {
+            inner,
+            options: KeptGate::new(options),
+            network: KeptGate::new(network),
+        }
+    }
+
+    #[test]
+    fn a_read_after_a_kept_throw_answers_the_default_and_asks_nothing() {
+        pending::reset();
+        let Gates {
+            inner,
+            options,
+            network,
+        } = gates();
+        let answer = pending::run(|| {
+            pending::keep(NativeError::throw("RuntimeException", "gettext refused"));
+            // WordPress's get_option() default is false when none is given.
+            assert_eq!(
+                options.get_option("active_plugins", None).ok(),
+                Some(HookValue::Bool(false))
+            );
+            assert_eq!(
+                options
+                    .get_option("active_plugins", Some(HookValue::Null))
+                    .ok(),
+                Some(HookValue::Null)
+            );
+            assert_eq!(
+                network
+                    .get_network_option(None, "active_sitewide_plugins", None)
+                    .ok(),
+                Some(HookValue::Bool(false))
+            );
+            assert_eq!(
+                network
+                    .get_network_option(
+                        Some(1),
+                        "active_sitewide_plugins",
+                        Some(HookValue::Str("fallback".into()))
+                    )
+                    .ok(),
+                Some(HookValue::Str("fallback".into()))
+            );
+            Ok::<_, NativeError>(())
+        });
+        assert!(answer.is_err(), "the kept throw wins");
+        assert!(
+            inner.0.borrow().is_empty(),
+            "the options API ran its filters after the throw: {:?}",
+            inner.0.borrow()
+        );
+    }
+
+    #[test]
+    fn a_read_before_any_throw_passes_through() {
+        pending::reset();
+        let Gates {
+            inner,
+            options,
+            network,
+        } = gates();
+        let answer = pending::run(|| {
+            assert_eq!(
+                options.get_option("active_plugins", None).ok(),
+                Some(stored())
+            );
+            assert_eq!(
+                network
+                    .get_network_option(None, "active_sitewide_plugins", None)
+                    .ok(),
+                Some(stored())
+            );
+            Ok::<_, NativeError>(())
+        });
+        assert_eq!(answer, Ok(()));
+        assert_eq!(
+            *inner.0.borrow(),
+            [
+                "get_option active_plugins",
+                "get_network_option active_sitewide_plugins"
+            ]
+        );
     }
 }
