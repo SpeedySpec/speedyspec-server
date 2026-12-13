@@ -6,7 +6,9 @@
 #
 # <bench> is the first part of each Criterion group (`<bench>/<symbol id>`, as benches/seam_symbols.rs names them).
 # <criterion-dir> defaults to $CARGO_TARGET_DIR/criterion (or target/criterion). The sides are `native` and
-# `wordpress`; a symbol missing either side is an error, so a half-run bench is never exported. Times are Criterion's
+# `wordpress`. Only results written since the last run began count: the bench writes `seam_symbols.json` (when it
+# started, and every case's group) into <criterion-dir> before timing, and a case of <bench> without a fresh result on
+# both sides is an error, so an earlier, filtered or half-finished run is never exported. Times are Criterion's
 # per-iteration median and its 95% confidence interval, in nanoseconds.
 set -euo pipefail
 
@@ -31,6 +33,15 @@ python3 -I - "$bench" "$out" "$dir" "$server" "$wordpress" "$machine" <<'EOF'
 import json, os, sys
 
 bench, out, root, server, wordpress, machine = sys.argv[1:]
+prefix = bench + '/'
+try:
+    with open(os.path.join(root, 'seam_symbols.json')) as f:
+        manifest = json.load(f)
+except FileNotFoundError:
+    sys.exit(f'no run manifest (seam_symbols.json) under {root}: run the bench in full first')
+expected = sorted(g[len(prefix):] for g in manifest['groups'] if g.startswith(prefix))
+if not expected:
+    sys.exit(f'the last run has no cases for bench {bench}')
 symbols = {}
 for base, _dirs, files in os.walk(root):
     if 'benchmark.json' not in files or os.path.basename(base) != 'new':
@@ -38,21 +49,21 @@ for base, _dirs, files in os.walk(root):
     with open(os.path.join(base, 'benchmark.json')) as f:
         meta = json.load(f)
     group, side = meta['group_id'], meta['function_id']
-    prefix = bench + '/'
-    if not group.startswith(prefix) or side not in ('native', 'wordpress'):
+    if not group.startswith(prefix) or side not in ('native', 'wordpress') or group[len(prefix):] not in expected:
         continue
-    with open(os.path.join(base, 'estimates.json')) as f:
+    estimates = os.path.join(base, 'estimates.json')
+    if os.path.getmtime(estimates) < manifest['started']:
+        continue
+    with open(estimates) as f:
         median = json.load(f)['median']
     symbols.setdefault(group[len(prefix):], {})[side] = {
         'median': round(median['point_estimate'], 3),
         'low': round(median['confidence_interval']['lower_bound'], 3),
         'high': round(median['confidence_interval']['upper_bound'], 3),
     }
-if not symbols:
-    sys.exit(f'no results for bench {bench} under {root}')
-half = sorted(s for s, sides in symbols.items() if len(sides) != 2)
+half = [s for s in expected if len(symbols.get(s, {})) != 2]
 if half:
-    sys.exit('missing a side: ' + ', '.join(half))
+    sys.exit('no fresh result on both sides since the last run began: ' + ', '.join(half))
 doc = {
     'bench': bench,
     'server': server,
