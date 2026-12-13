@@ -5766,9 +5766,9 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-compat"
-version = "0.12.2"
+version = "0.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4dce1e9d30eb6044c09b8c6a21620246180c70c1f4d9b828b8d22c9ba07e9190"
+checksum = "f2a4d4bce4f48dfd13a8c6b40d17d6be7af10ad5533ab56a424fadf86511ca69"
 dependencies = [
  "flate2",
  "serde",
@@ -5793,9 +5793,9 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-container-php"
-version = "0.2.6"
+version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7a0dd5b1d5c7115195e09af3cd91d0cbc92ffc856b209f3c4ba7c9fa4e92b1b3"
+checksum = "6d95a610eed4b93d903b41ecd27b61d5fb7f69541e9cac5a583fab16c183db8f"
 dependencies = [
  "speedyspec-container",
  "speedyspec-php",
@@ -6210,9 +6210,9 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-php"
-version = "0.9.1"
+version = "0.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9b948b0566d28435144de6508ec53e91d662fd017471ddf605b527f1ac22cb7e"
+checksum = "3f562e96db27303a23b02c65509bc71eca1de01b94e7d3a22971465e1a4419d1"
 dependencies = [
  "ext-php-rs",
  "speedyspec-hooks",
@@ -6220,9 +6220,9 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-php-ext"
-version = "0.2.6"
+version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9476b9eaf071962d4c8f970df1dc10ef457321ee600b97916e0277965c2494da"
+checksum = "c959dd6711578b1b8fd8464cec08493310d7786d572a6d98b1f0b1092aac7366"
 dependencies = [
  "inventory",
  "speedyspec-hooks",
@@ -6303,6 +6303,7 @@ dependencies = [
  "speedyspec-cache",
  "speedyspec-cache-file",
  "speedyspec-cache-memory",
+ "speedyspec-compat",
  "speedyspec-container",
  "speedyspec-container-php",
  "speedyspec-data",
@@ -7171,9 +7172,9 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-wp-hooks-php"
-version = "0.2.10"
+version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "39deca73109dd91f719ff74db4a93d24fc8bf6b9e36c40bf2f54b9f9ab280a7a"
+checksum = "4dd75b052aab9bee87f8bfb240d6f4644abd8214290f8af7800e6b6ba6421ea3"
 dependencies = [
  "speedyspec-container",
  "speedyspec-cqrs",

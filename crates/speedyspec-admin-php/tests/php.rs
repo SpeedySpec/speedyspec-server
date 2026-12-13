@@ -2902,6 +2902,7 @@ fn main() -> ExitCode {
         hooks: Rc::new(MemoryHooks::new()),
         preload: &[],
         areas,
+        strip_native_under: Vec::new(),
     }) {
         Ok(php) => php,
         Err(err) => {

@@ -30,6 +30,7 @@ fn main() {
         hooks: Rc::new(MemoryHooks::new()),
         preload: &[],
         areas,
+        strip_native_under: Vec::new(),
     })
     .expect("PHP boots");
     let release = wordpress_release(&speedyspec_compat::area_wordpress("formatting"))

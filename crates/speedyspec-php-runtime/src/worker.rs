@@ -142,6 +142,34 @@ fn preload(site_dir: Option<&std::path::Path>, network: Option<&NetworkFacts>) -
     code
 }
 
+/// The roots whose files lose the declarations the runtime already made as they compile (`BootOptions::
+/// strip_native_under`): the release (the WordPress tree, ABSPATH), entry by entry, without `wp-content` and
+/// `wp-config.php`. A stock WordPress file that declares a function or class the runtime declares natively then
+/// loads as written instead of fataling with "Cannot redeclare", and deploys stay stock. Plugin, theme and
+/// configuration code is never stripped: a release without a site directory keeps its `wp-content` under the
+/// release, and the platform matches roots by path prefix, so the release's entries are the roots rather than the
+/// release itself. Each is canonical, as the files PHP compiles are named.
+fn strip_roots(release_dir: &std::path::Path) -> Vec<PathBuf> {
+    let Ok(release) = std::fs::canonicalize(release_dir) else {
+        return Vec::new();
+    };
+    let Ok(entries) = std::fs::read_dir(&release) else {
+        return Vec::new();
+    };
+    let mut roots: Vec<PathBuf> = entries
+        .filter_map(Result::ok)
+        .filter(|entry| {
+            !matches!(
+                entry.file_name().to_str(),
+                Some("wp-content" | "wp-config.php")
+            )
+        })
+        .filter_map(|entry| std::fs::canonicalize(entry.path()).ok())
+        .collect();
+    roots.sort();
+    roots
+}
+
 /// The network a member worker serves ([`MEMBER_NETWORK_ENV`], the JSON of its `NetworkFacts`); `None` when it is not
 /// a network, and in every worker that is not a connected installation's (`admin-api-member`).
 ///
@@ -765,6 +793,7 @@ pub fn run_worker(spec: WorkerSpec) -> i32 {
         hooks: legacy,
         preload: &[("speedyspec://worker", preload.as_str())],
         areas,
+        strip_native_under: strip_roots(&spec.release_dir),
     }) {
         Ok(php) => php,
         Err(err) => {
