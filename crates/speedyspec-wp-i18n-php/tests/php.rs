@@ -574,6 +574,24 @@ fn registry_cases(php: &Php, container: &Rc<Container>) {
         ),
         &set,
     );
+
+    php.eval(
+        "speedyspec://test/registry-has-truthiness",
+        "class SpeedySpec_Falsy_Has extends WP_Textdomain_Registry {
+             public function has($domain) { return array('zero' => 0.0, 'nul' => \"0\", 'empty' => '', 'yes' => 0.5)[$domain]; }
+         }
+         $GLOBALS['wp_textdomain_registry'] = new SpeedySpec_Falsy_Has();",
+    )
+    .expect("a registry subclass is installed");
+    let truth: Vec<Option<bool>> = ["zero", "nul", "empty", "yes"]
+        .iter()
+        .map(|d| registry.has(d).ok())
+        .collect();
+    check(
+        "registry_port_has_uses_php_truthiness",
+        truth == [Some(false), Some(false), Some(false), Some(true)],
+        &truth,
+    );
 }
 
 /// The text domain loading functions (Task 5's review focus: the shared NOOP reference, unloaded domains, and

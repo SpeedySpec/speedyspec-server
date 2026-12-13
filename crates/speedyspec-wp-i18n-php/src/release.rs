@@ -1,6 +1,8 @@
 //! A WordPress release prepared for the native translation functions, on top of the UTF-8 port's preparation:
 //! `l10n.php` without the functions declared natively, and the translation controller, file, `WP_Translations`,
-//! `WP_Locale`, `WP_Locale_Switcher`, `WP_Textdomain_Registry` and `Plural_Forms` classes replaced by stubs (the facade declares them). `wp-settings.php` still `require`s them.
+//! `WP_Locale`, `WP_Locale_Switcher`, `WP_Textdomain_Registry` and `Plural_Forms` classes replaced by stubs (the facade
+//! declares them, and `wordpress-l10n.php` declares `WP_Textdomain_Registry`). `wp-settings.php` still `require`s
+//! them.
 
 use std::path::{Path, PathBuf};
 

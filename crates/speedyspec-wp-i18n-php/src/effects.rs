@@ -1,5 +1,7 @@
-//! PHP adapters for the domain's locale ports: switching effects run WordPress's loaders and fire WordPress's
-//! actions; errors keep the PHP exception they came from, so the native function rethrows it unchanged.
+//! PHP adapters for the domain's ports: switching effects run WordPress's loaders and fire WordPress's actions;
+//! [`PhpTextDomainRegistry`] and [`PhpTextDomainDirectories`] call `$wp_textdomain_registry`'s methods by dispatch,
+//! so a plugin's subclass answers; script sources ask WordPress's URL functions. Errors keep the PHP exception they
+//! came from, so the native function rethrows it unchanged.
 
 use std::fmt;
 use std::rc::Rc;
@@ -176,14 +178,7 @@ impl TextDomainRegistry for PhpTextDomainRegistry {
 
     fn has(&self, domain: &str) -> Result<bool, PortError> {
         let v = registry_call("has", &[Value::Str(domain.to_owned())])?;
-        Ok(match v {
-            Value::Bool(b) => b,
-            Value::Null => false,
-            Value::Int(n) => n != 0,
-            Value::Str(s) => !s.is_empty() && s != "0",
-            Value::Array(items) => !items.is_empty(),
-            _ => true,
-        })
+        Ok(crate::adapters::truthy(&v))
     }
 
     fn set(&self, domain: &str, locale: &str, path: Option<&str>) -> Result<(), PortError> {
