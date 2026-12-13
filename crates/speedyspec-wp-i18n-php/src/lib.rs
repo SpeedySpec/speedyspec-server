@@ -23,6 +23,12 @@
 //! translations route and the native script translations' look-up) call `$wp_textdomain_registry`'s methods by
 //! dispatch, so a plugin's subclass answers.
 //!
+//! Loading (`loading.rs`): WordPress's fifteen text domain loading functions (`load_textdomain()` through
+//! `wp_get_l10n_php_file_data()`) are natives under their own names over `speedyspec_wp_i18n::loading`. Their ports
+//! ([`PhpThemeDirectories`], [`PhpLoadContext`], [`PhpNotices`] and the registry) are resolved from the container on
+//! every call; `$l10n` and `$l10n_unloaded` stay PHP globals, changed in place, with one shared `NOOP_Translations`
+//! reference per request as WordPress's `static $noop_translations`.
+//!
 //! pomo (phase 4): `Plural_Forms` is declared by the facade with native parsing and integer evaluation;
 //! `WP_Translation_File` export is native; and the prepared release's `pomo/mo.php` and `pomo/po.php` are
 //! WordPress's own with native fast paths at the start of `MO::import_from_file()`,
