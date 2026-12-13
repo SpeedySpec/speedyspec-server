@@ -153,10 +153,10 @@ fn samples(native: &str, legacy: &str) -> Result<(Vec<f64>, Vec<f64>), String> {
         $n = []; $l = [];
         for ($s = 0; $s < {SAMPLES}; $s++) {{
             $t = hrtime(true);
-            for ($r = 0; $r < $reps; $r++) {{ foreach ($docs as $d) {{ {native}; }} }}
+            for ($rep = 0; $rep < $reps; $rep++) {{ foreach ($docs as $d) {{ {native}; }} }}
             $n[] = (hrtime(true) - $t) / (1.0 * $reps * $c);
             $t = hrtime(true);
-            for ($r = 0; $r < $reps; $r++) {{ foreach ($docs as $d) {{ {legacy}; }} }}
+            for ($rep = 0; $rep < $reps; $rep++) {{ foreach ($docs as $d) {{ {legacy}; }} }}
             $l[] = (hrtime(true) - $t) / (1.0 * $reps * $c);
         }}
         return [$n, $l];"
