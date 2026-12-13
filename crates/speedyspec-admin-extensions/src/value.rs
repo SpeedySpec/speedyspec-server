@@ -301,8 +301,13 @@ pub(crate) fn rawurlencode(s: &str) -> String {
 
 /// PHP's `urlencode()`: letters, digits and `-_.` kept, a space as `+`, every other byte as `%XX`.
 pub(crate) fn urlencode(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    for &b in s.as_bytes() {
+    urlencode_bytes(s.as_bytes())
+}
+
+/// [`urlencode`] over a PHP string's bytes, which need not be UTF-8.
+pub(crate) fn urlencode_bytes(bytes: &[u8]) -> String {
+    let mut out = String::with_capacity(bytes.len());
+    for &b in bytes {
         match b {
             b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'-' | b'_' | b'.' => out.push(char::from(b)),
             b' ' => out.push('+'),

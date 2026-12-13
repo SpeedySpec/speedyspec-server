@@ -307,7 +307,7 @@ fn activate_selected_skips_active_and_stops_at_fatal() {
     assert_eq!(
         data(&reply, "redirect"),
         Some(&s(
-            "plugins.php?error=true&plugin=c/c.php&_error_nonce=nonce-plugin-activation-error_c/c.php"
+            "plugins.php?error=true&plugin=c%2Fc.php&_error_nonce=nonce-plugin-activation-error_c/c.php"
         ))
     );
     // `a` was active: skipped. `b` activated and stays active; `d` never ran.
@@ -484,7 +484,7 @@ fn auto_update_selected_intersects_installed_and_fires_all_plugins() {
     assert_eq!(reply.status, 200, "{reply:?}");
     assert_eq!(
         reply.body,
-        target("plugins.php?plugin_status=all&paged=1&s=&enabled-auto-update-multi=true")
+        target("plugins.php?plugin_status=all&paged=1&s&enabled-auto-update-multi=true")
     );
     // `all_plugins` with get_plugins(), keyed by file.
     let fired = setup.fired("all_plugins");
@@ -521,7 +521,7 @@ fn auto_update_selected_disables_and_keeps_the_unchanged_list() {
     let reply = setup.bulk("disable-auto-update-selected", &["b/b.php"]);
     assert_eq!(
         reply.body,
-        target("plugins.php?plugin_status=all&paged=1&s=&disabled-auto-update-multi=true")
+        target("plugins.php?plugin_status=all&paged=1&s&disabled-auto-update-multi=true")
     );
     assert_eq!(
         setup.option_writes()[0].1,
