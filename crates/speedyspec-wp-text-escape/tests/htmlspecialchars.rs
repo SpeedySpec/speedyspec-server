@@ -4,7 +4,7 @@ use std::borrow::Cow;
 
 use speedyspec_wp_text_corpus::{Php, assert_corpus};
 use speedyspec_wp_text_escape::{
-    Charset, EntFlags, SingleByte, canonical_charset, htmlspecialchars,
+    Charset, EntFlags, Multibyte, SingleByte, canonical_charset, htmlspecialchars,
 };
 
 #[test]
@@ -43,7 +43,11 @@ fn charset_names() {
     assert_eq!(Charset::from_php_name("x-klingon"), Charset::Utf8);
     assert_eq!(
         Charset::from_php_name("sjis"),
-        Charset::Unsupported("sjis".into())
+        Charset::Multibyte(Multibyte::ShiftJis)
+    );
+    assert_eq!(
+        Charset::from_php_name("big5-hkscs"),
+        Charset::Multibyte(Multibyte::Big5Hkscs)
     );
     assert_eq!(Charset::from_php_name("UTF-8"), Charset::Utf8);
 }
@@ -61,4 +65,50 @@ fn clean_input_is_borrowed() {
         htmlspecialchars(b"plain text", EntFlags::from_php(3), &Charset::Utf8, false),
         Cow::Borrowed(_)
     ));
+}
+
+/// `htmlspecialchars( $text, ENT_QUOTES, $charset )` through the port, as bytes.
+fn escape_in(text: &[u8], charset: &str) -> Vec<u8> {
+    htmlspecialchars(
+        text,
+        EntFlags::from_php(3),
+        &Charset::from_php_name(charset),
+        true,
+    )
+    .into_owned()
+}
+
+/// PHP (`ext/standard/html.c`, `get_next_char`) validates each East Asian multibyte set's sequences and, without
+/// `ENT_SUBSTITUTE`, returns an empty string for an invalid one. A valid double-byte character is kept whole, and
+/// no special character can be one of its trail bytes.
+#[test]
+fn multibyte_charsets_validate_their_sequences() {
+    // Shift_JIS: lead 0x81-0x9F or 0xE0-0xFC, trail 0x40-0xFC but not 0x7F; 0xA1-0xDF is single-byte kana.
+    assert_eq!(escape_in(b"\x82\xa0<", "Shift_JIS"), b"\x82\xa0&lt;");
+    assert_eq!(escape_in(b"\xb1&", "SJIS"), b"\xb1&amp;");
+    assert_eq!(escape_in(b"\x81<", "Shift_JIS"), b"");
+    assert_eq!(escape_in(b"a\x81", "CP932"), b"");
+    assert_eq!(escape_in(b"\x80", "932"), b"");
+    // Big5: lead 0x81-0xFE, trail 0x40-0x7E or 0xA1-0xFE.
+    assert_eq!(escape_in(b"\xa4\x40'", "BIG5"), b"\xa4\x40&#039;");
+    assert_eq!(escape_in(b"\xa4<", "BIG5"), b"");
+    assert_eq!(escape_in(b"\xa4\x80", "950"), b"");
+    assert_eq!(escape_in(b"\xa4\x80", "BIG5-HKSCS"), b"");
+    assert_eq!(escape_in(b"\xa4\xa1\"", "BIG5-HKSCS"), b"\xa4\xa1&quot;");
+    // GB2312 (EUC-CN): lead 0xA1-0xFE, trail 0xA1-0xFE; 0x8E, 0x8F, 0xA0 and 0xFF are never valid alone.
+    assert_eq!(escape_in(b"\xb0\xa1>", "GB2312"), b"\xb0\xa1&gt;");
+    assert_eq!(escape_in(b"\x80>", "936"), b"\x80&gt;");
+    assert_eq!(escape_in(b"\xb0<", "GB2312"), b"");
+    assert_eq!(escape_in(b"\x8e", "GB2312"), b"");
+    // EUC-JP: 0xA1-0xFE pairs, 0x8E kana pairs, 0x8F triples; 0xA0 and 0xFF are never valid alone.
+    assert_eq!(escape_in(b"\xa4\xa2<", "EUC-JP"), b"\xa4\xa2&lt;");
+    assert_eq!(escape_in(b"\x8e\xb1&", "EUCJP"), b"\x8e\xb1&amp;");
+    assert_eq!(
+        escape_in(b"\x8f\xb0\xa1<", "eucJP-win"),
+        b"\x8f\xb0\xa1&lt;"
+    );
+    assert_eq!(escape_in(b"\x80<", "EUC-JP"), b"\x80&lt;");
+    assert_eq!(escape_in(b"\x8e<", "EUC-JP"), b"");
+    assert_eq!(escape_in(b"\x8f\xb0<", "EUC-JP"), b"");
+    assert_eq!(escape_in(b"\xff", "EUC-JP"), b"");
 }
