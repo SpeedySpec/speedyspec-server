@@ -9,7 +9,7 @@
 
 use speedyspec_hooks::{Key, Value};
 use speedyspec_php::ext_php_rs::builders::FunctionBuilder;
-use speedyspec_php::ext_php_rs::ffi::{ext_php_rs_executor_globals, zend_class_entry, zend_object};
+use speedyspec_php::ext_php_rs::ffi::{ext_php_rs_executor_globals, zend_class_entry};
 use speedyspec_php::ext_php_rs::types::{ZendHashTable, ZendObject, Zval};
 use speedyspec_php::native::{self, NativeError};
 use speedyspec_wp_i18n::{I18nError, RegistryState, language_file_list};
@@ -311,7 +311,7 @@ fn path_of(v: &Value) -> Option<String> {
 }
 
 /// The PHP array key a string is (`"12"` is the integer key 12).
-fn key_of(s: &str) -> Key {
+pub(crate) fn key_of(s: &str) -> Key {
     let canonical = s == "0"
         || (!s.starts_with('0')
             && !s.starts_with("-0")
@@ -465,21 +465,6 @@ impl Array {
     }
 }
 
-/// The live object behind a PHP object value.
-fn object_of(object: &Value) -> Option<*mut zend_object> {
-    let handle = usize::try_from(speedyspec_php::object_id(object)?).ok()?;
-    // SAFETY: executor globals are live while a request runs; the value holds a reference to the object, so its
-    // bucket is in range and holds it (an invalid bucket has its lowest bit set).
-    unsafe {
-        let store = &(*ext_php_rs_executor_globals()).objects_store;
-        if handle >= store.top as usize {
-            return None;
-        }
-        let obj = *store.object_buckets.add(handle);
-        (!obj.is_null() && (obj as usize) & 1 == 0).then_some(obj)
-    }
-}
-
 /// `EG(fake_scope)` set to a class while the guard lives, and put back when it drops (a panic included).
 struct FakeScope(*const zend_class_entry);
 
@@ -508,7 +493,7 @@ impl Drop for FakeScope {
 /// Writes `arrays` from `state` onto the object's properties, from inside the object's class scope (so protected
 /// properties are written as the class's own methods write them).
 fn assign(object: &Value, state: &RegistryState, arrays: &[Array]) -> Result<(), NativeError> {
-    let obj = object_of(object)
+    let obj = crate::zv::object_of(object)
         .ok_or_else(|| NativeError::throw("TypeError", "the registry is not an object"))?;
     for array in arrays {
         let value = array.zval(state);

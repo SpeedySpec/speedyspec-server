@@ -17,6 +17,21 @@ pub const PORTED_FUNCTIONS: &[&str] = &[
     "_load_script_textdomain_from_src",
     "load_script_translations",
     "translate_settings_using_i18n_schema",
+    "load_textdomain",
+    "unload_textdomain",
+    "load_default_textdomain",
+    "load_plugin_textdomain",
+    "load_muplugin_textdomain",
+    "load_theme_textdomain",
+    "load_child_theme_textdomain",
+    "_load_textdomain_just_in_time",
+    "get_translations_for_domain",
+    "is_textdomain_loaded",
+    "has_translation",
+    "get_available_languages",
+    "wp_get_installed_translations",
+    "wp_get_pomo_file_data",
+    "wp_get_l10n_php_file_data",
 ];
 
 const STUBBED: &[&str] = &[

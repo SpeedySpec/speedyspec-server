@@ -30,10 +30,12 @@
 //! they stand for are not overridden. `Translations`, `Gettext_Translations`, `NOOP_Translations`,
 //! `Translation_Entry` and the `POMO_*Reader` streams stay WordPress's PHP.
 
+mod adapters;
 mod effects;
 mod export;
 mod hot;
 mod internal;
+mod loading;
 mod reader;
 mod registry;
 mod release;
@@ -49,9 +51,14 @@ use speedyspec_php::ext_php_rs::builders::FunctionBuilder;
 use speedyspec_wp_hooks::{HookStore, WpHookApi};
 use speedyspec_wp_hooks_php::HOOK_STORE;
 use speedyspec_wp_i18n::I18nApi;
-use speedyspec_wp_i18n_contracts::keys::{TEXT_DOMAIN_DIRECTORIES, TEXT_DOMAIN_REGISTRY};
-use speedyspec_wp_i18n_contracts::{TextDomainDirectories, TextDomainRegistry};
+use speedyspec_wp_i18n_contracts::keys::{
+    LOAD_CONTEXT, NOTICES, TEXT_DOMAIN_DIRECTORIES, TEXT_DOMAIN_REGISTRY, THEME_DIRECTORIES,
+};
+use speedyspec_wp_i18n_contracts::{
+    LoadContext, Notices, TextDomainDirectories, TextDomainRegistry, ThemeDirectories,
+};
 
+pub use adapters::{PhpLoadContext, PhpNotices, PhpThemeDirectories};
 pub use effects::{PhpTextDomainDirectories, PhpTextDomainRegistry};
 pub use reader::PhpFallbackReader;
 pub use release::{PORTED_FUNCTIONS, prepare_release, strip_ported};
@@ -69,9 +76,10 @@ pub struct I18nArea {
 impl I18nArea {
     /// The area over `hooks` (whose store is bound in `container`, as `WpHooksArea` binds it), with a translation
     /// file cache that lives as long as the worker. Binds [`PhpTextDomainDirectories`] under
-    /// [`TEXT_DOMAIN_DIRECTORIES`] and [`PhpTextDomainRegistry`] under [`TEXT_DOMAIN_REGISTRY`].
+    /// [`TEXT_DOMAIN_DIRECTORIES`], [`PhpTextDomainRegistry`] under [`TEXT_DOMAIN_REGISTRY`], and the loading
+    /// functions' [`PhpThemeDirectories`], [`PhpLoadContext`] and [`PhpNotices`] under their keys.
     pub fn new(container: Rc<Container>, hooks: Rc<WpHookApi>) -> I18nArea {
-        let shared = Rc::new(state::Shared::new(hooks));
+        let shared = Rc::new(state::Shared::new(container.clone(), hooks));
         state::install(shared.clone());
         container.bind_port::<dyn TextDomainDirectories>(TEXT_DOMAIN_DIRECTORIES, |_, _| {
             Ok(Rc::new(PhpTextDomainDirectories) as Rc<dyn TextDomainDirectories>)
@@ -79,6 +87,14 @@ impl I18nArea {
         container.bind_port::<dyn TextDomainRegistry>(TEXT_DOMAIN_REGISTRY, |_, _| {
             Ok(Rc::new(PhpTextDomainRegistry) as Rc<dyn TextDomainRegistry>)
         });
+        container.bind_port::<dyn ThemeDirectories>(THEME_DIRECTORIES, |_, _| {
+            Ok(Rc::new(PhpThemeDirectories) as Rc<dyn ThemeDirectories>)
+        });
+        container.bind_port::<dyn LoadContext>(LOAD_CONTEXT, |_, _| {
+            Ok(Rc::new(PhpLoadContext) as Rc<dyn LoadContext>)
+        });
+        container
+            .bind_port::<dyn Notices>(NOTICES, |_, _| Ok(Rc::new(PhpNotices) as Rc<dyn Notices>));
         I18nArea { shared, container }
     }
 
@@ -96,6 +112,7 @@ impl NativeArea for I18nArea {
         f.extend(schema::functions());
         f.extend(export::functions());
         f.extend(registry::functions());
+        f.extend(loading::functions());
         f
     }
 
