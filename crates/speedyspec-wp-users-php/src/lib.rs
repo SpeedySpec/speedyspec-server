@@ -26,9 +26,10 @@
 //! adapter when nothing is.
 //!
 //! **Who owns the current user.** The global `$current_user` and the seven `setup_userdata()` globals are
-//! authoritative: the natives read and write them live and cache no user in Rust. The area adds no
-//! `determine_current_user` callback (the users port's phase 7 adds WordPress's) and nothing on `set_current_user`
-//! (kses and the block supports own theirs). [`CurrentUser`] is the Rust surface.
+//! authoritative: the natives read and write them live and cache no user in Rust. On `determine_current_user` the
+//! area adds WordPress's two cookie callbacks, `wp_validate_auth_cookie` at 10 and `wp_validate_logged_in_cookie` at
+//! 20 (default-filters.php), and nothing on `set_current_user` (kses and the block supports own theirs). The admin's
+//! JWT bearer is the admin area's own callback, not this one's. [`CurrentUser`] is the Rust surface.
 //!
 //! **Who owns roles.** During a request, `$wp_roles` and its properties are authoritative: the natives read and write
 //! the object (from inside its class, so the protected `site_id` too), and call its methods through PHP dispatch, so a
