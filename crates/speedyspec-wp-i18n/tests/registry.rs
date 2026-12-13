@@ -162,15 +162,11 @@ fn resolve_matches_the_whole_domain_not_a_prefix() {
             .unwrap(),
         None
     );
-    assert_eq!(
-        r.resolve("foo-plugin", "fr_FR", LANG, |_| Ok(files[0]
-            .1
-            .iter()
-            .map(|s| s.to_string())
-            .collect()))
-            .unwrap(),
-        None
-    );
+    // The full domain does match its own file.
+    let got = r
+        .resolve("foo-plugin", "de_DE", LANG, lister(&files, &mut calls))
+        .unwrap();
+    assert_eq!(got.as_deref(), Some("/wp/lang/plugins/"));
 }
 
 #[test]
