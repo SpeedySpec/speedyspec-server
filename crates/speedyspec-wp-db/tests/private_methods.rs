@@ -70,3 +70,34 @@ fn do_query_logs_under_savequeries() {
     assert_eq!(log.len(), 1);
     assert_eq!(log[0].query, "SELECT 7");
 }
+
+#[test]
+fn do_query_logs_a_rejected_statement_under_savequeries() {
+    let host = MemoryWpdbHost::new();
+    host.define("SAVEQUERIES", WpValue::Bool(true));
+    let r = rig_with(host);
+    // _do_query() times and logs whatever it sends, even text MySQL rejects.
+    assert!(!r.db.do_query(b"NOT SQL AT ALL ("));
+    let log = r.db.query_log();
+    assert_eq!(log.len(), 1);
+    assert_eq!(log[0].query, "NOT SQL AT ALL (");
+    assert!(log[0].emitted.is_empty());
+}
+
+#[test]
+fn do_query_never_logs_an_earlier_statements_timing() {
+    let host = MemoryWpdbHost::new();
+    host.define("SAVEQUERIES", WpValue::Bool(true));
+    let r = rig_with(host);
+    // set_sql_mode() runs on the store without logging, leaving its timing behind.
+    r.db.set_sql_mode(&["ANSI".to_string()]).unwrap();
+    let before = speedyspec_wp_db::microtime();
+    assert!(!r.db.do_query(b"NOT SQL AT ALL ("));
+    let log = r.db.query_log();
+    assert_eq!(log.len(), 1);
+    assert!(
+        log[0].start >= before,
+        "the rejected statement logged an earlier start"
+    );
+    assert!(log[0].emitted.is_empty());
+}

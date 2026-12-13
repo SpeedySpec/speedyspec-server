@@ -382,6 +382,9 @@ impl NativeWpdb {
     /// the statement ran (mysqli_query()'s answer was truthy).
     pub fn do_query(&self, sql: &[u8]) -> bool {
         let saving = self.before_run();
+        // A timing left by a statement run without logging (the connection setup) is not this one's.
+        self.timed().take_timing();
+        let start = crate::microtime();
         // As with an empty `$this->dbh`, nothing is sent while the connection isn't ready, but it counts.
         let ran = self.read(|s| s.ready)
             && match parse_bytes(sql) {
@@ -394,7 +397,9 @@ impl NativeWpdb {
                 Err(_) => false,
             };
         self.modify(|s| s.num_queries += 1);
-        self.log_run(saving, || String::from_utf8_lossy(sql).into_owned());
+        self.log_run_since(saving, Some(start), || {
+            String::from_utf8_lossy(sql).into_owned()
+        });
         ran
     }
 
