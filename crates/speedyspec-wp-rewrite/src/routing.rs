@@ -7,7 +7,7 @@ use speedyspec_router::{CompiledTable, RouteRequest, Router, RuleSlot, TableCach
 use speedyspec_routing::{Resolution, RouteMatch, Rule, RuleGuard, RuleMatch};
 
 use crate::rule_loop::{
-    RawRule, RuleMatcher, RulesOutcome, Step, anchors, try_rule, unanswered, wordpress_loop,
+    RawRule, RuleMatcher, RulesOutcome, Step, Tries, anchors, try_rule, unanswered, wordpress_loop,
 };
 use crate::{RewriteError, RewriteOptions};
 
@@ -126,6 +126,7 @@ impl WpRouting {
                         request_match,
                         pcre,
                         guard,
+                        Tries::RawThenDecoded,
                     )?;
                     if let Step::Matched(m) = step {
                         return Ok(RulesOutcome::MatchedQuery(m));
@@ -135,6 +136,51 @@ impl WpRouting {
                         None => WpOutcome::NoMatch,
                     };
                 }
+            }
+        }
+    }
+
+    /// Matches `path` against `rules` as `url_to_postid()`'s loop does: one `preg_match( "#^$match#", $request )` per
+    /// rule, in order, on the path alone; each rule no Rust engine compiles through `pcre`, after which the router
+    /// resumes at the next rule. A guard that cannot answer is an error.
+    pub fn resolve_url(
+        &self,
+        rules: Vec<Rule>,
+        path: &str,
+        guard: &dyn RuleGuard,
+        pcre: &dyn RuleMatcher,
+    ) -> Result<RulesOutcome, RewriteError> {
+        if rules.is_empty() {
+            return Ok(RulesOutcome::NoRewrite);
+        }
+        let table = self.table_for(rules)?;
+        let mut found = table.resolve_plain(path, 0, guard);
+        loop {
+            match found {
+                None => return Ok(RulesOutcome::NoMatch),
+                Some(RouteMatch::Rule(m)) => return Ok(RulesOutcome::Matched(m)),
+                Some(RouteMatch::PendingGuard { rule_index }) => {
+                    let pattern = table.wordpress_rule(rule_index).map(|r| r.pattern.clone());
+                    return Err(unanswered(&pattern.unwrap_or_default()));
+                }
+                Some(RouteMatch::NeedsPhp { rule_index }) => {
+                    let Some(rule) = table.wordpress_rule(rule_index) else {
+                        return Ok(RulesOutcome::NoMatch);
+                    };
+                    let step = try_rule(
+                        rule.pattern.as_bytes(),
+                        rule.query.as_bytes(),
+                        path,
+                        pcre,
+                        guard,
+                        Tries::Raw,
+                    )?;
+                    if let Step::Matched(m) = step {
+                        return Ok(RulesOutcome::MatchedQuery(m));
+                    }
+                    found = table.resolve_plain(path, rule_index + 1, guard);
+                }
+                Some(RouteMatch::Route { .. }) => return Ok(RulesOutcome::NoMatch),
             }
         }
     }

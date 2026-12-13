@@ -20,12 +20,12 @@ use speedyspec_wp_rewrite::{
     SetPermalinkStructure, SetRandomBase, SetTagBase, WpRouting,
 };
 
-use crate::adapters::{php_bytes, php_string};
+use crate::adapters::{php_bytes, php_string, query_vars_value};
 use crate::values::{arg, int, items, key_text, rules_value, text, truthy};
 use crate::{PhpPageByPath, PhpPcre, PhpRewriteState};
 use speedyspec_php_ext::Key;
 use speedyspec_router::WpSubject;
-use speedyspec_routing::{QueryValue, RuleMatch};
+use speedyspec_routing::RuleMatch;
 
 const NATIVE: &str = "SpeedySpec\\WpRewrite\\Native\\";
 
@@ -562,41 +562,13 @@ fn native_matches_map_private(args: &[Value]) -> Result<Value, NativeError> {
     .map_err(fail)
 }
 
-fn query_value(value: &QueryValue) -> Value {
-    match value {
-        QueryValue::Text(text) => Value::Str(text.clone()),
-        QueryValue::Map(entries) => Value::Array(
-            entries
-                .iter()
-                .map(|(k, v)| (php_key(k), query_value(v)))
-                .collect(),
-        ),
-    }
-}
-
-/// PHP turns a decimal-integer string key into an integer key.
-fn php_key(key: &str) -> Key {
-    match key.parse::<i64>() {
-        Ok(i) if i.to_string() == key => Key::Int(i),
-        _ => Key::Str(key.to_string()),
-    }
-}
-
 fn match_value(found: Option<RuleMatch>) -> Value {
     let entry = |name: &str, value: Value| (Key::Str(name.into()), value);
     match found {
         Some(m) => Value::Array(vec![
             entry("matched_rule", Value::Str(m.matched_rule)),
             entry("matched_query", Value::Str(m.matched_query)),
-            entry(
-                "perma_query_vars",
-                Value::Array(
-                    m.query_vars
-                        .iter()
-                        .map(|(k, v)| (php_key(k), query_value(v)))
-                        .collect(),
-                ),
-            ),
+            entry("perma_query_vars", query_vars_value(&m.query_vars)),
         ]),
         None => Value::Array(vec![
             entry("matched_rule", Value::Null),

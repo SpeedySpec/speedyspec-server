@@ -8,6 +8,7 @@
 mod generate;
 pub mod memory;
 mod messages;
+mod numeric_slugs;
 mod ports;
 mod reads;
 mod registration;
@@ -17,8 +18,10 @@ mod server_rules;
 mod service;
 mod storage;
 mod structures;
+mod url_to_postid;
 
 pub use generate::page_uri_index;
+pub use numeric_slugs::NumericSlugResolution;
 pub use messages::*;
 pub use ports::{
     FilteredRandomContentRedirects, OptionsRewriteOptions, rules_from_value, rules_to_value,
@@ -28,10 +31,12 @@ pub use registration::{EndpointQueryVar, RuleQuery};
 pub use routing::{WpOutcome, WpRouting};
 pub use rule_loop::{
     LoopMatch, PregMatch, RawRule, RuleMatcher, RulesOutcome, matched_query, matches_map_with,
+    verbose_page_index,
 };
 pub use service::{RewriteDeps, RewriteService};
+pub use url_to_postid::{UrlParsing, UrlParts};
 pub use speedyspec_wp_rewrite_contracts::{
-    Multisite, PageHierarchy, PageRow, Permalinks, PostLookup, PostRef, PostStatusFlags, PostTypes,
+    Multisite, PageHierarchy, PageRow, Permalinks, PostLookup, PostQuery, PostRef, PostStatusFlags, PostTypes,
     PublicQueryVars, QueryableTaxonomy, RandomContentRedirects, RandomablePostType, Rewrite,
     RewriteError, RewriteOptions, RewriteState, RewriteStateSource, SiteTranslations, SiteUrls,
     Taxonomies, UriIndex, ViewablePosts, WpLoaded, keys,

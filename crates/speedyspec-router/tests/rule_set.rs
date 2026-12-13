@@ -451,3 +451,49 @@ fn zero_requested_file_anchors_nothing() {
         assert_eq!(matched(&r), Some(("x$", "plain=1")));
     }
 }
+
+fn plain_with(
+    strategy: &dyn DispatchStrategy,
+    rule_list: Vec<Rule>,
+    subject: &str,
+    guard: &dyn RuleGuard,
+) -> Option<RouteMatch> {
+    let mut router: Router<&str> = Router::new();
+    router.rules(RuleSlot::AfterRoutes, rule_list);
+    let table = CompiledTable::compile(&router.data().unwrap(), strategy).unwrap();
+    table.resolve_plain(subject, 0, guard)
+}
+
+fn plain_rule(found: &Option<RouteMatch>) -> Option<&str> {
+    match found {
+        Some(RouteMatch::Rule(m)) => Some(m.matched_rule.as_str()),
+        _ => None,
+    }
+}
+
+/// `url_to_postid()`'s loop: one `preg_match()` per rule against the path as given. An empty path is tried against
+/// every rule in order, an encoded path is not retried decoded, and a rule naming a requested file anchors nothing.
+#[test]
+fn plain_matching_is_url_to_postid_loop() {
+    for s in strategies() {
+        let list = rules(&[("(.*)", "index.php?all=$matches[1]"), ("$", "index.php?home=1")]);
+        assert_eq!(plain_rule(&plain_with(s.as_ref(), list, "", &Guard::accept())), Some("(.*)"));
+        let list = rules(&[("café/?$", "index.php?b=1"), ("caf%C3%A9/?$", "index.php?a=1")]);
+        assert_eq!(
+            plain_rule(&plain_with(s.as_ref(), list, "caf%C3%A9", &Guard::accept())),
+            Some("caf%C3%A9/?$")
+        );
+        let list = rules(&[("café/?$", "index.php?b=1")]);
+        assert_eq!(plain_with(s.as_ref(), list, "caf%C3%A9", &Guard::accept()), None);
+        let reject_first = Guard::new(|rule, _| {
+            if rule.pattern == "(.+)$" { GuardAnswer::Reject } else { GuardAnswer::Accept }
+        });
+        let list = rules(&[("(.+)$", "index.php?pagename=$matches[1]"), ("([^/]+)$", "index.php?name=$matches[1]")]);
+        assert_eq!(plain_rule(&plain_with(s.as_ref(), list, "x", &reject_first)), Some("([^/]+)$"));
+        let list = rules(&[("a(?<=a)b/?$", "index.php?p=1"), (".*", "index.php?any=1")]);
+        assert_eq!(
+            plain_with(s.as_ref(), list, "zzz", &Guard::accept()),
+            Some(RouteMatch::NeedsPhp { rule_index: 0 })
+        );
+    }
+}

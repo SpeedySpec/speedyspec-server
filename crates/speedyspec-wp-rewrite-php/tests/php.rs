@@ -34,19 +34,37 @@ fn yes(php: &Php, name: &str, code: &str) {
 /// random rules make runs a filter, as WordPress's does (`locale`, `$wpdb`'s `query`), or a stand-in for one, so a
 /// test can make it throw.
 const WORDPRESS: &str = r#"
-function home_url() { return 'https://example.test'; }
+function home_url($path = '') {
+    $url = 'https://example.test';
+    if ($path && is_string($path)) { $url .= '/' . ltrim($path, '/'); }
+    return apply_filters('home_url', $url, $path);
+}
 function site_url() { return 'https://example.test'; }
 function is_multisite() { return false; }
 function is_main_site() { return true; }
 function get_post_types($args = array(), $output = 'names') {
+    if (array() === $args && 'objects' === $output) {
+        return array('post' => (object) array('query_var' => false), 'book' => (object) array('query_var' => 'book'));
+    }
     if (empty($args['randomable'])) { return array(); }
     $book = (object) array('name' => 'book', 'has_archive' => 'books', 'rewrite' => array('slug' => 'book'));
     return apply_filters('stub_randomable_post_types', array('book' => 'objects' === $output ? $book : 'book'));
 }
 function is_post_type_hierarchical($type) { return false; }
-function get_page_by_path($path) {
+#[AllowDynamicProperties]
+final class WP_Post { public function __construct(array $fields) { foreach ($fields as $k => $v) { $this->$k = $v; } } }
+$GLOBALS['stub_posts'] = array(
+    array('ID' => 2, 'post_name' => 'about', 'post_type' => 'page', 'post_status' => 'publish', 'post_date' => '2015-01-01 00:00:00', 'post_content' => ''),
+);
+function get_page_by_path($path, $output = 'OBJECT', $post_type = 'page') {
     apply_filters('query', "SELECT ID FROM wp_posts WHERE post_name = '$path'");
-    return 'about' === $path ? (object) array('ID' => 2, 'post_status' => 'publish') : null;
+    $GLOBALS['stub_calls'][] = array('get_page_by_path', $path, $post_type);
+    foreach ($GLOBALS['stub_posts'] as $post) {
+        if ($post['post_name'] === (string) $path && in_array($post['post_type'], array($post_type, 'attachment'), true)) {
+            return new WP_Post($post);
+        }
+    }
+    return null;
 }
 function get_taxonomies($args = array(), $output = 'names') {
     return apply_filters('stub_queryable_taxonomies', array('genre' => (object) array('name' => 'genre', 'rewrite' => array('slug' => 'genre'), 'object_type' => array('book'))));
@@ -905,5 +923,157 @@ fn main() {
         "flush_writes_option",
         flushed.is_ok() && options.stored_rules().is_some_and(|r| !r.is_empty()),
         &flushed,
+    );
+    url_to_postid_checks(&php);
+}
+
+/// WordPress 7.2-RC2's own `url_to_postid()` and `wp_resolve_numeric_slug_conflicts()`, read from the pinned release
+/// and renamed, as the oracle the natives are compared with.
+fn reference_functions() -> String {
+    let release =
+        speedyspec_compat::wordpress_release(&speedyspec_compat::area_wordpress("rewrite"))
+            .expect("the pinned release");
+    let source = std::fs::read_to_string(release.join("wp-includes/rewrite.php")).unwrap();
+    let function = |name: &str| {
+        let start = source.find(&format!("function {name}(")).unwrap();
+        let end = start + source[start..].find("\n}\n").unwrap() + 3;
+        source[start..end].replacen(
+            &format!("function {name}("),
+            &format!("function speedyspec_reference_{name}("),
+            1,
+        )
+    };
+    let url_to_postid = function("url_to_postid").replace(
+        "wp_resolve_numeric_slug_conflicts( $query )",
+        "speedyspec_reference_wp_resolve_numeric_slug_conflicts( $query )",
+    );
+    format!(
+        "{}\n{url_to_postid}\nreturn true;",
+        function("wp_resolve_numeric_slug_conflicts")
+    )
+}
+
+/// What `url_to_postid()` calls beyond the rewrite API: `WP_Query` and the post functions over a small post table,
+/// each call logged so a run of the native can be compared call for call with WordPress's.
+const URL_TO_POSTID_STUBS: &str = r#"
+$GLOBALS['stub_posts'][] = array('ID' => 1, 'post_name' => 'hello-world', 'post_type' => 'post', 'post_status' => 'publish', 'post_date' => '2015-01-02 00:00:00', 'post_content' => '');
+$GLOBALS['stub_posts'][] = array('ID' => 50, 'post_name' => '2015', 'post_type' => 'post', 'post_status' => 'publish', 'post_date' => '2015-02-01 00:00:00', 'post_content' => 'a<!--nextpage-->b');
+$GLOBALS['stub_posts'][] = array('ID' => 60, 'post_name' => 'my-book', 'post_type' => 'book', 'post_status' => 'publish', 'post_date' => '2015-02-01 00:00:00', 'post_content' => '');
+function set_url_scheme($url, $scheme = null) {
+    $GLOBALS['stub_calls'][] = array('set_url_scheme', $url, $scheme);
+    if ('http' !== $scheme && 'https' !== $scheme) { $scheme = 'http'; }
+    return preg_replace('#^\w+://#', $scheme . '://', trim($url));
+}
+function get_post($id) {
+    $GLOBALS['stub_calls'][] = array('get_post', $id);
+    foreach ($GLOBALS['stub_posts'] as $post) { if ($post['ID'] === (int) $id) { return new WP_Post($post); } }
+    return null;
+}
+function get_option($name) { return array('permalink_structure' => '/%postname%/')[$name] ?? false; }
+function absint($value) { return abs((int) $value); }
+function trailingslashit($value) { return rtrim($value, '/\\') . '/'; }
+#[AllowDynamicProperties]
+class WP_Query {
+    public $posts = array();
+    public $post = null;
+    public $is_singular = false;
+    public function __construct($query) {
+        $GLOBALS['stub_calls'][] = array('WP_Query', $query);
+        if ('explode' === ($query['name'] ?? '')) { throw new DomainException('WP_Query threw'); }
+        foreach ($GLOBALS['stub_posts'] as $post) {
+            $wanted = $query['name'] ?? $query['pagename'] ?? null;
+            if ((isset($query['p']) && (int) $query['p'] === $post['ID']) || (null !== $wanted && $wanted === $post['post_name'])) {
+                $this->post = new WP_Post($post);
+                $this->posts = array($this->post);
+                $this->is_singular = true;
+                return;
+            }
+        }
+    }
+}
+$GLOBALS['wp']->public_query_vars = array('m', 'p', 'posts', 'w', 'cat', 'withcomments', 'withoutcomments', 's',
+    'search', 'exact', 'sentence', 'calendar', 'page', 'paged', 'more', 'tb', 'pb', 'author', 'order', 'orderby',
+    'year', 'monthnum', 'day', 'hour', 'minute', 'second', 'name', 'category_name', 'tag', 'feed', 'author_name',
+    'pagename', 'page_id', 'error', 'attachment', 'attachment_id', 'subpost', 'subpost_id', 'preview', 'robots',
+    'favicon', 'taxonomy', 'term', 'cpage', 'post_type', 'embed', 'random', 'book');
+add_rewrite_rule('shelf/([^/]+)/?$', 'index.php?book=$matches[1]&secret=1', 'top');
+flush_rewrite_rules(false);
+return true;
+"#;
+
+fn url_to_postid_checks(php: &Php) {
+    let loaded = eval(php, &reference_functions());
+    check("reference_functions_load", matches!(loaded, Ok(Value::Bool(true))), &loaded);
+    let stubs = eval(php, URL_TO_POSTID_STUBS);
+    check("url_to_postid_stubs_load", matches!(stubs, Ok(Value::Bool(true))), &stubs);
+    yes(
+        php,
+        "url_to_postid_and_numeric_slugs_exist",
+        "return function_exists('url_to_postid') && function_exists('wp_resolve_numeric_slug_conflicts');",
+    );
+    yes(
+        php,
+        "url_to_postid_matches_wordpress_call_for_call",
+        r#"$urls = array('https://example.test/hello-world/', 'https://example.test/about/', 'http://example.test/about/?x=1#y',
+            'https://www.example.test/hello-world/', 'https://other.test/hello-world/', 'https://example.test/?p=7',
+            'https://example.test/?page_id=0&p=2', 'https://example.test/2015/', 'https://example.test/2015/2/',
+            'https://example.test/nothing/', 'https://example.test/index.php/about/', '/hello-world/', 'https://example.test',
+            'https://example.test/shelf/my-book/', "https://example.test/it's/", 'https://example.test/caf%C3%A9/', '');
+        foreach ($urls as $url) {
+            $GLOBALS['stub_calls'] = array();
+            $expected = speedyspec_reference_url_to_postid($url);
+            $expected_calls = $GLOBALS['stub_calls'];
+            $GLOBALS['stub_calls'] = array();
+            $actual = url_to_postid($url);
+            if ($expected !== $actual || $expected_calls !== $GLOBALS['stub_calls']) {
+                return array($url, $expected, $actual, $expected_calls, $GLOBALS['stub_calls']);
+            }
+        }
+        return true;"#,
+    );
+    yes(
+        php,
+        "url_to_postid_resolves_a_custom_post_types_query_var",
+        "$GLOBALS['stub_calls'] = array(); return 60 === url_to_postid('https://example.test/shelf/my-book/')
+            && array('WP_Query', array('book' => 'my-book', 'post_type' => 'book', 'name' => 'my-book')) === end($GLOBALS['stub_calls']);",
+    );
+    yes(
+        php,
+        "url_to_postid_filter_runs_first",
+        r#"$to_hello = function ($url) { return 'https://example.test/hello-world/'; };
+        add_filter('url_to_postid', $to_hello);
+        $id = url_to_postid('https://other.test/elsewhere/');
+        remove_filter('url_to_postid', $to_hello);
+        return 1 === $id;"#,
+    );
+    yes(
+        php,
+        "url_to_postid_rethrows_wp_query_exception",
+        r#"try { url_to_postid('https://example.test/explode/'); return 'no exception'; }
+        catch (DomainException $e) { return 'WP_Query threw' === $e->getMessage(); }"#,
+    );
+    yes(
+        php,
+        "url_to_postid_rethrows_home_url_filter_exception",
+        r#"$thrown = new LogicException('home_url');
+        $throw = function () use ($thrown) { throw $thrown; };
+        add_filter('home_url', $throw);
+        try { url_to_postid('https://example.test/about/'); $caught = null; } catch (Throwable $e) { $caught = $e; }
+        remove_filter('home_url', $throw);
+        return $caught === $thrown;"#,
+    );
+    yes(
+        php,
+        "numeric_slug_conflicts_match_wordpress",
+        r#"$cases = array(array('year' => '2015'), array('year' => 2015, 'monthnum' => null), array('year' => '2015', 'monthnum' => '2'),
+            array('year' => '2015', 'monthnum' => '3'), array('feed' => 'rss', 'year' => '2015', 'page' => 3, 7 => 'x'),
+            array('name' => 'x'), array('monthnum' => 1, 'day' => 15), array('year' => '2016'), array('year' => false, 'monthnum' => '2'),
+            'not-an-array', null, array());
+        foreach ($cases as $vars) {
+            $expected = @speedyspec_reference_wp_resolve_numeric_slug_conflicts($vars);
+            $actual = @wp_resolve_numeric_slug_conflicts($vars);
+            if ($expected !== $actual) { return array($vars, $expected, $actual); }
+        }
+        return array() === wp_resolve_numeric_slug_conflicts();"#,
     );
 }

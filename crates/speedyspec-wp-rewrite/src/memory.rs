@@ -4,12 +4,14 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use speedyspec_routing::Rule;
+use speedyspec_router::wordpress::php_parse_str;
+use speedyspec_routing::{QueryVars, Rule};
 use speedyspec_wp_hooks_contracts::HookValue;
 
 use crate::{
-    Multisite, PostTypes, PublicQueryVars, QueryableTaxonomy, RandomablePostType, RewriteError,
-    RewriteOptions, RewriteState, RewriteStateSource, SiteTranslations, SiteUrls, Taxonomies,
+    Multisite, Permalinks, PostLookup, PostQuery, PostRef, PostStatusFlags, PostTypes, PublicQueryVars,
+    QueryableTaxonomy, RandomablePostType, RewriteError, RewriteOptions, RewriteState,
+    RewriteStateSource, SiteTranslations, SiteUrls, Taxonomies, UrlParsing, UrlParts,
     ViewablePosts, WpLoaded,
 };
 
@@ -149,11 +151,13 @@ impl WpLoaded for FlagWpLoaded {
     }
 }
 
-/// Registered post types: the custom ones with whether each is hierarchical, and the randomable ones.
+/// Registered post types: the custom ones with whether each is hierarchical, the randomable ones, and the
+/// `(query_var, post type)` pairs.
 #[derive(Default)]
 pub struct MemoryPostTypes {
     pub custom: RefCell<Vec<(String, bool)>>,
     pub randomable: RefCell<Vec<RandomablePostType>>,
+    pub query_vars: RefCell<Vec<(String, String)>>,
 }
 
 impl PostTypes for MemoryPostTypes {
@@ -163,6 +167,10 @@ impl PostTypes for MemoryPostTypes {
 
     fn randomable_post_types(&self) -> Result<Vec<RandomablePostType>, RewriteError> {
         Ok(self.randomable.borrow().clone())
+    }
+
+    fn query_vars(&self) -> Result<Vec<(String, String)>, RewriteError> {
+        Ok(self.query_vars.borrow().clone())
     }
 }
 
@@ -208,8 +216,149 @@ impl MemoryQueryVars {
     }
 }
 
+/// `WP::$public_query_vars` as WordPress declares it.
+pub const DEFAULT_PUBLIC_QUERY_VARS: &[&str] = &[
+    "m", "p", "posts", "w", "cat", "withcomments", "withoutcomments", "s", "search", "exact",
+    "sentence", "calendar", "page", "paged", "more", "tb", "pb", "author", "order", "orderby",
+    "year", "monthnum", "day", "hour", "minute", "second", "name", "category_name", "tag", "feed",
+    "author_name", "pagename", "page_id", "error", "attachment", "attachment_id", "subpost",
+    "subpost_id", "preview", "robots", "favicon", "taxonomy", "term", "cpage", "post_type",
+    "embed", "random",
+];
+
 impl PublicQueryVars for MemoryQueryVars {
     fn add_query_var(&self, name: &str) {
         self.0.borrow_mut().push(name.into());
+    }
+
+    /// WordPress's defaults, then each added variable.
+    fn public_query_vars(&self) -> Result<Vec<String>, RewriteError> {
+        Ok(DEFAULT_PUBLIC_QUERY_VARS
+            .iter()
+            .map(|v| v.to_string())
+            .chain(self.0.borrow().iter().cloned())
+            .collect())
+    }
+}
+
+/// Posts in a table, post statuses by name, and the answers `WP_Query` gives particular query variables. Every
+/// lookup and query is recorded.
+#[derive(Default)]
+pub struct MemoryPostLookup {
+    pub posts: RefCell<Vec<PostRef>>,
+    pub statuses: RefCell<HashMap<String, PostStatusFlags>>,
+    /// `(query variables, post ID)`: what `first_post_id` answers for exactly those variables; 0 otherwise.
+    pub answers: RefCell<Vec<(QueryVars, u64)>>,
+    /// `page_by_path` calls, as `(path, post type)`.
+    pub lookups: RefCell<Vec<(String, String)>>,
+    pub queries: RefCell<Vec<PostQuery>>,
+}
+
+impl PostLookup for MemoryPostLookup {
+    /// The post named like the path's last segment, of `post_type` or an attachment (the type first).
+    fn page_by_path(&self, path: &str, post_type: &str) -> Result<Option<PostRef>, RewriteError> {
+        self.lookups.borrow_mut().push((path.into(), post_type.into()));
+        let name = path.trim_matches('/').rsplit('/').next().unwrap_or_default();
+        let posts = self.posts.borrow();
+        let named = |t: &str| posts.iter().find(|p| p.name == name && p.post_type == t).cloned();
+        Ok(named(post_type).or_else(|| named("attachment")))
+    }
+
+    fn post_status_object(&self, status: &str) -> Result<Option<PostStatusFlags>, RewriteError> {
+        Ok(self.statuses.borrow().get(status).copied())
+    }
+
+    fn post_exists(&self, id: u64) -> Result<bool, RewriteError> {
+        Ok(self.posts.borrow().iter().any(|p| p.id == id))
+    }
+
+    fn first_post_id(&self, query: &PostQuery) -> Result<u64, RewriteError> {
+        self.queries.borrow_mut().push(query.clone());
+        Ok(self
+            .answers
+            .borrow()
+            .iter()
+            .find(|(vars, _)| *vars == query.vars)
+            .map_or(0, |(_, id)| *id))
+    }
+}
+
+/// `home_url()` and `set_url_scheme()` over a fixed home URL, without filters.
+pub struct FixedPermalinks {
+    pub home: String,
+}
+
+impl Permalinks for FixedPermalinks {
+    fn home_url(&self, path: &str) -> Result<String, RewriteError> {
+        Ok(if path.is_empty() {
+            self.home.clone()
+        } else {
+            format!("{}/{}", self.home, path.trim_start_matches('/'))
+        })
+    }
+
+    /// The scheme given, else `http`, replacing the URL's own (`//host` URLs gain one).
+    fn set_url_scheme(&self, url: &str, scheme: Option<&str>) -> Result<String, RewriteError> {
+        let scheme = scheme
+            .filter(|s| matches!(*s, "http" | "https"))
+            .unwrap_or("http");
+        let url = url.trim();
+        let url = match url.strip_prefix("//") {
+            Some(rest) => format!("http://{rest}"),
+            None => url.to_string(),
+        };
+        Ok(match url.find("://") {
+            Some(i) if i > 0 && url[..i].bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') => {
+                format!("{scheme}{}", &url[i..])
+            }
+            _ => url,
+        })
+    }
+}
+
+/// `parse_url()` and `parse_str()` in Rust: `parse_str()` is the router's port of PHP's; `parse_url()` covers the
+/// URLs WordPress builds (scheme, `//authority` with user info and port, path), not every malformed one PHP takes.
+pub struct RustUrlParsing;
+
+impl UrlParsing for RustUrlParsing {
+    fn parse_url(&self, url: &str) -> Result<Option<UrlParts>, RewriteError> {
+        let mut rest = url;
+        let mut parts = UrlParts::default();
+        if let Some(colon) = url.find(':') {
+            let scheme = &url[..colon];
+            let valid = scheme
+                .bytes()
+                .next()
+                .is_some_and(|b| b.is_ascii_alphabetic())
+                && scheme
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'-' | b'.'));
+            if valid {
+                parts.scheme = Some(scheme.to_string());
+                rest = &url[colon + 1..];
+            }
+        }
+        if let Some(authority) = rest.strip_prefix("//") {
+            let end = authority.find(['/', '?', '#']).unwrap_or(authority.len());
+            let host = &authority[..end];
+            let host = host.rsplit_once('@').map_or(host, |(_, h)| h);
+            let host = if host.starts_with('[') {
+                host.find(']').map_or(host, |i| &host[..=i])
+            } else {
+                host.rsplit_once(':').map_or(host, |(h, _)| h)
+            };
+            if host.is_empty() {
+                return Ok(None);
+            }
+            parts.host = Some(host.to_string());
+            rest = &authority[end..];
+        }
+        let path = &rest[..rest.find(['?', '#']).unwrap_or(rest.len())];
+        parts.path = (!path.is_empty()).then(|| path.to_string());
+        Ok(Some(parts))
+    }
+
+    fn parse_str(&self, query: &[u8]) -> Result<QueryVars, RewriteError> {
+        Ok(php_parse_str(&String::from_utf8_lossy(query)))
     }
 }

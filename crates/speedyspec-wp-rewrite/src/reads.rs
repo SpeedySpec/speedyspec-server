@@ -88,8 +88,16 @@ impl Rewrite for RewriteService {
         RewriteService::using_permalinks(self, s)
     }
 
-    fn url_to_postid(&self, _url: &str) -> Result<u64, RewriteError> {
-        // Task 8 ports it.
-        Err(RewriteError::new("url_to_postid is not ported yet"))
+    /// Loads the state from the bound source (in PHP, `$wp_rewrite`), resolves the URL, and stores the state back
+    /// when `wp_rewrite_rules()` changed it.
+    fn url_to_postid(&self, url: &str) -> Result<u64, RewriteError> {
+        let source = self.deps.state.clone();
+        let mut state = source.load()?;
+        let before = state.clone();
+        let id = RewriteService::url_to_postid(self, &mut state, source.as_ref(), url);
+        if state != before {
+            source.store(&state);
+        }
+        id
     }
 }

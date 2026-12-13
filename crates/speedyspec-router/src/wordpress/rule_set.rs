@@ -137,26 +137,56 @@ impl RuleSetMatcher {
             } else {
                 self.first(&anchored, from, self.rules.len())
             };
-            let pcre_only = (from..self.rules.len()).find(|&i| self.pcre_only[i]);
-            let needs_php = match (self.dispatch.first_needs_php(from), pcre_only) {
-                (Some(a), Some(b)) => Some(a.min(b)),
-                (a, b) => a.or(b),
-            };
-            match (found, needs_php) {
-                // `<=`: a PCRE-only rule may match in fancy-regex, and PCRE decides it.
-                (Some((index, _)), Some(php)) if php <= index => {
-                    return Some(RouteMatch::NeedsPhp { rule_index: php });
-                }
-                (None, Some(php)) => return Some(RouteMatch::NeedsPhp { rule_index: php }),
-                (None, None) => return None,
-                (Some((index, captures)), _) => match guard.check(&self.rules[index], &captures) {
-                    GuardAnswer::Accept => return Some(self.matched(index, &captures)),
-                    GuardAnswer::Reject => from = index + 1,
-                    GuardAnswer::Unavailable => {
-                        return Some(RouteMatch::PendingGuard { rule_index: index });
-                    }
-                },
+            match self.settle(found, from, guard) {
+                Ok(answer) => return answer,
+                Err(next) => from = next,
             }
+        }
+    }
+
+    /// Matches `subject` alone from rule `from` on, as `url_to_postid()`'s loop does: each rule as `#^pattern#`
+    /// against `subject` only (no URL-decoded retry, no empty-path special case, no requested-file anchor), in order.
+    pub fn find_plain(
+        &self,
+        subject: &str,
+        from: usize,
+        guard: &dyn RuleGuard,
+    ) -> Option<RouteMatch> {
+        let mut from = from;
+        loop {
+            let found = self.dispatch.find(subject.as_bytes(), from);
+            match self.settle(found, from, guard) {
+                Ok(answer) => return answer,
+                Err(next) => from = next,
+            }
+        }
+    }
+
+    /// What the first rule `found` from `from` gives: the answer, or `Err(next)` to go on from rule `next` after the
+    /// guard rejected it. A rule PCRE must answer, at or before the match, stops matching there.
+    fn settle(
+        &self,
+        found: Option<(usize, Vec<Option<String>>)>,
+        from: usize,
+        guard: &dyn RuleGuard,
+    ) -> Result<Option<RouteMatch>, usize> {
+        let pcre_only = (from..self.rules.len()).find(|&i| self.pcre_only[i]);
+        let needs_php = match (self.dispatch.first_needs_php(from), pcre_only) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        };
+        match (found, needs_php) {
+            // `<=`: a PCRE-only rule may match in fancy-regex, and PCRE decides it.
+            (Some((index, _)), Some(php)) if php <= index => {
+                Ok(Some(RouteMatch::NeedsPhp { rule_index: php }))
+            }
+            (None, Some(php)) => Ok(Some(RouteMatch::NeedsPhp { rule_index: php })),
+            (None, None) => Ok(None),
+            (Some((index, captures)), _) => match guard.check(&self.rules[index], &captures) {
+                GuardAnswer::Accept => Ok(Some(self.matched(index, &captures))),
+                GuardAnswer::Reject => Err(index + 1),
+                GuardAnswer::Unavailable => Ok(Some(RouteMatch::PendingGuard { rule_index: index })),
+            },
         }
     }
 }

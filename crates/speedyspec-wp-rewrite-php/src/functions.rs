@@ -8,10 +8,28 @@
 use speedyspec_php::ext_php_rs::builders::FunctionBuilder;
 use speedyspec_php::native::{self, NativeError};
 use speedyspec_php_ext::{Key, Value};
-use speedyspec_wp_rewrite::RewriteError;
+use std::rc::Rc;
 
+use speedyspec_cqrs::QueryRef;
+use speedyspec_wp_rewrite::{RewriteError, RewriteStateSource, UrlToPostId};
+
+use crate::PhpGlobalRewriteState;
+use crate::adapters::query_vars_of;
 use crate::native::shared;
 use crate::values::{arg, text, truthy};
+
+/// A rewrite failure: a PHP exception it carries is rethrown unchanged, as it would have left WordPress's function;
+/// anything else is a `RuntimeException`.
+fn rewrite_error(err: RewriteError) -> NativeError {
+    match err
+        .cause
+        .as_ref()
+        .and_then(|cause| cause.downcast_ref::<Value>())
+    {
+        Some(exception) => NativeError::Rethrow(exception.clone()),
+        None => fail(err.message),
+    }
+}
 
 fn fail(err: impl std::fmt::Display) -> NativeError {
     NativeError::throw("RuntimeException", err.to_string())
@@ -200,6 +218,49 @@ fn wp_filter_taxonomy_base(args: &[Value]) -> Result<Value, NativeError> {
     Ok(Value::Str(base.trim_matches('/').to_string()))
 }
 
+/// `url_to_postid( $url )`, through the bus (`UrlToPostId`), over the `$wp_rewrite` global.
+fn url_to_postid(args: &[Value]) -> Result<Value, NativeError> {
+    let shared = shared()?;
+    let source: Rc<dyn RewriteStateSource> = Rc::new(PhpGlobalRewriteState);
+    let url = arg(args, 0).map(text).unwrap_or_default();
+    let id = QueryRef::new(shared.container.clone())
+        .call(UrlToPostId { source, url })
+        .map_err(fail)?
+        .map_err(rewrite_error)?;
+    Ok(Value::Int(i64::try_from(id).unwrap_or(i64::MAX)))
+}
+
+/// `wp_resolve_numeric_slug_conflicts( $query_vars = array() )`: the change is computed in Rust (`numeric_slug_resolution`)
+/// and applied to the array as given, so every other entry keeps its value and type, as in WordPress. A value that is
+/// not an array has no `year`, `monthnum` or `day` offset set, and comes back unchanged.
+fn wp_resolve_numeric_slug_conflicts(args: &[Value]) -> Result<Value, NativeError> {
+    let given = arg(args, 0).cloned().unwrap_or(Value::Array(Vec::new()));
+    let Value::Array(mut entries) = given else {
+        return Ok(given);
+    };
+    let vars = query_vars_of(&Value::Array(entries.clone()));
+    let Some(resolution) = shared()?
+        .service
+        .numeric_slug_resolution(&vars)
+        .map_err(rewrite_error)?
+    else {
+        return Ok(Value::Array(entries));
+    };
+    let set = |entries: &mut Vec<(Key, Value)>, name: &str, value: Value| {
+        match entries
+            .iter_mut()
+            .find(|(key, _)| matches!(key, Key::Str(k) if k == name))
+        {
+            Some(entry) => entry.1 = value,
+            None => entries.push((Key::Str(name.into()), value)),
+        }
+    };
+    set(&mut entries, "page", Value::Int(resolution.page));
+    entries.retain(|(key, _)| !matches!(key, Key::Str(k) if matches!(k.as_str(), "year" | "monthnum" | "day")));
+    set(&mut entries, "name", Value::Str(resolution.name));
+    Ok(Value::Array(entries))
+}
+
 pub(crate) fn functions() -> Vec<FunctionBuilder<'static>> {
     vec![
         native::function("add_rewrite_rule", add_rewrite_rule),
@@ -215,5 +276,10 @@ pub(crate) fn functions() -> Vec<FunctionBuilder<'static>> {
             wp_flush_rewrite_rules_on_site_language_change,
         ),
         native::function("_wp_filter_taxonomy_base", wp_filter_taxonomy_base),
+        native::function("url_to_postid", url_to_postid),
+        native::function(
+            "wp_resolve_numeric_slug_conflicts",
+            wp_resolve_numeric_slug_conflicts,
+        ),
     ]
 }

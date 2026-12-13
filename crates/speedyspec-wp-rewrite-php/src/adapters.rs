@@ -4,16 +4,17 @@ use std::any::Any;
 use std::rc::Rc;
 
 use speedyspec_php_ext::{Key, Value};
-use speedyspec_routing::{GuardAnswer, Rule, RuleGuard};
+use speedyspec_routing::{GuardAnswer, QueryValue, QueryVars, Rule, RuleGuard};
 use speedyspec_wp_hooks::WpHookApi;
 use speedyspec_wp_hooks_contracts::HookName;
 use speedyspec_wp_rewrite::{
-    Multisite, PageHierarchy, PageRow, PostTypes, PregMatch, PublicQueryVars, QueryableTaxonomy,
-    RandomContentRedirects, RandomablePostType, RewriteError, RuleMatcher, SiteTranslations,
-    SiteUrls, Taxonomies, ViewablePosts, WpLoaded,
+    Multisite, PageHierarchy, PageRow, Permalinks, PostLookup, PostQuery, PostRef, PostStatusFlags,
+    PostTypes, PregMatch, PublicQueryVars, QueryableTaxonomy, RandomContentRedirects,
+    RandomablePostType, RewriteError, RuleMatcher, SiteTranslations, SiteUrls, Taxonomies,
+    UrlParsing, UrlParts, ViewablePosts, WpLoaded, verbose_page_index,
 };
 
-use crate::values::{int, items, list, text, truthy};
+use crate::values::{int, items, key_text, list, text, truthy};
 
 fn call(function: &str, args: &[Value]) -> Value {
     match speedyspec_php::call(&Value::Str(function.into()), args) {
@@ -233,6 +234,26 @@ impl PostTypes for PhpPostTypes {
             })
             .collect())
     }
+
+    fn query_vars(&self) -> Result<Vec<(String, String)>, RewriteError> {
+        let code = r#"return static function () {
+            $vars = array();
+            foreach (get_post_types(array(), 'objects') as $post_type => $t) {
+                if (! empty($t->query_var)) {
+                    $vars[] = array((string) $t->query_var, (string) $post_type);
+                }
+            }
+            return $vars;
+        };"#;
+        Ok(list(&run("speedyspec://wp-rewrite-post-type-query-vars", code, &[])?)
+            .iter()
+            .map(|pair| {
+                let fields = list(pair);
+                let at = |i: usize| fields.get(i).map(text).unwrap_or_default();
+                (at(0), at(1))
+            })
+            .collect())
+    }
 }
 
 /// `get_taxonomies( array( 'publicly_queryable' => true ), 'objects' )`, which stays PHP until taxonomies are ported.
@@ -333,6 +354,22 @@ impl PublicQueryVars for PhpQueryVars {
         {
             eprintln!("speedyspec_wordpress: \\$wp->add_query_var() failed: {err}");
         }
+    }
+
+    /// `$wp->public_query_vars`'s strings. Reading it from a missing `$wp` (or a non-array) fails as `in_array()`
+    /// does in WordPress, with PHP's own `TypeError` as the cause.
+    fn public_query_vars(&self) -> Result<Vec<String>, RewriteError> {
+        let code = r#"return static function () {
+            $vars = $GLOBALS['wp']->public_query_vars;
+            if (! is_array($vars)) {
+                in_array('', $vars, true);
+            }
+            return array_values(array_filter($vars, 'is_string'));
+        };"#;
+        Ok(list(&run("speedyspec://wp-rewrite-public-query-vars", code, &[])?)
+            .iter()
+            .map(text)
+            .collect())
     }
 }
 
@@ -444,17 +481,203 @@ impl RuleMatcher for PhpPcre {
     }
 }
 
-/// `preg_match( '/pagename=\$matches\[([0-9]+)\]/', $query, $varmatch )`'s capture.
-pub fn verbose_page_index(query: &str) -> Option<usize> {
-    let start = query.find("pagename=$matches[")? + "pagename=$matches[".len();
-    let digits: String = query[start..]
-        .chars()
-        .take_while(|c| c.is_ascii_digit())
-        .collect();
-    if digits.is_empty() || !query[start + digits.len()..].starts_with(']') {
-        return None;
+/// Query variables as the PHP array `WP_Query` takes: an integer-like key becomes an integer key, as PHP makes it.
+pub(crate) fn query_vars_value(vars: &QueryVars) -> Value {
+    Value::Array(
+        vars.iter()
+            .map(|(key, value)| {
+                let value = match value {
+                    QueryValue::Text(text) => Value::Str(text.clone()),
+                    QueryValue::Map(entries) => query_vars_value(entries),
+                };
+                (php_key(key), value)
+            })
+            .collect(),
+    )
+}
+
+/// The array `new WP_Query()` receives: the variables, `page` as an integer when
+/// `wp_resolve_numeric_slug_conflicts()` set it.
+fn query_args(query: &PostQuery) -> Value {
+    let mut args = query_vars_value(&query.vars);
+    if query.page_is_int
+        && let Value::Array(entries) = &mut args
+        && let Some(entry) = entries.iter_mut().find(|(key, _)| matches!(key, Key::Str(k) if k == "page"))
+    {
+        entry.1 = Value::Int(int(&entry.1));
     }
-    digits.parse().ok()
+    args
+}
+
+/// PHP turns a decimal-integer string key into an integer key.
+pub(crate) fn php_key(key: &str) -> Key {
+    match key.parse::<i64>() {
+        Ok(i) if i.to_string() == key => Key::Int(i),
+        _ => Key::Str(key.to_string()),
+    }
+}
+
+/// A PHP array as query variables: `null` entries left out (`isset()` is false for them), every other scalar as its
+/// string, nested arrays kept.
+pub(crate) fn query_vars_of(value: &Value) -> QueryVars {
+    items(value)
+        .into_iter()
+        .filter_map(|(key, value)| {
+            let value = match &value {
+                Value::Null => return None,
+                Value::Array(_) => QueryValue::Map(query_vars_of(&value)),
+                Value::Bool(false) => QueryValue::Text(String::new()),
+                other => QueryValue::Text(String::from_utf8_lossy(&php_bytes(other)).into_owned()),
+            };
+            Some((key_text(&key), value))
+        })
+        .collect()
+}
+
+/// Posts through WordPress's post functions and `WP_Query`, which stay PHP until posts and queries are ported. A PHP
+/// exception (from a filter, `$wpdb` or a plugin) is the error's cause, so the natives rethrow it unchanged.
+pub struct PhpPostLookup;
+
+impl PostLookup for PhpPostLookup {
+    fn page_by_path(&self, path: &str, post_type: &str) -> Result<Option<PostRef>, RewriteError> {
+        let code = r#"return static function ($path, $post_type) {
+            $post = get_page_by_path($path, OBJECT, $post_type);
+            if (! ($post instanceof WP_Post)) { return null; }
+            return array((int) $post->ID, (string) $post->post_status, (string) $post->post_type,
+                (string) $post->post_name, (string) $post->post_date, (string) $post->post_content);
+        };"#;
+        let found = run(
+            "speedyspec://wp-rewrite-page-by-path",
+            code,
+            &[Value::Str(path.into()), Value::Str(post_type.into())],
+        )?;
+        Ok(match found {
+            Value::Null => None,
+            row => {
+                let fields = list(&row);
+                let at = |i: usize| fields.get(i).cloned().unwrap_or(Value::Null);
+                Some(PostRef {
+                    id: int(&at(0)).max(0) as u64,
+                    status: text(&at(1)),
+                    post_type: text(&at(2)),
+                    name: text(&at(3)),
+                    date: text(&at(4)),
+                    content: text(&at(5)),
+                })
+            }
+        })
+    }
+
+    fn post_status_object(&self, status: &str) -> Result<Option<PostStatusFlags>, RewriteError> {
+        let code = r#"return static function ($status) {
+            $object = get_post_status_object($status);
+            if (! $object) { return null; }
+            return array((bool) $object->public, (bool) $object->protected, (bool) $object->private,
+                (bool) $object->exclude_from_search);
+        };"#;
+        let found = run(
+            "speedyspec://wp-rewrite-post-status",
+            code,
+            &[Value::Str(status.into())],
+        )?;
+        Ok(match found {
+            Value::Null => None,
+            flags => {
+                let fields = list(&flags);
+                let at = |i: usize| fields.get(i).is_some_and(truthy);
+                Some(PostStatusFlags {
+                    public: at(0),
+                    protected: at(1),
+                    private: at(2),
+                    exclude_from_search: at(3),
+                })
+            }
+        })
+    }
+
+    fn post_exists(&self, id: u64) -> Result<bool, RewriteError> {
+        let code = "return static function ($id) { return get_post($id) instanceof WP_Post; };";
+        Ok(truthy(&run(
+            "speedyspec://wp-rewrite-get-post",
+            code,
+            &[Value::Int(id as i64)],
+        )?))
+    }
+
+    /// `new WP_Query( $query )`: the post's ID when it found posts and is singular, else 0.
+    fn first_post_id(&self, query: &PostQuery) -> Result<u64, RewriteError> {
+        let code = r#"return static function ($query) {
+            $query = new WP_Query($query);
+            return (! empty($query->posts) && $query->is_singular) ? $query->post->ID : 0;
+        };"#;
+        Ok(int(&run(
+            "speedyspec://wp-rewrite-wp-query",
+            code,
+            &[query_args(query)],
+        )?)
+        .max(0) as u64)
+    }
+}
+
+/// `home_url()` and `set_url_scheme()`, WordPress's own (their filters run). A filter's exception is the error's cause.
+pub struct PhpPermalinks;
+
+impl Permalinks for PhpPermalinks {
+    fn home_url(&self, path: &str) -> Result<String, RewriteError> {
+        speedyspec_php::call_catching(&Value::Str("home_url".into()), &[Value::Str(path.into())])
+            .map(|url| text(&url))
+            .map_err(|failure| caught("home_url()", failure))
+    }
+
+    fn set_url_scheme(&self, url: &str, scheme: Option<&str>) -> Result<String, RewriteError> {
+        let scheme = scheme.map_or(Value::Null, |s| Value::Str(s.into()));
+        speedyspec_php::call_catching(
+            &Value::Str("set_url_scheme".into()),
+            &[Value::Str(url.into()), scheme],
+        )
+        .map(|url| text(&url))
+        .map_err(|failure| caught("set_url_scheme()", failure))
+    }
+}
+
+/// PHP's own `parse_url()` and `parse_str()`.
+pub struct PhpUrlParsing;
+
+impl UrlParsing for PhpUrlParsing {
+    fn parse_url(&self, url: &str) -> Result<Option<UrlParts>, RewriteError> {
+        let code = r#"return static function ($url) {
+            $parts = parse_url($url);
+            if (false === $parts) { return false; }
+            return array($parts['scheme'] ?? null, $parts['host'] ?? null, $parts['path'] ?? null);
+        };"#;
+        let parts = run(
+            "speedyspec://wp-rewrite-parse-url",
+            code,
+            &[Value::Str(url.into())],
+        )?;
+        if matches!(parts, Value::Bool(false)) {
+            return Ok(None);
+        }
+        let fields = list(&parts);
+        let at = |i: usize| fields.get(i).and_then(optional_text);
+        Ok(Some(UrlParts {
+            scheme: at(0),
+            host: at(1),
+            path: at(2),
+        }))
+    }
+
+    fn parse_str(&self, query: &[u8]) -> Result<QueryVars, RewriteError> {
+        let code = r#"return static function ($query) {
+            parse_str($query, $vars);
+            return $vars;
+        };"#;
+        Ok(query_vars_of(&run(
+            "speedyspec://wp-rewrite-parse-str",
+            code,
+            &[php_string(query.to_vec())],
+        )?))
+    }
 }
 
 /// The rewrite options through WordPress's PHP option functions (`get_option()` and the rest), for a worker whose

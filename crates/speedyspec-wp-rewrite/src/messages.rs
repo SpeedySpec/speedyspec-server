@@ -8,7 +8,7 @@ use speedyspec_container::Container;
 use speedyspec_cqrs::{
     Command, CommandHandler, Query, QueryHandler, bind_command_handler, bind_query_handler,
 };
-use speedyspec_routing::{EndpointMask, PermastructArgs, Rule, RulePriority};
+use speedyspec_routing::{EndpointMask, PermastructArgs, QueryVars, Rule, RulePriority};
 
 use crate::{EndpointQueryVar, RewriteError, RewriteService, RewriteStateSource, RuleQuery};
 
@@ -92,6 +92,10 @@ rewrite_message!(query GenerateRandomRewriteRules {} -> R<Vec<Rule>>, |s, st, sr
 rewrite_message!(query GetModRewriteRules {} -> R<String>, |s, st, src, m| s.mod_rewrite_rules(&mut st, src.as_ref()));
 rewrite_message!(query GetIis7RewriteRules { add_parent_tags: bool } -> R<String>,
     |s, st, src, m| s.iis7_url_rewrite_rules(&st, m.add_parent_tags));
+rewrite_message!(query UrlToPostId { url: String } -> R<u64>,
+    |s, st, src, m| s.url_to_postid(&mut st, src.as_ref(), &m.url));
+rewrite_message!(query ResolveNumericSlugConflicts { vars: QueryVars } -> R<QueryVars>,
+    |s, st, src, m| s.resolve_numeric_slug_conflicts(&st, m.vars));
 
 /// Binds `service` as the handler of every rewrite message.
 pub fn register_rewrite_handlers(container: &Container, service: Rc<RewriteService>) {
@@ -106,6 +110,6 @@ pub fn register_rewrite_handlers(container: &Container, service: Rc<RewriteServi
             RemovePermastruct, AddRewriteEndpoint, FlushRewriteRules, SetPermalinkStructure, SetCategoryBase,
             SetTagBase, SetRandomBase;
         queries: GetRewriteRules, GenerateAllRewriteRules, GeneratePermastructRules, GenerateRandomRewriteRules,
-            GetModRewriteRules, GetIis7RewriteRules
+            GetModRewriteRules, GetIis7RewriteRules, UrlToPostId, ResolveNumericSlugConflicts
     );
 }

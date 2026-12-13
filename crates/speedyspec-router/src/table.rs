@@ -121,6 +121,17 @@ impl CompiledTable {
         self.after_rules.find(subject, from, guard)
     }
 
+    /// Matches `subject` alone against WordPress's rules (the after-routes slot) from rule `from`, as
+    /// `url_to_postid()`'s loop does: no URL-decoded retry, no empty-path rule, no anchor.
+    pub fn resolve_plain(
+        &self,
+        subject: &str,
+        from: usize,
+        guard: &dyn RuleGuard,
+    ) -> Option<RouteMatch> {
+        self.after_rules.find_plain(subject, from, guard)
+    }
+
     /// Resolves a request: rules before routes, static routes, dynamic routes in registration order, rules after
     /// routes, then the fallback.
     ///

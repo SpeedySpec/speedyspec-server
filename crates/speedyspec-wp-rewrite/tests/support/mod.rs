@@ -7,13 +7,17 @@ use std::rc::Rc;
 use speedyspec_wp_hooks::{IgnoreDeprecations, WpHookApi};
 use speedyspec_wp_hooks_contracts::{Callback, HookName, HookValue};
 use speedyspec_wp_hooks_memory::MemoryHookStore;
+use speedyspec_router::TableCache;
+use speedyspec_router::dispatch::ChunkedAlternation;
+use speedyspec_router_store_memory::MemoryRouteTableStore;
 use speedyspec_wp_rewrite::memory::{
-    FixedUrls, FlagWpLoaded, MemoryPostTypes, MemoryQueryVars, MemoryRewriteOptions,
-    MemoryRewriteStateSource, MemoryTaxonomies, MemoryViewablePosts, SingleSite, UntranslatedSite,
+    FixedPermalinks, FixedUrls, FlagWpLoaded, MemoryPostLookup, MemoryPostTypes, MemoryQueryVars,
+    MemoryRewriteOptions, MemoryRewriteStateSource, MemoryTaxonomies, MemoryViewablePosts,
+    RustUrlParsing, SingleSite, UntranslatedSite,
 };
 use speedyspec_wp_rewrite::{
     FilteredRandomContentRedirects, PageHierarchy, PageRow, PregMatch, RewriteDeps, RewriteError,
-    RewriteService, RewriteState, RuleMatcher,
+    RewriteService, RewriteState, RuleMatcher, WpRouting,
 };
 
 /// Pages in a table: the rows `get_pages()` returns, their attachments, the hierarchy order and each URI.
@@ -148,6 +152,16 @@ pub fn fixture(permalink_structure: &str) -> Fixture {
 }
 
 pub fn fixture_with(permalink_structure: &str, home: &str, site: &str) -> Fixture {
+    fixture_customized(permalink_structure, home, site, |_| {})
+}
+
+/// [`fixture_with`], with `customize` replacing any of the service's dependencies before it is built.
+pub fn fixture_customized(
+    permalink_structure: &str,
+    home: &str,
+    site: &str,
+    customize: impl FnOnce(&mut RewriteDeps),
+) -> Fixture {
     let hooks = Rc::new(WpHookApi::new(
         Rc::new(MemoryHookStore::new()),
         Rc::new(IgnoreDeprecations),
@@ -162,7 +176,14 @@ pub fn fixture_with(permalink_structure: &str, home: &str, site: &str) -> Fixtur
     let posts = Rc::new(MemoryViewablePosts::default());
     let pages = Rc::new(MemoryPageHierarchy::default());
     let pcre = Rc::new(ScriptedPcre::default());
-    let deps = RewriteDeps {
+    let routing = Rc::new(WpRouting::new(
+        options.clone(),
+        Rc::new(TableCache::new(
+            Rc::new(MemoryRouteTableStore::new()),
+            Rc::new(ChunkedAlternation::default()),
+        )),
+    ));
+    let mut deps = RewriteDeps {
         options: options.clone(),
         urls: Rc::new(FixedUrls {
             home: home.into(),
@@ -180,7 +201,12 @@ pub fn fixture_with(permalink_structure: &str, home: &str, site: &str) -> Fixtur
         hooks: hooks.clone(),
         state: source.clone(),
         pcre: pcre.clone(),
+        post_lookup: Rc::new(MemoryPostLookup::default()),
+        permalinks: Rc::new(FixedPermalinks { home: home.into() }),
+        url_parsing: Rc::new(RustUrlParsing),
+        routing,
     };
+    customize(&mut deps);
     let service = RewriteService::new(deps);
     Fixture {
         service,

@@ -74,17 +74,28 @@ pub(crate) fn anchors(pattern: &[u8], subject: &WpSubject) -> bool {
         && subject.requested_file != subject.requested_path
 }
 
-/// The loop's body for one rule: `preg_match()` against `request_match`, then against it URL-decoded, then the verbose
-/// page guard.
+/// Which `preg_match()` calls a loop makes for one rule.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Tries {
+    /// `parse_request`: the path, then the path URL-decoded.
+    RawThenDecoded,
+    /// `url_to_postid()`: the path alone.
+    Raw,
+}
+
+/// The loop's body for one rule: `preg_match()` against `request_match` (then against it URL-decoded, for
+/// [`Tries::RawThenDecoded`]), then the verbose page guard.
 pub(crate) fn try_rule(
     pattern: &[u8],
     query: &[u8],
     request_match: &str,
     matcher: &dyn RuleMatcher,
     guard: &dyn RuleGuard,
+    tries: Tries,
 ) -> Result<Step, RewriteError> {
     let captures = match matcher.captures(pattern, request_match.as_bytes())? {
         PregMatch::Matched(captures) => captures,
+        PregMatch::NoMatch | PregMatch::Failed if tries == Tries::Raw => return Ok(Step::Next),
         // WordPress runs the second preg_match() whatever the first returned, so an invalid pattern warns twice.
         PregMatch::NoMatch | PregMatch::Failed => {
             match matcher.captures(pattern, &php_urldecode_bytes(request_match))? {
@@ -145,7 +156,7 @@ pub(crate) fn wordpress_loop(
             request_match = &anchored;
         }
         if let Step::Matched(found) =
-            try_rule(&rule.pattern, &rule.query, request_match, matcher, guard)?
+            try_rule(&rule.pattern, &rule.query, request_match, matcher, guard, Tries::RawThenDecoded)?
         {
             return Ok(RulesOutcome::MatchedQuery(found));
         }
@@ -237,4 +248,17 @@ fn addslashes(value: &[u8]) -> Vec<u8> {
         }
     }
     out
+}
+
+/// `preg_match( '/pagename=\$matches\[([0-9]+)\]/', $query, $varmatch )`'s capture: the capture a verbose page rule
+/// names as the page path.
+pub fn verbose_page_index(query: &str) -> Option<usize> {
+    const NEEDLE: &str = "pagename=$matches[";
+    query.match_indices(NEEDLE).find_map(|(at, _)| {
+        let start = at + NEEDLE.len();
+        let digits = query[start..].bytes().take_while(u8::is_ascii_digit).count();
+        (digits > 0 && query[start + digits..].starts_with(']'))
+            .then(|| query[start..start + digits].parse().ok())
+            .flatten()
+    })
 }
