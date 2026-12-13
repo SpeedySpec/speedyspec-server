@@ -3,7 +3,7 @@ use std::rc::Rc;
 
 use speedyspec_wp_hooks::WpHookApi;
 use speedyspec_wp_rewrite_contracts::{
-    Multisite, PageUris, PostTypes, PublicQueryVars, RandomContentRedirects, RewriteOptions,
+    Multisite, PageHierarchy, PageUris, PostTypes, PublicQueryVars, RandomContentRedirects, RewriteOptions,
     RewriteStateSource, SiteTranslations, SiteUrls, Taxonomies, ViewablePosts, WpLoaded,
 };
 
@@ -15,6 +15,8 @@ pub struct RewriteDeps {
     pub multisite: Rc<dyn Multisite>,
     pub loaded: Rc<dyn WpLoaded>,
     pub pages: Rc<dyn PageUris>,
+    /// Reading pages, for `page_uri_index()`.
+    pub hierarchy: Rc<dyn PageHierarchy>,
     pub post_types: Rc<dyn PostTypes>,
     pub taxonomies: Rc<dyn Taxonomies>,
     pub posts: Rc<dyn ViewablePosts>,

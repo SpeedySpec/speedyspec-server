@@ -21,13 +21,14 @@ use speedyspec_router_php::BoundRouteTableStore;
 use speedyspec_router_store_memory::MemoryRouteTableStore;
 use speedyspec_wp_hooks::WpHookApi;
 use speedyspec_wp_rewrite::{
-    RewriteDeps, RewriteOptions, RewriteService, WpRouting, register_rewrite_handlers,
+    PageHierarchy, RewriteDeps, RewriteOptions, RewriteService, WpRouting,
+    register_rewrite_handlers,
 };
 
 pub use adapters::{
-    HookWpLoaded, PhpMultisite, PhpPageByPath, PhpPageUris, PhpPostTypes, PhpQueryVars,
-    PhpRandomContentRedirects, PhpRewriteOptions, PhpSiteTranslations, PhpSiteUrls, PhpTaxonomies,
-    PhpViewablePosts,
+    HookWpLoaded, PhpMultisite, PhpPageByPath, PhpPageHierarchy, PhpPageUris, PhpPostTypes,
+    PhpQueryVars, PhpRandomContentRedirects, PhpRewriteOptions, PhpSiteTranslations, PhpSiteUrls,
+    PhpTaxonomies, PhpViewablePosts,
 };
 pub use compat::rewrite_scenario_runner;
 pub use state::{PhpGlobalRewriteState, PhpRewriteState};
@@ -58,12 +59,14 @@ impl RewriteArea {
             Rc::new(ChunkedAlternation::default()),
         ));
         let routing = Rc::new(WpRouting::new(options.clone(), cache));
+        let hierarchy: Rc<dyn PageHierarchy> = Rc::new(PhpPageHierarchy);
         let deps = RewriteDeps {
             options,
             urls: Rc::new(PhpSiteUrls),
             multisite: Rc::new(PhpMultisite),
             loaded: Rc::new(HookWpLoaded::new(hooks.clone())),
-            pages: Rc::new(PhpPageUris),
+            pages: Rc::new(PhpPageUris::new(hierarchy.clone())),
+            hierarchy,
             post_types: Rc::new(PhpPostTypes),
             taxonomies: Rc::new(PhpTaxonomies),
             posts: Rc::new(PhpViewablePosts),

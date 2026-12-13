@@ -402,42 +402,12 @@ namespace
         /**
          * Retrieves every page's URI and every page attachment's URI, keyed by URI, as WordPress does.
          *
-         * Kept in PHP: it reads posts, which are not ported yet.
-         *
          * @return array
          *   Two arrays: page URIs to IDs, and page attachment URIs to IDs.
          */
         public function page_uri_index()
         {
-            global $wpdb;
-
-            $pages = $wpdb->get_results(
-                "SELECT ID, post_name, post_parent FROM $wpdb->posts WHERE post_type = 'page' AND post_status != 'auto-draft'"
-            );
-            $posts = get_page_hierarchy($pages);
-            if (! $posts) {
-                return array(array(), array());
-            }
-            $posts                = array_reverse($posts, true);
-            $page_uris            = array();
-            $page_attachment_uris = array();
-            foreach ($posts as $id => $post) {
-                $uri         = get_page_uri($id);
-                $attachments = $wpdb->get_results(
-                    $wpdb->prepare(
-                        "SELECT ID, post_name, post_parent FROM $wpdb->posts WHERE post_type = 'attachment' AND post_parent = %d",
-                        $id
-                    )
-                );
-                if (! empty($attachments)) {
-                    foreach ($attachments as $attachment) {
-                        $attach_uri                          = get_page_uri($attachment->ID);
-                        $page_attachment_uris[ $attach_uri ] = $attachment->ID;
-                    }
-                }
-                $page_uris[ $uri ] = $id;
-            }
-            return array($page_uris, $page_attachment_uris);
+            return N\call($this, __FUNCTION__, func_get_args());
         }
 
         public function page_rewrite_rules()

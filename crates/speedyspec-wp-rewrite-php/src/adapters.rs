@@ -8,12 +8,12 @@ use speedyspec_routing::{GuardAnswer, Rule, RuleGuard};
 use speedyspec_wp_hooks::WpHookApi;
 use speedyspec_wp_hooks_contracts::HookName;
 use speedyspec_wp_rewrite::{
-    Multisite, PageUris, PostTypes, PublicQueryVars, QueryableTaxonomy, RandomContentRedirects,
-    RandomablePostType, RewriteError, SiteTranslations, SiteUrls, Taxonomies, UriIndex,
-    ViewablePosts, WpLoaded,
+    HierarchyPageUris, Multisite, PageHierarchy, PageRow, PageUris, PostTypes, PublicQueryVars,
+    QueryableTaxonomy, RandomContentRedirects, RandomablePostType, RewriteError, SiteTranslations,
+    SiteUrls, Taxonomies, UriIndex, ViewablePosts, WpLoaded,
 };
 
-use crate::values::{items, key_text, list, text, truthy};
+use crate::values::{int, items, list, text, truthy};
 
 fn call(function: &str, args: &[Value]) -> Value {
     match speedyspec_php::call(&Value::Str(function.into()), args) {
@@ -67,30 +67,111 @@ impl WpLoaded for HookWpLoaded {
     }
 }
 
-/// `$wp_rewrite->page_uri_index()`, which stays PHP until posts are ported.
-pub struct PhpPageUris;
+/// [`PageUris`] over the pages WordPress's PHP reads: the page URI index the domain computes, with no PHP
+/// `page_uri_index()` behind it.
+pub struct PhpPageUris(HierarchyPageUris);
+
+impl PhpPageUris {
+    pub fn new(pages: Rc<dyn PageHierarchy>) -> PhpPageUris {
+        PhpPageUris(HierarchyPageUris::new(pages))
+    }
+}
 
 impl PageUris for PhpPageUris {
     fn page_uris(&self) -> (UriIndex, UriIndex) {
-        let value = speedyspec_php::eval(
-            "speedyspec://wp-rewrite-pages",
-            "return isset($GLOBALS['wp_rewrite']) ? $GLOBALS['wp_rewrite']->page_uri_index() : array(array(), array());",
+        self.0.page_uris()
+    }
+}
+
+/// Reading pages through `$wpdb` and WordPress's page functions, which stay PHP until posts are ported. The queries
+/// are WordPress's own, run through `$wpdb->get_results()`, so its `query` filter and query counting still fire.
+pub struct PhpPageHierarchy;
+
+/// `(id, post_name, post_parent)` rows from `$wpdb->get_results()`'s objects.
+fn page_rows(value: &Value) -> Vec<PageRow> {
+    list(value)
+        .iter()
+        .map(|row| {
+            let fields = list(row);
+            let at = |i: usize| fields.get(i).cloned().unwrap_or(Value::Null);
+            PageRow {
+                id: int(&at(0)).max(0) as u64,
+                name: text(&at(1)),
+                parent: int(&at(2)).max(0) as u64,
+            }
+        })
+        .collect()
+}
+
+impl PageHierarchy for PhpPageHierarchy {
+    fn pages(&self) -> Result<Vec<PageRow>, RewriteError> {
+        let code = r#"return static function () {
+            global $wpdb;
+            $rows = array();
+            foreach ($wpdb->get_results("SELECT ID, post_name, post_parent FROM $wpdb->posts WHERE post_type = 'page' AND post_status != 'auto-draft'") as $page) {
+                $rows[] = array($page->ID, $page->post_name, $page->post_parent);
+            }
+            return $rows;
+        };"#;
+        Ok(page_rows(&run("speedyspec://wp-rewrite-pages", code, &[])?))
+    }
+
+    fn attachments_of(&self, parent: u64) -> Result<Vec<PageRow>, RewriteError> {
+        let code = r#"return static function ($id) {
+            global $wpdb;
+            $rows = array();
+            foreach ($wpdb->get_results($wpdb->prepare("SELECT ID, post_name, post_parent FROM $wpdb->posts WHERE post_type = 'attachment' AND post_parent = %d", $id)) as $attachment) {
+                $rows[] = array($attachment->ID, $attachment->post_name, $attachment->post_parent);
+            }
+            return $rows;
+        };"#;
+        Ok(page_rows(&run(
+            "speedyspec://wp-rewrite-attachments",
+            code,
+            &[Value::Int(parent as i64)],
+        )?))
+    }
+
+    fn hierarchy(&self, pages: &[PageRow]) -> Result<Vec<u64>, RewriteError> {
+        let rows = Value::Array(
+            pages
+                .iter()
+                .enumerate()
+                .map(|(i, page)| {
+                    (
+                        Key::Int(i as i64),
+                        Value::Array(vec![
+                            (Key::Int(0), Value::Str(page.id.to_string())),
+                            (Key::Int(1), Value::Str(page.name.clone())),
+                            (Key::Int(2), Value::Str(page.parent.to_string())),
+                        ]),
+                    )
+                })
+                .collect(),
+        );
+        let code = r#"return static function ($rows) {
+            $pages = array();
+            foreach ($rows as $row) {
+                $pages[] = (object) array('ID' => $row[0], 'post_name' => $row[1], 'post_parent' => $row[2]);
+            }
+            $hierarchy = get_page_hierarchy($pages);
+            return is_array($hierarchy) ? array_keys($hierarchy) : array();
+        };"#;
+        Ok(
+            list(&run("speedyspec://wp-rewrite-hierarchy", code, &[rows])?)
+                .iter()
+                .map(|id| int(id).max(0) as u64)
+                .collect(),
         )
-        .unwrap_or(Value::Null);
-        let halves: Vec<UriIndex> = items(&value)
-            .into_iter()
-            .map(|(_, half)| {
-                items(&half)
-                    .iter()
-                    .map(|(k, v)| (key_text(k), text(v)))
-                    .collect()
-            })
-            .collect();
-        let mut halves = halves.into_iter();
-        (
-            halves.next().unwrap_or_default(),
-            halves.next().unwrap_or_default(),
-        )
+    }
+
+    fn page_uri(&self, id: u64) -> Result<String, RewriteError> {
+        let code = "return static function ($id) { return get_page_uri($id); };";
+        Ok(text(&run(
+            "speedyspec://wp-rewrite-page-uri",
+            code,
+            &[Value::Int(id as i64)],
+        )?))
     }
 }
 

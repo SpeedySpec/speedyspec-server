@@ -17,6 +17,7 @@ mod service;
 mod storage;
 mod structures;
 
+pub use generate::{HierarchyPageUris, page_uri_index};
 pub use messages::*;
 pub use ports::{
     FilteredRandomContentRedirects, OptionsRewriteOptions, rules_from_value, rules_to_value,

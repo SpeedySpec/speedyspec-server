@@ -203,6 +203,20 @@ fn index_permalinks(service: &RewriteService, state: &RewriteState) -> Result<Va
     })
 }
 
+/// A URI index as a PHP array: URIs to integer IDs, an integer-like URI becoming an integer key, as PHP makes it.
+fn uri_index_value(index: &[(String, String)]) -> Value {
+    Value::Array(
+        index
+            .iter()
+            .map(|(uri, id)| {
+                let canonical = uri.parse::<i64>().ok().filter(|n| n.to_string() == *uri);
+                let key = canonical.map_or_else(|| Key::Str(uri.clone()), Key::Int);
+                (key, Value::Int(id.parse().unwrap_or(0)))
+            })
+            .collect(),
+    )
+}
+
 /// Runs one `WP_Rewrite` method on `object`.
 fn call_method(
     shared: &Shared,
@@ -330,6 +344,13 @@ fn call_method(
         "using_mod_rewrite_permalinks" => direct!(|st| Value::Bool(
             s.using_permalinks(&st) && !truthy(&index_permalinks(s, &st)?)
         )),
+        "page_uri_index" => {
+            let (pages, attachments) = s.page_uri_index().map_err(rewrite_error)?;
+            Ok(Value::Array(vec![
+                (Key::Int(0), uri_index_value(&pages)),
+                (Key::Int(1), uri_index_value(&attachments)),
+            ]))
+        }
         "preg_index" => direct!(|st| Value::Str(s.preg_index(&st, &string(0)))),
         "get_random_base" => {
             direct!(|st| Value::Str(s.get_random_base(&st).map_err(rewrite_error)?))

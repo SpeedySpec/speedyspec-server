@@ -1,6 +1,7 @@
 #![allow(dead_code)]
 
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use speedyspec_wp_hooks::{IgnoreDeprecations, WpHookApi};
@@ -12,8 +13,50 @@ use speedyspec_wp_rewrite::memory::{
     SingleSite, UntranslatedSite,
 };
 use speedyspec_wp_rewrite::{
-    FilteredRandomContentRedirects, RewriteDeps, RewriteService, RewriteState,
+    FilteredRandomContentRedirects, PageHierarchy, PageRow, RewriteDeps, RewriteError,
+    RewriteService, RewriteState,
 };
+
+/// Pages in a table: the rows `get_pages()` returns, their attachments, the hierarchy order and each URI.
+#[derive(Default)]
+pub struct MemoryPageHierarchy {
+    pub pages: RefCell<Vec<PageRow>>,
+    pub attachments: RefCell<Vec<PageRow>>,
+    pub order: RefCell<Vec<u64>>,
+    pub uris: RefCell<HashMap<u64, String>>,
+    /// Every call, in order, as `pages`, `attachments_of(N)`, `hierarchy`, `page_uri(N)`.
+    pub calls: RefCell<Vec<String>>,
+}
+
+impl PageHierarchy for MemoryPageHierarchy {
+    fn pages(&self) -> Result<Vec<PageRow>, RewriteError> {
+        self.calls.borrow_mut().push("pages".into());
+        Ok(self.pages.borrow().clone())
+    }
+
+    fn attachments_of(&self, parent: u64) -> Result<Vec<PageRow>, RewriteError> {
+        self.calls
+            .borrow_mut()
+            .push(format!("attachments_of({parent})"));
+        Ok(self
+            .attachments
+            .borrow()
+            .iter()
+            .filter(|row| row.parent == parent)
+            .cloned()
+            .collect())
+    }
+
+    fn hierarchy(&self, _pages: &[PageRow]) -> Result<Vec<u64>, RewriteError> {
+        self.calls.borrow_mut().push("hierarchy".into());
+        Ok(self.order.borrow().clone())
+    }
+
+    fn page_uri(&self, id: u64) -> Result<String, RewriteError> {
+        self.calls.borrow_mut().push(format!("page_uri({id})"));
+        Ok(self.uris.borrow().get(&id).cloned().unwrap_or_default())
+    }
+}
 
 pub type Log = Rc<RefCell<Vec<(String, Vec<HookValue>)>>>;
 
@@ -27,6 +70,7 @@ pub struct Fixture {
     pub post_types: Rc<MemoryPostTypes>,
     pub taxonomies: Rc<MemoryTaxonomies>,
     pub posts: Rc<MemoryViewablePosts>,
+    pub pages: Rc<MemoryPageHierarchy>,
     pub log: Log,
 }
 
@@ -51,6 +95,7 @@ pub fn fixture_with(permalink_structure: &str, home: &str, site: &str) -> Fixtur
     let post_types = Rc::new(MemoryPostTypes::default());
     let taxonomies = Rc::new(MemoryTaxonomies::default());
     let posts = Rc::new(MemoryViewablePosts::default());
+    let pages = Rc::new(MemoryPageHierarchy::default());
     let deps = RewriteDeps {
         options: options.clone(),
         urls: Rc::new(FixedUrls {
@@ -60,6 +105,7 @@ pub fn fixture_with(permalink_structure: &str, home: &str, site: &str) -> Fixtur
         multisite: Rc::new(SingleSite),
         loaded: loaded.clone(),
         pages: Rc::new(MemoryPageUris::default()),
+        hierarchy: pages.clone(),
         post_types: post_types.clone(),
         taxonomies: taxonomies.clone(),
         posts: posts.clone(),
@@ -80,6 +126,7 @@ pub fn fixture_with(permalink_structure: &str, home: &str, site: &str) -> Fixtur
         post_types,
         taxonomies,
         posts,
+        pages,
         log: Rc::default(),
     }
 }

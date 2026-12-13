@@ -60,6 +60,30 @@ function _x($text, $context) { return 'random' === $text ? 'zufall' : $text; }
 function get_post_status_object($status) {
     return (object) array('public' => true, 'protected' => false, 'private' => false, 'exclude_from_search' => false);
 }
+class Stub_Wpdb {
+    public $posts = 'wp_posts';
+    public function get_results($query) {
+        $GLOBALS['queries'][] = apply_filters('query', $query);
+        $rows = array();
+        if (str_contains($query, "post_type = 'page'")) {
+            $rows = array(array(1, 'parent', 0), array(2, 'child', 1), array(3, '5', 0));
+        } elseif (preg_match("/post_type = 'attachment' AND post_parent = (\d+)/", $query, $m) && 1 === (int) $m[1]) {
+            $rows = array(array(10, 'photo', 1));
+        }
+        return array_map(function ($r) { return (object) array('ID' => (string) $r[0], 'post_name' => $r[1], 'post_parent' => (string) $r[2]); }, $rows);
+    }
+    public function prepare($query, ...$args) { return vsprintf(str_replace('%d', '%d', $query), $args); }
+}
+$GLOBALS['wpdb'] = new Stub_Wpdb();
+function get_page_hierarchy($pages) {
+    $names = array();
+    foreach ($pages as $page) { $names[(int) $page->ID] = $page->post_name; }
+    return $names;
+}
+function get_page_uri($id) {
+    $uris = array(1 => 'parent', 2 => 'parent/child', 3 => '5', 10 => 'parent/photo');
+    return $uris[(int) $id];
+}
 class WP_Stub { public array $public_query_vars = array(); public function add_query_var($qv) { $this->public_query_vars[] = $qv; } }
 $GLOBALS['wp'] = new WP_Stub();
 $GLOBALS['wp_rewrite'] = new WP_Rewrite();
@@ -145,6 +169,19 @@ fn main() {
         $b = $wp_rewrite->preg_index(2) === '$m[2]' && $wp_rewrite->preg_index('x') === '$m[x]';
         $wp_rewrite->matches = '';
         return $a && $b;"#,
+    );
+    yes(
+        &php,
+        "page_uri_index_runs_wordpress_queries_through_wpdb",
+        r#"global $wp_rewrite;
+        $GLOBALS['queries'] = array();
+        $seen = 0;
+        add_filter('query', function ($q) use (&$seen) { $seen++; return $q; });
+        [$pages, $attachments] = $wp_rewrite->page_uri_index();
+        return array_keys($pages) === array(5, 'parent/child', 'parent') && array_values($pages) === array(3, 2, 1)
+            && $attachments === array('parent/photo' => 10)
+            && $seen === 4 && $GLOBALS['queries'][0] === "SELECT ID, post_name, post_parent FROM wp_posts WHERE post_type = 'page' AND post_status != 'auto-draft'"
+            && $GLOBALS['queries'][2] === "SELECT ID, post_name, post_parent FROM wp_posts WHERE post_type = 'attachment' AND post_parent = 2";"#,
     );
     yes(
         &php,
