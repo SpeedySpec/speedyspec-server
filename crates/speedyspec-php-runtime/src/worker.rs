@@ -143,19 +143,23 @@ fn preload(site_dir: Option<&std::path::Path>, network: Option<&NetworkFacts>) -
 }
 
 /// The roots whose files lose the declarations the runtime already made as they compile (`BootOptions::
-/// strip_native_under`): the release (the WordPress tree, ABSPATH), entry by entry, without `wp-content` and
-/// `wp-config.php`. A stock WordPress file that declares a function or class the runtime declares natively then
-/// loads as written instead of fataling with "Cannot redeclare", and deploys stay stock. Plugin, theme and
-/// configuration code is never stripped: a release without a site directory keeps its `wp-content` under the
-/// release, and the platform matches roots by path prefix, so the release's entries are the roots rather than the
-/// release itself. Each is canonical, as the files PHP compiles are named.
-fn strip_roots(release_dir: &std::path::Path) -> Vec<PathBuf> {
-    let Ok(release) = std::fs::canonicalize(release_dir) else {
-        return Vec::new();
-    };
-    let Ok(entries) = std::fs::read_dir(&release) else {
-        return Vec::new();
-    };
+/// strip_native_under`): the WordPress tree (ABSPATH, the release's `php.document_root`), entry by entry, without
+/// `wp-content` and `wp-config.php`. A stock WordPress file that declares a function or class the runtime declares
+/// natively then loads as written instead of fataling with "Cannot redeclare", and deploys stay stock. Plugin, theme
+/// and configuration code in `wp-content`, or in the site directory, is never stripped: a release without a site
+/// directory keeps its `wp-content` in the tree, and the platform matches roots by path prefix, so the tree's
+/// entries are the roots rather than the tree itself. A content directory `wp-config.php` moves elsewhere inside
+/// the tree (`WP_CONTENT_DIR`, `WP_PLUGIN_DIR`) can't be known at boot, and would be stripped. Each root is
+/// canonical, as the files PHP compiles are named. The entries are listed once, at boot: releases don't change.
+///
+/// # Errors
+///
+/// A message when the release's manifest can't be read or the tree can't be listed; the worker then strips nothing.
+fn strip_roots(release_dir: &std::path::Path) -> Result<Vec<PathBuf>, String> {
+    let release = std::fs::canonicalize(release_dir)
+        .map_err(|err| format!("{}: {err}", release_dir.display()))?;
+    let tree = wordpress_tree(&release)?;
+    let entries = std::fs::read_dir(&tree).map_err(|err| format!("{}: {err}", tree.display()))?;
     let mut roots: Vec<PathBuf> = entries
         .filter_map(Result::ok)
         .filter(|entry| {
@@ -167,7 +171,39 @@ fn strip_roots(release_dir: &std::path::Path) -> Vec<PathBuf> {
         .filter_map(|entry| std::fs::canonicalize(entry.path()).ok())
         .collect();
     roots.sort();
-    roots
+    Ok(roots)
+}
+
+/// The WordPress tree of a (canonical) release: its `php.document_root` from `speedyspec-release.json` (`.` without
+/// one, or without the manifest, as a bare test release has), canonical and inside the release.
+fn wordpress_tree(release: &std::path::Path) -> Result<PathBuf, String> {
+    let manifest = release.join("speedyspec-release.json");
+    let document_root = match std::fs::read(&manifest) {
+        Ok(bytes) => {
+            let json: serde_json::Value = serde_json::from_slice(&bytes)
+                .map_err(|err| format!("{}: {err}", manifest.display()))?;
+            match json.pointer("/php/document_root") {
+                None => ".".to_owned(),
+                Some(serde_json::Value::String(root)) => root.clone(),
+                Some(_) => {
+                    return Err(format!(
+                        "{}: php.document_root is not a string",
+                        manifest.display()
+                    ));
+                }
+            }
+        }
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => ".".to_owned(),
+        Err(err) => return Err(format!("{}: {err}", manifest.display())),
+    };
+    let tree = release.join(&document_root);
+    let tree = std::fs::canonicalize(&tree).map_err(|err| format!("{}: {err}", tree.display()))?;
+    if !tree.starts_with(release) {
+        return Err(format!(
+            "php.document_root {document_root} is outside the release"
+        ));
+    }
+    Ok(tree)
 }
 
 /// The network a member worker serves ([`MEMBER_NETWORK_ENV`], the JSON of its `NetworkFacts`); `None` when it is not
@@ -789,11 +825,16 @@ pub fn run_worker(spec: WorkerSpec) -> i32 {
         }
     };
     let preload = preload(spec.site_dir.as_deref(), network.as_ref());
+    // Without roots nothing is stripped, and a stock WordPress file that declares a native fatals: say why.
+    let strip_native_under = strip_roots(&spec.release_dir).unwrap_or_else(|err| {
+        log("php_worker_strip_roots_unavailable", &spec, &err);
+        Vec::new()
+    });
     let php = match Php::boot(BootOptions {
         hooks: legacy,
         preload: &[("speedyspec://worker", preload.as_str())],
         areas,
-        strip_native_under: strip_roots(&spec.release_dir),
+        strip_native_under,
     }) {
         Ok(php) => php,
         Err(err) => {

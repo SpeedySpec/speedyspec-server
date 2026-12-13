@@ -331,12 +331,16 @@ Releases stay stock: nothing is rewritten on disk. As each file of the release c
 top-level function and class declaration whose name the runtime already declared, natively or by an area's PHP at
 request start, so a stock file that declares `add_menu_page()` or `activate_plugin()` loads instead of fataling with
 "Cannot redeclare", and everything else in it compiles as written. The names are those declared when the first
-release file compiles, fixed for the worker's life. The roots are the release's own entries (`wp-admin`,
-`wp-includes`, the top-level files) without `wp-content` and `wp-config.php`: plugin, theme and configuration code,
-in `site_dir/wp-content` or the release's `wp-content`, is never stripped, and a plugin that declares a native's name
-fatals as it would in WordPress. A declaration nested in an `if` or a function body is kept: those guarded by
-`function_exists()` never run, but 7.2-RC2's `wp-includes/utf8.php` declares `wp_is_valid_utf8()` and
-`wp_scrub_utf8()` inside `if ( extension_loaded( 'mbstring' ) ) :`, and still fatals over the UTF-8 area.
+release file compiles, fixed for the worker's life. The roots are the WordPress tree's own entries (`wp-admin`,
+`wp-includes`, the top-level files of the release's `php.document_root`) without `wp-content` and `wp-config.php`:
+plugin code in `wp-content`, or in the site directory, is never stripped, and a plugin that declares a native's name
+fatals as it would in WordPress. A content directory `wp-config.php` moves elsewhere inside the WordPress tree
+(`WP_CONTENT_DIR`, `WP_PLUGIN_DIR` or `WPMU_PLUGIN_DIR` under ABSPATH) can't be known when the worker boots, and
+would be stripped. When the release's manifest can't be read, the worker logs `php_worker_strip_roots_unavailable`
+and strips nothing. A declaration nested in an `if` or a function body is kept: those guarded by `function_exists()`
+never run, but 7.2-RC2's `wp-includes/utf8.php` declares `wp_is_valid_utf8()` and `wp_scrub_utf8()` inside
+`if ( extension_loaded( 'mbstring' ) ) :`, so a full stock request, through `wp-settings.php`, still fatals there over
+the UTF-8 area.
 
 Because each worker strips against its own names, a release's workers refuse to boot with `opcache.file_cache` set
 (the file cache is shared across processes): leave it unset in the release's `ini`.

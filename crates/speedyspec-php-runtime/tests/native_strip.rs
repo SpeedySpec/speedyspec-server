@@ -1,6 +1,7 @@
 //! The worker drops natively declared functions from the release's files as they compile: stock WordPress files that
 //! declare what the runtime declares load as written, while plugin code (`wp-content`, the site's or the release's)
-//! is never stripped and still fatals with "Cannot redeclare".
+//! is never stripped and still fatals with "Cannot redeclare", nor is `wp-config.php`. The roots follow the
+//! release's `php.document_root`.
 
 mod support;
 
@@ -143,25 +144,68 @@ async fn stock_plugin_file_loads_over_the_native_plugin_api() {
     );
 }
 
-#[tokio::test(flavor = "current_thread")]
-async fn the_release_wp_content_is_never_stripped() {
-    // A release without a site directory keeps its plugins under the release itself.
-    let dir = tempfile::tempdir().unwrap();
-    let release = support::release(
-        dir.path(),
-        "release",
-        "<?php\nrequire __DIR__ . '/wp-admin/includes/menu.php';\necho 'core loaded|';\n\
-         require __DIR__ . '/wp-content/plugins/clash.php';\necho 'plugin loaded';\n",
-    );
-    std::fs::create_dir_all(release.join("wp-admin/includes")).unwrap();
-    std::fs::create_dir_all(release.join("wp-content/plugins")).unwrap();
+/// Lays out a WordPress tree at `tree` whose core file, plugin and `wp-config.php` each declare `add_menu_page()`,
+/// starts a worker on `release` without a site directory, and checks that only the core file is stripped.
+async fn only_core_is_stripped(dir: &Path, release: &Path, tree: &Path) {
     let declares = "<?php\nfunction add_menu_page() { return 'user'; }\n";
-    std::fs::write(release.join("wp-admin/includes/menu.php"), declares).unwrap();
-    std::fs::write(release.join("wp-content/plugins/clash.php"), declares).unwrap();
-    let mut worker = support::spawn(dir.path(), &release, None, &[]);
+    for file in [
+        "wp-admin/includes/menu.php",
+        "wp-content/plugins/clash.php",
+        "wp-config.php",
+    ] {
+        let path = tree.join(file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, declares).unwrap();
+    }
+    let script = |name: &str, file: &str| {
+        let path = tree.join(name);
+        std::fs::write(
+            &path,
+            format!("<?php\nrequire __DIR__ . '/{file}';\necho '{name} loaded';\n"),
+        )
+        .unwrap();
+        path
+    };
+    let core = script("core.php", "wp-admin/includes/menu.php");
+    let plugin = script("plugin.php", "wp-content/plugins/clash.php");
+    let config = script("config.php", "wp-config.php");
+    let mut worker = support::spawn(dir, release, None, &[]);
     worker.ready().await;
-    let answer = text(&worker.get(&release.join("index.php"), "/").await);
-    assert!(answer.contains("core loaded|"), "{answer}");
+    let answer = text(&worker.get(&core, "/core.php").await);
+    assert!(answer.contains("core.php loaded"), "{answer}");
+    // The release's own wp-content (a release without a site directory keeps its plugins there).
+    let answer = text(&worker.get(&plugin, "/plugin.php").await);
     assert!(answer.contains("Cannot redeclare"), "{answer}");
-    assert!(!answer.contains("plugin loaded"), "{answer}");
+    assert!(!answer.contains("plugin.php loaded"), "{answer}");
+    // A fatal error ends the worker after its request: the wp-config.php check gets a fresh one.
+    drop(worker);
+    let mut worker = support::spawn(dir, release, None, &[]);
+    worker.ready().await;
+    let answer = text(&worker.get(&config, "/config.php").await);
+    assert!(answer.contains("Cannot redeclare"), "{answer}");
+    assert!(!answer.contains("config.php loaded"), "{answer}");
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn the_release_wp_content_and_wp_config_are_never_stripped() {
+    let dir = tempfile::tempdir().unwrap();
+    let release = support::release(dir.path(), "release", "<?php\n");
+    only_core_is_stripped(dir.path(), &release, &release).await;
+}
+
+/// A release whose `php.document_root` is `public`: the WordPress tree is `release/public`, and its `wp-content` and
+/// `wp-config.php` are left alone.
+#[tokio::test(flavor = "current_thread")]
+async fn the_roots_follow_the_document_root() {
+    let dir = tempfile::tempdir().unwrap();
+    let release = dir.path().join("release");
+    let tree = release.join("public");
+    std::fs::create_dir_all(&tree).unwrap();
+    std::fs::write(tree.join("index.php"), "<?php\n").unwrap();
+    std::fs::write(
+        release.join("speedyspec-release.json"),
+        r#"{"app":"test","version":"1.0.0","kind":"php","php":{"document_root":"public"}}"#,
+    )
+    .unwrap();
+    only_core_is_stripped(dir.path(), &release, &tree).await;
 }
