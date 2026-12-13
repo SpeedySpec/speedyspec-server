@@ -9,7 +9,7 @@
 
 use speedyspec_hooks::{Key, Value};
 use speedyspec_php::ext_php_rs::builders::FunctionBuilder;
-use speedyspec_php::ext_php_rs::ffi::{ext_php_rs_executor_globals, zend_object};
+use speedyspec_php::ext_php_rs::ffi::{ext_php_rs_executor_globals, zend_class_entry, zend_object};
 use speedyspec_php::ext_php_rs::types::{ZendHashTable, ZendObject, Zval};
 use speedyspec_php::native::{self, NativeError};
 use speedyspec_wp_i18n::{I18nError, RegistryState, language_file_list};
@@ -480,6 +480,31 @@ fn object_of(object: &Value) -> Option<*mut zend_object> {
     }
 }
 
+/// `EG(fake_scope)` set to a class while the guard lives, and put back when it drops (a panic included).
+struct FakeScope(*const zend_class_entry);
+
+impl FakeScope {
+    /// # Safety
+    ///
+    /// A request is open, on the engine's thread.
+    unsafe fn enter(scope: *const zend_class_entry) -> FakeScope {
+        // SAFETY: forwarded from the caller; executor globals are live.
+        unsafe {
+            let eg = ext_php_rs_executor_globals();
+            let saved = (*eg).fake_scope;
+            (*eg).fake_scope = scope;
+            FakeScope(saved)
+        }
+    }
+}
+
+impl Drop for FakeScope {
+    fn drop(&mut self) {
+        // SAFETY: the guard was made while a request was open, on this thread, and lives inside that call.
+        unsafe { (*ext_php_rs_executor_globals()).fake_scope = self.0 };
+    }
+}
+
 /// Writes `arrays` from `state` onto the object's properties, from inside the object's class scope (so protected
 /// properties are written as the class's own methods write them).
 fn assign(object: &Value, state: &RegistryState, arrays: &[Array]) -> Result<(), NativeError> {
@@ -488,14 +513,10 @@ fn assign(object: &Value, state: &RegistryState, arrays: &[Array]) -> Result<(),
     for array in arrays {
         let value = array.zval(state);
         // SAFETY: the object is live (the value holds it); fake_scope is the engine's own way of writing a property
-        // as a class's code would (zend_update_property), and is restored before anything else runs.
+        // as a class's code would (zend_update_property), and the guard restores it however the write ends.
         let written = unsafe {
-            let eg = ext_php_rs_executor_globals();
-            let saved = (*eg).fake_scope;
-            (*eg).fake_scope = (*obj).ce;
-            let written = (*obj.cast::<ZendObject>()).set_property(array.name(), value);
-            (*eg).fake_scope = saved;
-            written
+            let _scope = FakeScope::enter((*obj).ce);
+            (*obj.cast::<ZendObject>()).set_property(array.name(), value)
         };
         if written.is_err() {
             return Err(NativeError::throw(
