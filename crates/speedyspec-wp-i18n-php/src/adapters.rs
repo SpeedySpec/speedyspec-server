@@ -21,6 +21,22 @@ pub(crate) fn truthy(v: &Value) -> bool {
     }
 }
 
+/// `WP_LANG_DIR`, through the [`LoadContext`] port bound in the container (resolved on each call, so PHP may rebind
+/// it), as every reader in this crate takes it.
+pub(crate) fn lang_dir() -> Result<String, PortError> {
+    let state = shared().ok_or_else(|| port_failure("the translation area is not installed"))?;
+    let context = state
+        .container
+        .make_port::<dyn LoadContext>(speedyspec_wp_i18n_contracts::keys::LOAD_CONTEXT)
+        .map_err(|e| port_failure(&e.to_string()))?;
+    context.lang_dir()
+}
+
+/// A port error that is not a PHP failure.
+fn port_failure(message: &str) -> PortError {
+    PortError(message.to_owned().into())
+}
+
 fn truth_of(function: &str) -> Result<bool, PortError> {
     call(function, &[]).map(|v| truthy(&v))
 }

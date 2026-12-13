@@ -271,8 +271,6 @@ impl speedyspec_wp_i18n_contracts::ScriptSources for PhpScriptSources {
     }
 
     fn lang_dir(&self) -> String {
-        call("constant", &[Value::Str("WP_LANG_DIR".into())])
-            .map(|v| php_string(&v))
-            .unwrap_or_default()
+        crate::adapters::lang_dir().unwrap_or_default()
     }
 }

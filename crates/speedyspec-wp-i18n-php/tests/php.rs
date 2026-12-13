@@ -229,6 +229,7 @@ fn main() {
 
     registry_cases(&php, &container);
     loading_cases(&php);
+    lang_dir_port_case(&php, &container);
 
     let r = php.eval(
         "speedyspec://test/schema",
@@ -848,5 +849,50 @@ fn loading_cases(php: &Php) {
         text(&r)
             == r#"[true,true,["POT-Creation-Date","PO-Revision-Date","Project-Id-Version","X-Generator"],true,true]"#,
         &r,
+    );
+}
+
+/// A `LoadContext` whose `WP_LANG_DIR` is another directory.
+struct OtherLangDir(String);
+
+impl speedyspec_wp_i18n_contracts::LoadContext for OtherLangDir {
+    fn is_multisite(&self) -> Result<bool, speedyspec_wp_i18n_contracts::PortError> {
+        Ok(false)
+    }
+    fn installing_network(&self) -> Result<bool, speedyspec_wp_i18n_contracts::PortError> {
+        Ok(false)
+    }
+    fn admin_strings_wanted(&self) -> Result<bool, speedyspec_wp_i18n_contracts::PortError> {
+        Ok(false)
+    }
+    fn is_network_admin(&self) -> Result<bool, speedyspec_wp_i18n_contracts::PortError> {
+        Ok(false)
+    }
+    fn lang_dir(&self) -> Result<String, speedyspec_wp_i18n_contracts::PortError> {
+        Ok(self.0.clone())
+    }
+}
+
+/// `WP_LANG_DIR` is read through the `LoadContext` port, resolved on every call.
+fn lang_dir_port_case(php: &Php, container: &Rc<Container>) {
+    use speedyspec_wp_i18n_contracts::LoadContext;
+    use speedyspec_wp_i18n_contracts::keys::LOAD_CONTEXT;
+    let plugins = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/php/data/languages/plugins")
+        .display()
+        .to_string();
+    let languages = "return json_encode(get_available_languages() === get_available_languages(WP_LANG_DIR . '/plugins'));";
+    container.bind_port::<dyn LoadContext>(LOAD_CONTEXT, move |_, _| {
+        Ok(Rc::new(OtherLangDir(plugins.clone())) as Rc<dyn LoadContext>)
+    });
+    let rebound = php.eval("speedyspec://test/lang-dir-port", languages);
+    container.bind_port::<dyn LoadContext>(LOAD_CONTEXT, |_, _| {
+        Ok(Rc::new(speedyspec_wp_i18n_php::PhpLoadContext) as Rc<dyn LoadContext>)
+    });
+    let restored = php.eval("speedyspec://test/lang-dir-port-restored", languages);
+    check(
+        "wp_lang_dir_is_read_through_the_load_context_port",
+        text(&rebound) == "true" && text(&restored) == "false",
+        (&rebound, &restored),
     );
 }

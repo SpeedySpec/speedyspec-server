@@ -14,6 +14,7 @@ use speedyspec_php::ext_php_rs::types::{ZendHashTable, ZendObject, Zval};
 use speedyspec_php::native::{self, NativeError};
 use speedyspec_wp_i18n::{I18nError, RegistryState, language_file_list};
 
+use crate::adapters::lang_dir;
 use crate::effects::{call, call_method, native_error, php_string, port_error};
 use crate::state::shared;
 
@@ -257,11 +258,6 @@ fn invalidate(args: &[Value]) -> R {
         call("wp_cache_delete", &[key, Value::Str(CACHE_GROUP.into())]).map_err(port_error)?;
     }
     Ok(Value::Null)
-}
-
-/// `WP_LANG_DIR`, read as WordPress reads it (an error when it is not defined).
-fn lang_dir() -> Result<String, speedyspec_wp_i18n_contracts::PortError> {
-    call("constant", &[Value::Str("WP_LANG_DIR".into())]).map(|v| php_string(&v))
 }
 
 /// `array( $object, $method )`.

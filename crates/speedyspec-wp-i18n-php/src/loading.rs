@@ -749,7 +749,7 @@ fn has_translation(args: &[Value]) -> R {
 fn get_available_languages(args: &[Value]) -> R {
     let dir = arg(args, 0);
     let path = match &dir {
-        Value::Null => constant("WP_LANG_DIR")?,
+        Value::Null => Value::Str(crate::adapters::lang_dir().map_err(port_error)?),
         other => other.clone(),
     };
     let files = port::<dyn TextDomainRegistry>(TEXT_DOMAIN_REGISTRY)?
@@ -811,7 +811,7 @@ fn wp_get_installed_translations(args: &[Value]) -> R {
         Value::Str(t) if t == "themes" || t == "plugins" || t == "core" => t,
         _ => return Ok(Value::Array(Vec::new())),
     };
-    let lang_dir = php_string(&constant("WP_LANG_DIR")?);
+    let lang_dir = crate::adapters::lang_dir().map_err(port_error)?;
     let dir = if kind == "core" {
         lang_dir
     } else {
