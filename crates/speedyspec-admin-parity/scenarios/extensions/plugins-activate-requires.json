@@ -1,7 +1,6 @@
 {
   "name": "plugins-activate-requires",
-  "enabled": false,
-  "note": "needs plugins: the requirement error's text",
+  "enabled": true,
   "origin": "wordpress",
   "mount": "rest",
   "route": "/plugins/activate",

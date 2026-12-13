@@ -1,7 +1,6 @@
 {
   "name": "plugins-update-invalid-path",
-  "enabled": false,
-  "note": "needs plugins",
+  "enabled": true,
   "origin": "wordpress",
   "mount": "rest",
   "route": "/plugins/update",

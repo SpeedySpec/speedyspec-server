@@ -1,7 +1,7 @@
 {
   "name": "plugins-activate-exit",
   "enabled": false,
-  "note": "needs plugins",
+  "note": "admin-php: the exit path discards the plugin's output before it answers, where the reference echoes it ahead of the JSON",
   "origin": "wordpress",
   "mount": "rest",
   "route": "/plugins/activate",

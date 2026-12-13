@@ -1,7 +1,7 @@
 {
   "name": "plugins-auto-updates-enable",
   "enabled": false,
-  "note": "needs plugins",
+  "note": "needs updates",
   "origin": "wordpress",
   "mount": "rest",
   "route": "/plugins/auto-updates",

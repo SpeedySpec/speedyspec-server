@@ -1,7 +1,7 @@
 {
   "name": "plugins-activate-fatal",
   "enabled": false,
-  "note": "needs plugins",
+  "note": "admin-extensions: the fatal error's location adds _error_nonce without WordPress's add_query_arg(), so an empty `s` keeps its `=`",
   "origin": "wordpress",
   "mount": "rest",
   "route": "/plugins/activate",
