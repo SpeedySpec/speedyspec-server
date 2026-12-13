@@ -72,7 +72,26 @@ fn phpunit() -> PathBuf {
 /// - `Tests_L10n::test_length_of_*` (the excerpt, RSS excerpt, dashboard draft and comment excerpt tests): posts,
 ///   comments and their template functions (`the_excerpt()`, `wp_dashboard_recent_drafts()`, `get_comment_excerpt()`)
 ///   and the database they read; none is loaded by this suite.
-const EXCLUDE_FILTER: &str = "Tests_L10n::test_length_of_";
+///
+/// The eleven are named exactly and the pattern is anchored, so a new test with the same prefix still runs.
+const EXCLUDED: [&str; 11] = [
+    "test_length_of_excerpt_should_be_counted_by_words",
+    "test_length_of_excerpt_should_be_counted_by_chars",
+    "test_length_of_excerpt_should_be_counted_by_chars_in_japanese",
+    "test_length_of_excerpt_rss_should_be_counted_by_words",
+    "test_length_of_excerpt_rss_should_be_counted_by_chars",
+    "test_length_of_draft_should_be_counted_by_words",
+    "test_length_of_draft_should_be_counted_by_chars",
+    "test_length_of_draft_should_be_counted_by_chars_in_japanese",
+    "test_length_of_comment_excerpt_should_be_counted_by_words",
+    "test_length_of_comment_excerpt_should_be_counted_by_chars",
+    "test_length_of_comment_excerpt_should_be_counted_by_chars_in_Japanese",
+];
+
+/// PHPUnit's `--exclude-filter` for [`EXCLUDED`]: `Tests_L10n::` and one of the names, the whole test name.
+fn exclude_filter() -> String {
+    format!("/^Tests_L10n::(?:{})$/", EXCLUDED.join("|"))
+}
 
 /// The copied test files.
 fn copied_tests() -> Vec<PathBuf> {
@@ -171,7 +190,7 @@ fn main() {
         "--log-junit".to_string(),
         junit.display().to_string(),
         "--exclude-filter".to_string(),
-        EXCLUDE_FILTER.to_string(),
+        exclude_filter(),
     ];
     let status = php.run_file(&phar, &argv);
     // The suite's own totals: an exit status of 0 alone does not show that any test ran.
