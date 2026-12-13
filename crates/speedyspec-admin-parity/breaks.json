@@ -1,0 +1,13 @@
+{
+  "breaks": [
+    {
+      "scenario": "extensions/plugins-activate-exit",
+      "category": "behavioural",
+      "crate": "speedyspec-admin-php",
+      "input": "POST plugins/activate for a plugin whose activation hook prints a line and calls exit.",
+      "php": "Answers 200 with the plugin's printed text followed by the JSON redirect target (`Parity exit says goodbye.{\"redirect\":…}`): _wp_admin_code_guard_shutdown() discards only the buffers opened since the guard was armed, so output held below them reaches the client ahead of the answer.",
+      "port": "Answers 200 with the JSON redirect target alone: the exit handler (exit_answer.rs) discards every output buffer before it prints the answer.",
+      "reason": "What a plugin prints before it exits is its page, not the admin API's answer. A body with text ahead of the JSON can't be parsed as JSON, so the admin site could not read the redirect. Jacob decided to keep this break (2026-12-13)."
+    }
+  ]
+}

@@ -67,3 +67,14 @@ To re-record a single directory against a running site (`KEEP=1`), restore the s
 docker compose -p wp-record-people exec -T mysql sh -c 'mysql -uroot -ppassword' < <site dir>/seed.sql
 PARITY_TRACE_DIR=<site dir>/parity-trace speedyspec-admin-parity record http://localhost:8990 scenarios/people
 ```
+
+## Documented breaks
+
+`breaks.json` lists the scenarios whose answer differs from stock WordPress on purpose, as `compat/<area>/breaks.json`
+does for the ported areas. Each entry names the scenario (`<scenario dir>/<name>`), the crate whose answer differs,
+what WordPress answers (`php`), what the admin API answers (`port`) and why (`reason`). A listed scenario stays
+disabled, its `note` pointing here; `tests/breaks.rs` checks both.
+
+| Scenario | Crate | Difference |
+| --- | --- | --- |
+| `extensions/plugins-activate-exit` | `speedyspec-admin-php` | A plugin that prints and exits while it activates: WordPress sends the printed text ahead of the JSON, the admin API only the JSON. |
