@@ -18,6 +18,7 @@ fn report_round_trips_through_json() {
             native_ns: estimate(10.0, 9.0, 12.0),
             wordpress_ns: estimate(100.0, 90.0, 120.0),
             agree: true,
+            native: true,
         }],
     };
     let dir = tempfile::tempdir().unwrap();
@@ -29,7 +30,14 @@ fn report_round_trips_through_json() {
         assert!(json.get(field).is_some(), "missing {field}");
     }
     let row = &json["rows"][0];
-    for field in ["symbol", "group", "native_ns", "wordpress_ns", "agree"] {
+    for field in [
+        "symbol",
+        "group",
+        "native_ns",
+        "wordpress_ns",
+        "agree",
+        "native",
+    ] {
         assert!(row.get(field).is_some(), "missing {field}");
     }
     for field in ["median", "low", "high"] {
@@ -70,4 +78,16 @@ fn disagreeing_row_is_kept_with_agree_false() {
     let back: BenchReport = serde_json::from_str(&text).unwrap();
     assert_eq!(back.rows.len(), 1);
     assert!(!back.rows[0].agree);
+}
+
+#[test]
+fn not_native_row_is_kept_untimed() {
+    let row = BenchRow::untimed("zeroise", "short", false, true);
+    assert!(!row.native);
+    assert!(row.agree);
+    assert_eq!(row.native_ns, estimate(0.0, 0.0, 0.0));
+    assert_eq!(row.wordpress_ns, estimate(0.0, 0.0, 0.0));
+    assert!(BenchRow::disagreeing("wp_kses_split", "snippets").native);
+    let json = serde_json::to_value(&row).unwrap();
+    assert_eq!(json["native"], false);
 }

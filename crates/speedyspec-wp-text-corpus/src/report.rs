@@ -47,18 +47,28 @@ pub struct BenchRow {
     pub native_ns: Estimate,
     pub wordpress_ns: Estimate,
     pub agree: bool,
+    /// Whether the function the native side called is declared by the runtime (an internal PHP function). A row
+    /// that is not native is kept, untimed: both sides would run WordPress's own PHP.
+    pub native: bool,
 }
 
 impl BenchRow {
-    /// The row of a symbol whose native and WordPress results differ: kept, not timed.
-    pub fn disagreeing(symbol: &str, group: &str) -> BenchRow {
+    /// A row kept without timing: the native side is not declared by the runtime (`native` false), or its results
+    /// differ from WordPress's (`agree` false).
+    pub fn untimed(symbol: &str, group: &str, native: bool, agree: bool) -> BenchRow {
         BenchRow {
             symbol: symbol.to_string(),
             group: group.to_string(),
             native_ns: Estimate::default(),
             wordpress_ns: Estimate::default(),
-            agree: false,
+            agree,
+            native,
         }
+    }
+
+    /// The row of a symbol whose native and WordPress results differ: kept, not timed.
+    pub fn disagreeing(symbol: &str, group: &str) -> BenchRow {
+        BenchRow::untimed(symbol, group, true, false)
     }
 }
 

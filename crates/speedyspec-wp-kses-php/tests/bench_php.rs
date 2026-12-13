@@ -177,10 +177,23 @@ fn samples(native: &str, legacy: &str) -> Result<(Vec<f64>, Vec<f64>), String> {
     }
 }
 
+/// Whether the runtime declares `symbol` natively: the global function is internal, or a PHP declaration the
+/// runtime evaluates (`speedyspec://` code, the facade over the native), not WordPress's own file.
+fn is_native(symbol: &str) -> bool {
+    let code = format!(
+        "$f = new ReflectionFunction('{symbol}'); return $f->isInternal() || str_starts_with((string) $f->getFileName(), 'speedyspec://');"
+    );
+    matches!(speedyspec_php::eval("native", &code), Ok(Value::Bool(true)))
+}
+
 /// The report rows of one symbol on one input group: timed, or kept with `agree: false`.
 fn row(symbol: &str, group: &str, template: &str) -> BenchRow {
     let native = template.replace("{F}", symbol);
     let legacy = template.replace("{F}", &format!("Legacy\\{symbol}"));
+    if !is_native(symbol) {
+        eprintln!("report-only: {symbol} is not declared natively; its {group} row is not timed");
+        return BenchRow::untimed(symbol, group, false, agree(&native, &legacy).is_ok());
+    }
     if let Err(why) = agree(&native, &legacy) {
         eprintln!("report-only: native and legacy {symbol} differ on {group}: {why}");
         return BenchRow::disagreeing(symbol, group);
@@ -192,6 +205,7 @@ fn row(symbol: &str, group: &str, template: &str) -> BenchRow {
             native_ns: Estimate::from_samples(&mut n),
             wordpress_ns: Estimate::from_samples(&mut l),
             agree: true,
+            native: true,
         },
         Err(why) => {
             eprintln!("report-only: {symbol} on {group} could not be timed: {why}");
