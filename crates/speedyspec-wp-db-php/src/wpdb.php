@@ -694,6 +694,11 @@ namespace
             return N\quote_identifier($this->speedyspec_db, $identifier);
         }
 
+        private function _escape_identifier_value($identifier)
+        {
+            return N\escape_identifier_value($this->speedyspec_db, $identifier);
+        }
+
         public function prepare($query, ...$args)
         {
             return N\prepare($this->speedyspec_db, $query, ...$args);
@@ -747,6 +752,11 @@ namespace
         public function query($query)
         {
             return N\query($this->speedyspec_db, $query);
+        }
+
+        private function _do_query($query)
+        {
+            N\do_query($this->speedyspec_db, $query);
         }
 
         public function log_query($query, $query_time, $query_callstack, $query_start, $query_data)
