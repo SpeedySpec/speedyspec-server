@@ -72,6 +72,30 @@ impl Passwords for PhpPasswords {
     fn rand(&self) -> Result<PhpValue, UserError> {
         self.run("wp_rand", &[])
     }
+
+    /// pluggable.php's `wp_check_password()` (the password area's, or a plugin's); `false` without it, which fails
+    /// closed.
+    fn check(
+        &self,
+        password: &PhpValue,
+        hash: &PhpValue,
+        user_id: &PhpValue,
+    ) -> Result<bool, UserError> {
+        Ok(truthy(&call_or(
+            "wp_check_password",
+            &[php_value(password)?, php_value(hash)?, php_value(user_id)?],
+            Value::Bool(false),
+        )?))
+    }
+
+    /// pluggable.php's `wp_password_needs_rehash()`; `false` without it.
+    fn needs_rehash(&self, hash: &PhpValue, user_id: &PhpValue) -> Result<bool, UserError> {
+        Ok(truthy(&call_or(
+            "wp_password_needs_rehash",
+            &[php_value(hash)?, php_value(user_id)?],
+            Value::Bool(false),
+        )?))
+    }
 }
 
 /// pluggable.php's `wp_mail()`; `false` when it isn't declared.
@@ -178,6 +202,22 @@ impl Urls for PhpUrls {
         rust_value(&call_or("wp_login_url", &[], word(""))?)
     }
 
+    fn lostpassword_url(&self) -> Result<PhpValue, UserError> {
+        rust_value(&call_or("wp_lostpassword_url", &[], word(""))?)
+    }
+
+    fn login_url_for(
+        &self,
+        redirect: &PhpValue,
+        force_reauth: bool,
+    ) -> Result<PhpValue, UserError> {
+        rust_value(&call_or(
+            "wp_login_url",
+            &[php_value(redirect)?, Value::Bool(force_reauth)],
+            word(""),
+        )?)
+    }
+
     fn nonce_url(&self, url: &PhpValue, action: &[u8]) -> Result<PhpValue, UserError> {
         let action = php_value(&PhpValue::Str(action.to_vec()))?;
         let answer = call_or("wp_nonce_url", &[php_value(url)?, action], Value::Null)?;
@@ -215,12 +255,22 @@ impl ErrorObjects for PhpErrorObjects {
         Ok(truthy(&call_method(&live(error)?, "has_errors", &[])?))
     }
 
+    /// `is_wp_error( $value )`; while load.php's function isn't declared, its test alone, `$value instanceof
+    /// WP_Error` (PHP's `is_a()`), so a failed sign-in is never taken for a user (review concern 2: fail closed).
     fn is_error(&self, value: &HookValue) -> Result<bool, UserError> {
-        Ok(truthy(&call_or(
-            "is_wp_error",
-            &[live(value)?],
-            Value::Bool(false),
+        not_parked()?;
+        let value = live(value)?;
+        if exists("is_wp_error") {
+            return Ok(truthy(&call_php("is_wp_error", &[value])?));
+        }
+        Ok(truthy(&call_php(
+            "is_a",
+            &[value, Value::Str("WP_Error".into())],
         )?))
+    }
+
+    fn error_code(&self, error: &HookValue) -> Result<PhpValue, UserError> {
+        rust_value(&call_method(&live(error)?, "get_error_code", &[])?)
     }
 }
 
@@ -261,6 +311,26 @@ impl RequestValues for PhpRequestValues {
 
     fn request(&self, key: &str) -> Result<Option<PhpValue>, UserError> {
         present(crate::keys_adapters::request_value(key)?)
+    }
+
+    fn server(&self, name: &str) -> Result<Option<PhpValue>, UserError> {
+        present(call_helper("server_value", &[word(name)])?)
+    }
+
+    fn is_ssl(&self) -> Result<bool, UserError> {
+        Ok(truthy(&call_or("is_ssl", &[], Value::Bool(false))?))
+    }
+
+    fn is_blog_admin(&self) -> Result<bool, UserError> {
+        Ok(truthy(&call_or("is_blog_admin", &[], Value::Bool(false))?))
+    }
+
+    fn is_network_admin(&self) -> Result<bool, UserError> {
+        Ok(truthy(&call_or(
+            "is_network_admin",
+            &[],
+            Value::Bool(false),
+        )?))
     }
 }
 
@@ -423,6 +493,17 @@ impl Passwords for Resolved<dyn Passwords> {
     fn rand(&self) -> Result<PhpValue, UserError> {
         self.port().rand()
     }
+    fn check(
+        &self,
+        password: &PhpValue,
+        hash: &PhpValue,
+        user_id: &PhpValue,
+    ) -> Result<bool, UserError> {
+        self.port().check(password, hash, user_id)
+    }
+    fn needs_rehash(&self, hash: &PhpValue, user_id: &PhpValue) -> Result<bool, UserError> {
+        self.port().needs_rehash(hash, user_id)
+    }
 }
 
 impl Mailer for Resolved<dyn Mailer> {
@@ -477,6 +558,16 @@ impl Urls for Resolved<dyn Urls> {
     fn nonce_url(&self, url: &PhpValue, action: &[u8]) -> Result<PhpValue, UserError> {
         self.port().nonce_url(url, action)
     }
+    fn lostpassword_url(&self) -> Result<PhpValue, UserError> {
+        self.port().lostpassword_url()
+    }
+    fn login_url_for(
+        &self,
+        redirect: &PhpValue,
+        force_reauth: bool,
+    ) -> Result<PhpValue, UserError> {
+        self.port().login_url_for(redirect, force_reauth)
+    }
 }
 
 impl ErrorObjects for Resolved<dyn ErrorObjects> {
@@ -498,6 +589,9 @@ impl ErrorObjects for Resolved<dyn ErrorObjects> {
     fn is_error(&self, value: &HookValue) -> Result<bool, UserError> {
         self.port().is_error(value)
     }
+    fn error_code(&self, error: &HookValue) -> Result<PhpValue, UserError> {
+        self.port().error_code(error)
+    }
 }
 
 impl RequestValues for Resolved<dyn RequestValues> {
@@ -518,6 +612,18 @@ impl RequestValues for Resolved<dyn RequestValues> {
     }
     fn request(&self, key: &str) -> Result<Option<PhpValue>, UserError> {
         self.port().request(key)
+    }
+    fn server(&self, name: &str) -> Result<Option<PhpValue>, UserError> {
+        self.port().server(name)
+    }
+    fn is_ssl(&self) -> Result<bool, UserError> {
+        self.port().is_ssl()
+    }
+    fn is_blog_admin(&self) -> Result<bool, UserError> {
+        self.port().is_blog_admin()
+    }
+    fn is_network_admin(&self) -> Result<bool, UserError> {
+        self.port().is_network_admin()
     }
 }
 

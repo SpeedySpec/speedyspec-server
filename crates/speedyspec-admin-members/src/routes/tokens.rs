@@ -32,6 +32,8 @@ pub struct TokensPorts {
     pub is_super_admin: Rc<dyn Fn(u64) -> bool>,
     /// Whether an API token authenticated the current request.
     pub token_request: Rc<dyn Fn() -> bool>,
+    /// Unix seconds now: a new token's `expires` must be after it.
+    pub now: Rc<dyn Fn() -> i64>,
 }
 
 #[derive(Clone, Copy)]
@@ -89,7 +91,7 @@ impl PlainRouteHandler for Route {
                 .ok_or_else(|| unavailable("tokens"))?;
             match self.action {
                 Action::List => list(tokens, user),
-                Action::Create => create(tokens, user, call),
+                Action::Create => create(tokens, user, call, (self.ports.now)()),
                 Action::Delete => delete(&self.ports, tokens, user, call),
             }
         });
@@ -142,12 +144,16 @@ fn list(tokens: &dyn ApiTokens, user: UserId) -> Out<AdminReply> {
     )))
 }
 
-/// `POST tokens`: a new token for the caller, its secret in `token` this once.
-fn create(tokens: &dyn ApiTokens, user: UserId, call: &AdminCall) -> Out<AdminReply> {
+/// `POST tokens`: a new token for the caller, its secret in `token` this once. An `expires` at or before `now` is
+/// refused (400 `rest_invalid_param`): the token would be dead on arrival.
+fn create(tokens: &dyn ApiTokens, user: UserId, call: &AdminCall, now: i64) -> Out<AdminReply> {
     let name = string_field(&call.body, "name")?;
     let scopes = scopes(call.body.get("scopes"))?;
     let expires = match call.body.get("expires") {
         None | Some(Value::Null) => None,
+        Some(Value::Int(n)) if *n > 0 && *n <= now => {
+            return Err(invalid_param("expires", "it must be in the future"));
+        }
         Some(Value::Int(n)) if *n > 0 => Some(*n),
         Some(_) => return Err(invalid_param("expires", "a positive integer is required")),
     };

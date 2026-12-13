@@ -1,6 +1,7 @@
 //! The hub worker's side of the front's admit: `sites/{site}/…` admits only a request carrying the front's proof,
 //! `members/{member}/launch` reveals a connection only to it, and a worker no front started answers 404 with
-//! `members` unavailable (R8).
+//! `members` unavailable (R8). A request an API token authenticated is held to the token's scopes against the site
+//! it goes to, and the assertion carries the scopes that reach the member.
 //!
 //! Requests are HTTP requests decoded as the REST transport decodes them (so `X-HTTP-Method-Override` and the route's
 //! case-insensitive match are WordPress's), answered by the admin API's native routes. The repositories run over a
@@ -14,16 +15,16 @@ use std::process::ExitCode;
 use std::rc::Rc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use speedyspec_admin_members::HmacAssertionSigner;
+use speedyspec_admin_members::{HmacAssertionSigner, ScopedAssertionSigner};
 use speedyspec_admin_members_contracts::{
     Access, AssertedAccess, AssertionClaims, AssertionSigner, CONNECTION_SECRETS, Connection,
     ConnectionSecrets, DatabaseConnection, InstallationId, Link, MEMBER_LINKS, MEMBER_REGISTRY,
     MemberId, MemberLinks, MemberRegistry, NewMember, SecretRef,
 };
 use speedyspec_admin_members_sql::BlogSequence;
-use speedyspec_admin_php::{AdminArea, MembersDatabase, MembersServices};
+use speedyspec_admin_php::{AdminArea, MembersDatabase, MembersServices, request_token_scopes};
 use speedyspec_admin_rest::AdminRestRoutes;
-use speedyspec_container::Container;
+use speedyspec_container::{Container, Lifetime};
 use speedyspec_data::EngineConfig;
 use speedyspec_data_query::EngineRegistry;
 use speedyspec_data_sqlite::SqliteEngineFactory;
@@ -54,6 +55,10 @@ use speedyspec_wp_hooks_memory::MemoryHookStore;
 use speedyspec_wp_hooks_php::WpHooksArea;
 use speedyspec_wp_options_contracts::{NetworkOptions, OptionsError};
 use speedyspec_wp_sites_contracts::{MySites, UserSite, keys::MY_SITES};
+use speedyspec_wp_tokens_contracts::{
+    API_TOKENS, ApiToken, ApiTokens, BlogScope, IssuedToken, TokenAccess, TokenError, TokenId,
+    TokenRejected, TokenScope, VerifiedToken,
+};
 use speedyspec_wp_users_contracts::UserId;
 
 const HUB: &str = "00000000-0000-4000-8000-0000000000aa";
@@ -376,13 +381,61 @@ fn member(n: u8, access: Access) -> NewMember {
     }
 }
 
-/// A request to the hub: its params (`$_SERVER`), headers and user.
+thread_local! {
+    /// The hub's container, where a case binds the request's `ApiTokens`.
+    static CONTAINER: RefCell<Option<Rc<Container>>> = const { RefCell::new(None) };
+}
+
+/// The hub's container (`area` is its area).
+fn area_container(_area: &AdminArea) -> Rc<Container> {
+    CONTAINER.with(|c| {
+        c.borrow()
+            .clone()
+            .expect("the hub's container is set in main")
+    })
+}
+
+/// The API token [`TokenOf`] verifies.
+const API_TOKEN: &str = "sst_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+
+/// Verifies [`API_TOKEN`] as user 1's, with its scopes.
+struct TokenOf(Vec<TokenScope>);
+
+impl ApiTokens for TokenOf {
+    fn issue(
+        &self,
+        _: UserId,
+        _: &str,
+        _: &[TokenScope],
+        _: Option<i64>,
+    ) -> Result<IssuedToken, TokenError> {
+        Err(TokenError::Storage("not in this test"))
+    }
+    fn verify(&self, secret: &str) -> Result<VerifiedToken, TokenRejected> {
+        (secret == API_TOKEN)
+            .then(|| VerifiedToken {
+                id: TokenId::new("6f1c1d1e-0000-4000-8000-000000000001"),
+                user: UserId(1),
+                scopes: self.0.clone(),
+            })
+            .ok_or(TokenRejected::Unknown)
+    }
+    fn revoke(&self, _: &TokenId) -> Result<bool, TokenError> {
+        Ok(false)
+    }
+    fn list(&self, _: UserId) -> Result<Vec<ApiToken>, TokenError> {
+        Ok(Vec::new())
+    }
+}
+
+/// A request to the hub: its params (`$_SERVER`), headers and user, and the scopes of the API token it carries.
 struct Request<'a> {
     method: Method,
     path: &'a str,
     headers: &'a [(&'a str, &'a str)],
     params: Vec<(&'static str, String)>,
     user: Option<u64>,
+    token: Option<Vec<TokenScope>>,
 }
 
 impl<'a> Request<'a> {
@@ -393,7 +446,15 @@ impl<'a> Request<'a> {
             headers: &[],
             params: Vec::new(),
             user: None,
+            token: None,
         }
+    }
+
+    /// Authenticated by [`API_TOKEN`], whose scopes are `scopes` (user 1's).
+    fn token(mut self, scopes: Vec<TokenScope>) -> Self {
+        self.token = Some(scopes);
+        self.user = Some(1);
+        self
     }
 
     /// The front's admit params, with an admit proof for `site` under `key` issued at `iat`.
@@ -461,7 +522,31 @@ fn send_with(
     for (name, value) in &request.params {
         run(php, &format!("$_SERVER['{name}'] = '{value}';"))?;
     }
+    run(php, "unset($_SERVER['HTTP_AUTHORIZATION']);")?;
+    if let Some(scopes) = &request.token {
+        let tokens: Rc<dyn ApiTokens> = Rc::new(TokenOf(scopes.clone()));
+        let container = area_container(area);
+        let _scope = container.registering(Lifetime::Request);
+        container.bind_port::<dyn ApiTokens>(API_TOKENS, move |_, _| Ok(tokens.clone()));
+    }
     NativeArea::request_start(area);
+    if request.token.is_some() {
+        // WordPress settles the current user before the REST server dispatches: the bearer authenticator, for a
+        // request whose REST route is the admin API's.
+        let route = request
+            .path
+            .strip_prefix("/wp-json")
+            .unwrap_or(request.path);
+        run(
+            php,
+            &format!(
+                "$_SERVER['HTTP_AUTHORIZATION'] = 'Bearer {API_TOKEN}';
+                 $GLOBALS['wp'] = (object) [ 'query_vars' => [ 'rest_route' => '{route}' ] ];
+                 if ( ! defined( 'REST_REQUEST' ) ) {{ define( 'REST_REQUEST', true ); }}
+                 return apply_filters( 'determine_current_user', false );"
+            ),
+        )?;
+    }
     let mut http = MessageFactory
         .create_server_request(
             request.method.clone(),
@@ -483,9 +568,15 @@ fn send_with(
         http.with_body(MessageFactory.create_stream(body.map_or("", |(_, text)| text).as_bytes()));
     let rest = speedyspec_rest::decode::rest_request(&http).ok_or("not a REST request")?;
     let caller = Caller::new(request.user, "rest", Rc::new(Nobody));
-    let answer =
-        AdminRestRoutes::new(area.routes(), true).answer(&Rc::new(RefCell::new(rest)), &caller);
+    // As the runtime builds them: the request's token scopes, on the hub's blog 1.
+    let answer = AdminRestRoutes::new(area.routes(), true)
+        .with_token_scopes(Rc::new(request_token_scopes))
+        .with_current_blog(Rc::new(|| HUB_BLOG))
+        .answer(&Rc::new(RefCell::new(rest)), &caller);
     area.request_end();
+    if request.token.is_some() {
+        area_container(area).end_request();
+    }
     answer.ok_or_else(|| "no admin route answered".to_string())
 }
 
@@ -641,7 +732,101 @@ const CASES: &[(&str, Case)] = &[
         "the_fronts_code_and_the_hubs_read_each_other",
         case_round_trip,
     ),
+    (
+        "a_token_is_held_to_its_scopes_on_the_site_and_carried_to_the_member",
+        case_token_scopes,
+    ),
 ];
+
+fn scope(routes: &[&str], access: TokenAccess, blogs: BlogScope) -> TokenScope {
+    TokenScope::new(
+        routes.iter().map(|r| (*r).to_owned()).collect(),
+        access,
+        blogs,
+    )
+    .unwrap()
+}
+
+/// I-1: a token's scopes name the site a `sites/{site}/…` request goes to, not the hub's current blog, and reach
+/// the member's worker in the assertion, for every blog of the member.
+fn case_token_scopes(php: &Php, hub: &Hub) -> Result<(), String> {
+    let (id, installation) = &hub.read_write;
+    let site = id.get();
+    let posts = site_path(site, "sites");
+    let members = format!("/wp-json/ss-admin-api/v1/sites/{site}/members");
+    let refused = |response: &RestResponse, what: &str| {
+        check(
+            response.status == 403 && code(response) == "ss_admin_token_scope",
+            || format!("{what}: {response:?}"),
+        )
+    };
+    // Scoped to the hub's own blog 1 (its current blog on the admit hop): not the member.
+    let hubs_only = vec![scope(
+        &["ss-admin-api/*"],
+        TokenAccess::Write,
+        BlogScope::Only(vec![HUB_BLOG]),
+    )];
+    let request = Request::new(Method::Get, &posts)
+        .token(hubs_only)
+        .admitting(&FRONT_KEY, now(), site);
+    refused(&send(php, &hub.area, &request)?, "a token scoped to blog 1")?;
+
+    // Scoped to the member: its routes, read only.
+    let member_posts = || {
+        vec![scope(
+            &["ss-admin-api/posts-*"],
+            TokenAccess::Read,
+            BlogScope::Only(vec![site]),
+        )]
+    };
+    let request = Request::new(Method::Get, &posts)
+        .token(member_posts())
+        .admitting(&FRONT_KEY, now(), site);
+    let admit = decision(&send(php, &hub.area, &request)?)?;
+    let token = admit["assertion"].as_str().unwrap_or("");
+    let hub_id = InstallationId::parse(HUB).unwrap();
+    let own = member_assertion_secret(&FRONT_KEY, &installation.as_str());
+    let carried = HmacAssertionSigner::member(own.as_slice(), *installation, hub_id)
+        .verify_scoped(token, installation, now())
+        .map_err(|e| format!("the member's own secret does not verify it: {e}"))?
+        .scopes;
+    check(
+        carried
+            == Some(vec![scope(
+                &["ss-admin-api/posts-*"],
+                TokenAccess::Read,
+                BlogScope::All,
+            )]),
+        || format!("{carried:?}"),
+    )?;
+    // A write its read scope lacks, and a hub route (`members`) its routes do not name.
+    let request = Request::new(Method::Post, &posts)
+        .token(member_posts())
+        .admitting(&FRONT_KEY, now(), site);
+    refused(&send(php, &hub.area, &request)?, "a write")?;
+    let request = Request::new(Method::Get, &members)
+        .token(member_posts())
+        .admitting(&FRONT_KEY, now(), site);
+    refused(&send(php, &hub.area, &request)?, "another route")?;
+    // The gate still holds every other route to the hub's current blog.
+    let request =
+        Request::new(Method::Get, "/wp-json/ss-admin-api/v1/members").token(member_posts());
+    refused(&send(php, &hub.area, &request)?, "the hub's own route")?;
+    // Without a token, nothing is carried.
+    let request = Request::new(Method::Get, &posts)
+        .signed_in(1)
+        .admitting(&FRONT_KEY, now(), site);
+    let admit = decision(&send(php, &hub.area, &request)?)?;
+    let carried = HmacAssertionSigner::member(own.as_slice(), *installation, hub_id)
+        .verify_scoped(
+            admit["assertion"].as_str().unwrap_or(""),
+            installation,
+            now(),
+        )
+        .map_err(|e| e.to_string())?
+        .scopes;
+    check(carried.is_none(), || format!("{carried:?}"))
+}
 
 fn site_path(site: u64, sites: &str) -> String {
     format!("/wp-json/ss-admin-api/v1/{sites}/{site}/posts")
@@ -1194,6 +1379,7 @@ fn main() -> ExitCode {
         println!("FAILED: serve_members: {err}");
         return ExitCode::FAILURE;
     }
+    CONTAINER.with(|c| *c.borrow_mut() = Some(container.clone()));
     let sites_log = Rc::new(RefCell::new(Vec::new()));
     let sites: Rc<dyn MySites> = Rc::new(HubSites {
         log: sites_log.clone(),

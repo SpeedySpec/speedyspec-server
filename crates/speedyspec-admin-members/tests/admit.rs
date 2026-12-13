@@ -258,7 +258,7 @@ fn sign_goes_through_the_signer() {
         panic!()
     };
     assert_eq!(w.signer.0.get(), 0);
-    assert_eq!(s.sign(&assertion).unwrap(), "signed");
+    assert_eq!(s.sign(&assertion, None).unwrap(), "signed");
     assert_eq!(w.signer.0.get(), 1);
 }
 

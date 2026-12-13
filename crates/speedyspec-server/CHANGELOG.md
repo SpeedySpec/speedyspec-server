@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.6.0](https://github.com/SpeedySpec/speedyspec-server/compare/speedyspec-server-v0.5.1...speedyspec-server-v0.6.0) (2026-12-12)
+
+
+### Features
+
+* **admin:** speedyspec-server runs the runtime's front for admin-api apps ([#265](https://github.com/SpeedySpec/speedyspec-server/issues/265)) ([a48168e](https://github.com/SpeedySpec/speedyspec-server/commit/a48168e072d20c3c3efc523566805920a8597c69))
+
+
+### Bug Fixes
+
+* **admin:** phase 6 final review: token scopes across members, members can't act as the server ([#271](https://github.com/SpeedySpec/speedyspec-server/issues/271)) ([01dd1b0](https://github.com/SpeedySpec/speedyspec-server/commit/01dd1b06a6075405f1252c6bdd63d3c921cde925))
+
 ## [0.5.1](https://github.com/SpeedySpec/speedyspec-server/compare/speedyspec-server-v0.5.0...speedyspec-server-v0.5.1) (2026-12-10)
 
 

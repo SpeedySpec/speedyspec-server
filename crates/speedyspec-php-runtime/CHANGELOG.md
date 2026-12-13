@@ -1,5 +1,23 @@
 # Changelog
 
+## [2.0.0](https://github.com/SpeedySpec/speedyspec-server/compare/speedyspec-php-runtime-v1.11.0...speedyspec-php-runtime-v2.0.0) (2026-12-12)
+
+
+### ⚠ BREAKING CHANGES
+
+* **admin:** content routes (posts, media, terms, comments, links, dashboard) ([#261](https://github.com/SpeedySpec/speedyspec-server/issues/261))
+
+### Features
+
+* **admin:** content routes (posts, media, terms, comments, links, dashboard) ([#261](https://github.com/SpeedySpec/speedyspec-server/issues/261)) ([dbc837a](https://github.com/SpeedySpec/speedyspec-server/commit/dbc837a7275042e500723f75c29ee8fe9e039908))
+* **admin:** speedyspec-server runs the runtime's front for admin-api apps ([#265](https://github.com/SpeedySpec/speedyspec-server/issues/265)) ([a48168e](https://github.com/SpeedySpec/speedyspec-server/commit/a48168e072d20c3c3efc523566805920a8597c69))
+* **wp-plugins:** native plugin headers and paths ([#267](https://github.com/SpeedySpec/speedyspec-server/issues/267)) ([fe74786](https://github.com/SpeedySpec/speedyspec-server/commit/fe747864bfc0f8c9a0e4da47825ff620acb256fe))
+
+
+### Bug Fixes
+
+* **admin:** phase 6 final review: token scopes across members, members can't act as the server ([#271](https://github.com/SpeedySpec/speedyspec-server/issues/271)) ([01dd1b0](https://github.com/SpeedySpec/speedyspec-server/commit/01dd1b06a6075405f1252c6bdd63d3c921cde925))
+
 ## [1.11.0](https://github.com/SpeedySpec/speedyspec-server/compare/speedyspec-php-runtime-v1.10.0...speedyspec-php-runtime-v1.11.0) (2026-12-10)
 
 

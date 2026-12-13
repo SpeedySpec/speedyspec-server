@@ -4,13 +4,14 @@ use std::rc::Rc;
 
 use speedyspec_admin_contracts::AdminError;
 use speedyspec_admin_members_contracts::{
-    AssertionClaims, AssertionSigner, InstallationId, MemberGrants, MemberId, MemberLinks,
-    MemberRegistry, MembersError,
+    AssertionClaims, InstallationId, MemberGrants, MemberId, MemberLinks, MemberRegistry,
+    MembersError,
 };
 use speedyspec_wp_sites_contracts::MySites;
+use speedyspec_wp_tokens_contracts::TokenScope;
 use speedyspec_wp_users_contracts::UserId;
 
-use crate::assertion::new_token_id;
+use crate::assertion::{ScopedAssertionSigner, new_token_id};
 use crate::policy::{Admission, Viewer, handler};
 use crate::strategy::{AssertionContext, strategy_for};
 
@@ -19,7 +20,7 @@ pub struct AdmitService {
     registry: Rc<dyn MemberRegistry>,
     grants: Rc<dyn MemberGrants>,
     links: Rc<dyn MemberLinks>,
-    signer: Rc<dyn AssertionSigner>,
+    signer: Rc<dyn ScopedAssertionSigner>,
     sites: Option<Rc<dyn MySites>>,
     hub: InstallationId,
     clock: Rc<dyn Fn() -> i64>,
@@ -27,6 +28,15 @@ pub struct AdmitService {
 
 fn not_found() -> AdminError {
     handler("ss_admin_member_not_found", "No such site.", 404)
+}
+
+/// The request could not be signed: 500 `ss_admin_assertion_failed`.
+fn unsigned() -> AdminError {
+    handler(
+        "ss_admin_assertion_failed",
+        "The request could not be signed.",
+        500,
+    )
 }
 
 fn storage(e: MembersError) -> AdminError {
@@ -48,7 +58,7 @@ impl AdmitService {
         registry: Rc<dyn MemberRegistry>,
         grants: Rc<dyn MemberGrants>,
         links: Rc<dyn MemberLinks>,
-        signer: Rc<dyn AssertionSigner>,
+        signer: Rc<dyn ScopedAssertionSigner>,
         sites: Option<Rc<dyn MySites>>,
         hub: InstallationId,
         clock: Rc<dyn Fn() -> i64>,
@@ -64,9 +74,20 @@ impl AdmitService {
         }
     }
 
-    /// Signs the claims of a [`Admission::Database`].
-    pub fn sign(&self, claims: &AssertionClaims) -> Result<String, AdminError> {
-        self.signer.sign(claims).map_err(storage)
+    /// Signs the claims of a [`Admission::Database`], with the API token scopes the member holds the request to
+    /// when a token authenticated it ([`crate::carried_scopes`]).
+    pub fn sign(
+        &self,
+        claims: &AssertionClaims,
+        scopes: Option<&[TokenScope]>,
+    ) -> Result<String, AdminError> {
+        self.signer
+            .sign_scoped(claims, scopes)
+            .map_err(|e| match e {
+                MembersError::Unavailable { .. } => storage(e),
+                // Too long to carry (a token of very many scopes), or no key for the audience.
+                _ => unsigned(),
+            })
     }
 
     /// Admits the viewer to `site`: one of the hub's own blogs or a member.
@@ -97,13 +118,7 @@ impl AdmitService {
         }
         let grant = self.grants.get(viewer.user, member.id).map_err(storage)?;
         let link = self.links.get(viewer.user, member.id).map_err(storage)?;
-        let id = new_token_id().map_err(|_| {
-            handler(
-                "ss_admin_assertion_failed",
-                "The request could not be signed.",
-                500,
-            )
-        })?;
+        let id = new_token_id().map_err(|_| unsigned())?;
         let context = AssertionContext {
             hub: self.hub,
             admin_base: admin_base.map(str::to_string),
