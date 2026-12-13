@@ -69,6 +69,7 @@ pub fn wp_db_runner(
         hooks: Rc::new(MemoryHooks::new()),
         preload: &[],
         areas,
+        strip_native_under: Vec::new(),
     })
     .expect("PHP boots");
     let support = compat_dir().join("wp-db/support.php");

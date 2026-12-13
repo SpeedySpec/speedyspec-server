@@ -325,6 +325,30 @@ answer at start. Each request is answered 500 without running PHP while a `db.ph
 Each port's `prepare_release` writes a copy of WordPress without the functions the port declares: the ports' tests and
 benchmarks compare them against WordPress that way.
 
+### Stock WordPress files over the native areas
+
+Releases stay stock: nothing is rewritten on disk. As each file of the release compiles, the worker drops every
+top-level function and class declaration whose name the runtime already declared, natively or by an area's PHP at
+request start, so a stock file that declares `add_menu_page()` or `activate_plugin()` loads instead of fataling with
+"Cannot redeclare", and everything else in it compiles as written. The names are those declared when the first
+release file compiles, fixed for the worker's life. The roots are the WordPress tree's own entries (`wp-admin`,
+`wp-includes`, the top-level files of the release's `php.document_root`) without `wp-content` and `wp-config.php`:
+plugin code in `wp-content`, or in the site directory, is never stripped, and a plugin that declares a native's name
+fatals as it would in WordPress. A content directory `wp-config.php` moves elsewhere inside the WordPress tree
+(`WP_CONTENT_DIR`, `WP_PLUGIN_DIR` or `WPMU_PLUGIN_DIR` under ABSPATH) can't be known when the worker boots, and
+would be stripped. A release without a manifest, or whose manifest names no `php.document_root`, strips the release
+root's tree. When the manifest is malformed or unreadable, or names a tree that is missing or outside the release, the
+worker logs `php_worker_strip_roots_unavailable` and strips nothing. Declarations in the branches of an `if`
+(`elseif` and `else` too) are dropped the same way, so
+7.2-RC2's `wp-includes/utf8.php`, which declares `wp_is_valid_utf8()` and `wp_scrub_utf8()` in both branches of
+`if ( extension_loaded( 'mbstring' ) ) :`, loads over the UTF-8 area; a `function_exists()` guard around a native's
+name changes nothing, since the guard would have skipped it. Declarations in function or class bodies, loops,
+`switch` and `try` are kept: they bind only when that code runs. A stock `wp-settings.php` runs through every file it
+requires before `wp_not_installed()`; past that, with an installed site, it is not checked yet.
+
+Because each worker strips against its own names, a release's workers refuse to boot with `opcache.file_cache` set
+(the file cache is shared across processes): leave it unset in the release's `ini`.
+
 ## `php.bindings`
 
 A port such as the hook store can be implemented in PHP: a class implementing the port's PHP interface (its twin, for

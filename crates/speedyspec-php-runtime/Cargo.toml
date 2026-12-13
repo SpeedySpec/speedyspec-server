@@ -153,6 +153,8 @@ speedyspec-admin-members = { path = "../speedyspec-admin-members" }
 tokio = { version = "1", features = ["rt", "signal"] }
 
 [dev-dependencies]
+# The pinned stock WordPress release the native-strip tests load files from.
+speedyspec-compat.workspace = true
 criterion = { version = "0.8", default-features = false }
 speedyspec-admin-parity = { path = "../speedyspec-admin-parity" }
 base64 = "0.23"

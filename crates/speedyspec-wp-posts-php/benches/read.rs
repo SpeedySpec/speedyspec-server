@@ -75,6 +75,7 @@ fn boot(side: &str) -> Php {
             hooks: Rc::new(MemoryHooks::new()),
             preload: &[],
             areas: vec![],
+            strip_native_under: Vec::new(),
         })
         .expect("PHP boots");
         let setup = format!(

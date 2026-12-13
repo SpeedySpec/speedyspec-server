@@ -269,6 +269,7 @@ fn boot_areas(url: &str, testing: bool, with_query: bool) -> Booted {
         hooks: Rc::new(MemoryHooks::new()),
         preload: &[],
         areas,
+        strip_native_under: Vec::new(),
     })
     .expect("PHP boots");
     Booted {

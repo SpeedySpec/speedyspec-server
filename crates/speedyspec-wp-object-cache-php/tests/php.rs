@@ -52,6 +52,7 @@ fn main() {
         hooks: Rc::new(MemoryHooks::new()),
         preload: &[],
         areas,
+        strip_native_under: Vec::new(),
     })
     .expect("PHP boots");
     eval("wp_cache_init(); return true;").unwrap();

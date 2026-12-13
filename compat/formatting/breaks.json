@@ -1,21 +1,6 @@
 {
   "breaks": [
     {
-      "scenario": "htmlspecialchars/literal/charset_sjis_invalid",
-      "step": 0,
-      "why": "East Asian multibyte charsets (Shift_JIS, BIG5, BIG5-HKSCS, GB2312, EUC-JP): PHP validates their byte sequences and returns an empty string for an invalid one; the port treats them as single-byte and escapes the bytes it is given. The output is still safe: none of < > & \" ' can be a trail byte in these sets. WordPress sites on these charsets are rare; see the design spec's breaks ledger."
-    },
-    {
-      "scenario": "htmlspecialchars/literal/charset_big5_invalid",
-      "step": 0,
-      "why": "East Asian multibyte charsets (Shift_JIS, BIG5, BIG5-HKSCS, GB2312, EUC-JP): PHP validates their byte sequences and returns an empty string for an invalid one; the port treats them as single-byte and escapes the bytes it is given. The output is still safe: none of < > & \" ' can be a trail byte in these sets. WordPress sites on these charsets are rare; see the design spec's breaks ledger."
-    },
-    {
-      "scenario": "htmlspecialchars/literal/charset_eucjp_invalid",
-      "step": 0,
-      "why": "East Asian multibyte charsets (Shift_JIS, BIG5, BIG5-HKSCS, GB2312, EUC-JP): PHP validates their byte sequences and returns an empty string for an invalid one; the port treats them as single-byte and escapes the bytes it is given. The output is still safe: none of < > & \" ' can be a trail byte in these sets. WordPress sites on these charsets are rare; see the design spec's breaks ledger."
-    },
-    {
       "scenario": "force_balance_tags/literal/balance_backtrack_18",
       "step": 0,
       "why": "PCRE resource limits. PHP runs preg_* with pcre.backtrack_limit = 1000000; the bundled PCRE2 the port uses (pcre2 0.2, which exposes no match limit) allows more. On pathological input a WordPress pattern can exhaust PHP's limit and make preg_match return false, which WordPress then treats as no match, while the port still matches. Here force_balance_tags' tag pattern on '<b>x <a-' + 18 × 'a' + '! <i>y': PHP stops balancing ('…<i>y</b>'), the port closes <i> too ('…<i>y</i></b>'). At 17 and below both match; at 21 and above both give up. Only crafted input reaches the window; the spec's breaks ledger names this class."
