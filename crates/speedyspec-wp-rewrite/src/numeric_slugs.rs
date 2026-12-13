@@ -101,7 +101,7 @@ impl RewriteService {
         };
 
         // If the date of the post doesn't match the date specified in the URL, resolve to the date archive.
-        if let Some((year, month)) = year_month(&post.date)
+        if let Some((year, month)) = year_month(&post.post_date)
             && let Some(query_year) = get(vars, "year")
             && (compare == "monthnum" || compare == "day")
         {
@@ -123,7 +123,7 @@ impl RewriteService {
             _ => "",
         };
         let maybe_page = php_int(maybe_page.trim_matches('/'));
-        let post_page_count = post.content.matches("<!--nextpage-->").count() as i64 + 1;
+        let post_page_count = post.post_content.matches("<!--nextpage-->").count() as i64 + 1;
 
         // No pages but a page candidate, or a page number past the last page: the date archive.
         if (post_page_count == 1 && maybe_page != 0)
@@ -134,7 +134,7 @@ impl RewriteService {
 
         Ok(Some(NumericSlugResolution {
             page: maybe_page,
-            name: post.name,
+            name: post.post_name,
         }))
     }
 

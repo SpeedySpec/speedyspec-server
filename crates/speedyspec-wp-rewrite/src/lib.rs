@@ -9,7 +9,8 @@ mod generate;
 pub mod memory;
 mod messages;
 mod numeric_slugs;
-mod ports;
+mod options;
+mod page_guard;
 mod reads;
 mod rewrite_api;
 mod registration;
@@ -24,22 +25,19 @@ mod url_to_postid;
 pub use generate::page_uri_index;
 pub use numeric_slugs::NumericSlugResolution;
 pub use messages::*;
-pub use ports::{
+pub use options::{
     FilteredRandomContentRedirects, OptionsRewriteOptions, rules_from_value, rules_to_value,
 };
 pub use reads::IndexPermalinks;
 pub use rewrite_api::{RewriteApi, RewriteObject, ServiceRewriteObject};
 pub use registration::{EndpointQueryVar, RuleQuery};
 pub use routing::{WpOutcome, WpRouting};
-pub use rule_loop::{
-    LoopMatch, PregMatch, RawRule, RuleMatcher, RulesOutcome, matched_query, matches_map_with,
-    verbose_page_index,
-};
+pub use page_guard::VerbosePageGuard;
+pub use rule_loop::{LoopMatch, RawRule, RulesOutcome, matched_query, verbose_page_index};
 pub use service::{RewriteDeps, RewriteService};
-pub use url_to_postid::{UrlParsing, UrlParts};
 pub use speedyspec_wp_rewrite_contracts::{
     Multisite, PageHierarchy, PageRow, Permalinks, PostLookup, PostQuery, PostRef, PostStatusFlags, PostTypes,
-    PublicQueryVars, QueryableTaxonomy, RandomContentRedirects, RandomablePostType, Rewrite,
-    RewriteError, RewriteOptions, RewriteState, RewriteStateSource, SiteTranslations, SiteUrls,
-    Taxonomies, UriIndex, ViewablePosts, WpLoaded, keys,
+    PregMatch, PublicQueryVars, QueryableTaxonomy, RandomContentRedirects, RandomablePostType, Rewrite,
+    RewriteError, RewriteOptions, RewriteState, RewriteStateSource, RuleMatcher, SiteTranslations, SiteUrls,
+    Taxonomies, UriIndex, UrlParsing, UrlParts, ViewablePosts, WpLoaded, keys,
 };

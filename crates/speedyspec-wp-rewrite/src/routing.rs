@@ -7,9 +7,9 @@ use speedyspec_router::{CompiledTable, RouteRequest, Router, RuleSlot, TableCach
 use speedyspec_routing::{Resolution, RouteMatch, Rule, RuleGuard, RuleMatch};
 
 use crate::rule_loop::{
-    RawRule, RuleMatcher, RulesOutcome, Step, Tries, anchors, try_rule, unanswered, wordpress_loop,
+    RawRule, RulesOutcome, Step, Tries, anchors, try_rule, unanswered, wordpress_loop,
 };
-use crate::{RewriteError, RewriteOptions};
+use crate::{RewriteError, RewriteOptions, RuleMatcher};
 
 /// What matching a request against WordPress's rules gives `WP::parse_request`.
 #[derive(Debug, Clone, PartialEq, Eq)]

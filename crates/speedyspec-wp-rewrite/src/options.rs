@@ -1,9 +1,13 @@
+//! Options adapters: [`OptionsRewriteOptions`] over the options contracts, the `rewrite_rules` value helpers, and
+//! [`FilteredRandomContentRedirects`] over the Hook API.
+
+use std::any::Any;
 use std::rc::Rc;
 
 use speedyspec_routing::Rule;
 use speedyspec_wp_hooks::WpHookApi;
 use speedyspec_wp_hooks_contracts::{HookName, HookValue, Key};
-use speedyspec_wp_options_contracts::Options;
+use speedyspec_wp_options_contracts::{Options, OptionsError};
 use speedyspec_wp_rewrite_contracts::{RandomContentRedirects, RewriteError, RewriteOptions};
 
 /// [`RandomContentRedirects`] over the Hook API: `(bool) apply_filters( 'wp_enable_random_content_redirect', true )`,
@@ -53,8 +57,17 @@ impl OptionsRewriteOptions {
     }
 }
 
-fn options_error(err: impl std::fmt::Display) -> RewriteError {
-    RewriteError::new(err.to_string())
+/// An options failure as a [`RewriteError`]: a hook's or PHP's exception is kept as the cause, so a binding rethrows
+/// it unchanged, as it leaves WordPress's option functions.
+fn options_error(err: OptionsError) -> RewriteError {
+    match err {
+        OptionsError::Hook(hook) => RewriteError::from(hook),
+        OptionsError::Php(exception) => RewriteError {
+            message: "a PHP callback threw an exception".into(),
+            cause: Some(Rc::new(exception) as Rc<dyn Any>),
+        },
+        other => RewriteError::new(other.to_string()),
+    }
 }
 
 /// Reads an option value as WordPress stores `rewrite_rules`: an array of regex => query.

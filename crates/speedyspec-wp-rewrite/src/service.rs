@@ -3,17 +3,18 @@ use std::rc::Rc;
 
 use speedyspec_wp_hooks::WpHookApi;
 
-use crate::{RuleMatcher, UrlParsing, WpRouting};
+use crate::WpRouting;
 use speedyspec_wp_rewrite_contracts::{
     Multisite, PageHierarchy, Permalinks, PostLookup, PostTypes, PublicQueryVars,
-    RandomContentRedirects, RewriteOptions, RewriteStateSource, SiteTranslations, SiteUrls,
-    Taxonomies, ViewablePosts, WpLoaded,
+    RandomContentRedirects, RewriteOptions, RewriteStateSource, RuleMatcher, SiteTranslations, SiteUrls,
+    Taxonomies, UrlParsing, ViewablePosts, WpLoaded,
 };
 
 /// What the rewrite service needs from the rest of WordPress.
 #[derive(Clone)]
 pub struct RewriteDeps {
     pub options: Rc<dyn RewriteOptions>,
+    /// `site_url()`, for the server rules.
     pub urls: Rc<dyn SiteUrls>,
     pub multisite: Rc<dyn Multisite>,
     pub loaded: Rc<dyn WpLoaded>,
@@ -33,7 +34,7 @@ pub struct RewriteDeps {
     pub pcre: Rc<dyn RuleMatcher>,
     /// Posts and post statuses, for `url_to_postid()` and `wp_resolve_numeric_slug_conflicts()`.
     pub post_lookup: Rc<dyn PostLookup>,
-    /// `home_url()` and `set_url_scheme()`, for `url_to_postid()`.
+    /// `home_url()` and `set_url_scheme()`, for rule generation, the server rules and `url_to_postid()`.
     pub permalinks: Rc<dyn Permalinks>,
     /// PHP's `parse_url()` and `parse_str()`, for `url_to_postid()`.
     pub url_parsing: Rc<dyn UrlParsing>,

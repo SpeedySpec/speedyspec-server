@@ -6,6 +6,7 @@
 
 mod adapters;
 mod compat;
+mod errors;
 mod functions;
 mod native;
 mod state;
@@ -27,7 +28,7 @@ use speedyspec_wp_rewrite::{
 };
 
 pub use adapters::{
-    HookWpLoaded, PhpMultisite, PhpPageByPath, PhpPageHierarchy, PhpPcre, PhpPermalinks,
+    HookWpLoaded, PhpMultisite, PhpPageHierarchy, PhpPcre, PhpPermalinks,
     PhpPostLookup, PhpPostTypes, PhpQueryVars, PhpRandomContentRedirects, PhpRewriteObject, PhpRewriteOptions,
     PhpSiteTranslations, PhpSiteUrls, PhpTaxonomies, PhpUrlParsing, PhpViewablePosts,
 };

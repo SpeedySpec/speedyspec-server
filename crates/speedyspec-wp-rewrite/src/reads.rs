@@ -67,6 +67,19 @@ impl RewriteService {
         )
     }
 
+    /// What `WP_Rewrite::using_index_permalinks()` returns: `None` for an empty structure, which WordPress answers
+    /// `false` without matching (ruling R2), else [`RewriteService::using_index_permalinks`]'s answer. Every binding
+    /// (PHP's method, the Rust rewrite object) reads it here.
+    pub fn index_permalinks_answer(
+        &self,
+        s: &RewriteState,
+    ) -> Result<Option<IndexPermalinks>, RewriteError> {
+        if !self.using_permalinks(s) {
+            return Ok(None);
+        }
+        self.using_index_permalinks(s).map(Some)
+    }
+
     /// `WP_Rewrite::using_mod_rewrite_permalinks()`: permalinks without the index file in them.
     pub fn using_mod_rewrite_permalinks(&self, s: &RewriteState) -> Result<bool, RewriteError> {
         Ok(self.using_permalinks(s) && self.using_index_permalinks(s)? != IndexPermalinks::Yes)

@@ -185,10 +185,7 @@ pub fn fixture_customized(
     ));
     let mut deps = RewriteDeps {
         options: options.clone(),
-        urls: Rc::new(FixedUrls {
-            home: home.into(),
-            site: site.into(),
-        }),
+        urls: Rc::new(FixedUrls { site: site.into() }),
         multisite: Rc::new(SingleSite),
         loaded: loaded.clone(),
         hierarchy: pages.clone(),

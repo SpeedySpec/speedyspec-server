@@ -10,7 +10,9 @@ use speedyspec_cqrs::{
 };
 use speedyspec_routing::{EndpointMask, PermastructArgs, QueryVars, Rule, RulePriority};
 
-use crate::{EndpointQueryVar, RewriteError, RewriteObject, RewriteService, RewriteStateSource, RuleQuery};
+use crate::{
+    EndpointQueryVar, NumericSlugResolution, RewriteError, RewriteObject, RewriteService, RewriteStateSource, RuleQuery,
+};
 
 macro_rules! rewrite_message {
     ($kind:ident $name:ident { $($field:ident : $ty:ty),* } -> $result:ty, |$svc:ident, $state:ident, $src:ident, $m:ident| $body:expr) => {
@@ -76,7 +78,7 @@ rewrite_message!(command AddPermastruct { name: String, structure: String, args:
 rewrite_message!(command RemovePermastruct { name: String } -> R<()>,
     |s, st, src, m| { s.remove_permastruct(&mut st, &m.name); Ok(()) });
 rewrite_message!(command AddRewriteEndpoint { name: String, places: EndpointMask, query_var: EndpointQueryVar } -> R<()>,
-    |s, st, src, m| { s.add_endpoint(&mut st, &m.name, m.places, m.query_var); Ok(()) });
+    |s, st, src, m| s.add_endpoint(&mut st, &m.name, m.places, m.query_var));
 rewrite_message!(command FlushRewriteRules { hard: bool } -> R<()>,
     |s, st, src, m| s.flush_rules(&mut st, src.as_ref(), m.hard));
 rewrite_message!(command SetPermalinkStructure { structure: String } -> R<()>,
@@ -113,21 +115,23 @@ impl QueryHandler<UrlToPostId> for RewriteService {
     }
 }
 
-/// `wp_resolve_numeric_slug_conflicts( $vars )`. Not a state message: WordPress reads the `permalink_structure`
-/// option, never `$wp_rewrite`.
+/// `wp_resolve_numeric_slug_conflicts( $vars )`: the change it makes to `vars`, `None` when it returns them unchanged.
+/// The caller applies it ([`NumericSlugResolution::apply`], or to its own array, as the PHP native does, so every
+/// other entry keeps its type). Not a state message: WordPress reads the `permalink_structure` option, never
+/// `$wp_rewrite`.
 #[derive(Clone)]
 pub struct ResolveNumericSlugConflicts {
     pub vars: QueryVars,
 }
 
 impl Query for ResolveNumericSlugConflicts {
-    type Result = R<QueryVars>;
+    type Result = R<Option<NumericSlugResolution>>;
     const KEY: &'static str = "SpeedySpec\\WpRewrite\\ResolveNumericSlugConflictsHandler";
 }
 
 impl QueryHandler<ResolveNumericSlugConflicts> for RewriteService {
-    fn handle(&self, m: ResolveNumericSlugConflicts) -> R<QueryVars> {
-        self.resolve_numeric_slug_conflicts(m.vars)
+    fn handle(&self, m: ResolveNumericSlugConflicts) -> R<Option<NumericSlugResolution>> {
+        self.numeric_slug_resolution(&m.vars)
     }
 }
 

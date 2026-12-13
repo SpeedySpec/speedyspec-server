@@ -2,8 +2,9 @@
 //! dispatch, so a plugin's `WP_Rewrite` subclass overrides run and property writes land on the live object. Nothing
 //! is cached between calls.
 //!
-//! The runtime strips WordPress's own declarations of these names as the files compile, because natives are in the
-//! name snapshot it takes (`BootOptions::strip_native_under` in `speedyspec-php`).
+//! WordPress's own declarations of these names must not compile alongside them. The runtime strip that keeps them out
+//! is not in the pinned `speedyspec-php` 0.9.1 yet: platform main has it, and the runtime must pass WordPress's roots
+//! to it once the pin moves (raised with Jacob; not this lane's change).
 
 use speedyspec_php::ext_php_rs::builders::FunctionBuilder;
 use speedyspec_php::native::{self, NativeError};
@@ -11,37 +12,13 @@ use speedyspec_php_ext::{Key, Value};
 use std::rc::Rc;
 
 use speedyspec_cqrs::QueryRef;
-use speedyspec_wp_rewrite::{RewriteError, UrlToPostId};
+use speedyspec_wp_rewrite::{ResolveNumericSlugConflicts, UrlToPostId};
 
 use crate::PhpRewriteObject;
 use crate::adapters::query_vars_of;
+use crate::errors::{fail, php_call, rewrite_error};
 use crate::native::shared;
 use crate::values::{arg, text, truthy};
-
-/// A rewrite failure: a PHP exception it carries is rethrown unchanged, as it would have left WordPress's function;
-/// anything else is a `RuntimeException`.
-fn rewrite_error(err: RewriteError) -> NativeError {
-    match err
-        .cause
-        .as_ref()
-        .and_then(|cause| cause.downcast_ref::<Value>())
-    {
-        Some(exception) => NativeError::Rethrow(exception.clone()),
-        None => fail(err.message),
-    }
-}
-
-fn fail(err: impl std::fmt::Display) -> NativeError {
-    NativeError::throw("RuntimeException", err.to_string())
-}
-
-/// A PHP call; an exception it throws is rethrown unchanged, as it would have propagated through WordPress's function.
-fn php_call(callable: &Value, args: &[Value]) -> Result<Value, NativeError> {
-    speedyspec_php::call_catching(callable, args).map_err(|failure| match failure.exception {
-        Some(exception) => NativeError::Rethrow(exception),
-        None => fail(format!("{:?}", failure.error)),
-    })
-}
 
 /// The `$wp_rewrite` global as it is now, `null` when there is none.
 fn wp_rewrite() -> Result<Value, NativeError> {
@@ -76,8 +53,20 @@ fn given(args: &[Value], count: usize) -> &[Value] {
     &args[..args.len().min(count)]
 }
 
+/// `add_rewrite_rule( $regex, $query, $after = 'bottom' )`: WordPress passes all three to `add_rule()`, its default
+/// included.
 fn add_rewrite_rule(args: &[Value]) -> Result<Value, NativeError> {
-    rewrite_call("add_rule", given(args, 3))?;
+    let after = arg(args, 2)
+        .cloned()
+        .unwrap_or_else(|| Value::Str("bottom".into()));
+    rewrite_call(
+        "add_rule",
+        &[
+            arg(args, 0).cloned().unwrap_or(Value::Null),
+            arg(args, 1).cloned().unwrap_or(Value::Null),
+            after,
+        ],
+    )?;
     Ok(Value::Null)
 }
 
@@ -141,7 +130,8 @@ fn remove_permastruct(args: &[Value]) -> Result<Value, NativeError> {
     Ok(Value::Null)
 }
 
-/// `add_feed()`: the feed joins `$wp_rewrite->feeds` (strict check), and `$callback` replaces whatever the hook held.
+/// `add_feed()`: the feed joins `$wp_rewrite->feeds` (strict check); `remove_action( $hook, $hook )` removes only a
+/// callback named like the hook, so earlier callbacks stay (ruling R8), and `$callback` is added.
 fn add_feed(args: &[Value]) -> Result<Value, NativeError> {
     let name = arg(args, 0).cloned().unwrap_or(Value::Null);
     let callback = arg(args, 1).cloned().unwrap_or(Value::Null);
@@ -196,14 +186,15 @@ fn add_rewrite_endpoint(args: &[Value]) -> Result<Value, NativeError> {
     Ok(Value::Null)
 }
 
-/// Clears the stored rules so they regenerate in the new language.
+/// `update_option( 'rewrite_rules', '' )`: the stored rules regenerate in the new language. An option filter's
+/// exception leaves unchanged.
 fn wp_flush_rewrite_rules_on_site_language_change(_: &[Value]) -> Result<Value, NativeError> {
     shared()?
         .service
         .deps()
         .options
         .update("rewrite_rules", "")
-        .map_err(|err: RewriteError| fail(err.message))?;
+        .map_err(rewrite_error)?;
     Ok(Value::Null)
 }
 
@@ -231,18 +222,19 @@ fn url_to_postid(args: &[Value]) -> Result<Value, NativeError> {
     Ok(Value::Int(i64::try_from(id).unwrap_or(i64::MAX)))
 }
 
-/// `wp_resolve_numeric_slug_conflicts( $query_vars = array() )`: the change is computed in Rust (`numeric_slug_resolution`)
-/// and applied to the array as given, so every other entry keeps its value and type, as in WordPress. A value that is
-/// not an array has no `year`, `monthnum` or `day` offset set, and comes back unchanged.
+/// `wp_resolve_numeric_slug_conflicts( $query_vars = array() )`: the change comes from the bound
+/// `ResolveNumericSlugConflicts` query (a replaceable integration point, as `UrlToPostId` is) and is applied to the
+/// array as given, so every other entry keeps its value and type, as in WordPress. A value that is not an array has
+/// no `year`, `monthnum` or `day` offset set, and comes back unchanged.
 fn wp_resolve_numeric_slug_conflicts(args: &[Value]) -> Result<Value, NativeError> {
     let given = arg(args, 0).cloned().unwrap_or(Value::Array(Vec::new()));
     let Value::Array(mut entries) = given else {
         return Ok(given);
     };
     let vars = query_vars_of(&Value::Array(entries.clone()));
-    let Some(resolution) = shared()?
-        .service
-        .numeric_slug_resolution(&vars)
+    let Some(resolution) = QueryRef::new(shared()?.container.clone())
+        .call(ResolveNumericSlugConflicts { vars })
+        .map_err(fail)?
         .map_err(rewrite_error)?
     else {
         return Ok(Value::Array(entries));

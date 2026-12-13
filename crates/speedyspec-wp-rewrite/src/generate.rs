@@ -4,7 +4,7 @@ use speedyspec_router::wordpress::{ExpandContext, PhpArray, generate_rewrite_rul
 use speedyspec_routing::{EndpointMask, PermastructArgs, Rule};
 use speedyspec_wp_hooks_contracts::{HookName, HookValue};
 
-use crate::ports::{rules_from_value, rules_to_value};
+use crate::options::{rules_from_value, rules_to_value};
 use crate::{
     PageHierarchy, RewriteError, RewriteService, RewriteState, RewriteStateSource, UriIndex,
 };
@@ -194,7 +194,7 @@ impl RewriteService {
         }
         let index = state.index.clone();
         let at_root = matches!(
-            url_path(&self.deps.urls.home_url()).as_deref(),
+            url_path(&self.deps.permalinks.home_url("")?).as_deref(),
             None | Some("/")
         );
         let root_only = |pattern: &str, query: &str| {

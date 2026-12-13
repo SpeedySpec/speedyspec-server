@@ -3,28 +3,12 @@
 //! in PHP is PCRE itself, so its semantics, warnings and capture arrays are PHP's own.
 
 use speedyspec_router::WpSubject;
-use speedyspec_router::wordpress::php_urldecode_bytes;
+use speedyspec_router::wordpress::{
+    matches_map_bytes, php_addslashes_bytes, php_urldecode_bytes, query_after_question_mark,
+};
 use speedyspec_routing::{GuardAnswer, Rule, RuleGuard};
 
-use crate::RewriteError;
-
-/// `preg_match()`'s three answers.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum PregMatch {
-    /// `1`, with `$matches` (index 0 is the whole match). PHP leaves out trailing groups that did not take part.
-    Matched(Vec<Option<Vec<u8>>>),
-    /// `0`.
-    NoMatch,
-    /// `false`: the pattern is not valid PCRE (PHP has warned).
-    Failed,
-}
-
-/// Matches one pattern as `preg_match( "#^$pattern#", $subject, $matches )` does (Strategy).
-///
-/// Patterns and subjects are bytes: rule keys need not be UTF-8, and a URL-decoded path often is not.
-pub trait RuleMatcher {
-    fn captures(&self, pattern: &[u8], subject: &[u8]) -> Result<PregMatch, RewriteError>;
-}
+use crate::{PregMatch, RewriteError, RuleMatcher};
 
 /// A rule as PHP holds it, as bytes.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -167,87 +151,9 @@ pub(crate) fn wordpress_loop(
 /// A matched rule's query as `parse_request` builds `matched_query`: `preg_replace( '!^.+\?!', '', $query )`, then
 /// `addslashes( WP_MatchesMapRegex::apply( $query, $matches ) )`.
 pub fn matched_query(query: &[u8], captures: &[Option<Vec<u8>>]) -> Vec<u8> {
-    addslashes(&matches_map(after_question_mark(query), captures))
-}
-
-/// `preg_replace( '!^.+\?!', '', $query )`: greedy, and `.` stops at a newline, so everything through the last `?`
-/// of the first line goes, unless that `?` is the first byte.
-fn after_question_mark(query: &[u8]) -> &[u8] {
-    let line_end = query
-        .iter()
-        .position(|&b| b == b'\n')
-        .unwrap_or(query.len());
-    match query[..line_end].iter().rposition(|&b| b == b'?') {
-        Some(i) if i > 0 => &query[i + 1..],
-        _ => query,
-    }
-}
-
-/// `WP_MatchesMapRegex::apply()`: each `$matches[N]` (`N` not starting with `0`) replaced by the URL-encoded capture,
-/// or by nothing when there is no capture `N`.
-fn matches_map(subject: &[u8], captures: &[Option<Vec<u8>>]) -> Vec<u8> {
-    matches_map_with(subject, |n| captures.get(n).and_then(Option::as_deref))
-}
-
-/// [`matches_map`] over captures looked up by index (a PHP array may have any integer key), byte for byte.
-pub fn matches_map_with<'a>(
-    subject: &[u8],
-    capture: impl Fn(usize) -> Option<&'a [u8]>,
-) -> Vec<u8> {
-    const OPEN: &[u8] = b"$matches[";
-    let mut out = Vec::with_capacity(subject.len());
-    let mut i = 0;
-    while i < subject.len() {
-        if subject[i..].starts_with(OPEN) {
-            let start = i + OPEN.len();
-            let digits = subject[start..]
-                .iter()
-                .take_while(|b| b.is_ascii_digit())
-                .count();
-            let close = start + digits;
-            if digits > 0 && subject[start] != b'0' && subject.get(close) == Some(&b']') {
-                // PHP's (int) saturates; no capture array is that long.
-                let index = std::str::from_utf8(&subject[start..close])
-                    .ok()
-                    .and_then(|d| d.parse::<usize>().ok())
-                    .unwrap_or(usize::MAX);
-                if let Some(value) = capture(index) {
-                    out.extend_from_slice(&urlencode(value));
-                }
-                i = close + 1;
-                continue;
-            }
-        }
-        out.push(subject[i]);
-        i += 1;
-    }
-    out
-}
-
-/// PHP's `urlencode()` over bytes: alphanumerics and `-_.` kept, space as `+`, every other byte as `%XX`.
-fn urlencode(value: &[u8]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(value.len());
-    for &b in value {
-        match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' => out.push(b),
-            b' ' => out.push(b'+'),
-            _ => out.extend_from_slice(format!("%{b:02X}").as_bytes()),
-        }
-    }
-    out
-}
-
-/// PHP's `addslashes()` over bytes: a backslash before `'`, `"` and `\`, and NUL as `\0`.
-fn addslashes(value: &[u8]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(value.len());
-    for &b in value {
-        match b {
-            b'\'' | b'"' | b'\\' => out.extend_from_slice(&[b'\\', b]),
-            0 => out.extend_from_slice(b"\\0"),
-            b => out.push(b),
-        }
-    }
-    out
+    php_addslashes_bytes(&matches_map_bytes(query_after_question_mark(query), |n| {
+        captures.get(n).and_then(Option::as_deref)
+    }))
 }
 
 /// `preg_match( '/pagename=\$matches\[([0-9]+)\]/', $query, $varmatch )`'s capture: the capture a verbose page rule

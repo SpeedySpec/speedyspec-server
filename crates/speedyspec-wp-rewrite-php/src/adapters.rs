@@ -4,14 +4,14 @@ use std::any::Any;
 use std::rc::Rc;
 
 use speedyspec_php_ext::{Key, Value};
-use speedyspec_routing::{GuardAnswer, QueryValue, QueryVars, Rule, RuleGuard};
+use speedyspec_routing::{QueryValue, QueryVars, Rule};
 use speedyspec_wp_hooks::WpHookApi;
 use speedyspec_wp_hooks_contracts::HookName;
 use speedyspec_wp_rewrite::{
     Multisite, PageHierarchy, PageRow, Permalinks, PostLookup, PostQuery, PostRef, PostStatusFlags,
     PostTypes, PregMatch, PublicQueryVars, QueryableTaxonomy, RandomContentRedirects,
     RandomablePostType, RewriteError, RewriteObject, RuleMatcher, SiteTranslations, SiteUrls, Taxonomies,
-    UrlParsing, UrlParts, ViewablePosts, WpLoaded, verbose_page_index,
+    UrlParsing, UrlParts, ViewablePosts, WpLoaded,
 };
 
 use crate::values::{int, items, key_text, list, text, truthy};
@@ -26,16 +26,14 @@ fn call(function: &str, args: &[Value]) -> Value {
     }
 }
 
-/// `home_url()` and `site_url()`.
+/// `site_url()`, WordPress's own (its filter runs). A filter's exception is the error's cause.
 pub struct PhpSiteUrls;
 
 impl SiteUrls for PhpSiteUrls {
-    fn home_url(&self) -> String {
-        text(&call("home_url", &[]))
-    }
-
-    fn site_url(&self) -> String {
-        text(&call("site_url", &[]))
+    fn site_url(&self) -> Result<String, RewriteError> {
+        speedyspec_php::call_catching(&Value::Str("site_url".into()), &[])
+            .map(|url| text(&url))
+            .map_err(|failure| caught("site_url()", failure))
     }
 }
 
@@ -343,17 +341,16 @@ impl SiteTranslations for PhpSiteTranslations {
     }
 }
 
-/// `$wp->add_query_var()`, when `$wp` exists.
+/// `$wp`'s public query variables, through PHP's own dispatch on the global.
 pub struct PhpQueryVars;
 
 impl PublicQueryVars for PhpQueryVars {
-    fn add_query_var(&self, name: &str) {
-        let code = "return static function ($qv) { if (isset($GLOBALS['wp'])) { $GLOBALS['wp']->add_query_var($qv); } };";
-        if let Ok(callback) = speedyspec_php::eval("speedyspec://wp-rewrite-query-var", code)
-            && let Err(err) = speedyspec_php::call(&callback, &[Value::Str(name.into())])
-        {
-            eprintln!("speedyspec_wordpress: \\$wp->add_query_var() failed: {err}");
-        }
+    /// `$wp->add_query_var( $qv )`, unconditionally, as WordPress calls it: a missing `$wp` is PHP's own `Error`, and
+    /// an override's exception is the error's cause, so the natives rethrow it unchanged.
+    fn add_query_var(&self, name: &str) -> Result<(), RewriteError> {
+        let code = "return static function ($qv) { global $wp; $wp->add_query_var($qv); };";
+        run("speedyspec://wp-rewrite-query-var", code, &[Value::Str(name.into())])?;
+        Ok(())
     }
 
     /// `$wp->public_query_vars`'s strings. Reading it from a missing `$wp` (or a non-array) fails as `in_array()`
@@ -370,56 +367,6 @@ impl PublicQueryVars for PhpQueryVars {
             .iter()
             .map(text)
             .collect())
-    }
-}
-
-/// WordPress's verbose page check, in PHP: a rule whose query sets `pagename=$matches[N]` matches only when that
-/// page exists with a status that is public, protected or private, or not excluded from search.
-///
-/// A PHP exception from `get_page_by_path()` or `get_post_status_object()` (or a filter they run) is not an answer:
-/// the guard answers `Unavailable`, which ends matching with an error, and keeps the failure, whose cause the native
-/// function rethrows unchanged, as the exception leaves WordPress's loop.
-#[derive(Default)]
-pub struct PhpPageByPath {
-    failure: std::cell::RefCell<Option<RewriteError>>,
-}
-
-impl PhpPageByPath {
-    pub fn new() -> PhpPageByPath {
-        PhpPageByPath::default()
-    }
-
-    /// The failure that made the guard answer `Unavailable`, if any.
-    pub fn take_failure(&self) -> Option<RewriteError> {
-        self.failure.borrow_mut().take()
-    }
-}
-
-impl RuleGuard for PhpPageByPath {
-    fn check(&self, rule: &Rule, captures: &[Option<String>]) -> GuardAnswer {
-        let Some(index) = verbose_page_index(&rule.query) else {
-            return GuardAnswer::Accept;
-        };
-        let path = captures.get(index).cloned().flatten().unwrap_or_default();
-        let code = r#"return static function ($path) {
-            if (empty($GLOBALS['wp_rewrite']->use_verbose_page_rules)) { return true; }
-            $page = get_page_by_path($path);
-            if (!$page) { return false; }
-            $status = get_post_status_object($page->post_status);
-            return !(!$status->public && !$status->protected && !$status->private && $status->exclude_from_search);
-        };"#;
-        match run(
-            "speedyspec://wp-rewrite-page-guard",
-            code,
-            &[Value::Str(path)],
-        ) {
-            Ok(value) if truthy(&value) => GuardAnswer::Accept,
-            Ok(_) => GuardAnswer::Reject,
-            Err(err) => {
-                *self.failure.borrow_mut() = Some(err);
-                GuardAnswer::Unavailable
-            }
-        }
     }
 }
 
@@ -558,14 +505,29 @@ impl PostLookup for PhpPostLookup {
                 let at = |i: usize| fields.get(i).cloned().unwrap_or(Value::Null);
                 Some(PostRef {
                     id: int(&at(0)).max(0) as u64,
-                    status: text(&at(1)),
+                    post_status: text(&at(1)),
                     post_type: text(&at(2)),
-                    name: text(&at(3)),
-                    date: text(&at(4)),
-                    content: text(&at(5)),
+                    post_name: text(&at(3)),
+                    post_date: text(&at(4)),
+                    post_content: text(&at(5)),
                 })
             }
         })
+    }
+
+    /// `$page = get_page_by_path( $path )`, then `! $page`, then `$page->post_status`, as WordPress writes them.
+    fn verbose_page_status(&self, path: &str) -> Result<Option<String>, RewriteError> {
+        let code = r#"return static function ($path) {
+            $page = get_page_by_path($path);
+            if (! $page) { return null; }
+            return (string) $page->post_status;
+        };"#;
+        let found = run(
+            "speedyspec://wp-rewrite-verbose-page",
+            code,
+            &[Value::Str(path.into())],
+        )?;
+        Ok(optional_text(&found))
     }
 
     fn post_status_object(&self, status: &str) -> Result<Option<PostStatusFlags>, RewriteError> {
@@ -640,8 +602,8 @@ impl Permalinks for PhpPermalinks {
     }
 }
 
-/// `url_to_postid()`'s reads of `$wp_rewrite` (Adapter): each runs WordPress's own expression on the live global at
-/// the moment WordPress evaluates it, so a subclass's overrides run, a property a callback wrote is the one read,
+/// The Rewrite API's reads of `$wp_rewrite` (`url_to_postid()`'s, the verbose page check's, `using_permalinks()`)
+/// (Adapter): each runs WordPress's own expression on the live global at the moment WordPress evaluates it, so a subclass's overrides run, a property a callback wrote is the one read,
 /// nothing is written back, and a missing `$wp_rewrite` fails with PHP's own `Error`.
 pub struct PhpRewriteObject;
 
@@ -656,6 +618,14 @@ impl PhpRewriteObject {
 }
 
 impl RewriteObject for PhpRewriteObject {
+    fn using_permalinks(&self) -> Result<bool, RewriteError> {
+        Self::read(
+            "speedyspec://wp-rewrite-object/using-permalinks",
+            "(bool) $wp_rewrite->using_permalinks()",
+        )
+        .map(|value| truthy(&value))
+    }
+
     /// `$rewrite = $wp_rewrite->wp_rewrite_rules()`; `empty( $rewrite )` is no rules, and the loop walks
     /// `(array) $rewrite`.
     fn wp_rewrite_rules(&self) -> Result<Vec<Rule>, RewriteError> {
@@ -733,16 +703,11 @@ impl UrlParsing for PhpUrlParsing {
 /// WordPress's own) answers the rewrite API too.
 pub struct PhpRewriteOptions;
 
-fn option_error(
-    function: &str,
-    err: impl std::fmt::Display,
-) -> speedyspec_wp_rewrite::RewriteError {
-    speedyspec_wp_rewrite::RewriteError::new(format!("{function}() failed: {err}"))
-}
-
+/// An option function's call: what it (or an option filter it runs) throws is the error's cause, so the natives
+/// rethrow it unchanged.
 fn php(function: &str, args: &[Value]) -> Result<Value, speedyspec_wp_rewrite::RewriteError> {
-    speedyspec_php::call(&Value::Str(function.into()), args)
-        .map_err(|err| option_error(function, err))
+    speedyspec_php::call_catching(&Value::Str(function.into()), args)
+        .map_err(|failure| caught(&format!("{function}()"), failure))
 }
 
 impl speedyspec_wp_rewrite::RewriteOptions for PhpRewriteOptions {

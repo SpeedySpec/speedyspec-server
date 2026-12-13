@@ -12,6 +12,8 @@ use crate::{IndexPermalinks, RewriteService};
 /// is a method call or property read on the live `$wp_rewrite` object, so a subclass's overrides run and nothing is
 /// cached or written back.
 pub trait RewriteObject {
+    /// `$wp_rewrite->using_permalinks()`, as PHP's truthiness.
+    fn using_permalinks(&self) -> Result<bool, RewriteError>;
     /// `$wp_rewrite->wp_rewrite_rules()`; empty when PHP's `empty()` holds for the result.
     fn wp_rewrite_rules(&self) -> Result<Vec<Rule>, RewriteError>;
     /// `$wp_rewrite->using_index_permalinks()`, as PHP's truthiness.
@@ -40,6 +42,10 @@ impl ServiceRewriteObject {
 }
 
 impl RewriteObject for ServiceRewriteObject {
+    fn using_permalinks(&self) -> Result<bool, RewriteError> {
+        Ok(self.service.using_permalinks(&self.state()?))
+    }
+
     fn wp_rewrite_rules(&self) -> Result<Vec<Rule>, RewriteError> {
         let mut state = self.state()?;
         let before = state.clone();
@@ -50,11 +56,8 @@ impl RewriteObject for ServiceRewriteObject {
         rules
     }
 
-    /// `false` for an empty structure, as the PHP binding answers it (ruling R2).
     fn using_index_permalinks(&self) -> Result<bool, RewriteError> {
-        let state = self.state()?;
-        Ok(self.service.using_permalinks(&state)
-            && self.service.using_index_permalinks(&state)? == IndexPermalinks::Yes)
+        Ok(self.service.index_permalinks_answer(&self.state()?)? == Some(IndexPermalinks::Yes))
     }
 
     fn index(&self) -> Result<String, RewriteError> {
@@ -66,8 +69,8 @@ impl RewriteObject for ServiceRewriteObject {
     }
 }
 
-/// The [`Rewrite`] contract: the service, and the rewrite object `url_to_postid()` reads (in PHP, `$wp_rewrite`
-/// through PHP's dispatch).
+/// The [`Rewrite`] contract: the service, and the rewrite object each call reads (in PHP, `$wp_rewrite` through
+/// PHP's dispatch).
 pub struct RewriteApi {
     service: Rc<RewriteService>,
     object: Rc<dyn RewriteObject>,
@@ -80,8 +83,8 @@ impl RewriteApi {
 }
 
 impl Rewrite for RewriteApi {
-    fn using_permalinks(&self, s: &RewriteState) -> bool {
-        self.service.using_permalinks(s)
+    fn using_permalinks(&self) -> Result<bool, RewriteError> {
+        self.object.using_permalinks()
     }
 
     fn url_to_postid(&self, url: &str) -> Result<u64, RewriteError> {

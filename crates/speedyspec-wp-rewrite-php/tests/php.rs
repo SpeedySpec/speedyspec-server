@@ -4,14 +4,18 @@ use std::rc::Rc;
 
 use speedyspec_container::Container;
 use speedyspec_container_php::ContainerArea;
+use speedyspec_cqrs::{QueryHandler, bind_query_handler};
 use speedyspec_hooks_memory::MemoryHooks;
 use speedyspec_php::{BootOptions, NativeArea, Php, PhpError};
 use speedyspec_php_ext::{Value, twins_area};
 use speedyspec_wp_hooks_memory::MemoryHookStore;
 use speedyspec_wp_hooks_php::WpHooksArea;
+use speedyspec_routing::Rule;
 use speedyspec_wp_rewrite::memory::MemoryRewriteOptions;
-use speedyspec_wp_rewrite::{Rewrite, keys};
-use speedyspec_wp_rewrite_php::RewriteArea;
+use speedyspec_wp_rewrite::{
+    NumericSlugResolution, ResolveNumericSlugConflicts, Rewrite, RewriteError, RewriteOptions, keys,
+};
+use speedyspec_wp_rewrite_php::{PhpRewriteOptions, RewriteArea};
 
 fn check(name: &str, ok: bool, detail: impl std::fmt::Debug) {
     if ok {
@@ -105,9 +109,46 @@ function get_page_uri($id) {
 }
 class WP_Stub { public array $public_query_vars = array(); public function add_query_var($qv) { $this->public_query_vars[] = $qv; } }
 $GLOBALS['wp'] = new WP_Stub();
+function update_option($option, $value, $autoload = null) {
+    apply_filters("pre_update_option_{$option}", $value, null, $option);
+    return true;
+}
 $GLOBALS['wp_rewrite'] = new WP_Rewrite();
 return true;
 "#;
+
+/// Memory options whose `update()` first runs PHP's `update_option()` through [`PhpRewriteOptions`], the adapter a
+/// worker without a database uses, so a `pre_update_option_{$option}` filter runs (and may throw) as in WordPress.
+struct FilteredUpdates {
+    memory: Rc<MemoryRewriteOptions>,
+}
+
+impl RewriteOptions for FilteredUpdates {
+    fn get(&self, name: &str) -> Result<Option<String>, RewriteError> {
+        RewriteOptions::get(self.memory.as_ref(), name)
+    }
+
+    fn get_string(&self, name: &str) -> Result<Option<String>, RewriteError> {
+        self.memory.get_string(name)
+    }
+
+    fn rules(&self) -> Result<Option<Vec<Rule>>, RewriteError> {
+        RewriteOptions::rules(self.memory.as_ref())
+    }
+
+    fn set_rules(&self, rules: &[Rule]) -> Result<(), RewriteError> {
+        self.memory.set_rules(rules)
+    }
+
+    fn delete_rules(&self) -> Result<(), RewriteError> {
+        self.memory.delete_rules()
+    }
+
+    fn update(&self, name: &str, value: &str) -> Result<(), RewriteError> {
+        PhpRewriteOptions.update(name, value)?;
+        self.memory.update(name, value)
+    }
+}
 
 /// WordPress 7.2-RC2's rule loop from `WP::parse_request`, verbatim but for reading `$rewrite`, the path and the file
 /// as arguments, as a test oracle; then the cases compared with `speedyspec_rewrite_match()`.
@@ -187,6 +228,8 @@ $cases = array(
     array(array("x\xFF" => 'index.php?x=1', "(?|(.+))" => 'index.php?r=$matches[1]'), '%FFz', '%FFz'),
     array(array('(\w++)/?$' => 'index.php?w=$matches[1]', '([a-z]+)$' => 'index.php?a=$matches[1]'), 'caf%C3%A9', 'caf%C3%A9'),
     array(array('a(?<=a)(b)/?$' => 'index.php?lb=$matches[1]', 'foo\K(bar)/?$' => 'index.php?k=$matches[1]'), 'foobar', 'foobar'),
+    array(array('(hello$)' => 'index.php?h=$matches[1]', '(.+)' => 'index.php?r=$matches[1]'), 'hello', 'hello'),
+    array(array('(hello$)' => 'index.php?h=$matches[1]', '(.+)' => 'index.php?r=$matches[1]'), 'hello/x', 'hello/x'),
 );
 foreach ($cases as $i => list($rules, $path, $file)) {
     $expected = @speedyspec_test_reference_match($rules, $path, $file);
@@ -204,7 +247,13 @@ fn main() {
     let api = hooks.api();
     let options = Rc::new(MemoryRewriteOptions::new());
     options.set("permalink_structure", "/%postname%/");
-    let rewrite = RewriteArea::new(container.clone(), api.clone(), options.clone());
+    let rewrite = RewriteArea::new(
+        container.clone(),
+        api.clone(),
+        Rc::new(FilteredUpdates {
+            memory: options.clone(),
+        }),
+    );
     let areas: Vec<Rc<dyn NativeArea>> = vec![
         twins_area(),
         Rc::new(ContainerArea::new("demo", container.clone())),
@@ -483,6 +532,35 @@ fn main() {
         // PCRE semantics: the callback reads substr($matches[0], 9, -1), so '{1}' is index 0 (empty).
         return $call() === 'a=b';"#,
     );
+    // WordPress's `_map()` calls `array( $this, 'callback' )`: a subclass's override runs for each reference.
+    yes(
+        &php,
+        "map_calls_a_subclass_callback",
+        r#"class Upper_MatchesMapRegex extends WP_MatchesMapRegex {
+            public $seen = array();
+            public function callback($matches) { $this->seen[] = $matches[0]; return strtoupper(parent::callback($matches)); }
+        }
+        $m = new Upper_MatchesMapRegex('p=$matches[1]&q=$matches[2]', array('', 'a b', 'c'));
+        return $m->output === 'p=A+B&q=C' && $m->seen === array('$matches[1]', '$matches[2]') ? true : array($m->output, $m->seen);"#,
+    );
+    yes(
+        &php,
+        "map_rethrows_a_callback_exception_unchanged",
+        r#"class Throwing_MatchesMapRegex extends WP_MatchesMapRegex {
+            public static $thrown;
+            public function callback($matches) { throw self::$thrown; }
+        }
+        Throwing_MatchesMapRegex::$thrown = new DomainException('callback');
+        try { new Throwing_MatchesMapRegex('p=$matches[1]', array('', 'x')); $caught = null; } catch (Throwable $e) { $caught = $e; }
+        return $caught === Throwing_MatchesMapRegex::$thrown ? true : ($caught ? get_class($caught) . ': ' . $caught->getMessage() : null);"#,
+    );
+    // urlencode() encodes bytes, in `_map()` and `callback()` alike.
+    yes(
+        &php,
+        "map_and_callback_encode_bytes",
+        r#"$m = new WP_MatchesMapRegex("\xFF=" . '$matches[1]', array('', "\xE9 t"));
+        return $m->output === "\xFF=%E9+t" && $m->callback(array('$matches[1]')) === '%E9+t' ? true : array($m->output, $m->callback(array('$matches[1]')));"#,
+    );
     yes(
         &php,
         "refresh_is_private",
@@ -581,6 +659,33 @@ fn main() {
         $GLOBALS['wp'] = $keep;
         return $thrown instanceof DomainException && 'qv boom' === $thrown->getMessage() && $wp_rewrite->rewritecode === $before;"#,
     );
+    // `WP_Rewrite::add_endpoint()` appends the endpoint, then calls `$wp->add_query_var()` unconditionally.
+    yes(
+        &php,
+        "add_rewrite_endpoint_without_wp_throws_error",
+        r#"global $wp_rewrite;
+        $keep = $GLOBALS['wp'];
+        unset($GLOBALS['wp']);
+        $count = count($wp_rewrite->endpoints);
+        $thrown = null;
+        try { add_rewrite_endpoint('nowp', EP_ROOT); } catch (Throwable $e) { $thrown = $e; }
+        $GLOBALS['wp'] = $keep;
+        $last = end($wp_rewrite->endpoints);
+        return $thrown instanceof Error && 'Call to a member function add_query_var() on null' === $thrown->getMessage()
+            && count($wp_rewrite->endpoints) === $count + 1 && $last === array(EP_ROOT, 'nowp', 'nowp')
+            ? true : array($thrown ? get_class($thrown) . ': ' . $thrown->getMessage() : null, count($wp_rewrite->endpoints) - $count);"#,
+    );
+    yes(
+        &php,
+        "add_rewrite_endpoint_propagates_wp_exception",
+        r#"$keep = $GLOBALS['wp'];
+        $GLOBALS['wp'] = new Throwing_WP();
+        $thrown = null;
+        try { add_rewrite_endpoint('boomep', EP_ROOT); } catch (Throwable $e) { $thrown = $e; }
+        $GLOBALS['wp'] = $keep;
+        return $thrown instanceof DomainException && 'qv boomep' === $thrown->getMessage()
+            ? true : ($thrown ? get_class($thrown) . ': ' . $thrown->getMessage() : null);"#,
+    );
     yes(
         &php,
         "add_permastruct_legacy_fourth_arg",
@@ -600,7 +705,7 @@ fn main() {
     );
     yes(
         &php,
-        "add_feed_replaces_callback",
+        "add_feed_twice_keeps_one_feed_and_both_callbacks",
         r#"global $wp_rewrite;
         $first = static function () {};
         add_feed('guide', $first);
@@ -666,6 +771,17 @@ fn main() {
         "language_change_clears_rules",
         options.get("rewrite_rules").as_deref() == Some(""),
         options.get("rewrite_rules"),
+    );
+    // `update_option()`'s filters run inside WordPress's function: what they throw leaves it unchanged.
+    yes(
+        &php,
+        "language_change_rethrows_an_option_filter_exception_unchanged",
+        r#"$thrown = new DomainException('option');
+        $throw = function () use ($thrown) { throw $thrown; };
+        add_filter('pre_update_option_rewrite_rules', $throw);
+        try { wp_flush_rewrite_rules_on_site_language_change(); $caught = null; } catch (Throwable $e) { $caught = $e; }
+        remove_filter('pre_update_option_rewrite_rules', $throw);
+        return $caught === $thrown ? true : ($caught ? get_class($caught) . ': ' . $caught->getMessage() : null);"#,
     );
     yes(
         &php,
@@ -1126,4 +1242,55 @@ fn url_to_postid_checks(php: &Php, container: &Container) {
         }
         return array() === wp_resolve_numeric_slug_conflicts();"#,
     );
+    // Rules no Rust engine compiles (a lookbehind, a possessive quantifier, `\K`) reach url_to_postid() through
+    // PCRE: the same IDs and the same calls as WordPress's own function.
+    yes(
+        php,
+        "url_to_postid_matches_wordpress_over_pcre_only_rules",
+        r#"$saved = $GLOBALS['wp_rewrite'];
+        $GLOBALS['wp_rewrite'] = new class extends WP_Rewrite {
+            public function wp_rewrite_rules() {
+                return array('(?<=x)never/?$' => 'index.php?p=1', 'look(?<=k)/([0-9]+)/?$' => 'index.php?p=$matches[1]',
+                    'pos(\d++)/?$' => 'index.php?p=$matches[1]', 'key\K/([0-9]+)/?$' => 'index.php?p=$matches[1]');
+            }
+        };
+        $GLOBALS['wp_rewrite']->init();
+        try {
+            foreach (array('https://example.test/look/9/', 'https://example.test/pos12/', 'https://example.test/key/4/',
+                'https://example.test/never/') as $url) {
+                $GLOBALS['stub_calls'] = array();
+                $expected = speedyspec_reference_url_to_postid($url);
+                $expected_calls = $GLOBALS['stub_calls'];
+                $GLOBALS['stub_calls'] = array();
+                $actual = url_to_postid($url);
+                if ($expected !== $actual || $expected_calls !== $GLOBALS['stub_calls']) {
+                    return array($url, $expected, $actual, $expected_calls, $GLOBALS['stub_calls']);
+                }
+            }
+        } finally {
+            $GLOBALS['wp_rewrite'] = $saved;
+        }
+        return true;"#,
+    );
+    // The native goes through the bound `ResolveNumericSlugConflicts` query (a replaceable integration point), and
+    // applies its answer to the array as given. Last: it rebinds the query.
+    bind_query_handler::<ResolveNumericSlugConflicts>(container, |_, _| Ok(Rc::new(FixedSlugs)));
+    yes(
+        php,
+        "numeric_slug_conflicts_dispatch_through_the_bound_query",
+        r#"$r = wp_resolve_numeric_slug_conflicts(array('year' => 2015, 'x' => 7));
+        return array('x' => 7, 'page' => 4, 'name' => 'bound') === $r ? true : $r;"#,
+    );
+}
+
+/// A `ResolveNumericSlugConflicts` handler bound in place of the service's.
+struct FixedSlugs;
+
+impl QueryHandler<ResolveNumericSlugConflicts> for FixedSlugs {
+    fn handle(&self, _: ResolveNumericSlugConflicts) -> Result<Option<NumericSlugResolution>, RewriteError> {
+        Ok(Some(NumericSlugResolution {
+            page: 4,
+            name: "bound".into(),
+        }))
+    }
 }

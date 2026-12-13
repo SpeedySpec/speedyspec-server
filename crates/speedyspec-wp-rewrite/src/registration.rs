@@ -4,7 +4,8 @@ use speedyspec_routing::{
     Endpoint, EndpointMask, Permastruct, PermastructArgs, RewriteTag, Rule, RulePriority,
 };
 
-use crate::{RewriteService, RewriteState};
+use crate::rule_loop::php_empty;
+use crate::{RewriteError, RewriteService, RewriteState};
 
 /// The query `add_rewrite_rule` takes: a string, or an array of query variables.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -86,14 +87,16 @@ impl RewriteService {
         push_or_replace(&mut state.non_wp_rules, regex, query.into());
     }
 
-    /// `WP_Rewrite::add_endpoint()`, which also registers its query variable with `$wp`.
+    /// `WP_Rewrite::add_endpoint()`: the endpoint is appended, then a query variable that is not empty (PHP's
+    /// truthiness) is registered with `$wp`, unconditionally, as WordPress does. An error is what registering threw;
+    /// the endpoint stays appended, as in WordPress.
     pub fn add_endpoint(
         &self,
         state: &mut RewriteState,
         name: &str,
         places: EndpointMask,
         query_var: EndpointQueryVar,
-    ) {
+    ) -> Result<(), RewriteError> {
         let query_var = match query_var {
             EndpointQueryVar::SameAsName => name.to_string(),
             EndpointQueryVar::None => String::new(),
@@ -104,9 +107,10 @@ impl RewriteService {
             name: name.into(),
             query_var: query_var.clone(),
         });
-        if !query_var.is_empty() {
-            self.deps.query_vars.add_query_var(&query_var);
+        if !php_empty(query_var.as_bytes()) {
+            self.deps.query_vars.add_query_var(&query_var)?;
         }
+        Ok(())
     }
 
     /// `WP_Rewrite::add_permastruct()`: the structure is prefixed with `front` or `root`.

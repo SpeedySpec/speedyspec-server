@@ -84,11 +84,11 @@ fn textual(value: &Json) -> Json {
 fn post_ref(value: &Json) -> Option<PostRef> {
     (!value.is_null()).then(|| PostRef {
         id: value["id"].as_u64().unwrap(),
-        status: scalar(&value["status"]),
+        post_status: scalar(&value["status"]),
         post_type: scalar(&value["post_type"]),
-        name: scalar(&value["name"]),
-        date: scalar(&value["date"]),
-        content: scalar(&value["content"]),
+        post_name: scalar(&value["name"]),
+        post_date: scalar(&value["date"]),
+        post_content: scalar(&value["content"]),
     })
 }
 
@@ -133,6 +133,10 @@ impl Script {
 impl PostLookup for Script {
     fn page_by_path(&self, path: &str, post_type: &str) -> Result<Option<PostRef>, RewriteError> {
         Ok(post_ref(&self.next("get_page_by_path", json!([path, post_type]))))
+    }
+
+    fn verbose_page_status(&self, path: &str) -> Result<Option<String>, RewriteError> {
+        Ok(post_ref(&self.next("get_page_by_path", json!([path, "page"]))).map(|page| page.post_status))
     }
 
     fn post_status_object(&self, status: &str) -> Result<Option<PostStatusFlags>, RewriteError> {
@@ -191,7 +195,9 @@ impl PostTypes for Script {
 }
 
 impl PublicQueryVars for Script {
-    fn add_query_var(&self, _name: &str) {}
+    fn add_query_var(&self, _name: &str) -> Result<(), RewriteError> {
+        Ok(())
+    }
 
     fn public_query_vars(&self) -> Result<Vec<String>, RewriteError> {
         Ok(self.public_query_vars.clone())
@@ -374,13 +380,21 @@ fn rewrite_contract_reads_the_bound_state() {
     let (f, _lookup) = postname_site();
     let api = RewriteApi::new(f.service.clone(), Rc::new(object(&f)));
     assert_eq!(Rewrite::url_to_postid(&api, "http://example.org/hello-world/").unwrap(), 1);
-    assert!(Rewrite::using_permalinks(&api, &f.source.load().unwrap()));
+    assert!(Rewrite::using_permalinks(&api).unwrap());
+    // Each call reads the object as it is now.
+    let mut state = f.source.load().unwrap();
+    state.permalink_structure = String::new();
+    f.source.store(&state);
+    assert!(!Rewrite::using_permalinks(&api).unwrap());
 }
 
 /// A rewrite object that fails every read: `url_to_postid()` must not touch `$wp_rewrite` before the rules.
 struct NoRewriteObject;
 
 impl RewriteObject for NoRewriteObject {
+    fn using_permalinks(&self) -> Result<bool, RewriteError> {
+        Err(RewriteError::new("using_permalinks() on null"))
+    }
     fn wp_rewrite_rules(&self) -> Result<Vec<Rule>, RewriteError> {
         Err(RewriteError::new("wp_rewrite_rules() on null"))
     }

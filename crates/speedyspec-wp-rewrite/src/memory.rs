@@ -109,18 +109,14 @@ impl RewriteStateSource for MemoryRewriteStateSource {
     }
 }
 
+/// `site_url()` as a fixed URL, without filters.
 pub struct FixedUrls {
-    pub home: String,
     pub site: String,
 }
 
 impl SiteUrls for FixedUrls {
-    fn home_url(&self) -> String {
-        self.home.clone()
-    }
-
-    fn site_url(&self) -> String {
-        self.site.clone()
+    fn site_url(&self) -> Result<String, RewriteError> {
+        Ok(self.site.clone())
     }
 }
 
@@ -227,8 +223,9 @@ pub const DEFAULT_PUBLIC_QUERY_VARS: &[&str] = &[
 ];
 
 impl PublicQueryVars for MemoryQueryVars {
-    fn add_query_var(&self, name: &str) {
+    fn add_query_var(&self, name: &str) -> Result<(), RewriteError> {
         self.0.borrow_mut().push(name.into());
+        Ok(())
     }
 
     /// WordPress's defaults, then each added variable.
@@ -260,8 +257,13 @@ impl PostLookup for MemoryPostLookup {
         self.lookups.borrow_mut().push((path.into(), post_type.into()));
         let name = path.trim_matches('/').rsplit('/').next().unwrap_or_default();
         let posts = self.posts.borrow();
-        let named = |t: &str| posts.iter().find(|p| p.name == name && p.post_type == t).cloned();
+        let named = |t: &str| posts.iter().find(|p| p.post_name == name && p.post_type == t).cloned();
         Ok(named(post_type).or_else(|| named("attachment")))
+    }
+
+    /// [`MemoryPostLookup::page_by_path`]'s page, recorded the same way.
+    fn verbose_page_status(&self, path: &str) -> Result<Option<String>, RewriteError> {
+        Ok(self.page_by_path(path, "page")?.map(|page| page.post_status))
     }
 
     fn post_status_object(&self, status: &str) -> Result<Option<PostStatusFlags>, RewriteError> {

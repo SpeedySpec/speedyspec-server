@@ -3,31 +3,13 @@
 //! front page, then the rule loop with its verbose page check, public query variables, post types' query variables,
 //! numeric slug conflicts and the final `WP_Query`).
 
-use std::cell::RefCell;
-
 use regex::bytes::RegexBuilder;
-use speedyspec_routing::{GuardAnswer, QueryValue, QueryVars, Rule, RuleGuard};
+use speedyspec_routing::{QueryValue, QueryVars};
 use speedyspec_wp_hooks_contracts::{HookName, HookValue};
-use speedyspec_wp_rewrite_contracts::{PostLookup, PostQuery, RewriteError};
+use speedyspec_wp_rewrite_contracts::{PostQuery, RewriteError};
 
-use crate::rule_loop::{php_empty, verbose_page_index};
-use crate::{RewriteObject, RewriteService, RulesOutcome};
-
-/// What `parse_url()` gives for a URL: the components `url_to_postid()` reads.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct UrlParts {
-    pub scheme: Option<String>,
-    pub host: Option<String>,
-    pub path: Option<String>,
-}
-
-/// PHP's `parse_url()` and `parse_str()` (Strategy): in PHP, PHP's own, so their quirks are WordPress's.
-pub trait UrlParsing {
-    /// `parse_url( $url )`; `None` where PHP returns `false` (a URL it cannot parse).
-    fn parse_url(&self, url: &str) -> Result<Option<UrlParts>, RewriteError>;
-    /// `parse_str( $query, $result )`.
-    fn parse_str(&self, query: &[u8]) -> Result<QueryVars, RewriteError>;
-}
+use crate::rule_loop::php_empty;
+use crate::{RewriteObject, RewriteService, RulesOutcome, VerbosePageGuard};
 
 /// PHP's `(int)` cast of a string: leading whitespace, then a decimal number (an integer prefix, or a float with a
 /// fraction or exponent, truncated); 0 when there is none. Integers saturate, as PHP's do.
@@ -115,52 +97,6 @@ pub(crate) fn assign(vars: &mut QueryVars, key: &str, value: QueryValue) {
     match vars.iter_mut().find(|(k, _)| k == key) {
         Some(entry) => entry.1 = value,
         None => vars.push((key.to_string(), value)),
-    }
-}
-
-/// `url_to_postid()`'s verbose page check over the [`PostLookup`] port: when `$wp_rewrite->use_verbose_page_rules`
-/// is set (read at each matched rule, as WordPress reads it), a rule whose query sets `pagename=$matches[N]` matches
-/// only when that page exists with a status that is public, protected or private, or not excluded from search. A
-/// failed read or lookup is not an answer: the guard keeps the error and answers `Unavailable`.
-struct VerbosePageGuard<'a> {
-    object: &'a dyn RewriteObject,
-    lookup: &'a dyn PostLookup,
-    failure: RefCell<Option<RewriteError>>,
-}
-
-impl VerbosePageGuard<'_> {
-    fn check_page(&self, path: &str) -> Result<bool, RewriteError> {
-        let Some(page) = self.lookup.page_by_path(path, "page")? else {
-            return Ok(false);
-        };
-        // `get_post_status_object()` may answer null: every flag then reads as null, and the page passes.
-        let status = self.lookup.post_status_object(&page.status)?.unwrap_or_default();
-        Ok(status.public || status.protected || status.private || !status.exclude_from_search)
-    }
-}
-
-impl RuleGuard for VerbosePageGuard<'_> {
-    fn check(&self, rule: &Rule, captures: &[Option<String>]) -> GuardAnswer {
-        match self.object.use_verbose_page_rules() {
-            Ok(true) => {}
-            Ok(false) => return GuardAnswer::Accept,
-            Err(err) => {
-                *self.failure.borrow_mut() = Some(err);
-                return GuardAnswer::Unavailable;
-            }
-        }
-        let Some(index) = verbose_page_index(&rule.query) else {
-            return GuardAnswer::Accept;
-        };
-        let path = captures.get(index).cloned().flatten().unwrap_or_default();
-        match self.check_page(&path) {
-            Ok(true) => GuardAnswer::Accept,
-            Ok(false) => GuardAnswer::Reject,
-            Err(err) => {
-                *self.failure.borrow_mut() = Some(err);
-                GuardAnswer::Unavailable
-            }
-        }
     }
 }
 
@@ -258,15 +194,11 @@ impl RewriteService {
         let request = url.trim_matches('/');
         let post_type_query_vars = d.post_types.query_vars()?;
 
-        let verbose = VerbosePageGuard {
-            object,
-            lookup: d.post_lookup.as_ref(),
-            failure: RefCell::new(None),
-        };
+        let verbose = VerbosePageGuard::new(object, d.post_lookup.as_ref());
         let outcome = d
             .routing
             .resolve_url(rules, request, &verbose, d.pcre.as_ref())
-            .map_err(|err| verbose.failure.borrow_mut().take().unwrap_or(err))?;
+            .map_err(|err| verbose.take_failure().unwrap_or(err))?;
         let matched_query = match outcome {
             RulesOutcome::NoRewrite | RulesOutcome::NoMatch => return Ok(0),
             RulesOutcome::Matched(m) => m.matched_query.into_bytes(),
