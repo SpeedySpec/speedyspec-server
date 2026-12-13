@@ -1,6 +1,6 @@
 //! A WordPress release prepared for the native translation functions, on top of the UTF-8 port's preparation:
 //! `l10n.php` without the functions declared natively, and the translation controller, file, `WP_Translations`,
-//! `WP_Locale`, `WP_Locale_Switcher` and `Plural_Forms` classes replaced by stubs (the facade declares them). `wp-settings.php` still `require`s them.
+//! `WP_Locale`, `WP_Locale_Switcher`, `WP_Textdomain_Registry` and `Plural_Forms` classes replaced by stubs (the facade declares them). `wp-settings.php` still `require`s them.
 
 use std::path::{Path, PathBuf};
 
@@ -31,7 +31,11 @@ const STUBBED: &[&str] = &[
 const STUBBED_POMO: &[&str] = &["plural-forms.php"];
 
 /// Files in `wp-includes/` itself that the facade declares.
-const STUBBED_INCLUDES: &[&str] = &["class-wp-locale.php", "class-wp-locale-switcher.php"];
+const STUBBED_INCLUDES: &[&str] = &[
+    "class-wp-locale.php",
+    "class-wp-locale-switcher.php",
+    "class-wp-textdomain-registry.php",
+];
 
 const STUB: &str = "<?php\n// Provided by speedyspec-wp-i18n-php.\n";
 

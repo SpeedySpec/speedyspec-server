@@ -13,8 +13,8 @@ use speedyspec_php::{BootOptions, NativeArea, Php, PhpError};
 use speedyspec_wp_hooks_contracts::HookValue;
 use speedyspec_wp_hooks_memory::MemoryHookStore;
 use speedyspec_wp_hooks_php::WpHooksArea;
-use speedyspec_wp_i18n_contracts::TextDomainDirectories;
-use speedyspec_wp_i18n_contracts::keys::TEXT_DOMAIN_DIRECTORIES;
+use speedyspec_wp_i18n_contracts::keys::{TEXT_DOMAIN_DIRECTORIES, TEXT_DOMAIN_REGISTRY};
+use speedyspec_wp_i18n_contracts::{TextDomainDirectories, TextDomainRegistry};
 use speedyspec_wp_i18n_php::{I18nArea, prepare_release};
 use speedyspec_wp_utf8_php::Utf8Area;
 
@@ -227,6 +227,8 @@ fn main() {
         &found,
     );
 
+    registry_cases(&php, &container);
+
     let r = php.eval(
         "speedyspec://test/schema",
         "$o = new stdClass();
@@ -370,5 +372,205 @@ fn main() {
                 .as_array()
                 .is_some_and(|m| m.is_empty()),
         &report,
+    );
+}
+
+/// `WP_Textdomain_Registry`: WordPress's class, every method native, the object's arrays the state.
+fn registry_cases(php: &Php, container: &Rc<Container>) {
+    let r = php.eval(
+        "speedyspec://test/registry-class",
+        "$c = new ReflectionClass('WP_Textdomain_Registry');
+         $props = array();
+         foreach (array('all', 'current', 'custom_paths', 'cached_mo_files', 'domains_with_translations') as $p) {
+             $props[] = $c->getProperty($p)->isProtected() && array() === $c->getProperty($p)->getDefaultValue();
+         }
+         $private = array($c->getMethod('get_paths_for_domain')->isPrivate(), $c->getMethod('get_path_from_lang_dir')->isPrivate());
+         $r = new WP_Textdomain_Registry();
+         $r->init();
+         return json_encode(array($c->getFileName(), count($c->getAttributes('AllowDynamicProperties')), $props, $private,
+             has_action('upgrader_process_complete', array($r, 'invalidate_mo_files_cache'))));",
+    );
+    check(
+        "registry_is_wordpress_class_over_natives",
+        text(&r)
+            == r#"["speedyspec:\/\/wp-i18n\/registry",1,[true,true,true,true,true],[true,true],10]"#,
+        &r,
+    );
+
+    let r = php.eval(
+        "speedyspec://test/registry-state",
+        "$r = new WP_Textdomain_Registry();
+         $fresh = $r->has('d');
+         $r->set('d', 'de_DE', '/x//');
+         $r->set('e', 'de_DE', false);
+         $r->set('f', 'de_DE', '0');
+         $read = function ($p) { return $this->$p; };
+         $all = Closure::bind($read, $r, WP_Textdomain_Registry::class);
+         $early = array($fresh, $r->get('d', 'de_DE'), $r->get('e', 'de_DE'), $r->has('e'), $r->has('f'));
+         $before = array($all('all'), $all('current'));
+         $r->set_custom_path('e', '/custom/e//');
+         return json_encode(array_merge($early, array($before, $all('all'), $all('current'), $all('custom_paths'))), JSON_UNESCAPED_SLASHES);",
+    );
+    check(
+        "registry_keeps_wordpress_arrays",
+        text(&r)
+            == concat!(
+                r#"[true,"/x/",false,true,true,[{"d":{"de_DE":"/x/"},"e":{"de_DE":false},"f":{"de_DE":false}},"#,
+                r#"{"d":"/x/","e":false,"f":false}],{"d":{"de_DE":"/x/"},"e":[],"f":{"de_DE":false}},"#,
+                r#"{"d":"/x/","f":false},{"e":"/custom/e"}]"#
+            ),
+        &r,
+    );
+
+    // get() finds the directory through get_language_files_from_path() by dispatch, so a subclass's listing is what
+    // it reads, records the answer with set(), and filters it with lang_dir_for_domain.
+    let r = php.eval(
+        "speedyspec://test/registry-get",
+        "$r = new class extends WP_Textdomain_Registry {
+             public $listed = array();
+             public $sets = array();
+             public function get_language_files_from_path($path) {
+                 $this->listed[] = $path;
+                 return '/custom/acme' === $path ? array(7, '/custom/acme/acme-de_DE.l10n.php') : array();
+             }
+             public function set($domain, $locale, $path) { $this->sets[] = array($domain, $locale, $path); parent::set($domain, $locale, $path); }
+         };
+         $r->set_custom_path('acme', '/custom/acme/');
+         $seen = array();
+         $cb = function ($path, $domain, $locale) use (&$seen) { $seen[] = array($path, $domain, $locale); return $path; };
+         add_filter('lang_dir_for_domain', $cb, 10, 3);
+         $out = array($r->get('acme', 'de_DE'), $r->get('acme', 'de_DE'), $r->get('none', 'de_DE'));
+         remove_filter('lang_dir_for_domain', $cb, 10);
+         $lang = WP_LANG_DIR;
+         $listed = array_map(function ($p) use ($lang) { return str_replace($lang, 'LANG', $p); }, $r->listed);
+         return json_encode(array($out, $listed, $r->sets, $seen), JSON_UNESCAPED_SLASHES);",
+    );
+    check(
+        "registry_get_resolves_by_dispatch",
+        text(&r)
+            == concat!(
+                r#"[["/custom/acme/","/custom/acme/",false],"#,
+                r#"["LANG/plugins","LANG/themes","/custom/acme","LANG/plugins","LANG/themes"],"#,
+                r#"[["acme","de_DE","/custom/acme/"],["none","de_DE",false]],"#,
+                r#"[["/custom/acme/","acme","de_DE"],["/custom/acme/","acme","de_DE"],[false,"none","de_DE"]]]"#
+            ),
+        &r,
+    );
+
+    let r = php.eval(
+        "speedyspec://test/registry-files",
+        "$dir = sys_get_temp_dir() . '/speedyspec-registry-' . getmypid();
+         @mkdir($dir);
+         foreach (array('b.mo', 'a.mo', 'a.l10n.php', 'x.po') as $f) { touch(\"$dir/$f\"); }
+         $r = new WP_Textdomain_Registry();
+         $key = md5(\"$dir/\");
+         wp_cache_set($key, array('a', 2), 'translation_files');
+         $reglobbed = $r->get_language_files_from_path(\"$dir//\");
+         $cached = wp_cache_get($key, 'translation_files');
+         wp_cache_set($key, array(5 => 'kept'), 'translation_files');
+         $kept = $r->get_language_files_from_path($dir);
+         $cb = function ($files, $path) { return array('short', $path); };
+         add_filter('pre_get_language_files_from_path', $cb, 10, 2);
+         $short = $r->get_language_files_from_path($dir);
+         remove_filter('pre_get_language_files_from_path', $cb, 10);
+         $none = $r->get_language_files_from_path($dir . '/missing');
+         foreach (glob(\"$dir/*\") as $f) { unlink($f); }
+         rmdir($dir);
+         $strip = function ($l) use ($dir) { return is_array($l) ? str_replace($dir, 'DIR', $l) : $l; };
+         return json_encode(array_map($strip, array($reglobbed, $cached, $kept, $short, $none)), JSON_UNESCAPED_SLASHES);",
+    );
+    check(
+        "registry_lists_language_files",
+        text(&r)
+            == r#"[["DIR/a.mo","DIR/b.mo","DIR/a.l10n.php"],["DIR/a.mo","DIR/b.mo","DIR/a.l10n.php"],{"5":"kept"},["short","DIR/"],[]]"#,
+        &r,
+    );
+
+    let r = php.eval(
+        "speedyspec://test/registry-invalidate",
+        "if (!function_exists('wp_list_pluck')) {
+             function wp_list_pluck($list, $field) { $out = array(); foreach ((array) $list as $k => $v) { $out[$k] = is_object($v) ? $v->$field : $v[$field]; } return $out; }
+         }
+         $keys = array('plugins' => md5(WP_LANG_DIR . '/plugins/'), 'themes' => md5(WP_LANG_DIR . '/themes/'), 'core' => md5(WP_LANG_DIR . '/'));
+         $fill = function () use ($keys) { foreach ($keys as $k) { wp_cache_set($k, array('x'), 'translation_files'); } };
+         $left = function () use ($keys) { $out = array(); foreach ($keys as $n => $k) { if (false !== wp_cache_get($k, 'translation_files')) { $out[] = $n; } } return $out; };
+         $r = new WP_Textdomain_Registry();
+         $fill();
+         $r->invalidate_mo_files_cache(null, array('type' => 'plugin', 'translations' => array(array('type' => 'plugin'))));
+         $r->invalidate_mo_files_cache(null, array('type' => 'translation', 'translations' => array()));
+         $untouched = $left();
+         $r->invalidate_mo_files_cache(null, array('type' => 'translation', 'translations' => array(array('type' => 'plugin'), (object) array('type' => 'core'), array('type' => 'plugin'))));
+         $partly = $left();
+         $fill();
+         $r->invalidate_mo_files_cache(null, array('type' => 'translation', 'translations' => array(array('type' => 'theme'))));
+         $out = array($untouched, $partly, $left());
+         foreach ($keys as $k) { wp_cache_delete($k, 'translation_files'); }
+         return json_encode($out);",
+    );
+    check(
+        "registry_invalidates_translation_caches",
+        text(&r) == r#"[["plugins","themes","core"],["themes"],["plugins","core"]]"#,
+        &r,
+    );
+
+    // Rust callers reach the object's methods by dispatch: a plugin's subclass answers.
+    php.eval(
+        "speedyspec://test/registry-subclass",
+        "$GLOBALS['speedyspec_saved_registry'] = $GLOBALS['wp_textdomain_registry'];
+         $GLOBALS['wp_textdomain_registry'] = new class extends WP_Textdomain_Registry {
+             public function get($domain, $locale) { return \"/override/$domain/$locale/\"; }
+             public function has($domain) { return 'yes' === $domain; }
+             public function get_language_files_from_path($path) { return array(\"$path/one.mo\", 2); }
+         };
+         return true;",
+    )
+    .expect("a registry subclass is installed");
+    let registry = container
+        .make_port::<dyn TextDomainRegistry>(TEXT_DOMAIN_REGISTRY)
+        .expect("the text domain registry is bound");
+    let directories = container
+        .make_port::<dyn TextDomainDirectories>(TEXT_DOMAIN_DIRECTORIES)
+        .expect("the text domain directories are bound");
+    let found = (
+        registry.get("acme", "de_DE").ok(),
+        directories.directory("acme", "fr_FR").ok(),
+        registry.has("yes").ok(),
+        registry.has("no").ok(),
+        registry.language_files_from_path("/p").ok(),
+    );
+    check(
+        "registry_port_dispatches_to_the_object",
+        found
+            == (
+                Some(Some("/override/acme/de_DE/".to_owned())),
+                Some(Some("/override/acme/fr_FR/".to_owned())),
+                Some(true),
+                Some(false),
+                Some(vec!["/p/one.mo".to_owned()]),
+            ),
+        &found,
+    );
+    php.eval(
+        "speedyspec://test/registry-restore",
+        "$GLOBALS['wp_textdomain_registry'] = $GLOBALS['speedyspec_saved_registry']; return true;",
+    )
+    .expect("the registry is restored");
+    let set = (
+        registry.set("port", "de_DE", Some("/port//")).ok(),
+        registry.get("port", "de_DE").ok(),
+        registry.set_custom_path("port", "/c/").ok(),
+        registry.set("gone", "de_DE", None).ok(),
+        registry.get("gone", "de_DE").ok(),
+    );
+    check(
+        "registry_port_sets_through_the_object",
+        set == (
+            Some(()),
+            Some(Some("/port/".to_owned())),
+            Some(()),
+            Some(()),
+            Some(None),
+        ),
+        &set,
     );
 }

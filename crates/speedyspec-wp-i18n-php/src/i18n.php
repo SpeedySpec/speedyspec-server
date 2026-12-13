@@ -203,21 +203,6 @@ namespace SpeedySpec\WpI18n
     }
 
     /**
-     * `$wp_textdomain_registry->get( $domain, $locale )`, for the native script translations.
-     *
-     * @param string $domain
-     *     The text domain.
-     * @param string $locale
-     *     The locale.
-     * @return string|false
-     *     The languages directory for the domain, or false.
-     */
-    function registry_get( $domain, $locale ) {
-        global $wp_textdomain_registry;
-        return $wp_textdomain_registry->get( $domain, $locale );
-    }
-
-    /**
      * Whether `$object`'s `$method` is still `$class`'s own, so a native fast path standing for it may run. Decided
      * once per class.
      *
