@@ -68,6 +68,57 @@ docker compose -p wp-record-people exec -T mysql sh -c 'mysql -uroot -ppassword'
 PARITY_TRACE_DIR=<site dir>/parity-trace speedyspec-admin-parity record http://localhost:8990 scenarios/people
 ```
 
+## Replaying against the admin API worker
+
+A replay sends each enabled scenario to a `speedyspec-php-runtime worker` with `SPEEDYSPEC_APP_ROLE=admin-api`, over
+the recording site's MySQL restored to its seed. The worker serves the stand-in app `fixtures/apps/admin-api-content`:
+WordPress cannot boot in the runtime yet, so the stand-in gives the routes what they still call in PHP, signs in the
+seeded login a scenario's `user` names (`X-Parity-User`; `administrator` is `admin`) and loads the recorder, so the
+replay compares the same hooks, options and rows the recording traced. Neither replay runs in CI: both need Docker.
+
+| Replay | Site | Scenarios | Order |
+| --- | --- | --- | --- |
+| `fixtures/recording/content/replay.sh` | compose project `ss-p7-content` | `scenarios/content/<folder>` (`DIRS`) | the seed before each folder; before each scenario of the folders `EACH` names |
+| `fixtures/recording/extensions/replay.sh` | compose project `wp-record-extensions` (its published MySQL, `127.0.0.1:8976` by default) | `scenarios/extensions` matching `ONLY` (a shell pattern, default `*`) | the seed once, then file-name order, as record.sh records them |
+
+The extensions replay passes `PARITY_WP_CONTENT_DIR` (the site's `wp-content`), and the stand-in then loads
+`extensions.php`: `WP_CONTENT_DIR`, `WP_PLUGIN_DIR` and `WPMU_PLUGIN_DIR` are the site's own, so the plugin routes
+activate and deactivate the site's plugins, and `ABSPATH` is a prepared copy of the files WordPress code requires
+through it (without the functions the runtime declares). It also puts the fixture files back (`seed.sh <dir> files`)
+before it starts, since a recording deletes `parity-doomed`. The worker's database is the address the project
+publishes (`docker compose port mysql 3306`), the same MySQL the seed restore writes to; `DB_ADDR` may name it and must
+match. The content replay's worker connects to `127.0.0.1:8976` too, so the two sites cannot be up at once on their
+default ports. The script refuses a site dir that is not an extensions recording site.
+
+`ONLY` replays a subset from the seed in file-name order, so a scenario sees the writes of the matching ones before it,
+not of the ones left out. `ONLY='plugins-*'` is safe because every plugin scenario puts the options it reads back
+first (`setup`); a subset of scenarios that do not would see other state than they were recorded against.
+
+Two stand-ins in `extensions.php` answer one fixed way, so a pass cannot confirm a native implementation of them:
+`load_plugin_textdomain()` loads nothing (translated plugin data is the header's text; plugins-activate-requires would
+need a native text domain load to check a translated name), and recovery mode is never active
+(plugins-resume-not-paused passes by that alone; a resume that succeeds, or plugins-deactivate-* and
+plugins-bulk-deactivate-selected in recovery mode, would need native recovery mode). The pin's recording has neither
+translations nor a recovery mode session, so today's answers agree with it.
+
+```sh
+# Once: a recording site left up. The checkout must be at the inventory's reference_commit, with its built files.
+KEEP=1 PARITY=<built speedyspec-admin-parity> \
+  fixtures/recording/extensions/record.sh <wordpress-develop checkout at the pin, built> <new site dir>
+# Then, as often as needed:
+PARITY=<built speedyspec-admin-parity> ONLY='plugins-*' \
+  fixtures/recording/extensions/replay.sh <site dir> <built speedyspec-php-runtime>
+# Done: take the project down.
+docker compose -p wp-record-extensions down -v
+```
+
+A scenario left disabled says why in its `note`: the area it waits on (`needs upgrader`, `needs updates`,
+`needs extension-directory`, `needs uploads`, `needs screen`), or a documented break from the reference
+(`documented break (breaks.json): …`, such as plugins-activate-exit), which stays disabled.
+
+`WORKER_LOG=<file>` keeps the worker's stderr after the run, the seed restore's mysql messages first (never the
+password). A failed restore or a worker that stops prints the end of that log.
+
 ## Documented breaks
 
 `breaks.json` lists the scenarios whose answer differs from stock WordPress on purpose, as `compat/<area>/breaks.json`

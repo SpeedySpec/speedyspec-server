@@ -1,7 +1,7 @@
 {
   "name": "plugins-auto-updates-not-installed",
   "enabled": false,
-  "note": "needs plugins",
+  "note": "needs updates: the route asks the updates area before it validates the plugin",
   "origin": "wordpress",
   "mount": "rest",
   "route": "/plugins/auto-updates",

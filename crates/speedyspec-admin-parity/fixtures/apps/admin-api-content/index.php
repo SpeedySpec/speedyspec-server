@@ -31,6 +31,30 @@ require_once $parity_crates . 'speedyspec-php-runtime/tests/fixtures/wordpress-s
 require_once __DIR__ . '/../admin-api/wordpress.php';
 require_once __DIR__ . '/wordpress.php';
 /**
+ * A WordPress file's source without the functions already declared, as a prepared release holds it: a line
+ * `function <name>(` through the next line that is `}` alone is dropped when `<name>` is declared.
+ *
+ * @param string $source The file's source.
+ * @return string
+ */
+function parity_without_declared( $source ) {
+	$lines = preg_split( '/(?<=\n)/', $source );
+	$kept  = array();
+	$skip  = false;
+	foreach ( $lines as $line ) {
+		if ( ! $skip && preg_match( '/^function &?([A-Za-z0-9_]+)\(/', $line, $match ) && function_exists( $match[1] ) ) {
+			$skip = true;
+		}
+		if ( ! $skip ) {
+			$kept[] = $line;
+		} elseif ( '}' === rtrim( $line ) ) {
+			$skip = false;
+		}
+	}
+	return implode( '', $kept );
+}
+
+/**
  * Loads a WordPress file from the recording site's `src/` (`PARITY_WORDPRESS`, which replay.sh passes) as a prepared
  * release holds it: a file of functions without the ones already declared (the runtime's native areas declare them,
  * and the release preparations strip them, e.g. speedyspec-wp-taxonomy-php's `strip_ported()`: a line
@@ -56,20 +80,7 @@ function parity_load_wordpress_file( $file, $class = '' ) {
 		}
 		return;
 	}
-	$lines = preg_split( '/(?<=\n)/', (string) file_get_contents( $path ) );
-	$kept  = array();
-	$skip  = false;
-	foreach ( $lines as $line ) {
-		if ( ! $skip && preg_match( '/^function &?([A-Za-z0-9_]+)\(/', $line, $match ) && function_exists( $match[1] ) ) {
-			$skip = true;
-		}
-		if ( ! $skip ) {
-			$kept[] = $line;
-		} elseif ( '}' === rtrim( $line ) ) {
-			$skip = false;
-		}
-	}
-	$prepared = implode( '', $kept );
+	$prepared = parity_without_declared( (string) file_get_contents( $path ) );
 	$copy     = sys_get_temp_dir() . '/parity-' . md5( $path . $prepared ) . '-' . basename( $file );
 	if ( ! is_file( $copy ) ) {
 		file_put_contents( $copy, $prepared );
@@ -96,6 +107,12 @@ $wp_rewrite = new WP_Rewrite();
 
 define( 'WP_LANG_DIR', __DIR__ . '/languages' );
 define( 'PARITY_PLUGIN_DIR', __DIR__ . '/../../plugins' );
+
+// The extensions replay (`PARITY_WP_CONTENT_DIR` names the site's `wp-content`): the plugin directories and what the
+// plugin routes call back into (`extensions.php`). Unset (the content replay), nothing of it is loaded.
+if ( is_string( getenv( 'PARITY_WP_CONTENT_DIR' ) ) && '' !== getenv( 'PARITY_WP_CONTENT_DIR' ) ) {
+	require_once __DIR__ . '/extensions.php';
+}
 
 if ( ! function_exists( 'absint' ) ) {
 	function absint( $maybeint ) {

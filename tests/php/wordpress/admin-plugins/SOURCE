@@ -5,3 +5,9 @@ tests/phpunit/tests/admin/includesPlugin.php (Tests_Admin_IncludesPlugin) unchan
 (PHPUnit 11 finds a test class by its file name).
 
 The test data it reads, tests/phpunit/data/plugins/hello.php, is copied unchanged into tests/php/data/plugins.
+
+tests/phpunit/tests/admin/includes/plugin/pluginSandboxScrape.php (Tests_Admin_Includes_Plugin_PluginSandboxScrape) under
+the class name as the file name, unchanged but for its three tests, each @runInSeparateProcess, which PHPUnit cannot start
+in the embedded PHP (it would spawn another PHP binary): they are `@group documented-break`, listed in
+compat/plugins/breaks.json's wordpress_tests, and the compat/plugins scenarios sandbox-scrape and sandbox-scrape-defined
+record the same cases from 7.2-RC2 and replay them against the natives.

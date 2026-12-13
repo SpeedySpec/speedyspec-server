@@ -1,7 +1,7 @@
 {
   "name": "plugins-activate-card-directory",
   "enabled": false,
-  "note": "needs plugins: the card's plugin information is the extension-directory area's too",
+  "note": "needs extension-directory: the card's plugin information comes from plugins_api()",
   "origin": "wordpress",
   "mount": "rest",
   "route": "/plugins/activate",

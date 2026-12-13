@@ -1,7 +1,6 @@
 {
   "name": "plugins-resume-not-installed",
-  "enabled": false,
-  "note": "needs plugins",
+  "enabled": true,
   "origin": "wordpress",
   "mount": "rest",
   "route": "/plugins/resume",

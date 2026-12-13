@@ -133,6 +133,17 @@ fn handoff(zv: Zval) -> Result<Value, NativeError> {
 /// `new WP_Error( $code, $message[, $data] )`. Its constructor runs as PHP code, through the dispatcher's guarded
 /// calls; `null` data is left out, so PHP's default `''` applies, as WordPress's own two-argument calls do.
 pub(crate) fn wp_error(err: &PluginError) -> Result<Value, NativeError> {
+    let data = (!matches!(err.data, PhpValue::Null)).then(|| to_hook_value(&err.data));
+    new_wp_error(&err.code, &err.message, data)?.map_err(crate::codec::rethrow)
+}
+
+/// `new WP_Error( $code, $message[, $data] )` with `data` as PHP values (it may hold other objects), left out when
+/// `None`. The outer `Err` is a failure to create the object; the inner one the constructor's throw.
+pub(crate) fn new_wp_error(
+    code: &str,
+    message: &str,
+    data: Option<Value>,
+) -> Result<Result<Value, speedyspec_php::CallFailure>, NativeError> {
     let ce = ClassEntry::try_find("WP_Error")
         .ok_or_else(|| NativeError::throw("Error", "Class \"WP_Error\" not found"))?;
     let object = ZendObject::new(ce)
@@ -145,15 +156,9 @@ pub(crate) fn wp_error(err: &PluginError) -> Result<Value, NativeError> {
     ]);
     // RC2 passes data only where it has some (`plugin_missing_dependencies`); its two-argument calls leave `$data` at
     // its default `''`, which `WP_Error::add()` hands to `wp_error_added`.
-    let mut args = vec![
-        Value::Str(err.code.clone()),
-        Value::Str(err.message.clone()),
-    ];
-    if !matches!(err.data, PhpValue::Null) {
-        args.push(to_hook_value(&err.data));
-    }
-    speedyspec_php::call_catching(&constructor, &args).map_err(crate::codec::rethrow)?;
-    Ok(error)
+    let mut args = vec![Value::Str(code.to_owned()), Value::Str(message.to_owned())];
+    args.extend(data);
+    Ok(speedyspec_php::call_catching(&constructor, &args).map(|_| error))
 }
 
 /// A file => header array list as PHP's array.
