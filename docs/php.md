@@ -336,8 +336,10 @@ release file compiles, fixed for the worker's life. The roots are the WordPress 
 plugin code in `wp-content`, or in the site directory, is never stripped, and a plugin that declares a native's name
 fatals as it would in WordPress. A content directory `wp-config.php` moves elsewhere inside the WordPress tree
 (`WP_CONTENT_DIR`, `WP_PLUGIN_DIR` or `WPMU_PLUGIN_DIR` under ABSPATH) can't be known when the worker boots, and
-would be stripped. When the release's manifest can't be read, the worker logs `php_worker_strip_roots_unavailable`
-and strips nothing. Declarations in the branches of an `if` (`elseif` and `else` too) are dropped the same way, so
+would be stripped. A release without a manifest, or whose manifest names no `php.document_root`, strips the release
+root's tree. When the manifest is malformed or unreadable, or names a tree that is missing or outside the release, the
+worker logs `php_worker_strip_roots_unavailable` and strips nothing. Declarations in the branches of an `if`
+(`elseif` and `else` too) are dropped the same way, so
 7.2-RC2's `wp-includes/utf8.php`, which declares `wp_is_valid_utf8()` and `wp_scrub_utf8()` in both branches of
 `if ( extension_loaded( 'mbstring' ) ) :`, loads over the UTF-8 area; a `function_exists()` guard around a native's
 name changes nothing, since the guard would have skipped it. Declarations in function or class bodies, loops,
