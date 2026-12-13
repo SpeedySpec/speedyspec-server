@@ -8,9 +8,9 @@ use speedyspec_routing::Rule;
 use speedyspec_wp_hooks_contracts::HookValue;
 
 use crate::{
-    Multisite, PageUris, PostTypes, PublicQueryVars, QueryableTaxonomy, RandomablePostType,
-    RewriteError, RewriteOptions, RewriteState, RewriteStateSource, SiteTranslations, SiteUrls,
-    Taxonomies, UriIndex, ViewablePosts, WpLoaded,
+    Multisite, PostTypes, PublicQueryVars, QueryableTaxonomy, RandomablePostType, RewriteError,
+    RewriteOptions, RewriteState, RewriteStateSource, SiteTranslations, SiteUrls, Taxonomies,
+    UriIndex, ViewablePosts, WpLoaded,
 };
 
 /// Options in a map; `rewrite_rules` kept as rules.
@@ -146,18 +146,6 @@ impl FlagWpLoaded {
 impl WpLoaded for FlagWpLoaded {
     fn did_wp_loaded(&self) -> bool {
         self.0.get()
-    }
-}
-
-#[derive(Default)]
-pub struct MemoryPageUris {
-    pub pages: Vec<(String, String)>,
-    pub attachments: Vec<(String, String)>,
-}
-
-impl PageUris for MemoryPageUris {
-    fn page_uris(&self) -> (UriIndex, UriIndex) {
-        (self.pages.clone(), self.attachments.clone())
     }
 }
 

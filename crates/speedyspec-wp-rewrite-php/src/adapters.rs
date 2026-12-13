@@ -8,9 +8,9 @@ use speedyspec_routing::{GuardAnswer, Rule, RuleGuard};
 use speedyspec_wp_hooks::WpHookApi;
 use speedyspec_wp_hooks_contracts::HookName;
 use speedyspec_wp_rewrite::{
-    HierarchyPageUris, Multisite, PageHierarchy, PageRow, PageUris, PostTypes, PublicQueryVars,
-    QueryableTaxonomy, RandomContentRedirects, RandomablePostType, RewriteError, SiteTranslations,
-    SiteUrls, Taxonomies, UriIndex, ViewablePosts, WpLoaded,
+    Multisite, PageHierarchy, PageRow, PostTypes, PublicQueryVars, QueryableTaxonomy,
+    RandomContentRedirects, RandomablePostType, RewriteError, SiteTranslations, SiteUrls,
+    Taxonomies, ViewablePosts, WpLoaded,
 };
 
 use crate::values::{int, items, list, text, truthy};
@@ -64,22 +64,6 @@ impl WpLoaded for HookWpLoaded {
             .did_action(&HookName::from("wp_loaded"))
             .unwrap_or(0)
             > 0
-    }
-}
-
-/// [`PageUris`] over the pages WordPress's PHP reads: the page URI index the domain computes, with no PHP
-/// `page_uri_index()` behind it.
-pub struct PhpPageUris(HierarchyPageUris);
-
-impl PhpPageUris {
-    pub fn new(pages: Rc<dyn PageHierarchy>) -> PhpPageUris {
-        PhpPageUris(HierarchyPageUris::new(pages))
-    }
-}
-
-impl PageUris for PhpPageUris {
-    fn page_uris(&self) -> (UriIndex, UriIndex) {
-        self.0.page_uris()
     }
 }
 

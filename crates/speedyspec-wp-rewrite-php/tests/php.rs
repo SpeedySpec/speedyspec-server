@@ -179,7 +179,7 @@ fn main() {
         add_filter('query', function ($q) use (&$seen) { $seen++; return $q; });
         [$pages, $attachments] = $wp_rewrite->page_uri_index();
         return array_keys($pages) === array(5, 'parent/child', 'parent') && array_values($pages) === array(3, 2, 1)
-            && $attachments === array('parent/photo' => 10)
+            && $attachments === array('parent/photo' => '10')
             && $seen === 4 && $GLOBALS['queries'][0] === "SELECT ID, post_name, post_parent FROM wp_posts WHERE post_type = 'page' AND post_status != 'auto-draft'"
             && $GLOBALS['queries'][2] === "SELECT ID, post_name, post_parent FROM wp_posts WHERE post_type = 'attachment' AND post_parent = 2";"#,
     );

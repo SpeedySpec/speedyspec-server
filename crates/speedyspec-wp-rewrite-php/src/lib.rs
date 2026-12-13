@@ -26,9 +26,9 @@ use speedyspec_wp_rewrite::{
 };
 
 pub use adapters::{
-    HookWpLoaded, PhpMultisite, PhpPageByPath, PhpPageHierarchy, PhpPageUris, PhpPostTypes,
-    PhpQueryVars, PhpRandomContentRedirects, PhpRewriteOptions, PhpSiteTranslations, PhpSiteUrls,
-    PhpTaxonomies, PhpViewablePosts,
+    HookWpLoaded, PhpMultisite, PhpPageByPath, PhpPageHierarchy, PhpPostTypes, PhpQueryVars,
+    PhpRandomContentRedirects, PhpRewriteOptions, PhpSiteTranslations, PhpSiteUrls, PhpTaxonomies,
+    PhpViewablePosts,
 };
 pub use compat::rewrite_scenario_runner;
 pub use state::{PhpGlobalRewriteState, PhpRewriteState};
@@ -65,7 +65,6 @@ impl RewriteArea {
             urls: Rc::new(PhpSiteUrls),
             multisite: Rc::new(PhpMultisite),
             loaded: Rc::new(HookWpLoaded::new(hooks.clone())),
-            pages: Rc::new(PhpPageUris::new(hierarchy.clone())),
             hierarchy,
             post_types: Rc::new(PhpPostTypes),
             taxonomies: Rc::new(PhpTaxonomies),

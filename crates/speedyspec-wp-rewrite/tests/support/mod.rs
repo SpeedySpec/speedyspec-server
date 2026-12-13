@@ -8,9 +8,8 @@ use speedyspec_wp_hooks::{IgnoreDeprecations, WpHookApi};
 use speedyspec_wp_hooks_contracts::{Callback, HookName, HookValue};
 use speedyspec_wp_hooks_memory::MemoryHookStore;
 use speedyspec_wp_rewrite::memory::{
-    FixedUrls, FlagWpLoaded, MemoryPageUris, MemoryPostTypes, MemoryQueryVars,
-    MemoryRewriteOptions, MemoryRewriteStateSource, MemoryTaxonomies, MemoryViewablePosts,
-    SingleSite, UntranslatedSite,
+    FixedUrls, FlagWpLoaded, MemoryPostTypes, MemoryQueryVars, MemoryRewriteOptions,
+    MemoryRewriteStateSource, MemoryTaxonomies, MemoryViewablePosts, SingleSite, UntranslatedSite,
 };
 use speedyspec_wp_rewrite::{
     FilteredRandomContentRedirects, PageHierarchy, PageRow, RewriteDeps, RewriteError,
@@ -104,7 +103,6 @@ pub fn fixture_with(permalink_structure: &str, home: &str, site: &str) -> Fixtur
         }),
         multisite: Rc::new(SingleSite),
         loaded: loaded.clone(),
-        pages: Rc::new(MemoryPageUris::default()),
         hierarchy: pages.clone(),
         post_types: post_types.clone(),
         taxonomies: taxonomies.clone(),

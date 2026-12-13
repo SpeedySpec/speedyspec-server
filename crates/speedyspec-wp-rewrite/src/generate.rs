@@ -6,8 +6,7 @@ use speedyspec_wp_hooks_contracts::{HookName, HookValue};
 
 use crate::ports::{rules_from_value, rules_to_value};
 use crate::{
-    PageHierarchy, PageUris, RewriteError, RewriteService, RewriteState, RewriteStateSource,
-    UriIndex,
+    PageHierarchy, RewriteError, RewriteService, RewriteState, RewriteStateSource, UriIndex,
 };
 
 /// PHP's `$array[ $key ] = $value`: a repeated key keeps its first position and takes the new value.
@@ -40,30 +39,6 @@ pub fn page_uri_index(pages: &dyn PageHierarchy) -> Result<(UriIndex, UriIndex),
         put(&mut page_uris, uri, id);
     }
     Ok((page_uris, attachment_uris))
-}
-
-/// [`PageUris`] over a [`PageHierarchy`]: the page URI index the domain computes itself. A failed read answers empty
-/// indexes, as the port cannot fail.
-pub struct HierarchyPageUris {
-    pages: std::rc::Rc<dyn PageHierarchy>,
-}
-
-impl HierarchyPageUris {
-    pub fn new(pages: std::rc::Rc<dyn PageHierarchy>) -> HierarchyPageUris {
-        HierarchyPageUris { pages }
-    }
-}
-
-impl PageUris for HierarchyPageUris {
-    fn page_uris(&self) -> (UriIndex, UriIndex) {
-        page_uri_index(self.pages.as_ref()).unwrap_or_else(|err| {
-            eprintln!(
-                "speedyspec_wordpress: page_uri_index() failed: {}",
-                err.message
-            );
-            (Vec::new(), Vec::new())
-        })
-    }
 }
 
 /// The path of a URL, as `parse_url( $url )['path']`; `None` when it has none.

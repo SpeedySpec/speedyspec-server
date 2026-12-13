@@ -203,15 +203,20 @@ fn index_permalinks(service: &RewriteService, state: &RewriteState) -> Result<Va
     })
 }
 
-/// A URI index as a PHP array: URIs to integer IDs, an integer-like URI becoming an integer key, as PHP makes it.
-fn uri_index_value(index: &[(String, String)]) -> Value {
+/// A URI index as a PHP array: URIs to IDs (pages' as integers, from `array_keys()`; attachments' as strings, from `$wpdb`), an integer-like URI becoming an integer key, as PHP makes it.
+fn uri_index_value(index: &[(String, String)], string_ids: bool) -> Value {
     Value::Array(
         index
             .iter()
             .map(|(uri, id)| {
                 let canonical = uri.parse::<i64>().ok().filter(|n| n.to_string() == *uri);
                 let key = canonical.map_or_else(|| Key::Str(uri.clone()), Key::Int);
-                (key, Value::Int(id.parse().unwrap_or(0)))
+                let id = if string_ids {
+                    Value::Str(id.clone())
+                } else {
+                    Value::Int(id.parse().unwrap_or(0))
+                };
+                (key, id)
             })
             .collect(),
     )
@@ -347,8 +352,8 @@ fn call_method(
         "page_uri_index" => {
             let (pages, attachments) = s.page_uri_index().map_err(rewrite_error)?;
             Ok(Value::Array(vec![
-                (Key::Int(0), uri_index_value(&pages)),
-                (Key::Int(1), uri_index_value(&attachments)),
+                (Key::Int(0), uri_index_value(&pages, false)),
+                (Key::Int(1), uri_index_value(&attachments, true)),
             ]))
         }
         "preg_index" => direct!(|st| Value::Str(s.preg_index(&st, &string(0)))),

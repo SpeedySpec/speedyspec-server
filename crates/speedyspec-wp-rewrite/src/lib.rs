@@ -17,7 +17,7 @@ mod service;
 mod storage;
 mod structures;
 
-pub use generate::{HierarchyPageUris, page_uri_index};
+pub use generate::page_uri_index;
 pub use messages::*;
 pub use ports::{
     FilteredRandomContentRedirects, OptionsRewriteOptions, rules_from_value, rules_to_value,
@@ -27,8 +27,8 @@ pub use registration::{EndpointQueryVar, RuleQuery};
 pub use routing::{WpOutcome, WpRouting};
 pub use service::{RewriteDeps, RewriteService};
 pub use speedyspec_wp_rewrite_contracts::{
-    Multisite, PageHierarchy, PageRow, PageUris, Permalinks, PostLookup, PostRef, PostStatusFlags,
-    PostTypes, PublicQueryVars, QueryableTaxonomy, RandomContentRedirects, RandomablePostType,
-    Rewrite, RewriteError, RewriteOptions, RewriteState, RewriteStateSource, SiteTranslations,
-    SiteUrls, Taxonomies, UriIndex, ViewablePosts, WpLoaded, keys,
+    Multisite, PageHierarchy, PageRow, Permalinks, PostLookup, PostRef, PostStatusFlags, PostTypes,
+    PublicQueryVars, QueryableTaxonomy, RandomContentRedirects, RandomablePostType, Rewrite,
+    RewriteError, RewriteOptions, RewriteState, RewriteStateSource, SiteTranslations, SiteUrls,
+    Taxonomies, UriIndex, ViewablePosts, WpLoaded, keys,
 };
