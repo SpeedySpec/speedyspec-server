@@ -11,4 +11,4 @@ mod decoder;
 mod doctype;
 
 pub use decoder::Decoder;
-pub use doctype::{Doctype, from_doctype_token};
+pub use doctype::{Doctype, doctype_info, from_doctype_token};

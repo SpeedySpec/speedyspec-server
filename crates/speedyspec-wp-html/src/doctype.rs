@@ -86,8 +86,9 @@ const XHTML10_PREFIXES: &[&[u8]] = &[
     b"-//w3c//dtd xhtml 1.0 transitional//",
 ];
 
-/// The private constructor: the mode the token's fields indicate.
-fn info(
+/// `WP_HTML_Doctype_Info`'s private constructor: the fields of a DOCTYPE token and the compatibility mode they
+/// indicate.
+pub fn doctype_info(
     name: Option<Vec<u8>>,
     public_identifier: Option<Vec<u8>>,
     system_identifier: Option<Vec<u8>>,
@@ -222,7 +223,7 @@ pub fn from_doctype_token(doctype_html: &[u8]) -> Option<DoctypeInfo> {
 
     at += span(html, at, html.len(), true, WHITESPACE);
     if at >= end {
-        return Some(info(name, public_id, system_id, true));
+        return Some(doctype_info(name, public_id, system_id, true));
     }
 
     let name_length = span(html, at, end, false, WHITESPACE);
@@ -230,10 +231,10 @@ pub fn from_doctype_token(doctype_html: &[u8]) -> Option<DoctypeInfo> {
     at += name_length;
     at += span(html, at, end, true, WHITESPACE);
     if at >= end {
-        return Some(info(name, public_id, system_id, false));
+        return Some(doctype_info(name, public_id, system_id, false));
     }
     if at + 6 >= end {
-        return Some(info(name, public_id, system_id, true));
+        return Some(doctype_info(name, public_id, system_id, true));
     }
 
     let mut next = if ascii_ci_at(html, at, b"PUBLIC") {
@@ -241,18 +242,18 @@ pub fn from_doctype_token(doctype_html: &[u8]) -> Option<DoctypeInfo> {
     } else if ascii_ci_at(html, at, b"SYSTEM") {
         Next::System
     } else {
-        return Some(info(name, public_id, system_id, true));
+        return Some(doctype_info(name, public_id, system_id, true));
     };
     at += 6;
     at += span(html, at, end, true, WHITESPACE);
     if at >= end {
-        return Some(info(name, public_id, system_id, true));
+        return Some(doctype_info(name, public_id, system_id, true));
     }
 
     loop {
         let closer_quote = html[at];
         if closer_quote != b'"' && closer_quote != b'\'' {
-            return Some(info(name, public_id, system_id, true));
+            return Some(doctype_info(name, public_id, system_id, true));
         }
         at += 1;
         let identifier_length = span(html, at, end, false, &[closer_quote]);
@@ -265,15 +266,15 @@ pub fn from_doctype_token(doctype_html: &[u8]) -> Option<DoctypeInfo> {
             system_id = identifier;
         }
         if at >= end || html[at] != closer_quote {
-            return Some(info(name, public_id, system_id, true));
+            return Some(doctype_info(name, public_id, system_id, true));
         }
         if !is_public {
-            return Some(info(name, public_id, system_id, false));
+            return Some(doctype_info(name, public_id, system_id, false));
         }
         at += 1;
         at += span(html, at, end, true, WHITESPACE);
         if at >= end {
-            return Some(info(name, public_id, system_id, false));
+            return Some(doctype_info(name, public_id, system_id, false));
         }
         next = Next::System;
     }

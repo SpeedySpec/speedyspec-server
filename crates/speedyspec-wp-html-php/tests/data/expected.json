@@ -1,0 +1,1112 @@
+{
+    "classes": {
+        "WP_HTML_Span": {
+            "parent": null,
+            "final": false,
+            "abstract": false,
+            "constants": [],
+            "properties": {
+                "length": {
+                    "visibility": "public",
+                    "static": false,
+                    "type": "",
+                    "default": "NULL:NULL"
+                },
+                "start": {
+                    "visibility": "public",
+                    "static": false,
+                    "type": "",
+                    "default": "NULL:NULL"
+                }
+            },
+            "methods": {
+                "__construct": {
+                    "visibility": "public",
+                    "static": false,
+                    "return": "",
+                    "required": 2,
+                    "params": [
+                        {
+                            "name": "start",
+                            "type": "int",
+                            "optional": false,
+                            "default": "(none)",
+                            "by_ref": false
+                        },
+                        {
+                            "name": "length",
+                            "type": "int",
+                            "optional": false,
+                            "default": "(none)",
+                            "by_ref": false
+                        }
+                    ]
+                }
+            }
+        },
+        "WP_HTML_Text_Replacement": {
+            "parent": null,
+            "final": false,
+            "abstract": false,
+            "constants": [],
+            "properties": {
+                "length": {
+                    "visibility": "public",
+                    "static": false,
+                    "type": "",
+                    "default": "NULL:NULL"
+                },
+                "start": {
+                    "visibility": "public",
+                    "static": false,
+                    "type": "",
+                    "default": "NULL:NULL"
+                },
+                "text": {
+                    "visibility": "public",
+                    "static": false,
+                    "type": "",
+                    "default": "NULL:NULL"
+                }
+            },
+            "methods": {
+                "__construct": {
+                    "visibility": "public",
+                    "static": false,
+                    "return": "",
+                    "required": 3,
+                    "params": [
+                        {
+                            "name": "start",
+                            "type": "int",
+                            "optional": false,
+                            "default": "(none)",
+                            "by_ref": false
+                        },
+                        {
+                            "name": "length",
+                            "type": "int",
+                            "optional": false,
+                            "default": "(none)",
+                            "by_ref": false
+                        },
+                        {
+                            "name": "text",
+                            "type": "string",
+                            "optional": false,
+                            "default": "(none)",
+                            "by_ref": false
+                        }
+                    ]
+                }
+            }
+        },
+        "WP_HTML_Attribute_Token": {
+            "parent": null,
+            "final": false,
+            "abstract": false,
+            "constants": [],
+            "properties": {
+                "is_true": {
+                    "visibility": "public",
+                    "static": false,
+                    "type": "",
+                    "default": "NULL:NULL"
+                },
+                "length": {
+                    "visibility": "public",
+                    "static": false,
+                    "type": "",
+                    "default": "NULL:NULL"
+                },
+                "name": {
+                    "visibility": "public",
+                    "static": false,
+                    "type": "",
+                    "default": "NULL:NULL"
+                },
+                "start": {
+                    "visibility": "public",
+                    "static": false,
+                    "type": "",
+                    "default": "NULL:NULL"
+                },
+                "value_length": {
+                    "visibility": "public",
+                    "static": false,
+                    "type": "",
+                    "default": "NULL:NULL"
+                },
+                "value_starts_at": {
+                    "visibility": "public",
+                    "static": false,
+                    "type": "",
+                    "default": "NULL:NULL"
+                }
+            },
+            "methods": {
+                "__construct": {
+                    "visibility": "public",
+                    "static": false,
+                    "return": "",
+                    "required": 6,
+                    "params": [
+                        {
+                            "name": "name",
+                            "type": "",
+                            "optional": false,
+                            "default": "(none)",
+                            "by_ref": false
+                        },
+                        {
+                            "name": "value_start",
+                            "type": "",
+                            "optional": false,
+                            "default": "(none)",
+                            "by_ref": false
+                        },
+                        {
+                            "name": "value_length",
+                            "type": "",
+                            "optional": false,
+                            "default": "(none)",
+                            "by_ref": false
+                        },
+                        {
+                            "name": "start",
+                            "type": "",
+                            "optional": false,
+                            "default": "(none)",
+                            "by_ref": false
+                        },
+                        {
+                            "name": "length",
+                            "type": "",
+                            "optional": false,
+                            "default": "(none)",
+                            "by_ref": false
+                        },
+                        {
+                            "name": "is_true",
+                            "type": "",
+                            "optional": false,
+                            "default": "(none)",
+                            "by_ref": false
+                        }
+                    ]
+                }
+            }
+        },
+        "WP_HTML_Token": {
+            "parent": null,
+            "final": false,
+            "abstract": false,
+            "constants": [],
+            "properties": {
+                "bookmark_name": {
+                    "visibility": "public",
+                    "static": false,
+                    "type": "",
+                    "default": "NULL:NULL"
+                },
+                "has_self_closing_flag": {
+                    "visibility": "public",
+                    "static": false,
+                    "type": "",
+                    "default": "boolean:false"
+                },
+                "integration_node_type": {
+                    "visibility": "public",
+                    "static": false,
+                    "type": "",
+                    "default": "NULL:NULL"
+                },
+                "namespace": {
+                    "visibility": "public",
+                    "static": false,
+                    "type": "",
+                    "default": "string:68746d6c"
+                },
+                "node_name": {
+                    "visibility": "public",
+                    "static": false,
+                    "type": "",
+                    "default": "NULL:NULL"
+                },
+                "on_destroy": {
+                    "visibility": "public",
+                    "static": false,
+                    "type": "",
+                    "default": "NULL:NULL"
+                }
+            },
+            "methods": {
+                "__construct": {
+                    "visibility": "public",
+                    "static": false,
+                    "return": "",
+                    "required": 3,
+                    "params": [
+                        {
+                            "name": "bookmark_name",
+                            "type": "?string",
+                            "optional": false,
+                            "default": "(none)",
+                            "by_ref": false
+                        },
+                        {
+                            "name": "node_name",
+                            "type": "string",
+                            "optional": false,
+                            "default": "(none)",
+                            "by_ref": false
+                        },
+                        {
+                            "name": "has_self_closing_flag",
+                            "type": "bool",
+                            "optional": false,
+                            "default": "(none)",
+                            "by_ref": false
+                        },
+                        {
+                            "name": "on_destroy",
+                            "type": "?callable",
+                            "optional": true,
+                            "default": "NULL:NULL",
+                            "by_ref": false
+                        }
+                    ]
+                },
+                "__destruct": {
+                    "visibility": "public",
+                    "static": false,
+                    "return": "",
+                    "required": 0,
+                    "params": []
+                },
+                "__wakeup": {
+                    "visibility": "public",
+                    "static": false,
+                    "return": "",
+                    "required": 0,
+                    "params": []
+                }
+            }
+        },
+        "WP_HTML_Stack_Event": {
+            "parent": null,
+            "final": false,
+            "abstract": false,
+            "constants": {
+                "POP": "pop",
+                "PUSH": "push"
+            },
+            "properties": {
+                "operation": {
+                    "visibility": "public",
+                    "static": false,
+                    "type": "",
+                    "default": "NULL:NULL"
+                },
+                "provenance": {
+                    "visibility": "public",
+                    "static": false,
+                    "type": "",
+                    "default": "NULL:NULL"
+                },
+                "token": {
+                    "visibility": "public",
+                    "static": false,
+                    "type": "",
+                    "default": "NULL:NULL"
+                }
+            },
+            "methods": {
+                "__construct": {
+                    "visibility": "public",
+                    "static": false,
+                    "return": "",
+                    "required": 3,
+                    "params": [
+                        {
+                            "name": "token",
+                            "type": "WP_HTML_Token",
+                            "optional": false,
+                            "default": "(none)",
+                            "by_ref": false
+                        },
+                        {
+                            "name": "operation",
+                            "type": "string",
+                            "optional": false,
+                            "default": "(none)",
+                            "by_ref": false
+                        },
+                        {
+                            "name": "provenance",
+                            "type": "string",
+                            "optional": false,
+                            "default": "(none)",
+                            "by_ref": false
+                        }
+                    ]
+                }
+            }
+        },
+        "WP_HTML_Unsupported_Exception": {
+            "parent": "Exception",
+            "final": false,
+            "abstract": false,
+            "constants": [],
+            "properties": {
+                "active_formatting_elements": {
+                    "visibility": "public",
+                    "static": false,
+                    "type": "",
+                    "default": []
+                },
+                "stack_of_open_elements": {
+                    "visibility": "public",
+                    "static": false,
+                    "type": "",
+                    "default": []
+                },
+                "token": {
+                    "visibility": "public",
+                    "static": false,
+                    "type": "",
+                    "default": "NULL:NULL"
+                },
+                "token_at": {
+                    "visibility": "public",
+                    "static": false,
+                    "type": "",
+                    "default": "NULL:NULL"
+                },
+                "token_name": {
+                    "visibility": "public",
+                    "static": false,
+                    "type": "",
+                    "default": "NULL:NULL"
+                }
+            },
+            "methods": {
+                "__construct": {
+                    "visibility": "public",
+                    "static": false,
+                    "return": "",
+                    "required": 6,
+                    "params": [
+                        {
+                            "name": "message",
+                            "type": "string",
+                            "optional": false,
+                            "default": "(none)",
+                            "by_ref": false
+                        },
+                        {
+                            "name": "token_name",
+                            "type": "string",
+                            "optional": false,
+                            "default": "(none)",
+                            "by_ref": false
+                        },
+                        {
+                            "name": "token_at",
+                            "type": "int",
+                            "optional": false,
+                            "default": "(none)",
+                            "by_ref": false
+                        },
+                        {
+                            "name": "token",
+                            "type": "string",
+                            "optional": false,
+                            "default": "(none)",
+                            "by_ref": false
+                        },
+                        {
+                            "name": "stack_of_open_elements",
+                            "type": "array",
+                            "optional": false,
+                            "default": "(none)",
+                            "by_ref": false
+                        },
+                        {
+                            "name": "active_formatting_elements",
+                            "type": "array",
+                            "optional": false,
+                            "default": "(none)",
+                            "by_ref": false
+                        }
+                    ]
+                }
+            }
+        },
+        "WP_HTML_Decoder": {
+            "parent": null,
+            "final": false,
+            "abstract": false,
+            "constants": [],
+            "properties": [],
+            "methods": {
+                "attribute_starts_with": {
+                    "visibility": "public",
+                    "static": true,
+                    "return": "bool",
+                    "required": 2,
+                    "params": [
+                        {
+                            "name": "haystack",
+                            "type": "",
+                            "optional": false,
+                            "default": "(none)",
+                            "by_ref": false
+                        },
+                        {
+                            "name": "search_text",
+                            "type": "",
+                            "optional": false,
+                            "default": "(none)",
+                            "by_ref": false
+                        },
+                        {
+                            "name": "case_sensitivity",
+                            "type": "",
+                            "optional": true,
+                            "default": "string:636173652d73656e736974697665",
+                            "by_ref": false
+                        }
+                    ]
+                },
+                "code_point_to_utf8_bytes": {
+                    "visibility": "public",
+                    "static": true,
+                    "return": "string",
+                    "required": 1,
+                    "params": [
+                        {
+                            "name": "code_point",
+                            "type": "",
+                            "optional": false,
+                            "default": "(none)",
+                            "by_ref": false
+                        }
+                    ]
+                },
+                "decode": {
+                    "visibility": "public",
+                    "static": true,
+                    "return": "string",
+                    "required": 2,
+                    "params": [
+                        {
+                            "name": "context",
+                            "type": "",
+                            "optional": false,
+                            "default": "(none)",
+                            "by_ref": false
+                        },
+                        {
+                            "name": "text",
+                            "type": "",
+                            "optional": false,
+                            "default": "(none)",
+                            "by_ref": false
+                        }
+                    ]
+                },
+                "decode_attribute": {
+                    "visibility": "public",
+                    "static": true,
+                    "return": "string",
+                    "required": 1,
+                    "params": [
+                        {
+                            "name": "text",
+                            "type": "",
+                            "optional": false,
+                            "default": "(none)",
+                            "by_ref": false
+                        }
+                    ]
+                },
+                "decode_text_node": {
+                    "visibility": "public",
+                    "static": true,
+                    "return": "string",
+                    "required": 1,
+                    "params": [
+                        {
+                            "name": "text",
+                            "type": "",
+                            "optional": false,
+                            "default": "(none)",
+                            "by_ref": false
+                        }
+                    ]
+                },
+                "read_character_reference": {
+                    "visibility": "public",
+                    "static": true,
+                    "return": "",
+                    "required": 2,
+                    "params": [
+                        {
+                            "name": "context",
+                            "type": "",
+                            "optional": false,
+                            "default": "(none)",
+                            "by_ref": false
+                        },
+                        {
+                            "name": "text",
+                            "type": "",
+                            "optional": false,
+                            "default": "(none)",
+                            "by_ref": false
+                        },
+                        {
+                            "name": "at",
+                            "type": "",
+                            "optional": true,
+                            "default": "integer:0",
+                            "by_ref": false
+                        },
+                        {
+                            "name": "match_byte_length",
+                            "type": "",
+                            "optional": true,
+                            "default": "NULL:NULL",
+                            "by_ref": true
+                        }
+                    ]
+                }
+            }
+        },
+        "WP_HTML_Doctype_Info": {
+            "parent": null,
+            "final": false,
+            "abstract": false,
+            "constants": [],
+            "properties": {
+                "indicated_compatibility_mode": {
+                    "visibility": "public",
+                    "static": false,
+                    "type": "",
+                    "default": "NULL:NULL"
+                },
+                "name": {
+                    "visibility": "public",
+                    "static": false,
+                    "type": "",
+                    "default": "NULL:NULL"
+                },
+                "public_identifier": {
+                    "visibility": "public",
+                    "static": false,
+                    "type": "",
+                    "default": "NULL:NULL"
+                },
+                "system_identifier": {
+                    "visibility": "public",
+                    "static": false,
+                    "type": "",
+                    "default": "NULL:NULL"
+                }
+            },
+            "methods": {
+                "__construct": {
+                    "visibility": "private",
+                    "static": false,
+                    "return": "",
+                    "required": 4,
+                    "params": [
+                        {
+                            "name": "name",
+                            "type": "?string",
+                            "optional": false,
+                            "default": "(none)",
+                            "by_ref": false
+                        },
+                        {
+                            "name": "public_identifier",
+                            "type": "?string",
+                            "optional": false,
+                            "default": "(none)",
+                            "by_ref": false
+                        },
+                        {
+                            "name": "system_identifier",
+                            "type": "?string",
+                            "optional": false,
+                            "default": "(none)",
+                            "by_ref": false
+                        },
+                        {
+                            "name": "force_quirks_flag",
+                            "type": "bool",
+                            "optional": false,
+                            "default": "(none)",
+                            "by_ref": false
+                        }
+                    ]
+                },
+                "from_doctype_token": {
+                    "visibility": "public",
+                    "static": true,
+                    "return": "?WP_HTML_Doctype_Info",
+                    "required": 1,
+                    "params": [
+                        {
+                            "name": "doctype_html",
+                            "type": "string",
+                            "optional": false,
+                            "default": "(none)",
+                            "by_ref": false
+                        }
+                    ]
+                }
+            }
+        }
+    },
+    "cases": {
+        "return new WP_HTML_Span( 3, 4 );": {
+            "value": {
+                "class": "WP_HTML_Span",
+                "props": {
+                    "start": "integer:3",
+                    "length": "integer:4"
+                }
+            }
+        },
+        "return new WP_HTML_Span( \"3\", \" 4 \" );": {
+            "value": {
+                "class": "WP_HTML_Span",
+                "props": {
+                    "start": "integer:3",
+                    "length": "integer:4"
+                }
+            }
+        },
+        "return new WP_HTML_Span( 1.0, true );": {
+            "value": {
+                "class": "WP_HTML_Span",
+                "props": {
+                    "start": "integer:1",
+                    "length": "integer:1"
+                }
+            }
+        },
+        "return new WP_HTML_Span( 1.5, 2 );": {
+            "value": {
+                "class": "WP_HTML_Span",
+                "props": {
+                    "start": "integer:1",
+                    "length": "integer:2"
+                }
+            },
+            "notices": [
+                "8192: Implicit conversion from float 1.5 to int loses precision"
+            ]
+        },
+        "return new WP_HTML_Span( \"5 apples\", 2 );": {
+            "threw": "TypeError",
+            "message": "WP_HTML_Span::__construct(): Argument #1 ($start) must be of type int, string given, called in RUNNER(86) : eval()'d code on line 1"
+        },
+        "return new WP_HTML_Span( null, 2 );": {
+            "threw": "TypeError",
+            "message": "WP_HTML_Span::__construct(): Argument #1 ($start) must be of type int, null given, called in RUNNER(86) : eval()'d code on line 1"
+        },
+        "return new WP_HTML_Span( 1e30, 2 );": {
+            "threw": "TypeError",
+            "message": "WP_HTML_Span::__construct(): Argument #1 ($start) must be of type int, float given, called in RUNNER(86) : eval()'d code on line 1"
+        },
+        "return new WP_HTML_Span( array(), 2 );": {
+            "threw": "TypeError",
+            "message": "WP_HTML_Span::__construct(): Argument #1 ($start) must be of type int, array given, called in RUNNER(86) : eval()'d code on line 1"
+        },
+        "return new WP_HTML_Span( 1 );": {
+            "threw": "ArgumentCountError",
+            "message": "Too few arguments to function WP_HTML_Span::__construct(), 1 passed in RUNNER(86) : eval()'d code on line 1 and exactly 2 expected"
+        },
+        "return new WP_HTML_Span();": {
+            "threw": "ArgumentCountError",
+            "message": "Too few arguments to function WP_HTML_Span::__construct(), 0 passed in RUNNER(86) : eval()'d code on line 1 and exactly 2 expected"
+        },
+        "declare(strict_types=1); return new WP_HTML_Span( \"3\", 4 );": {
+            "threw": "TypeError",
+            "message": "WP_HTML_Span::__construct(): Argument #1 ($start) must be of type int, string given, called in RUNNER(86) : eval()'d code on line 1"
+        },
+        "return new WP_HTML_Text_Replacement( 0, 2, \"hi\" );": {
+            "value": {
+                "class": "WP_HTML_Text_Replacement",
+                "props": {
+                    "start": "integer:0",
+                    "length": "integer:2",
+                    "text": "string:6869"
+                }
+            }
+        },
+        "return new WP_HTML_Text_Replacement( 0, 2, 42 );": {
+            "value": {
+                "class": "WP_HTML_Text_Replacement",
+                "props": {
+                    "start": "integer:0",
+                    "length": "integer:2",
+                    "text": "string:3432"
+                }
+            }
+        },
+        "return new WP_HTML_Text_Replacement( 0, 2, null );": {
+            "threw": "TypeError",
+            "message": "WP_HTML_Text_Replacement::__construct(): Argument #3 ($text) must be of type string, null given, called in RUNNER(86) : eval()'d code on line 1"
+        },
+        "return new WP_HTML_Text_Replacement( 0, 2, new stdClass() );": {
+            "threw": "TypeError",
+            "message": "WP_HTML_Text_Replacement::__construct(): Argument #3 ($text) must be of type string, stdClass given, called in RUNNER(86) : eval()'d code on line 1"
+        },
+        "return new WP_HTML_Attribute_Token( \"class\", 7, 3, 1, 10, false );": {
+            "value": {
+                "class": "WP_HTML_Attribute_Token",
+                "props": {
+                    "name": "string:636c617373",
+                    "value_starts_at": "integer:7",
+                    "value_length": "integer:3",
+                    "start": "integer:1",
+                    "length": "integer:10",
+                    "is_true": "boolean:false"
+                }
+            }
+        },
+        "return new WP_HTML_Attribute_Token( array(), null, \"x\", 1.5, true, 0 );": {
+            "value": {
+                "class": "WP_HTML_Attribute_Token",
+                "props": {
+                    "name": [],
+                    "value_starts_at": "NULL:NULL",
+                    "value_length": "string:78",
+                    "start": "double:1.5",
+                    "length": "boolean:true",
+                    "is_true": "integer:0"
+                }
+            }
+        },
+        "return new WP_HTML_Attribute_Token( \"a\", 1 );": {
+            "threw": "ArgumentCountError",
+            "message": "Too few arguments to function WP_HTML_Attribute_Token::__construct(), 2 passed in RUNNER(86) : eval()'d code on line 1 and exactly 6 expected"
+        },
+        "return new WP_HTML_Token( \"b\", \"DIV\", false );": {
+            "value": {
+                "class": "WP_HTML_Token",
+                "props": {
+                    "bookmark_name": "string:62",
+                    "node_name": "string:444956",
+                    "has_self_closing_flag": "boolean:false",
+                    "namespace": "string:68746d6c",
+                    "integration_node_type": "NULL:NULL",
+                    "on_destroy": "NULL:NULL"
+                }
+            }
+        },
+        "return new WP_HTML_Token( null, \"DIV\", 1 );": {
+            "value": {
+                "class": "WP_HTML_Token",
+                "props": {
+                    "bookmark_name": "NULL:NULL",
+                    "node_name": "string:444956",
+                    "has_self_closing_flag": "boolean:true",
+                    "namespace": "string:68746d6c",
+                    "integration_node_type": "NULL:NULL",
+                    "on_destroy": "NULL:NULL"
+                }
+            }
+        },
+        "return new WP_HTML_Token( 5, 6, \"\" );": {
+            "value": {
+                "class": "WP_HTML_Token",
+                "props": {
+                    "bookmark_name": "string:35",
+                    "node_name": "string:36",
+                    "has_self_closing_flag": "boolean:false",
+                    "namespace": "string:68746d6c",
+                    "integration_node_type": "NULL:NULL",
+                    "on_destroy": "NULL:NULL"
+                }
+            }
+        },
+        "return new WP_HTML_Token( \"b\", \"DIV\", false, \"strlen\" );": {
+            "value": {
+                "class": "WP_HTML_Token",
+                "props": {
+                    "bookmark_name": "string:62",
+                    "node_name": "string:444956",
+                    "has_self_closing_flag": "boolean:false",
+                    "namespace": "string:68746d6c",
+                    "integration_node_type": "NULL:NULL",
+                    "on_destroy": "string:7374726c656e"
+                }
+            }
+        },
+        "return new WP_HTML_Token( \"b\", \"DIV\", false, \"no_such_function_anywhere\" );": {
+            "threw": "TypeError",
+            "message": "WP_HTML_Token::__construct(): Argument #4 ($on_destroy) must be of type ?callable, string given, called in RUNNER(86) : eval()'d code on line 1"
+        },
+        "return new WP_HTML_Token( \"b\", array(), false );": {
+            "threw": "TypeError",
+            "message": "WP_HTML_Token::__construct(): Argument #2 ($node_name) must be of type string, array given, called in RUNNER(86) : eval()'d code on line 1"
+        },
+        "$t = new WP_HTML_Token( \"b\", \"DIV\", false ); $t->namespace = \"svg\"; $t->extra = 1; return $t;": {
+            "value": {
+                "class": "WP_HTML_Token",
+                "props": {
+                    "bookmark_name": "string:62",
+                    "node_name": "string:444956",
+                    "has_self_closing_flag": "boolean:false",
+                    "namespace": "string:737667",
+                    "integration_node_type": "NULL:NULL",
+                    "on_destroy": "NULL:NULL",
+                    "extra": "integer:1"
+                }
+            },
+            "notices": [
+                "8192: Creation of dynamic property WP_HTML_Token::$extra is deprecated"
+            ]
+        },
+        "$seen = array(); $t = new WP_HTML_Token( \"mark\", \"P\", false, function ( $name ) use ( &$seen ) { $seen[] = $name; } ); unset( $t ); return $seen;": {
+            "value": [
+                "string:6d61726b"
+            ]
+        },
+        "$t = new WP_HTML_Token( \"mark\", \"P\", false, function () { throw new RuntimeException( \"from on_destroy\" ); } ); unset( $t ); return \"after\";": {
+            "threw": "RuntimeException",
+            "message": "from on_destroy"
+        },
+        "return unserialize( serialize( new WP_HTML_Token( \"b\", \"DIV\", false ) ) );": {
+            "threw": "LogicException",
+            "message": "WP_HTML_Token should never be unserialized"
+        },
+        "return unserialize( 'O:13:\"WP_HTML_Token\":0:{}' );": {
+            "threw": "LogicException",
+            "message": "WP_HTML_Token should never be unserialized"
+        },
+        "$t = new WP_HTML_Token( \"b\", \"DIV\", false ); return clone $t;": {
+            "value": {
+                "class": "WP_HTML_Token",
+                "props": {
+                    "bookmark_name": "string:62",
+                    "node_name": "string:444956",
+                    "has_self_closing_flag": "boolean:false",
+                    "namespace": "string:68746d6c",
+                    "integration_node_type": "NULL:NULL",
+                    "on_destroy": "NULL:NULL"
+                }
+            }
+        },
+        "return new WP_HTML_Stack_Event( new WP_HTML_Token( \"b\", \"DIV\", false ), WP_HTML_Stack_Event::PUSH, \"real\" );": {
+            "value": {
+                "class": "WP_HTML_Stack_Event",
+                "props": {
+                    "token": {
+                        "class": "WP_HTML_Token",
+                        "props": {
+                            "bookmark_name": "string:62",
+                            "node_name": "string:444956",
+                            "has_self_closing_flag": "boolean:false",
+                            "namespace": "string:68746d6c",
+                            "integration_node_type": "NULL:NULL",
+                            "on_destroy": "NULL:NULL"
+                        }
+                    },
+                    "operation": "string:70757368",
+                    "provenance": "string:7265616c"
+                }
+            }
+        },
+        "return new WP_HTML_Stack_Event( new stdClass(), \"push\", \"real\" );": {
+            "threw": "TypeError",
+            "message": "WP_HTML_Stack_Event::__construct(): Argument #1 ($token) must be of type WP_HTML_Token, stdClass given, called in RUNNER(86) : eval()'d code on line 1"
+        },
+        "return new WP_HTML_Stack_Event( null, \"push\", \"real\" );": {
+            "threw": "TypeError",
+            "message": "WP_HTML_Stack_Event::__construct(): Argument #1 ($token) must be of type WP_HTML_Token, null given, called in RUNNER(86) : eval()'d code on line 1"
+        },
+        "return array( WP_HTML_Stack_Event::POP, WP_HTML_Stack_Event::PUSH );": {
+            "value": [
+                "string:706f70",
+                "string:70757368"
+            ]
+        },
+        "$e = new WP_HTML_Unsupported_Exception( \"nope\", \"TABLE\", 4, \"<table>\", array( \"HTML\" ), array() ); return array( $e->getMessage(), $e->getCode(), $e->token_name, $e->token_at, $e->token, $e->stack_of_open_elements, $e->active_formatting_elements, $e instanceof Exception );": {
+            "value": [
+                "string:6e6f7065",
+                "integer:0",
+                "string:5441424c45",
+                "integer:4",
+                "string:3c7461626c653e",
+                [
+                    "string:48544d4c"
+                ],
+                [],
+                "boolean:true"
+            ]
+        },
+        "return new WP_HTML_Unsupported_Exception( \"nope\", \"TABLE\", \"4\", \"<table>\", \"x\", array() );": {
+            "threw": "TypeError",
+            "message": "WP_HTML_Unsupported_Exception::__construct(): Argument #5 ($stack_of_open_elements) must be of type array, string given, called in RUNNER(86) : eval()'d code on line 1"
+        },
+        "try { throw new WP_HTML_Unsupported_Exception( \"nope\", \"TABLE\", 4, \"<table>\", array(), array() ); } catch ( Exception $e ) { return get_class( $e ) . \":\" . $e->getMessage(); }": {
+            "value": "string:57505f48544d4c5f556e737570706f727465645f457863657074696f6e3a6e6f7065"
+        },
+        "$c = new class( 1, 2 ) extends WP_HTML_Span { public $extra = \"x\"; public function __construct( $a, $b ) { parent::__construct( $a, $b ); $this->extra = $a + $b; } }; return array( $c->start, $c->length, $c->extra, $c instanceof WP_HTML_Span );": {
+            "value": [
+                "integer:1",
+                "integer:2",
+                "integer:3",
+                "boolean:true"
+            ]
+        },
+        "$c = new class( null, \"P\", false ) extends WP_HTML_Token { public function __destruct() { echo \"\"; parent::__destruct(); } }; return $c->node_name;": {
+            "value": "string:50"
+        },
+        "return WP_HTML_Decoder::decode_text_node( \"a &amp; b &notin; &#x1F600; &#0; &bogus;\" );": {
+            "value": "string:612026206220e2888920f09f988020efbfbd2026626f6775733b"
+        },
+        "return WP_HTML_Decoder::decode_attribute( \"a &amp b &notit; c &copy\" );": {
+            "value": "string:612026206220266e6f7469743b206320c2a9"
+        },
+        "return WP_HTML_Decoder::decode( \"data\", \"&notit;\" );": {
+            "value": "string:c2ac69743b"
+        },
+        "return WP_HTML_Decoder::decode( \"attribute\", \"&notit;\" );": {
+            "value": "string:266e6f7469743b"
+        },
+        "return WP_HTML_Decoder::decode( \"anything\", \"&lt\" );": {
+            "value": "string:3c"
+        },
+        "return WP_HTML_Decoder::decode_text_node( 123 );": {
+            "value": "string:313233"
+        },
+        "return WP_HTML_Decoder::decode_text_node( null );": {
+            "threw": "TypeError",
+            "message": "WP_HTML_Decoder::decode(): Return value must be of type string, null returned",
+            "notices": [
+                "8192: strlen(): Passing null to parameter #1 ($string) of type string is deprecated"
+            ]
+        },
+        "return WP_HTML_Decoder::decode_text_node( array() );": {
+            "threw": "TypeError",
+            "message": "strlen(): Argument #1 ($string) must be of type string, array given"
+        },
+        "return WP_HTML_Decoder::decode_text_node();": {
+            "threw": "ArgumentCountError",
+            "message": "Too few arguments to function WP_HTML_Decoder::decode_text_node(), 0 passed in RUNNER(86) : eval()'d code on line 1 and exactly 1 expected"
+        },
+        "$len = \"unset\"; $r = WP_HTML_Decoder::read_character_reference( \"data\", \"x &amp; y\", 2, $len ); return array( $r, $len );": {
+            "value": [
+                "string:26",
+                "integer:5"
+            ]
+        },
+        "$len = \"unset\"; $r = WP_HTML_Decoder::read_character_reference( \"data\", \"x &amp; y\", 0, $len ); return array( $r, $len );": {
+            "value": [
+                "NULL:NULL",
+                "string:756e736574"
+            ]
+        },
+        "$len = \"unset\"; $r = WP_HTML_Decoder::read_character_reference( \"attribute\", \"&notit;\", 0, $len ); return array( $r, $len );": {
+            "value": [
+                "NULL:NULL",
+                "string:756e736574"
+            ]
+        },
+        "return WP_HTML_Decoder::read_character_reference( \"data\", \"&#X41;\" );": {
+            "value": "string:41"
+        },
+        "return WP_HTML_Decoder::read_character_reference( \"data\", \"&#x41;\", \"0\" );": {
+            "value": "string:41"
+        },
+        "return WP_HTML_Decoder::read_character_reference( \"data\", \"&\" );": {
+            "value": "NULL:NULL"
+        },
+        "return array( WP_HTML_Decoder::code_point_to_utf8_bytes( 65 ), WP_HTML_Decoder::code_point_to_utf8_bytes( 0x1F600 ), WP_HTML_Decoder::code_point_to_utf8_bytes( 0xD800 ), WP_HTML_Decoder::code_point_to_utf8_bytes( 0x110000 ), WP_HTML_Decoder::code_point_to_utf8_bytes( \"66\" ) );": {
+            "value": [
+                "string:41",
+                "string:f09f9880",
+                "string:efbfbd",
+                "string:efbfbd",
+                "string:42"
+            ]
+        },
+        "return WP_HTML_Decoder::code_point_to_utf8_bytes( -1 );": {
+            "value": "string:efbfbd"
+        },
+        "return array( WP_HTML_Decoder::attribute_starts_with( \"jav&#x61;script:\", \"javascript:\", \"case-sensitive\" ), WP_HTML_Decoder::attribute_starts_with( \"JAVASCRIPT:\", \"javascript:\", \"ascii-case-insensitive\" ), WP_HTML_Decoder::attribute_starts_with( \"JAVASCRIPT:\", \"javascript:\" ) );": {
+            "value": [
+                "boolean:true",
+                "boolean:true",
+                "boolean:false"
+            ]
+        },
+        "$c = get_class( new class extends WP_HTML_Decoder { public static function decode( $context, $text ): string { return \"[\" . $context . \":\" . $text . \"]\"; } } ); return array( $c::decode_text_node( \"a&amp;\" ), $c::decode_attribute( \"b\" ), WP_HTML_Decoder::decode_text_node( \"a&amp;\" ) );": {
+            "value": [
+                "string:5b646174613a6126616d703b5d",
+                "string:5b6174747269627574653a625d",
+                "string:6126"
+            ]
+        },
+        "$c = get_class( new class extends WP_HTML_Decoder {} ); return $c::decode_text_node( \"&lt;\" );": {
+            "value": "string:3c"
+        },
+        "return WP_HTML_Doctype_Info::from_doctype_token( \"<!DOCTYPE html>\" );": {
+            "value": {
+                "class": "WP_HTML_Doctype_Info",
+                "props": {
+                    "name": "string:68746d6c",
+                    "public_identifier": "NULL:NULL",
+                    "system_identifier": "NULL:NULL",
+                    "indicated_compatibility_mode": "string:6e6f2d717569726b73"
+                }
+            }
+        },
+        "return WP_HTML_Doctype_Info::from_doctype_token( \"<!doctype html PUBLIC \\\"-//W3C//DTD HTML 4.01 Transitional//EN\\\">\" );": {
+            "value": {
+                "class": "WP_HTML_Doctype_Info",
+                "props": {
+                    "name": "string:68746d6c",
+                    "public_identifier": "string:2d2f2f5733432f2f4454442048544d4c20342e3031205472616e736974696f6e616c2f2f454e",
+                    "system_identifier": "NULL:NULL",
+                    "indicated_compatibility_mode": "string:717569726b73"
+                }
+            }
+        },
+        "return WP_HTML_Doctype_Info::from_doctype_token( \"<!DOCTYPE>\" );": {
+            "value": {
+                "class": "WP_HTML_Doctype_Info",
+                "props": {
+                    "name": "NULL:NULL",
+                    "public_identifier": "NULL:NULL",
+                    "system_identifier": "NULL:NULL",
+                    "indicated_compatibility_mode": "string:717569726b73"
+                }
+            }
+        },
+        "return WP_HTML_Doctype_Info::from_doctype_token( \"<div>\" );": {
+            "value": "NULL:NULL"
+        },
+        "return WP_HTML_Doctype_Info::from_doctype_token( 5 );": {
+            "value": "NULL:NULL"
+        },
+        "return WP_HTML_Doctype_Info::from_doctype_token( null );": {
+            "threw": "TypeError",
+            "message": "WP_HTML_Doctype_Info::from_doctype_token(): Argument #1 ($doctype_html) must be of type string, null given, called in RUNNER(86) : eval()'d code on line 1"
+        },
+        "return new WP_HTML_Doctype_Info( \"html\", null, null, false );": {
+            "threw": "Error",
+            "message": "Call to private WP_HTML_Doctype_Info::__construct() from global scope"
+        },
+        "$c = get_class( new class extends WP_HTML_Doctype_Info { public function __construct() {} } ); return get_class( $c::from_doctype_token( \"<!DOCTYPE html>\" ) );": {
+            "value": "string:57505f48544d4c5f446f63747970655f496e666f"
+        }
+    }
+}
