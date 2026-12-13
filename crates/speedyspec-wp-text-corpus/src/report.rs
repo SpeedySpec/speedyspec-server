@@ -121,9 +121,5 @@ pub fn machine() -> String {
             Some(line.split_once(':')?.1.trim().to_string())
         })
         .unwrap_or_else(|| "unknown cpu".to_string());
-    format!(
-        "{} {} {cpu}",
-        std::env::consts::OS,
-        std::env::consts::ARCH
-    )
+    format!("{} {} {cpu}", std::env::consts::OS, std::env::consts::ARCH)
 }

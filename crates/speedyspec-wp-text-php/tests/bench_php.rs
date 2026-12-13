@@ -237,7 +237,8 @@ fn rows_for(symbol: &str, template: &str, source: &Inputs) -> Vec<BenchRow> {
             let (posts, short): (Vec<_>, Vec<_>) = inputs("wpautop")
                 .into_iter()
                 .partition(|(s, _)| s.contains("/whole_posts/"));
-            let strip = |v: Vec<(String, Vec<u8>)>| v.into_iter().map(|(_, b)| b).collect::<Vec<_>>();
+            let strip =
+                |v: Vec<(String, Vec<u8>)>| v.into_iter().map(|(_, b)| b).collect::<Vec<_>>();
             set_docs(&strip(short));
             rows.push(row(symbol, "short", &native, &legacy));
             set_docs(&strip(posts));
@@ -250,7 +251,10 @@ fn rows_for(symbol: &str, template: &str, source: &Inputs) -> Vec<BenchRow> {
                 .into_iter()
                 .filter(|c| !c.args.is_empty() && c.args.iter().all(plain) && plain(&c.returned))
                 .collect();
-            assert!(!usable.is_empty(), "the corpus has no usable cases for {symbol}");
+            assert!(
+                !usable.is_empty(),
+                "the corpus has no usable cases for {symbol}"
+            );
             let args = |c: &speedyspec_wp_text_corpus::Case| c.args.iter().map(to_value).collect();
             let posts: Vec<Vec<Value>> = usable
                 .iter()
@@ -259,7 +263,9 @@ fn rows_for(symbol: &str, template: &str, source: &Inputs) -> Vec<BenchRow> {
                 .collect();
             let short: Vec<Vec<Value>> = usable
                 .iter()
-                .filter(|c| !c.scenario.contains("/whole_posts/") && !c.scenario.contains("backtrack"))
+                .filter(|c| {
+                    !c.scenario.contains("/whole_posts/") && !c.scenario.contains("backtrack")
+                })
                 .map(args)
                 .collect();
             if !short.is_empty() {
