@@ -4,6 +4,7 @@ use speedyspec_routing::{
 
 use super::{QueryTemplate, php_parse_str, php_urldecode_bytes};
 use crate::WpSubject;
+use crate::dispatch::{EngineChoice, engine_for};
 use crate::pcre::{ends_delimiter_early, with_pcre_dollar};
 
 /// A pattern that matches nothing: what `preg_match` gives a rule whose `#` ends `"#^$match#"` early (it fails).
@@ -16,12 +17,16 @@ const NEVER: &str = r"\z.";
 ///    makes the rule match nothing. Each rule is tried as `^pattern` against the path, then against its URL-decoded form, before the next rule.
 /// 3. Once a rule begins with the requested file (when that file is set and differs from the path), that rule and
 ///    every later one are tried against `file/path`, as `parse_request`'s `$request_match` stays changed.
-/// 4. A rule no Rust engine compiles stops matching: PHP matches from there.
+/// 4. A rule no Rust engine compiles, or only `fancy-regex` does, stops matching: PCRE matches from there.
 /// 5. A matched rule's guard may reject it (matching resumes at the next rule) or be unable to answer.
 pub struct RuleSetMatcher {
     rules: Vec<Rule>,
     templates: Vec<QueryTemplate>,
     dispatch: Box<dyn CompiledDispatch>,
+    /// Rules only `fancy-regex` compiles (look-around, `\K`, possessive quantifiers, a `$` needing a look-ahead). It
+    /// runs Unicode semantics over a lossily decoded subject where PCRE without `/u` runs bytes with ASCII classes,
+    /// so PCRE answers them: they stop matching here as a rule no engine compiles does.
+    pcre_only: Vec<bool>,
 }
 
 impl RuleSetMatcher {
@@ -39,7 +44,12 @@ impl RuleSetMatcher {
                 }
             })
             .collect();
+        let pcre_only = patterns
+            .iter()
+            .map(|pattern| matches!(engine_for(pattern), EngineChoice::Fancy))
+            .collect();
         Ok(RuleSetMatcher {
+            pcre_only,
             rules: rules.to_vec(),
             templates: rules
                 .iter()
@@ -127,9 +137,14 @@ impl RuleSetMatcher {
             } else {
                 self.first(&anchored, from, self.rules.len())
             };
-            let needs_php = self.dispatch.first_needs_php(from);
+            let pcre_only = (from..self.rules.len()).find(|&i| self.pcre_only[i]);
+            let needs_php = match (self.dispatch.first_needs_php(from), pcre_only) {
+                (Some(a), Some(b)) => Some(a.min(b)),
+                (a, b) => a.or(b),
+            };
             match (found, needs_php) {
-                (Some((index, _)), Some(php)) if php < index => {
+                // `<=`: a PCRE-only rule may match in fancy-regex, and PCRE decides it.
+                (Some((index, _)), Some(php)) if php <= index => {
                     return Some(RouteMatch::NeedsPhp { rule_index: php });
                 }
                 (None, Some(php)) => return Some(RouteMatch::NeedsPhp { rule_index: php }),

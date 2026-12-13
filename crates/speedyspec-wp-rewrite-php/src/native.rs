@@ -656,22 +656,23 @@ fn native_rewrite_match(args: &Args<'_>) -> Result<Value, NativeError> {
         requested_path: text(&args.value(1)?),
         requested_file: text(&args.value(2)?),
     };
+    let guard = PhpPageByPath::new();
     let outcome = match args.value(0) {
-        Ok(rewrite) => shared.routing.resolve_rules(
-            crate::values::rules(&rewrite),
-            &subject,
-            &PhpPageByPath,
-            &PhpPcre,
-        ),
+        Ok(rewrite) => {
+            shared
+                .routing
+                .resolve_rules(crate::values::rules(&rewrite), &subject, &guard, &PhpPcre)
+        }
         // A key that is not UTF-8: the rules cannot reach the router, so WordPress's loop runs from the first rule.
         Err(_) => {
             let rules = raw_rules(&args.pass(0))?;
             shared
                 .routing
-                .resolve_raw_rules(&rules, &subject, &PhpPageByPath, &PhpPcre)
+                .resolve_raw_rules(&rules, &subject, &guard, &PhpPcre)
         }
     }
-    .map_err(rewrite_error)?;
+    // The page check's own failure (a PHP exception) is what WordPress lets out, not the unanswered guard.
+    .map_err(|err| rewrite_error(guard.take_failure().unwrap_or(err)))?;
     match outcome {
         RulesOutcome::NoRewrite => Ok(Value::Null),
         RulesOutcome::NoMatch => Ok(match_value(None)),

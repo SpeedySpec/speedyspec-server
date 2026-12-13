@@ -444,3 +444,81 @@ fn matched_query_is_wordpress_substitution() {
         b"a=\\'x\\\"\\\\\\0"
     );
 }
+
+/// WordPress's default rules all take the router's fast path: PCRE is never asked, even when every rule is tried.
+#[test]
+fn default_rules_never_reach_pcre() {
+    for structure in [
+        "/%postname%/",
+        "/%year%/%monthnum%/%day%/%postname%/",
+        "/%year%/%monthnum%/%postname%/",
+        "/archives/%post_id%",
+        "/index.php/%postname%/",
+        "/%category%/%postname%/",
+    ] {
+        let f = fixture(structure);
+        let mut s = RewriteState::default();
+        f.service.init(&mut s).unwrap();
+        let rules = f
+            .service
+            .wp_rewrite_rules(&mut s, f.source.as_ref())
+            .unwrap();
+        assert!(!rules.is_empty(), "{structure}");
+        let routing = routing(&f);
+        for path in [
+            "hello-world",
+            "about/2",
+            "2024/01/02/hello-world",
+            "category/news/feed/rss2",
+            "tag/x/page/3",
+            "author/admin",
+            "search/caf%C3%A9",
+            "feed",
+            "comments/feed",
+            "hello-world/attachment/photo",
+            "a/b/c/d/e/f/g/h/i",
+            "caf%E9/%FF",
+            "",
+        ] {
+            let outcome = routing
+                .resolve_rules(rules.clone(), &subject(path), &NoPages, f.pcre.as_ref())
+                .unwrap();
+            assert!(
+                !matches!(outcome, RulesOutcome::MatchedQuery(_)),
+                "{structure} {path}: {outcome:?}"
+            );
+        }
+        assert!(
+            f.pcre.calls().is_empty(),
+            "{structure}: {:?}",
+            f.pcre.calls()
+        );
+    }
+}
+
+/// A look-behind and a `\K` rule are answered by PCRE (R10), not by fancy-regex.
+#[test]
+fn lookbehind_and_keep_out_rules_are_answered_by_pcre() {
+    let f = fixture("/%postname%/");
+    f.pcre
+        .answer(b"a(?<=a)(b)/?$", b"ab", captures(&["ab", "b"]));
+    f.pcre
+        .answer(b"foo\\K(bar)/?$", b"foobar", captures(&["bar", "bar"]));
+    let rules = vec![
+        rule("a(?<=a)(b)/?$", "index.php?lb=$matches[1]"),
+        rule("foo\\K(bar)/?$", "index.php?k=$matches[1]"),
+        rule(".*", "index.php?any=1"),
+    ];
+    assert_eq!(
+        routing(&f)
+            .resolve_rules(rules.clone(), &subject("ab"), &Accept, f.pcre.as_ref())
+            .unwrap(),
+        loop_match("a(?<=a)(b)/?$", "lb=b")
+    );
+    assert_eq!(
+        routing(&f)
+            .resolve_rules(rules, &subject("foobar"), &Accept, f.pcre.as_ref())
+            .unwrap(),
+        loop_match("foo\\K(bar)/?$", "k=bar")
+    );
+}

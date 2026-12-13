@@ -341,8 +341,6 @@ fn dollar_matches_before_a_final_newline() {
     let cases = [
         ("hello/?$", "index.php?h=1", "h=1"),
         ("([a-z]+)/?$", "index.php?name=$matches[1]", "name=hello"),
-        ("(hello$)", "index.php?x=$matches[1]", "x=hello"),
-        ("hello$\\n", "index.php?n=1", "n=1"),
     ];
     for s in strategies() {
         for (pattern, query, expected) in cases {
@@ -354,6 +352,22 @@ fn dollar_matches_before_a_final_newline() {
                 &Guard::accept(),
             );
             assert_eq!(matched(&r), Some((pattern, expected)), "{pattern}");
+        }
+        // A `$` inside a capturing group or before more pattern needs a look-ahead, which only fancy-regex runs:
+        // PCRE answers it (R10).
+        for pattern in ["(hello$)", "hello$\\n"] {
+            let r = resolve_with(
+                s.as_ref(),
+                rules(&[(pattern, "index.php?x=1")]),
+                "hello%0A",
+                "",
+                &Guard::accept(),
+            );
+            assert_eq!(
+                r,
+                Resolution::Route(RouteMatch::NeedsPhp { rule_index: 0 }),
+                "{pattern}"
+            );
         }
     }
 }
@@ -379,17 +393,49 @@ fn top_level_alternation_keeps_rule_order() {
     }
 }
 
-/// The `regex` crate reads `a++` as `(a+)+`; PCRE's possessive quantifier never gives back, so `a++a` never matches.
+/// The `regex` crate reads `a++` as `(a+)+`, and fancy-regex runs Unicode semantics over a lossily decoded subject:
+/// a possessive rule is PCRE's to answer (R10), so matching stops there for PHP.
 #[test]
-fn possessive_quantifiers_keep_pcre_semantics() {
+fn possessive_quantifiers_need_pcre() {
     for strategy in strategies() {
         let rule_list = rules(&[
+            ("x$", "index.php?x=1"),
             ("a++a/?$", "index.php?possessive=1"),
-            ("[a]*+a/?$", "index.php?class=1"),
             ("(a)++/?$", "index.php?group=$matches[1]"),
         ]);
         let r = resolve_with(strategy.as_ref(), rule_list, "aaa", "aaa", &Guard::accept());
-        assert_eq!(matched(&r), Some(("(a)++/?$", "group=a")));
+        assert_eq!(r, Resolution::Route(RouteMatch::NeedsPhp { rule_index: 1 }));
+        // `(\w++)/?$` against the decoded `café`: fancy-regex would match; it is never asked.
+        let rule_list = rules(&[("(\\w++)/?$", "index.php?w=$matches[1]")]);
+        let r = resolve_with(
+            strategy.as_ref(),
+            rule_list,
+            "caf%C3%A9",
+            "caf%C3%A9",
+            &Guard::accept(),
+        );
+        assert_eq!(r, Resolution::Route(RouteMatch::NeedsPhp { rule_index: 0 }));
+    }
+}
+
+/// Look-behind and `\K` compile in fancy-regex, but only PCRE has PHP's byte semantics: matching stops for PHP at the
+/// first such rule, even when a later rule would match in Rust (R10).
+#[test]
+fn lookbehind_and_keep_out_need_pcre() {
+    for strategy in strategies() {
+        for pattern in ["a(?<=a)b/?$", "foo\\Kbar/?$", "a(?=b)b/?$"] {
+            let rule_list = rules(&[(pattern, "index.php?p=1"), (".*", "index.php?any=1")]);
+            let r = resolve_with(strategy.as_ref(), rule_list, "zzz", "zzz", &Guard::accept());
+            assert_eq!(
+                r,
+                Resolution::Route(RouteMatch::NeedsPhp { rule_index: 0 }),
+                "{pattern}"
+            );
+        }
+        // A rule before it that matches in Rust still wins.
+        let rule_list = rules(&[("zzz$", "index.php?z=1"), ("a(?<=a)b/?$", "index.php?p=1")]);
+        let r = resolve_with(strategy.as_ref(), rule_list, "zzz", "zzz", &Guard::accept());
+        assert_eq!(matched(&r), Some(("zzz$", "z=1")));
     }
 }
 

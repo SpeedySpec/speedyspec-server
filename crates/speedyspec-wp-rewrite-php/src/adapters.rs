@@ -338,7 +338,25 @@ impl PublicQueryVars for PhpQueryVars {
 
 /// WordPress's verbose page check, in PHP: a rule whose query sets `pagename=$matches[N]` matches only when that
 /// page exists with a status that is public, protected or private, or not excluded from search.
-pub struct PhpPageByPath;
+///
+/// A PHP exception from `get_page_by_path()` or `get_post_status_object()` (or a filter they run) is not an answer:
+/// the guard answers `Unavailable`, which ends matching with an error, and keeps the failure, whose cause the native
+/// function rethrows unchanged, as the exception leaves WordPress's loop.
+#[derive(Default)]
+pub struct PhpPageByPath {
+    failure: std::cell::RefCell<Option<RewriteError>>,
+}
+
+impl PhpPageByPath {
+    pub fn new() -> PhpPageByPath {
+        PhpPageByPath::default()
+    }
+
+    /// The failure that made the guard answer `Unavailable`, if any.
+    pub fn take_failure(&self) -> Option<RewriteError> {
+        self.failure.borrow_mut().take()
+    }
+}
 
 impl RuleGuard for PhpPageByPath {
     fn check(&self, rule: &Rule, captures: &[Option<String>]) -> GuardAnswer {
@@ -353,14 +371,16 @@ impl RuleGuard for PhpPageByPath {
             $status = get_post_status_object($page->post_status);
             return !(!$status->public && !$status->protected && !$status->private && $status->exclude_from_search);
         };"#;
-        let accepted = speedyspec_php::eval("speedyspec://wp-rewrite-page-guard", code)
-            .and_then(|check| speedyspec_php::call(&check, &[Value::Str(path)]));
-        match accepted {
+        match run(
+            "speedyspec://wp-rewrite-page-guard",
+            code,
+            &[Value::Str(path)],
+        ) {
             Ok(value) if truthy(&value) => GuardAnswer::Accept,
             Ok(_) => GuardAnswer::Reject,
             Err(err) => {
-                eprintln!("speedyspec_wordpress: the verbose page check failed: {err}");
-                GuardAnswer::Reject
+                *self.failure.borrow_mut() = Some(err);
+                GuardAnswer::Unavailable
             }
         }
     }

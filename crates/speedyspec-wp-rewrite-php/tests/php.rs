@@ -166,6 +166,8 @@ $cases = array(
     array(array("caf\xE9/?$" => 'index.php?latin=$matches[0]', '(.+)' => 'index.php?r=$matches[1]'), 'caf%E9', 'caf%E9'),
     array(array("caf\xE9/(.+)$" => 'index.php?v=$matches[1]', '(.+)' => 'index.php?r=$matches[1]'), 'caf%E9/%E9t%E9', 'caf%E9/%E9t%E9'),
     array(array("x\xFF" => 'index.php?x=1', "(?|(.+))" => 'index.php?r=$matches[1]'), '%FFz', '%FFz'),
+    array(array('(\w++)/?$' => 'index.php?w=$matches[1]', '([a-z]+)$' => 'index.php?a=$matches[1]'), 'caf%C3%A9', 'caf%C3%A9'),
+    array(array('a(?<=a)(b)/?$' => 'index.php?lb=$matches[1]', 'foo\K(bar)/?$' => 'index.php?k=$matches[1]'), 'foobar', 'foobar'),
 );
 foreach ($cases as $i => list($rules, $path, $file)) {
     $expected = @speedyspec_test_reference_match($rules, $path, $file);
@@ -714,7 +716,8 @@ fn main() {
         r#"$rules = array('a++a/?$' => 'index.php?never=1', 'a++/?$' => 'index.php?pos=1');
         $m = speedyspec_rewrite_match($rules, 'aaa', 'aaa');
         $pcre = speedyspec_rewrite_match(array('(?|a)++a/?$' => 'index.php?never=1', '(?|(a))++/?$' => 'index.php?g=$matches[1]'), 'aaa', 'aaa');
-        return $m['matched_rule'] === 'a++/?$' && $m['matched_query'] === 'pos=1'
+        $bytes = speedyspec_rewrite_match(array('(\w++)/?$' => 'index.php?w=$matches[1]'), 'caf%C3%A9', 'caf%C3%A9');
+        return $m['matched_rule'] === 'a++/?$' && $m['matched_query'] === 'pos=1' && $bytes['matched_rule'] === null
             && $pcre['matched_rule'] === '(?|(a))++/?$' && $pcre['matched_query'] === 'g=a';"#,
     );
     // `\K` resets the start of the whole match ($matches[0]); captures are unchanged.
@@ -749,6 +752,27 @@ fn main() {
         $about = speedyspec_rewrite_match($rules, 'about', 'about');
         return $missing['matched_query'] === 'name=missing&page='
             && $about['matched_rule'] === '(?|(.?.+?))(?:/([0-9]+))?/?$' && $about['matched_query'] === 'pagename=about&page=';"#,
+    );
+    // An exception out of get_page_by_path() (here from its `query` filter) leaves speedyspec_rewrite_match()
+    // unchanged, as it leaves WordPress's loop, on the router path and on the PCRE path alike.
+    yes(
+        &php,
+        "page_guard_exception_propagates",
+        r#"$e = new RuntimeException('page lookup failed');
+        $cb = function ($q) use ($e) { if (str_contains($q, "'boom'")) { throw $e; } return $q; };
+        add_filter('query', $cb);
+        $sets = array(
+            array('(.?.+?)/?$' => 'index.php?pagename=$matches[1]', '([^/]+)/?$' => 'index.php?name=$matches[1]'),
+            array('(?|(.?.+?))/?$' => 'index.php?pagename=$matches[1]', '([^/]+)/?$' => 'index.php?name=$matches[1]'),
+        );
+        $caught = array();
+        foreach ($sets as $set) {
+            try { $caught[] = speedyspec_rewrite_match($set, 'boom', 'boom'); } catch (\Throwable $t) { $caught[] = $t; }
+        }
+        remove_filter('query', $cb);
+        $after = speedyspec_rewrite_match($sets[0], 'boom', 'boom');
+        return $caught[0] === $e && $caught[1] === $e && $after['matched_query'] === 'name=boom'
+            ? true : array_map(function ($c) { return is_object($c) ? get_class($c) . ': ' . $c->getMessage() : $c; }, $caught);"#,
     );
     // urlencode() encodes bytes: a URL-decoded capture that is not UTF-8 comes back as written.
     yes(
