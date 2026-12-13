@@ -758,6 +758,29 @@ fn loading_cases(php: &Php) {
         &r,
     );
 
+    let scope = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/data/scope.l10n.php")
+        .display()
+        .to_string();
+    let r = eval(
+        "loading-l10n-php-scope",
+        &format!(
+            "class SpeedySpec_Scope_Caller {{
+                 public function run($file) {{
+                     $data = 'outer';
+                     $headers = wp_get_l10n_php_file_data($file);
+                     return array($data, $headers['Project-Id-Version'], $GLOBALS['speedyspec_scope_seen']);
+                 }}
+             }}
+             return json_encode((new SpeedySpec_Scope_Caller())->run({scope:?}));"
+        ),
+    );
+    check(
+        "l10n_php_file_data_includes_in_its_own_scope",
+        text(&r) == r#"["outer","scope",[null,false]]"#,
+        &r,
+    );
+
     // WordPress RC2's bodies, under other names, to compare with.
     let r = eval(
         "loading-languages",

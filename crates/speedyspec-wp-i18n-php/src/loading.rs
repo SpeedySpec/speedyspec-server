@@ -911,13 +911,18 @@ fn php_literal(s: &str) -> String {
     format!("'{}'", s.replace('\\', "\\\\").replace('\'', "\\'"))
 }
 
-/// `wp_get_l10n_php_file_data( $php_file )`: the file `include`d by PHP, as WordPress reads it.
+/// `wp_get_l10n_php_file_data( $php_file )`: the file `include`d by PHP in a function scope of its own, as
+/// WordPress reads it.
 fn wp_get_l10n_php_file_data(args: &[Value]) -> R {
     required(args, "wp_get_l10n_php_file_data", 1, 1)?;
     let file = php_string(&string_cast(arg(args, 0))?);
     let included = speedyspec_php::eval(
         "speedyspec://wp-i18n/l10n-php-file-data",
-        &format!("return include {};", php_literal(&file)),
+        // A static closure: the file sees only `$php_file`, never the calling function's variables or `$this`.
+        &format!(
+            "return (static function ($php_file) {{ return include $php_file; }})({});",
+            php_literal(&file)
+        ),
     )
     .map_err(|e| match e {
         speedyspec_php::PhpError::Exception { class, message, .. } => {
