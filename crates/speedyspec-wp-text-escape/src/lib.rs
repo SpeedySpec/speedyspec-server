@@ -19,7 +19,7 @@ mod tag;
 mod xml;
 
 pub use api::{EscapeApi, text_error};
-pub use charset::{Charset, SingleByte, canonical_charset};
+pub use charset::{Charset, Multibyte, SingleByte, canonical_charset};
 pub use decode::{QuoteStyle, wp_specialchars_decode};
 pub use entities2::htmlentities2;
 pub use htmlspecialchars::{EntFlags, htmlspecialchars};
