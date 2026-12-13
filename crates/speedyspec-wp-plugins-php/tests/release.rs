@@ -1,6 +1,6 @@
-//! The prepared release declares none of what the area declares: `functions.php` and `plugin.php` have no ported
-//! function left, every other function of theirs stays, both still compile, and preparing after
-//! speedyspec-admin-php's strip keeps its work.
+//! The prepared release declares none of what the area declares: `functions.php`, `plugin.php` and the admin's
+//! `plugin.php` and `file.php` have no ported function left, every other function of theirs stays, all still compile,
+//! and preparing after speedyspec-admin-php's strip keeps its work.
 
 use std::path::Path;
 
@@ -45,6 +45,12 @@ fn main() {
         ("wp-includes/plugin.php", "function plugin_dir_url("),
         ("wp-includes/plugin.php", "function _wp_call_all_hook("),
         ("wp-includes/plugin.php", "function add_filter("),
+        ("wp-admin/includes/plugin.php", "function activate_plugin("),
+        (
+            "wp-admin/includes/plugin.php",
+            "function deactivate_plugins(",
+        ),
+        ("wp-admin/includes/file.php", "function list_files("),
     ];
     for (file, function) in kept {
         let text = std::fs::read_to_string(root.join(file)).expect("the prepared file");

@@ -1,0 +1,11 @@
+{
+  "breaks": [
+    {
+      "scenario": "gettext-throws",
+      "step": 1,
+      "field": "invocations",
+      "why": "Ruling R19: translate() sits behind the infallible PluginEnvironment port, so a gettext callback's throw is kept and rethrown once _get_plugin_data_markup_translate() returns. The same RuntimeException reaches the caller, with the same answer; the gettext callback also sees the header fields WordPress never reaches after the throw (and esc_url, wptexturize and the byline still run)."
+    }
+  ],
+  "wordpress_tests": []
+}

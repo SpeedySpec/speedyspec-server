@@ -56,7 +56,7 @@ pub fn normalize_path(path: &str) -> String {
 }
 
 /// PHP's `dirname()` for a single level.
-fn dirname(path: &str) -> String {
+pub(crate) fn dirname(path: &str) -> String {
     if path.is_empty() {
         return String::new();
     }
