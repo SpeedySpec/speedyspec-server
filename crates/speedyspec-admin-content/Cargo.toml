@@ -1,6 +1,6 @@
 [package]
 name = "speedyspec-admin-content"
-version = "0.1.0"
+version = "0.2.0"
 publish = false
 description = "The pieces the admin's content routes share (posts, media, terms, comments, links, dashboard): their ports, the classic form's values, the list query, the bulk redirects, the answer builders' screens, the REST arguments and errors."
 edition.workspace = true

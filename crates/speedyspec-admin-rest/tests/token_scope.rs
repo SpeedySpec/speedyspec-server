@@ -1,7 +1,8 @@
 //! A request authenticated by a fine-grained API token reaches only what its scopes allow: after route matching and
 //! before the permission check, a route name, a write or a blog the scopes do not cover answers 403
 //! `ss_admin_token_scope`, for plain and operation routes alike. Capabilities still apply on top. Without a token
-//! nothing changes.
+//! nothing changes. The members admit route alone is passed by: it holds the request to the scopes itself, against
+//! the site the request goes to.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -277,4 +278,49 @@ fn without_a_token_nothing_changes() {
 
 fn routes_with_token(handler: &Rc<Counted>) -> AdminRestRoutes {
     routes(handler, Some(read_settings()), 1)
+}
+
+/// `sites/{site}/…` names a site and a route the admit route checks itself: the gate's route name and current blog
+/// say nothing of where the request goes, so it passes the admit route by (and nothing else of the namespace).
+#[test]
+fn the_members_admit_route_holds_a_token_to_its_scopes_itself() {
+    let handler = Rc::new(Counted::default());
+    let registry = registry(&handler);
+    registry
+        .register(AdminRoute {
+            methods: vec![RestMethod::Get, RestMethod::Post],
+            ..route(
+                speedyspec_admin_members::ADMIT_ROUTE,
+                "/sites/(?P<site>[1-9][0-9]*)/(?P<rest>.*)",
+                RestMethod::Get,
+                RouteHandler::Plain(handler.clone()),
+            )
+        })
+        .unwrap();
+    // Scoped to blog 5 alone, while the hub's current blog is 1.
+    let scopes = RefCell::new(Some(vec![scope(
+        &["ss-admin-api/settings-*"],
+        TokenAccess::Read,
+        BlogScope::Only(vec![5]),
+    )]));
+    let routes = AdminRestRoutes::new(registry, true)
+        .with_token_scopes(Rc::new(move || scopes.borrow().clone()))
+        .with_current_blog(Rc::new(|| 1));
+    for method in [RestMethod::Get, RestMethod::Post] {
+        let response = call(
+            &routes,
+            method,
+            "/ss-admin-api/v1/sites/5/settings/general",
+            true,
+        );
+        assert_eq!(response.map(|r| r.status), Some(200));
+    }
+    assert_eq!(handler.0.get(), 2);
+    // Every other route still answers to the gate.
+    assert!(is_scope_refusal(call(
+        &routes,
+        RestMethod::Get,
+        "/ss-admin-api/v1/settings/general",
+        true
+    )));
 }

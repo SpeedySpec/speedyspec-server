@@ -330,6 +330,9 @@ fn process_env(env: &[(String, String)]) -> impl Iterator<Item = &(String, Strin
     env.iter().filter(|(key, _)| !hidden(key))
 }
 
+/// The answer to a request a front's worker refuses for want of the front's tag: the connection closes after it.
+const HOP_REFUSED: &str = r#"{"code":"ss_front_hop_refused","message":"Only the runtime front may send requests here.","data":{"status":403}}"#;
+
 /// This runtime's version, as `/versionz` and the shell report it.
 const RUNTIME_VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -780,6 +783,15 @@ pub fn run_worker(spec: WorkerSpec) -> i32 {
         log("php_worker_sodium_missing", &spec, &problem);
         return 1;
     }
+    // A worker a front started with its key (a hub or lane worker) serves the front's tagged requests alone: member PHP
+    // runs as the same OS user, so the socket's mode keeps nobody out (`speedyspec_front_wire::hop`).
+    let mut hop = match speedyspec_php_front::HopGuard::from_env(&spec.env, &spec.socket) {
+        Ok(hop) => hop,
+        Err(err) => {
+            log("php_worker_boot_failed", &spec, &err);
+            return 1;
+        }
+    };
     let _ = std::fs::remove_file(&spec.socket);
     let listener = match UnixListener::bind(&spec.socket) {
         Ok(listener) => listener,
@@ -809,7 +821,7 @@ pub fn run_worker(spec: WorkerSpec) -> i32 {
         };
         let mut responder = Responder::new(stream);
         while let Ok(Some(head)) = responder.next_request() {
-            let params: Vec<(String, String)> = head
+            let mut params: Vec<(String, String)> = head
                 .params
                 .iter()
                 .map(|(k, v)| {
@@ -819,6 +831,28 @@ pub fn run_worker(spec: WorkerSpec) -> i32 {
                     )
                 })
                 .collect();
+            // Before anything reads the params: no probe, endpoint or script runs for a request the front did not tag.
+            if let Some(hop) = &mut hop
+                && !hop.admit(&mut params)
+            {
+                log(
+                    "php_worker_hop_refused",
+                    &spec,
+                    "a request without the front's tag was refused",
+                );
+                let mut request = FastCgiRequest {
+                    responder: &mut responder,
+                    params: Vec::new(),
+                    broken: false,
+                };
+                request.send_headers(
+                    403,
+                    &["Content-Type: application/json; charset=UTF-8".to_string()],
+                );
+                request.write(HOP_REFUSED.as_bytes());
+                let _ = responder.end_request(0);
+                break;
+            }
             let script = param(&params, "SCRIPT_FILENAME").map(PathBuf::from);
             let inside = script
                 .as_ref()

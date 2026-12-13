@@ -13,7 +13,7 @@ use futures_util::future::BoxFuture;
 use speedyspec_admin_members_contracts::{Access, DatabaseConnection, InstallationId};
 use speedyspec_fastcgi::{Client, Event};
 use speedyspec_php_front::{
-    Admission, AdmitRequest, Fate, FrontError, FrontSettings, HubAnswer, MemberAdmission,
+    Admission, AdmitRequest, Fate, FrontError, FrontSettings, HubAnswer, Lease, MemberAdmission,
     MemberDirectory, MemberLaunch, PoolKey, PoolSupervisor, run_front_with,
 };
 use speedyspec_runtime_contract::{CONTRACT_MAJOR, WorkerSpec};
@@ -308,18 +308,37 @@ impl Answer {
     }
 }
 
+/// The params of a GET of `uri`, with `extra` after them.
+fn get_params(uri: &str, extra: &[(&str, &str)]) -> Vec<(String, String)> {
+    [
+        ("REQUEST_METHOD", "GET"),
+        ("REQUEST_URI", uri),
+        ("CONTENT_LENGTH", "0"),
+    ]
+    .iter()
+    .chain(extra)
+    .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+    .collect()
+}
+
 /// Sends a GET of `uri` (with `extra` params) to `socket` and reads the whole answer.
 async fn get(socket: &Path, uri: &str, extra: &[(&str, &str)]) -> Answer {
-    let mut params: Vec<(Vec<u8>, Vec<u8>)> = vec![
-        (b"REQUEST_METHOD".to_vec(), b"GET".to_vec()),
-        (b"REQUEST_URI".to_vec(), uri.as_bytes().to_vec()),
-        (b"CONTENT_LENGTH".to_vec(), b"0".to_vec()),
-    ];
-    params.extend(
-        extra
-            .iter()
-            .map(|(k, v)| (k.as_bytes().to_vec(), v.as_bytes().to_vec())),
-    );
+    send_params(socket, get_params(uri, extra)).await
+}
+
+/// [`get`] to the leased worker, tagged as its lease tags (a hub or lane worker asks for the front's tag).
+async fn get_leased(lease: &Lease, uri: &str, extra: &[(&str, &str)]) -> Answer {
+    let mut params = get_params(uri, extra);
+    lease.tag(&mut params);
+    send_params(lease.socket(), params).await
+}
+
+/// Sends `params` and no body to `socket`, and reads the whole answer.
+async fn send_params(socket: &Path, params: Vec<(String, String)>) -> Answer {
+    let params: Vec<(Vec<u8>, Vec<u8>)> = params
+        .into_iter()
+        .map(|(k, v)| (k.into_bytes(), v.into_bytes()))
+        .collect();
     let body = futures_util::stream::iter(Vec::<std::io::Result<Bytes>>::new());
     let mut response = Client::request(socket, params, body)
         .await
@@ -366,6 +385,11 @@ async fn wait_until_gone(pid: u64) {
 }
 
 /// Sends one echo request on a leased worker's socket and returns the worker's pid.
+/// The pid of the leased worker, asked with the hop tag its lease gives (a hub or lane worker asks for one).
+async fn echo_leased(lease: &Lease) -> u64 {
+    get_leased(lease, "/wp-json/", &[]).await.pid()
+}
+
 async fn echo_on(socket: &Path, sleep_ms: u64) -> u64 {
     let sleep = sleep_ms.to_string();
     let answer = get(socket, "/wp-json/", &[("ECHO_SLEEP_MS", &sleep)]).await;
@@ -773,7 +797,7 @@ async fn an_abort_flood_on_the_hub_still_lets_an_honest_request_through_in_time(
             .await
             .expect("an honest request gets a worker within the request timeout")
             .unwrap();
-        let pid = echo_on(lease.socket(), 0).await;
+        let pid = echo_leased(&lease).await;
         assert!(pid > 0);
         assert!(started.elapsed() < request_timeout);
         supervisor.release(lease, Fate::Answered);
@@ -1043,4 +1067,46 @@ async fn an_upload_past_the_request_timeout_releases_its_bytes() {
     let (status, _, body) = upload(&front.socket, 2, 1000).await;
     assert_eq!(status, 200, "{body}");
     drop(stalled);
+}
+
+/// A hub worker serves the front's tagged requests alone: a process that opens its socket (a member's PHP runs as the
+/// same OS user) and sends no tag, a tag for another worker, or one already served is refused 403. A member's worker
+/// asks for no tag.
+#[tokio::test]
+async fn a_hub_worker_serves_only_requests_the_front_tagged_for_it() {
+    let place = Place::new(1);
+    let supervisor = place
+        .supervisor(&[
+            ("SPEEDYSPEC_FRONT_HUB_MIN", "2"),
+            ("SPEEDYSPEC_FRONT_HUB_MAX", "2"),
+        ])
+        .await;
+    let one = supervisor.acquire(&PoolKey::Hub).await.unwrap();
+    let two = supervisor.acquire(&PoolKey::Hub).await.unwrap();
+    let untagged = get(one.socket(), "/wp-json/", &[("REMOTE_ADDR", "")]).await;
+    assert_eq!(untagged.status, 403, "{}", untagged.body);
+    assert_eq!(untagged.code(), "ss_front_hop_refused");
+
+    let mut tagged = get_params("/wp-json/", &[("REMOTE_ADDR", "")]);
+    one.tag(&mut tagged);
+    // Another worker refuses the first one's tag.
+    assert_eq!(send_params(two.socket(), tagged.clone()).await.status, 403);
+    let served = send_params(one.socket(), tagged.clone()).await;
+    assert_eq!(served.status, 200, "{}", served.body);
+    assert!(
+        served.param("SPEEDYSPEC_FRONT_HOP").is_none(),
+        "the worker removes the tag before anything reads the params"
+    );
+    // Served once: the same tag again is refused.
+    assert_eq!(send_params(one.socket(), tagged).await.status, 403);
+    supervisor.release(one, Fate::Answered);
+    supervisor.release(two, Fate::Answered);
+
+    supervisor.ensure_member(launch(1, 1)).await.unwrap();
+    let member = supervisor
+        .acquire(&PoolKey::Member(installation(1)))
+        .await
+        .unwrap();
+    assert_eq!(get(member.socket(), "/wp-json/", &[]).await.status, 200);
+    supervisor.release(member, Fate::Answered);
 }

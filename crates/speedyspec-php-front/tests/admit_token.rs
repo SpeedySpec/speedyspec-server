@@ -1,6 +1,6 @@
 //! Token members through the front: the hub forwards a token member's call itself, in its admit answer, marked
-//! `X-SS-Admit: {"kind":"token"}`, and the front passes that answer to the client. No member pool starts, and the
-//! hub is asked once. `echo_worker` is the scripted hub (see `tests/admit.rs`).
+//! `X-SS-Admit: {"kind":"token","site":…}` for the routed site, and the front passes that answer to the client. No
+//! member pool starts, and the hub is asked once. The answer is held under the front-wide body budget. `echo_worker` is the scripted hub (see `tests/admit.rs`).
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -13,7 +13,8 @@ use speedyspec_runtime_contract::{CONTRACT_MAJOR, WorkerSpec};
 
 const HUB: &str = "0d6f1e2a-3b4c-4d5e-8f60-718293a4b5c6";
 const ADMIN: &str = "https://admin.example";
-const TOKEN_DECISION: &str = r#"{"kind":"token"}"#;
+/// A token decision for the site [`SETTINGS`] names.
+const TOKEN_DECISION: &str = r#"{"kind":"token","site":1}"#;
 
 /// The `echo_worker` test binary, built beside this one.
 fn echo_worker() -> PathBuf {
@@ -117,7 +118,12 @@ impl Place {
     }
 
     async fn front(&self) -> Front {
-        let env: Vec<(String, String)> = [
+        self.front_with(&[]).await
+    }
+
+    /// The front, with `extra` settings.
+    async fn front_with(&self, extra: &[(&str, &str)]) -> Front {
+        let mut env: Vec<(String, String)> = [
             ("SPEEDYSPEC_INSTALLATION_ID", HUB.to_string()),
             (
                 "SPEEDYSPEC_INSTALLATIONS_ROOT",
@@ -128,6 +134,11 @@ impl Place {
         .into_iter()
         .map(|(k, v)| (k.to_string(), v))
         .collect();
+        env.extend(
+            extra
+                .iter()
+                .map(|(k, v)| ((*k).to_owned(), (*v).to_owned())),
+        );
         let settings = FrontSettings::from_env(&env).unwrap();
         let spec = WorkerSpec {
             contract: CONTRACT_MAJOR,
@@ -351,4 +362,44 @@ async fn a_large_token_answer_passes_and_a_large_answer_without_one_does_not() {
     place.admit(403, hub_cors(), "", &big);
     let answer = send(&front.socket, "GET", SETTINGS, &[], "").await;
     assert_eq!(answer.status, 502);
+}
+
+#[tokio::test]
+async fn a_token_decision_for_another_site_is_not_passed_on() {
+    let place = Place::new();
+    let front = place.front().await;
+    for decision in [r#"{"kind":"token","site":2}"#, r#"{"kind":"token"}"#] {
+        place.admit(200, hub_cors(), decision, r#"{"title":"Another member"}"#);
+        let answer = send(&front.socket, "GET", SETTINGS, &[], "").await;
+        assert_eq!(answer.status, 502, "{decision}: {}", answer.body);
+        assert!(!answer.body.contains("Another member"), "{}", answer.body);
+    }
+    assert_eq!(place.boots(), 0);
+}
+
+#[tokio::test]
+async fn a_token_answer_counts_against_the_front_wide_body_budget() {
+    let place = Place::new();
+    let front = place
+        .front_with(&[
+            ("SPEEDYSPEC_FRONT_MAX_BUFFERED_BODY", "1048576"),
+            ("SPEEDYSPEC_FRONT_BUFFERED_BUDGET", "2097152"),
+        ])
+        .await;
+    // Under the budget: passed on.
+    let fits = format!(r#"{{"items":"{}"}}"#, "x".repeat(1024 * 1024));
+    place.admit(200, hub_cors(), TOKEN_DECISION, &fits);
+    let answer = send(&front.socket, "GET", SETTINGS, &[], "").await;
+    assert_eq!(answer.status, 200);
+    assert_eq!(answer.body.len(), fits.len());
+    // Past it (though under the 64 MiB a token answer may be): 503, to be tried again.
+    let big = format!(r#"{{"items":"{}"}}"#, "x".repeat(3 * 1024 * 1024));
+    place.admit(200, hub_cors(), TOKEN_DECISION, &big);
+    let answer = send(&front.socket, "GET", SETTINGS, &[], "").await;
+    assert_eq!(answer.status, 503, "{}", answer.body);
+    assert_eq!(answer.header("Retry-After"), ["1"]);
+    // Every byte was given back: the answer that fit still does.
+    place.admit(200, hub_cors(), TOKEN_DECISION, &fits);
+    let answer = send(&front.socket, "GET", SETTINGS, &[], "").await;
+    assert_eq!(answer.status, 200);
 }

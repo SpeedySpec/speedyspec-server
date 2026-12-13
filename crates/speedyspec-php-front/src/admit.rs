@@ -20,7 +20,7 @@
 //! that, so the hub forwards under the very prefix the front routed.
 //!
 //! `X-SS-Admit` is read only from the answer to hop 1. The decision must name the site the front routed: a blog
-//! decision that very blog, a database decision an assertion (verified here under the decided installation's own
+//! decision that very blog, a token decision that very member, a database decision an assertion (verified here under the decided installation's own
 //! key, derived from the front key) whose audience is that installation and whose member and blog are the routed
 //! ones. So nothing in the request (a `rest_route`
 //! in a POST body included) can send it to another member.
@@ -37,7 +37,8 @@ use speedyspec_admin_members_contracts::{AssertionClaims, InstallationId};
 use speedyspec_fastcgi::{Client, Event};
 use speedyspec_front_wire::{
     ADMIT_HEADER, ADMIT_PARAM, AdmitDecision, FRONT_PROOF_PARAM, LaunchAnswer, LinkBody,
-    MEMBER_BLOG_PARAM, MEMBER_ROOT_PARAM, Purpose, launch_associated_data, rest_origin,
+    MAX_ASSERTION_LEN, MEMBER_BLOG_PARAM, MEMBER_ROOT_PARAM, Purpose, launch_associated_data,
+    rest_origin,
 };
 use speedyspec_jws::{
     ASSERTION_CONTEXT, Hs256, LAUNCH_SEAL_CONTEXT, Sealer, member_assertion_secret,
@@ -47,6 +48,7 @@ use speedyspec_secrets_contracts::Secret;
 use std::sync::Arc;
 use zeroize::Zeroizing;
 
+use crate::budget::{BodyBudget, Reservation};
 use crate::cgi;
 use crate::member_spec::MemberLaunch;
 use crate::proof::mint_proof;
@@ -55,12 +57,14 @@ use crate::supervisor::{PoolKey, PoolSupervisor};
 use crate::{FrontError, FrontKey};
 /// The longest answer the front reads from a hub worker for itself.
 const MAX_HUB_ANSWER: usize = 1024 * 1024;
-/// The longest admit answer that carries a token member's answer: the member's answer may be 32 MiB
-/// (`speedyspec_admin_members::REMOTE_RESPONSE_LIMIT`), and the hub writes it out again as JSON, which may escape it
-/// longer (WordPress writes `/` as `\/`).
+/// The longest admit answer that carries a token member's answer. The member's answer may be 32 MiB
+/// (`speedyspec_admin_members::REMOTE_RESPONSE_LIMIT`) of JSON, which the hub decodes and writes out again as
+/// WordPress does (`wp_json_encode()`), escaping it longer: `/` as `\/` (twice as long), a 3-byte character as
+/// `\uXXXX` (twice), a 2-byte character as `\uXXXX` and a 4-byte one as a surrogate pair `\uXXXX\uXXXX` (three times).
+/// So an answer of ASCII JSON fits up to the full 32 MiB, but one of non-ASCII text in 2- or 4-byte characters fits
+/// only up to about 21 MiB: past that the hub's answer is too long, and the client gets 502. Every byte held counts
+/// against the front-wide body budget too ([`BodyBudget`]).
 const MAX_TOKEN_ANSWER: usize = 64 * 1024 * 1024;
-/// The longest assertion read.
-const MAX_ASSERTION: usize = 4096;
 /// The client params an internal hop keeps: where the site is, never who asks.
 const INTERNAL_KEEPS: &[&str] = &[
     "SPEEDYSPEC_MOUNT",
@@ -104,17 +108,22 @@ impl fmt::Debug for AdmitRequest {
 }
 
 /// A CGI answer from the hub, read whole: zeroized on drop, never shown.
-pub struct HubAnswer(Zeroizing<Vec<u8>>);
+pub struct HubAnswer(Zeroizing<Vec<u8>>, Option<Reservation>);
 
 impl HubAnswer {
     /// An answer of these bytes (head and body).
     pub fn new(bytes: Vec<u8>) -> HubAnswer {
-        HubAnswer(Zeroizing::new(bytes))
+        HubAnswer(Zeroizing::new(bytes), None)
     }
 
     /// The bytes.
     pub fn bytes(&self) -> &[u8] {
         &self.0
+    }
+
+    /// The bytes, and their reservation from the front's body budget when they were held under it.
+    pub(crate) fn into_held(mut self) -> (Vec<u8>, Option<Reservation>) {
+        (std::mem::take(&mut *self.0), self.1.take())
     }
 
     /// The head's headers, and where the body starts.
@@ -198,6 +207,8 @@ pub(crate) struct HubAdmit {
     pools: PoolSupervisor,
     key: Arc<FrontKey>,
     rest_prefix: String,
+    /// The front-wide budget a token member's answer is held under.
+    budget: Arc<BodyBudget>,
 }
 
 /// The hub's admit answer is not one the front can act on.
@@ -241,9 +252,14 @@ pub fn read_admit_answer(
         _ => return Err(unusable()),
     };
     // Only the admit route answers with a decision, and only for the routed site (its proof says so): a token
-    // decision is the member's answer, which the client gets whatever its status.
-    if decision == AdmitDecision::Token {
-        return Ok(Admission::Answered(answer));
+    // decision for the routed site, in a request that names no blog of the hub's own, is the member's answer, which
+    // the client gets whatever its status.
+    if let AdmitDecision::Token { site: decided } = decision {
+        return if decided == site {
+            Ok(Admission::Answered(answer))
+        } else {
+            Err(unusable())
+        };
     }
     if status != 204 {
         return Err(unusable());
@@ -256,7 +272,7 @@ pub fn read_admit_answer(
         AdmitDecision::Blog { blog: decided } if decided == site && blog.is_none() => {
             Ok(Admission::Blog { blog: decided })
         }
-        AdmitDecision::Blog { .. } | AdmitDecision::Token => Err(unusable()),
+        AdmitDecision::Blog { .. } | AdmitDecision::Token { .. } => Err(unusable()),
         AdmitDecision::Database {
             installation,
             revision,
@@ -265,7 +281,7 @@ pub fn read_admit_answer(
         } => {
             let secret = member_assertion_secret(front_key, &installation.as_str());
             let claims: AssertionClaims = Hs256::derive(secret.as_slice(), ASSERTION_CONTEXT)
-                .verify(&assertion, MAX_ASSERTION)
+                .verify(&assertion, MAX_ASSERTION_LEN)
                 .map_err(|_| unusable())?;
             if claims.audience != installation || claims.member.get() != site || claims.blog != blog
             {
@@ -319,32 +335,43 @@ pub fn read_launch_answer(
     })
 }
 
-/// Whether `headers` carry exactly one admit decision, and it is a token member's.
-fn is_token_decision(headers: &[(String, String)]) -> bool {
+/// Whether `headers` carry exactly one admit decision, and it is a token member's for `site`.
+fn is_token_decision(headers: &[(String, String)], site: u64) -> bool {
     matches!(
         cgi::values(headers, ADMIT_HEADER).as_slice(),
-        [one] if serde_json::from_str::<AdmitDecision>(one).is_ok_and(|d| d == AdmitDecision::Token)
+        [one] if serde_json::from_str::<AdmitDecision>(one)
+            .is_ok_and(|d| d == AdmitDecision::Token { site })
     )
 }
 
 impl HubAdmit {
-    pub(crate) fn new(pools: PoolSupervisor, key: Arc<FrontKey>, rest_prefix: String) -> HubAdmit {
+    pub(crate) fn new(
+        pools: PoolSupervisor,
+        key: Arc<FrontKey>,
+        rest_prefix: String,
+        budget: Arc<BodyBudget>,
+    ) -> HubAdmit {
         HubAdmit {
             pools,
             key,
             rest_prefix,
+            budget,
         }
     }
 
     /// Sends one internal request to a hub worker and reads its whole answer: up to [`MAX_HUB_ANSWER`], or, when
-    /// `forwards` and the answer's head carries a token decision, up to [`MAX_TOKEN_ANSWER`].
+    /// `forwards` names the routed site and the answer's head carries a token decision for it, up to
+    /// [`MAX_TOKEN_ANSWER`], every byte of it reserved from the front's body budget as it arrives
+    /// ([`FrontError::BodiesFull`] past it).
     async fn ask(
         &self,
         params: Vec<(String, String)>,
         body: Bytes,
-        forwards: bool,
+        forwards: Option<u64>,
     ) -> Result<HubAnswer, FrontError> {
         let lease = self.pools.acquire(&PoolKey::Hub).await?;
+        let mut params = params;
+        lease.tag(&mut params);
         let params = params
             .into_iter()
             .map(|(name, value)| (name.into_bytes(), value.into_bytes()))
@@ -356,6 +383,7 @@ impl HubAdmit {
         let mut answer = Zeroizing::new(Vec::new());
         let mut limit = MAX_HUB_ANSWER;
         let mut head_read = false;
+        let mut held: Option<Reservation> = None;
         let mut report = None;
         loop {
             match response.next().await {
@@ -364,17 +392,23 @@ impl HubAdmit {
                         return Err(FrontError::Hub("the hub's answer is too long"));
                     }
                     answer.extend_from_slice(&bytes);
-                    if forwards
+                    if let Some(site) = forwards
                         && !head_read
                         && let Some((len, _)) = cgi::head_end(&answer)
                     {
                         head_read = true;
-                        if is_token_decision(&cgi::headers(&answer[..len])) {
+                        if is_token_decision(&cgi::headers(&answer[..len]), site) {
                             limit = MAX_TOKEN_ANSWER;
+                            held = Some(self.budget.reserve(0).ok_or(FrontError::BodiesFull)?);
                         }
                     }
                     if answer.len() > limit {
                         return Err(FrontError::Hub("the hub's answer is too long"));
+                    }
+                    if let Some(held) = &mut held
+                        && !held.grow_to(answer.len())
+                    {
+                        return Err(FrontError::BodiesFull);
                     }
                 }
                 Some(Ok(Event::Stderr(bytes))) => {
@@ -382,7 +416,7 @@ impl HubAdmit {
                 }
                 Some(Ok(Event::End(_))) => {
                     lease.finish_reported(report.as_ref());
-                    return Ok(HubAnswer(answer));
+                    return Ok(HubAnswer(answer, held));
                 }
                 Some(Err(_)) | None => {
                     return Err(FrontError::Hub("the hub's worker did not answer"));
@@ -439,14 +473,16 @@ impl HubAdmit {
         if let Some(blog) = request.blog {
             set(&mut params, MEMBER_BLOG_PARAM, blog.to_string());
         }
-        let answer = self.ask(params, request.body.clone(), true).await?;
+        let answer = self
+            .ask(params, request.body.clone(), Some(request.site))
+            .await?;
         read_admit_answer(self.key.bytes(), request.site, request.blog, answer)
     }
 
     async fn launch_request(&self, request: &AdmitRequest) -> Result<MemberLaunch, FrontError> {
         let proof = mint_proof(self.key.bytes(), Purpose::Launch, request.site, None)?;
         let params = self.internal(request, "GET", "launch", None, 0, proof.token);
-        let answer = self.ask(params, Bytes::new(), false).await?;
+        let answer = self.ask(params, Bytes::new(), None).await?;
         read_launch_answer(self.key.bytes(), request.site, &proof.jti, &answer)
     }
 
@@ -473,7 +509,7 @@ impl HubAdmit {
             body.len(),
             proof.token,
         );
-        let answer = self.ask(params, body, false).await?;
+        let answer = self.ask(params, body, None).await?;
         let (headers, _) = answer.head();
         if (200..300).contains(&cgi::status(&headers)) {
             Ok(())

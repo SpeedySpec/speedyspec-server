@@ -246,6 +246,35 @@ async fn internal_lanes_are_reachable_only_over_the_internal_socket() {
     );
 }
 
+/// Same-user code can open the internal socket too: without the server's tag, no lane answers, whatever it names.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_raw_client_of_the_internal_socket_reaches_no_lane() {
+    let handler = handler(1, u64::MAX);
+    let socket = front(&handler).internal_socket().to_path_buf();
+    for lane in ["probe", "calls", "cron"] {
+        let answer = raw(
+            &socket,
+            "pid.php",
+            "",
+            &[
+                (speedyspec_front_wire::server::LANE_PARAM, lane),
+                ("REMOTE_ADDR", ""),
+            ],
+        )
+        .await;
+        assert!(
+            answer.contains("ss_front_internal_refused"),
+            "{lane}: {answer}"
+        );
+    }
+    // The server's own call, tagged, still goes through.
+    assert!(
+        internal(&handler, "/pid.php", InternalLane::Calls)
+            .await
+            .is_ok()
+    );
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn next_cron_reaches_the_sink_through_the_front() {
     let seen = Arc::new(Mutex::new(Vec::new()));

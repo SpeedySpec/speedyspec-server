@@ -84,13 +84,15 @@ fn the_admit_decision_is_tagged_by_kind() {
         database
     );
     assert_eq!(
-        serde_json::to_string(&AdmitDecision::Token).unwrap(),
-        r#"{"kind":"token"}"#
+        serde_json::to_string(&AdmitDecision::Token { site: 12 }).unwrap(),
+        r#"{"kind":"token","site":12}"#
     );
     assert_eq!(
-        serde_json::from_str::<AdmitDecision>(r#"{"kind":"token"}"#).unwrap(),
-        AdmitDecision::Token
+        serde_json::from_str::<AdmitDecision>(r#"{"kind":"token","site":12}"#).unwrap(),
+        AdmitDecision::Token { site: 12 }
     );
+    // A token decision names the member it admitted.
+    assert!(serde_json::from_str::<AdmitDecision>(r#"{"kind":"token"}"#).is_err());
     assert!(serde_json::from_str::<AdmitDecision>(r#"{"kind":"member"}"#).is_err());
 }
 

@@ -59,6 +59,12 @@ pub const SETTINGS: [&str; 14] = [
     BUFFERED_BUDGET_ENV,
 ];
 
+/// The per-front key speedyspec-server gives a front, in its spec's environment on standard input only (never in the
+/// process environment or argv), 64 hex characters: the internal socket serves only calls tagged under it
+/// ([`crate::hop::INTERNAL_TAG_PARAM`]). The front takes it out of the spec before it starts any worker. A front
+/// started without it serves no internal socket. A secret, not a setting: not in [`SETTINGS`].
+pub const INTERNAL_KEY_ENV: &str = "SPEEDYSPEC_FRONT_INTERNAL_KEY";
+
 /// The param naming a server call's [`Lane`], read on the internal socket only.
 pub const LANE_PARAM: &str = "SPEEDYSPEC_FRONT_LANE";
 

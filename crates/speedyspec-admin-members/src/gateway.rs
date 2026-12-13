@@ -131,6 +131,9 @@ impl TokenGateway {
     /// `{admin_base}{member_root relative part}` in `X-SS-Admin-Base`. `member_root` is the client-visible prefix up to
     /// and including `sites/{site}/` (and `sites/{blog}/`); a `sites` answer's `adminRoot`s are rewritten under it.
     ///
+    /// A path that would leave the remote's admin namespace, or a query or form-encoded body with a key that would make
+    /// the remote pick another route or method, answers 404 `rest_no_route` and calls nothing.
+    ///
     /// A transport failure, a timeout, an answer too long or not JSON, or a redirect answers 502
     /// `ss_admin_member_unreachable`. So does a remote 401, with `data.reason` `"token"`: the token is the hub's, not
     /// the user's, so it must not sign the user out.
@@ -144,7 +147,7 @@ impl TokenGateway {
         let Connection::Token(conn) = &member.connection else {
             return unreachable(None);
         };
-        if !safe_path(&call.path) || !safe_query(&call.query) {
+        if !safe_path(&call.path) || !safe_query(&call.query) || !safe_form_body(&call) {
             return no_route();
         }
         let token = match self.secrets.reveal(&SecretRef::token(&member.installation)) {
@@ -277,15 +280,120 @@ fn safe_path(path: &str) -> bool {
 /// Whether `query` goes into the URL as it is: no fragment, no space, nothing outside printable ASCII, and no key
 /// that would make the remote pick another route or method, or wrap its answer (see [`REFUSED_QUERY_KEYS`]).
 fn safe_query(query: &str) -> bool {
-    query.bytes().all(|b| b.is_ascii_graphic() && b != b'#')
-        && query.split('&').all(|pair| {
-            let key = percent_decode(pair.split_once('=').map_or(pair, |(key, _)| key));
-            // PHP registers a key only up to its first NUL; no admin client sends one, so refuse it outright.
-            !key.contains('\0')
-                && !php_key_names(&key)
-                    .iter()
-                    .any(|name| REFUSED_QUERY_KEYS.contains(&name.as_str()))
+    query.bytes().all(|b| b.is_ascii_graphic() && b != b'#') && safe_keys(query)
+}
+
+/// Whether no key of the `&`-separated, form-encoded `pairs` is one PHP would register as a [`REFUSED_QUERY_KEYS`]
+/// key, nor holds a NUL byte (PHP registers a key only up to its first NUL; no admin client sends one, so it is
+/// refused outright).
+fn safe_keys(pairs: &str) -> bool {
+    pairs.split('&').all(|pair| {
+        let key = percent_decode(pair.split_once('=').map_or(pair, |(key, _)| key));
+        !key.contains('\0')
+            && !php_key_names(&key)
+                .iter()
+                .any(|name| REFUSED_QUERY_KEYS.contains(&name.as_str()))
+    })
+}
+
+/// Whether `call`'s body goes to the remote as it is: anything but a form body PHP parses into `$_POST`, and such a
+/// body whose field names pass: a form-encoded one (`application/x-www-form-urlencoded`) whose keys pass [`safe_keys`], and
+/// a `multipart/form-data` one whose part names pass [`safe_multipart`]. PHP fills the remote's `$_POST` from either,
+/// and WordPress lets a POST `rest_route` win over the path: the hub would have admitted one route and the remote run
+/// another.
+fn safe_form_body(call: &ForwardedCall) -> bool {
+    call.headers
+        .iter()
+        .filter(|(name, _)| name.eq_ignore_ascii_case("Content-Type"))
+        .all(|(_, value)| {
+            // PHP's SAPI cuts the media type at the first `;`, `,` or space before it matches a form type.
+            let media = value
+                .trim_start()
+                .split([';', ',', ' '])
+                .next()
+                .unwrap_or_default();
+            if media.eq_ignore_ascii_case("application/x-www-form-urlencoded") {
+                safe_keys(&String::from_utf8_lossy(&call.body))
+            } else if media.eq_ignore_ascii_case("multipart/form-data") {
+                safe_multipart(value, &call.body)
+            } else {
+                true
+            }
         })
+}
+
+/// The `boundary` parameter of a `multipart/form-data` content type, unquoted; `None` when there is none, or it is
+/// empty.
+fn multipart_boundary(content_type: &str) -> Option<String> {
+    content_type.split(';').skip(1).find_map(|param| {
+        let (name, value) = param.split_once('=')?;
+        if !name.trim().eq_ignore_ascii_case("boundary") {
+            return None;
+        }
+        let value = value.trim();
+        let value = value
+            .strip_prefix('"')
+            .and_then(|v| v.strip_suffix('"'))
+            .unwrap_or(value);
+        (!value.is_empty()).then(|| value.to_owned())
+    })
+}
+
+/// Whether no part of a `multipart/form-data` `body` is named, as PHP could register it in `$_POST` (or `$_FILES`), a
+/// [`REFUSED_QUERY_KEYS`] key, nor holds a NUL byte in its name. Fails closed: a content type without a boundary, or
+/// a body that never opens a part with it, is refused.
+///
+/// Rather than parse parts as PHP does (and differ from it somewhere), every `Content-Disposition` line anywhere in
+/// the body is checked, folded lines joined, each `;`-separated parameter named `name` (or `name*`), with and without
+/// its quotes and backslashes: a superset of the names PHP reads. A file whose contents hold such a line is refused
+/// too; no admin client uploads one through a member route.
+fn safe_multipart(content_type: &str, body: &[u8]) -> bool {
+    let Some(boundary) = multipart_boundary(content_type) else {
+        return false;
+    };
+    let body = String::from_utf8_lossy(body);
+    if !body.contains(&format!("--{boundary}")) {
+        return false;
+    }
+    let mut lines: Vec<String> = Vec::new();
+    for line in body.split('\n') {
+        let line = line.strip_suffix('\r').unwrap_or(line);
+        match lines.last_mut() {
+            Some(last) if line.starts_with([' ', '\t']) => last.push_str(line),
+            _ => lines.push(line.to_owned()),
+        }
+    }
+    lines.iter().all(|line| {
+        let Some((header, value)) = line.split_once(':') else {
+            return true;
+        };
+        if !header.trim().eq_ignore_ascii_case("Content-Disposition") {
+            return true;
+        }
+        value.split(';').all(|param| {
+            let Some((key, name)) = param.split_once('=') else {
+                return true;
+            };
+            let key = key.trim().to_ascii_lowercase();
+            if key != "name" && key != "name*" {
+                return true;
+            }
+            let name = name.trim();
+            let unquoted = name.trim_matches(['"', '\'']);
+            [
+                name.to_owned(),
+                unquoted.to_owned(),
+                unquoted.replace('\\', ""),
+            ]
+            .iter()
+            .all(|name| {
+                !name.contains('\0')
+                    && !php_key_names(name)
+                        .iter()
+                        .any(|key| REFUSED_QUERY_KEYS.contains(&key.as_str()))
+            })
+        })
+    })
 }
 
 /// `query` without its `rest_route` pairs (as PHP names a key), the rest as it was: what a token member gets of an
