@@ -12,6 +12,7 @@ mod ports;
 mod reads;
 mod registration;
 mod routing;
+mod rule_loop;
 mod server_rules;
 mod service;
 mod storage;
@@ -25,6 +26,9 @@ pub use ports::{
 pub use reads::IndexPermalinks;
 pub use registration::{EndpointQueryVar, RuleQuery};
 pub use routing::{WpOutcome, WpRouting};
+pub use rule_loop::{
+    LoopMatch, PregMatch, RawRule, RuleMatcher, RulesOutcome, matched_query, matches_map_with,
+};
 pub use service::{RewriteDeps, RewriteService};
 pub use speedyspec_wp_rewrite_contracts::{
     Multisite, PageHierarchy, PageRow, Permalinks, PostLookup, PostRef, PostStatusFlags, PostTypes,

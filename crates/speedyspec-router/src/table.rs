@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use speedyspec_http::Method;
 use speedyspec_routing::{
     CompiledDispatch, DispatchStrategy, Params, Resolution, RouteData, RouteId, RouteMatch,
-    RouteName, RuleGuard,
+    RouteName, Rule, RuleGuard,
 };
 
 use crate::wordpress::RuleSetMatcher;
@@ -103,6 +103,11 @@ impl CompiledTable {
             name: self.names.get(&id).cloned(),
             params,
         })
+    }
+
+    /// WordPress's rule `index` (the after-routes slot), for matching it where no Rust engine can.
+    pub fn wordpress_rule(&self, index: usize) -> Option<&Rule> {
+        self.after_rules.rule(index)
     }
 
     /// Continues matching WordPress's rules (the after-routes slot) from rule `from`, after a guard PHP answered

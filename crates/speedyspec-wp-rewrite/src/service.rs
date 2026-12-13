@@ -2,6 +2,8 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use speedyspec_wp_hooks::WpHookApi;
+
+use crate::RuleMatcher;
 use speedyspec_wp_rewrite_contracts::{
     Multisite, PageHierarchy, PostTypes, PublicQueryVars, RandomContentRedirects, RewriteOptions,
     RewriteStateSource, SiteTranslations, SiteUrls, Taxonomies, ViewablePosts, WpLoaded,
@@ -25,6 +27,8 @@ pub struct RewriteDeps {
     pub hooks: Rc<WpHookApi>,
     /// The canonical state: in PHP, the `$wp_rewrite` global. Work deferred to `wp_loaded` uses it.
     pub state: Rc<dyn RewriteStateSource>,
+    /// PCRE, for the patterns Rust cannot answer for exactly (`using_index_permalinks()` with an unusual index).
+    pub pcre: Rc<dyn RuleMatcher>,
 }
 
 /// `WP_Rewrite`'s methods, each over a [`crate::RewriteState`] the caller holds.

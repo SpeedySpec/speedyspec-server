@@ -90,6 +90,93 @@ $GLOBALS['wp_rewrite'] = new WP_Rewrite();
 return true;
 "#;
 
+/// WordPress 7.2-RC2's rule loop from `WP::parse_request`, verbatim but for reading `$rewrite`, the path and the file
+/// as arguments, as a test oracle; then the cases compared with `speedyspec_rewrite_match()`.
+const REFERENCE_LOOP: &str = r##"
+function speedyspec_test_reference_match($rewrite, $requested_path, $requested_file) {
+    global $wp_rewrite;
+    $matched_rule = null;
+    $request_match = $requested_path;
+    if ( empty( $request_match ) ) {
+        if ( isset( $rewrite['$'] ) ) {
+            $matched_rule = '$';
+            $query        = $rewrite['$'];
+            $matches      = array( '' );
+        }
+    } else {
+        foreach ( (array) $rewrite as $match => $query ) {
+            if ( ! empty( $requested_file )
+                && str_starts_with( $match, $requested_file )
+                && $requested_file !== $requested_path
+            ) {
+                $request_match = $requested_file . '/' . $requested_path;
+            }
+            if ( preg_match( "#^$match#", $request_match, $matches )
+                || preg_match( "#^$match#", urldecode( $request_match ), $matches )
+            ) {
+                if ( $wp_rewrite->use_verbose_page_rules
+                    && preg_match( '/pagename=\$matches\[([0-9]+)\]/', $query, $varmatch )
+                ) {
+                    $page = get_page_by_path( $matches[ $varmatch[1] ] );
+                    if ( ! $page ) {
+                        continue;
+                    }
+                    $post_status_obj = get_post_status_object( $page->post_status );
+                    if ( ! $post_status_obj->public && ! $post_status_obj->protected
+                        && ! $post_status_obj->private && $post_status_obj->exclude_from_search
+                    ) {
+                        continue;
+                    }
+                }
+                $matched_rule = $match;
+                break;
+            }
+        }
+    }
+    if ( null === $matched_rule ) {
+        return array('matched_rule' => null, 'matched_query' => null, 'perma_query_vars' => null);
+    }
+    $query = preg_replace( '!^.+\?!', '', $query );
+    $query = addslashes( WP_MatchesMapRegex::apply( $query, $matches ) );
+    parse_str( $query, $perma_query_vars );
+    return array('matched_rule' => $matched_rule, 'matched_query' => $query, 'perma_query_vars' => $perma_query_vars);
+}
+$page = array(
+    '(?|(.?.+?))(?:/([0-9]+))?/?$' => 'index.php?pagename=$matches[1]&page=$matches[2]',
+    '([^/]+)(?:/([0-9]+))?/?$' => 'index.php?name=$matches[1]&page=$matches[2]',
+);
+$cases = array(
+    array($page, 'about', 'about'),
+    array($page, 'missing', 'missing'),
+    array($page, 'about/2', 'about/2'),
+    array($page, 'caf%C3%A9', 'caf%C3%A9'),
+    array($page, 'a%20b', 'a%20b'),
+    array($page, "it's", "it's"),
+    array($page, '', ''),
+    array($page, '0', '0'),
+    array(array('(?|x)$' => 'index.php?x=1', '$' => 'index.php?home=1&m=$matches[1]'), '', ''),
+    array(array('(?|x)$' => 'index.php?x=1', '(.*)' => 'index.php?all=$matches[1]'), '0', '0'),
+    array(array('(?|(a)|(b))/?$' => 'index.php?p=$matches[1]&q=$matches[2]', '.*' => 'index.php?any=1'), 'b', 'b'),
+    array(array('(?|(a)|(b))/?$' => 'index.php?p=$matches[1]', '(.+)' => 'index.php?any=$matches[1]'), 'c%2Fd', 'c%2Fd'),
+    array(array('(?|z)$' => 'index.php?z=1', 'archive/(?|(.+))$' => 'index.php?a=$matches[1]', '(.+)' => 'index.php?r=$matches[1]'), '2024', 'archive'),
+    array(array('(?|z)$' => 'index.php?z=1', '0/(?|(.+))$' => 'index.php?a=$matches[1]', '(.+)' => 'index.php?r=$matches[1]'), 'x', '0'),
+    array(array('(?|(.+))$' => 'index.php?a[]=$matches[1]&a[]=2&b[c]=3&d.e=4&f g=5'), 'v', 'v'),
+    array(array('(?|(.+))$' => 'index.php?q="$matches[1]"&r=\'x\''), 'v', 'v'),
+    array(array('(?|(.+))$' => "index.php?a=1\nb?c=\$matches[1]"), 'v', 'v'),
+    array(array("caf\xE9/?$" => 'index.php?latin=$matches[0]', '(.+)' => 'index.php?r=$matches[1]'), 'caf%E9', 'caf%E9'),
+    array(array("caf\xE9/(.+)$" => 'index.php?v=$matches[1]', '(.+)' => 'index.php?r=$matches[1]'), 'caf%E9/%E9t%E9', 'caf%E9/%E9t%E9'),
+    array(array("x\xFF" => 'index.php?x=1', "(?|(.+))" => 'index.php?r=$matches[1]'), '%FFz', '%FFz'),
+);
+foreach ($cases as $i => list($rules, $path, $file)) {
+    $expected = @speedyspec_test_reference_match($rules, $path, $file);
+    $actual = @speedyspec_rewrite_match($rules, $path, $file);
+    if ($expected !== $actual) {
+        return array($i, $expected, $actual);
+    }
+}
+return true;
+"##;
+
 fn main() {
     let container = Rc::new(Container::new());
     let hooks = WpHooksArea::new(container.clone(), Rc::new(MemoryHookStore::new()));
@@ -170,6 +257,64 @@ fn main() {
         $wp_rewrite->matches = '';
         return $a && $b;"#,
     );
+    // `'#^/*' . $index . '#'` with a `#` in the index ends early: PCRE's own answer (`false` and its warning).
+    yes(
+        &php,
+        "index_with_hash_is_answered_by_pcre",
+        r#"global $wp_rewrite;
+        $keep = [$wp_rewrite->permalink_structure, $wp_rewrite->index];
+        $wp_rewrite->permalink_structure = '/in#dex/%postname%/';
+        $wp_rewrite->index = 'in#dex';
+        $warnings = array();
+        set_error_handler(function ($no, $message) use (&$warnings) { $warnings[] = $message; return true; });
+        $r = $wp_rewrite->using_index_permalinks();
+        $expected = preg_match('#^/*in#dex#', '/in#dex/%postname%/');
+        $mod = $wp_rewrite->using_mod_rewrite_permalinks();
+        restore_error_handler();
+        [$wp_rewrite->permalink_structure, $wp_rewrite->index] = $keep;
+        return $r === false && $expected === false && $mod === true && count($warnings) === 3
+            && $warnings[0] === $warnings[1] ? true : array($r, $expected, $mod, $warnings);"#,
+    );
+    // A lookbehind is valid PCRE the `regex` crate refuses: PCRE answers, here `1`, and init() sets the root.
+    yes(
+        &php,
+        "pcre_only_index_matches",
+        r#"global $wp_rewrite;
+        $keep = [$wp_rewrite->permalink_structure, $wp_rewrite->index];
+        $wp_rewrite->permalink_structure = '/index.php/%postname%/';
+        $wp_rewrite->index = '(?<=/)index.php';
+        $r = $wp_rewrite->using_index_permalinks();
+        $mod = $wp_rewrite->using_mod_rewrite_permalinks();
+        $fresh = new WP_Rewrite();
+        $fresh->index = '(?<=/)index.php';
+        $fresh->permalink_structure = '/index.php/%postname%/';
+        $fresh_r = $fresh->using_index_permalinks();
+        [$wp_rewrite->permalink_structure, $wp_rewrite->index] = $keep;
+        return $r === 1 && $mod === false && $fresh_r === 1;"#,
+    );
+    options.set("permalink_structure", "/index.php/%postname%/");
+    yes(
+        &php,
+        "pcre_only_index_sets_root_in_init",
+        r#"$r = new WP_Rewrite();
+        $r->index = '(?<=/)index.php';
+        $r->init();
+        return $r->root === '(?<=/)index.php/' ? true : $r->root;"#,
+    );
+    options.set("permalink_structure", "0");
+    // PHP's empty() holds '0' empty: no permalinks, no index permalinks, `$N` references.
+    yes(
+        &php,
+        "zero_is_empty_as_php_has_it",
+        r#"$r = new WP_Rewrite();
+        $r->index = '0';
+        $r->init();
+        $a = $r->permalink_structure === '0' && $r->root === '' && $r->using_permalinks() === false
+            && $r->using_index_permalinks() === false && $r->using_mod_rewrite_permalinks() === false;
+        $r->matches = '0';
+        return $a && $r->preg_index(3) === '$3';"#,
+    );
+    options.set("permalink_structure", "/%postname%/");
     yes(
         &php,
         "page_uri_index_runs_wordpress_queries_through_wpdb",
@@ -548,13 +693,72 @@ fn main() {
     );
     yes(
         &php,
-        "non_utf8_rule_keys_fall_back_to_php",
-        r#"$rules = array("caf\xE9/?$" => 'index.php?latin=1', '([^/]+)/?$' => 'index.php?name=$matches[1]');
-        $threw = false;
-        try { speedyspec_rewrite_match($rules, 'caf%E9', 'caf%E9'); } catch (\Throwable $e) { $threw = true; }
-        $m = speedyspec_rewrite_match_php($rules, 'caf%E9', 'caf%E9');
-        return $threw && $m['matched_rule'] === "caf\xE9/?$" && $m['matched_query'] === 'latin=1';"#,
+        "speedyspec_rewrite_match_php_is_gone",
+        r#"return !function_exists('speedyspec_rewrite_match_php');"#,
     );
+    // `#^(?<=a)b/?$#` can never match (nothing precedes the start); after a literal it does. The branch-reset rule
+    // compiles in no Rust engine, so PCRE itself matches it.
+    yes(
+        &php,
+        "lookbehind_rule_matches",
+        r#"$rules = array('(?<=a)b/?$' => 'index.php?never=1', 'a(?<=a)(b)/?$' => 'index.php?lb=$matches[1]');
+        $m = speedyspec_rewrite_match($rules, 'ab', 'ab');
+        $pcre = speedyspec_rewrite_match(array('(?|a)(?<=a)(b)/?$' => 'index.php?lb=$matches[1]'), 'ab', 'ab');
+        return $m['matched_rule'] === 'a(?<=a)(b)/?$' && $m['perma_query_vars'] === array('lb' => 'b')
+            && $pcre['matched_rule'] === '(?|a)(?<=a)(b)/?$' && $pcre['matched_query'] === 'lb=b';"#,
+    );
+    // A possessive quantifier never gives back: `a++a` never matches.
+    yes(
+        &php,
+        "possessive_rule_matches",
+        r#"$rules = array('a++a/?$' => 'index.php?never=1', 'a++/?$' => 'index.php?pos=1');
+        $m = speedyspec_rewrite_match($rules, 'aaa', 'aaa');
+        $pcre = speedyspec_rewrite_match(array('(?|a)++a/?$' => 'index.php?never=1', '(?|(a))++/?$' => 'index.php?g=$matches[1]'), 'aaa', 'aaa');
+        return $m['matched_rule'] === 'a++/?$' && $m['matched_query'] === 'pos=1'
+            && $pcre['matched_rule'] === '(?|(a))++/?$' && $pcre['matched_query'] === 'g=a';"#,
+    );
+    // `\K` resets the start of the whole match ($matches[0]); captures are unchanged.
+    yes(
+        &php,
+        "backslash_k_rule_matches",
+        r#"$m = speedyspec_rewrite_match(array('foo\Kbar/?$' => 'index.php?k=1'), 'foobar', 'foobar');
+        $pcre = speedyspec_rewrite_match(array('(?|foo)\K(bar)/?$' => 'index.php?k=$matches[1]'), 'foobar', 'foobar');
+        return $m['matched_rule'] === 'foo\Kbar/?$' && $m['matched_query'] === 'k=1'
+            && $pcre['matched_query'] === 'k=bar';"#,
+    );
+    // A key that is not UTF-8 keeps the rules from reaching the router: WordPress's loop runs from rule 0 over PCRE.
+    yes(
+        &php,
+        "non_utf8_rule_key_falls_back_from_rule_zero",
+        r#"$rules = array("caf\xE9/?$" => 'index.php?latin=1', '([^/]+)/?$' => 'index.php?name=$matches[1]', '$' => 'index.php?home=1');
+        $m = speedyspec_rewrite_match($rules, 'caf%E9', 'caf%E9');
+        $other = speedyspec_rewrite_match($rules, 'other', 'other');
+        $home = speedyspec_rewrite_match($rules, '', '');
+        return $m === array('matched_rule' => "caf\xE9/?$", 'matched_query' => 'latin=1', 'perma_query_vars' => array('latin' => '1'))
+            && $other['matched_query'] === 'name=other' && $home['matched_rule'] === '$';"#,
+    );
+    // The verbose page guard over a PCRE match: get_page_by_path() finds no page, so the loop goes on.
+    yes(
+        &php,
+        "verbose_page_guard_skips_missing_page",
+        r#"$rules = array(
+            '(?|(.?.+?))(?:/([0-9]+))?/?$' => 'index.php?pagename=$matches[1]&page=$matches[2]',
+            '([^/]+)(?:/([0-9]+))?/?$' => 'index.php?name=$matches[1]&page=$matches[2]',
+        );
+        $missing = speedyspec_rewrite_match($rules, 'missing', 'missing');
+        $about = speedyspec_rewrite_match($rules, 'about', 'about');
+        return $missing['matched_query'] === 'name=missing&page='
+            && $about['matched_rule'] === '(?|(.?.+?))(?:/([0-9]+))?/?$' && $about['matched_query'] === 'pagename=about&page=';"#,
+    );
+    // urlencode() encodes bytes: a URL-decoded capture that is not UTF-8 comes back as written.
+    yes(
+        &php,
+        "matches_map_apply_encodes_bytes",
+        r#"return WP_MatchesMapRegex::apply('v=$matches[1]&w=$matches[2]', array('', "\xE9t\xE9")) === 'v=%E9t%E9&w='
+            && WP_MatchesMapRegex::apply("\xFF" . '=$matches[1]', array('', 'a b')) === "\xFF=a+b";"#,
+    );
+    // Every case against WordPress's own loop (WP::parse_request, copied here as a test oracle only).
+    yes(&php, "loop_matches_wordpress_reference", REFERENCE_LOOP);
     yes(
         &php,
         "read_only_calls_write_nothing_back",

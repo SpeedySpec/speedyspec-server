@@ -27,9 +27,9 @@ use speedyspec_wp_rewrite::{
 };
 
 pub use adapters::{
-    HookWpLoaded, PhpMultisite, PhpPageByPath, PhpPageHierarchy, PhpPostTypes, PhpQueryVars,
-    PhpRandomContentRedirects, PhpRewriteOptions, PhpSiteTranslations, PhpSiteUrls, PhpTaxonomies,
-    PhpViewablePosts,
+    HookWpLoaded, PhpMultisite, PhpPageByPath, PhpPageHierarchy, PhpPcre, PhpPostTypes,
+    PhpQueryVars, PhpRandomContentRedirects, PhpRewriteOptions, PhpSiteTranslations, PhpSiteUrls,
+    PhpTaxonomies, PhpViewablePosts,
 };
 pub use compat::rewrite_scenario_runner;
 pub use state::{PhpGlobalRewriteState, PhpRewriteState};
@@ -75,6 +75,7 @@ impl RewriteArea {
             query_vars: Rc::new(PhpQueryVars),
             hooks,
             state: Rc::new(PhpGlobalRewriteState),
+            pcre: Rc::new(PhpPcre),
         };
         let service = Rc::new(RewriteService::new(deps));
         register_rewrite_handlers(&container, service.clone());

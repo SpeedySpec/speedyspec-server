@@ -368,7 +368,12 @@ namespace
         }
 
         /**
+         * Determines whether permalinks are being used.
+         *
          * @since 1.5.0 WordPress
+         *
+         * @return bool
+         *   True, if permalinks are enabled.
          */
         public function using_permalinks()
         {
@@ -376,7 +381,13 @@ namespace
         }
 
         /**
+         * Determines whether permalinks are being used and the index file is in them.
+         *
          * @since 1.5.0 WordPress
+         *
+         * @return int|false
+         *   `preg_match()`'s result for the unescaped index at the start of the structure: 1 or 0, or false for an
+         *   invalid pattern; false when permalinks are off.
          */
         public function using_index_permalinks()
         {
@@ -384,7 +395,12 @@ namespace
         }
 
         /**
+         * Determines whether permalinks are being used and the index file is not in them.
+         *
          * @since 1.5.0 WordPress
+         *
+         * @return bool
+         *   Whether permalinks are enabled and the index file is NOT in the URL.
          */
         public function using_mod_rewrite_permalinks()
         {
@@ -392,7 +408,14 @@ namespace
         }
 
         /**
+         * Indexes for matches for usage in preg_*() functions.
+         *
          * @since 1.5.0 WordPress
+         *
+         * @param int $number
+         *   Index number.
+         * @return string
+         *   `$NUMBER`, or `$MATCHES[NUMBER]` when the matches property is not empty.
          */
         public function preg_index($number)
         {
@@ -679,57 +702,5 @@ namespace
         {
             return N\matches_map_private($this);
         }
-    }
-
-    /**
-     * Runs WordPress's own rule loop from WP::parse_request, from rule `$from` on.
-     *
-     *  speedyspec_rewrite_match() hands it the rules from the first one no Rust regex engine compiles, and
-     *  WP::parse_request calls it from rule 0 when the rules cannot reach Rust at all (a rule key that is not UTF-8).
-     *  The requested-file anchor is replayed over the rules before `$from`, as the loop would have set it.
-     *
-     * @return array
-     *   The matched rule, query and query variables, each null when nothing matched.
-     */
-    function speedyspec_rewrite_match_php($rewrite, $requested_path, $requested_file, $from = 0)
-    {
-        global $wp_rewrite;
-
-        $request_match = $requested_path;
-        if (empty($request_match)) {
-            if (0 === $from && isset($rewrite['$'])) {
-                $query = addslashes(WP_MatchesMapRegex::apply(preg_replace('!^.+\?!', '', $rewrite['$']), array('')));
-                parse_str($query, $perma_query_vars);
-                return array('matched_rule' => '$', 'matched_query' => $query, 'perma_query_vars' => $perma_query_vars);
-            }
-            return array('matched_rule' => null, 'matched_query' => null, 'perma_query_vars' => null);
-        }
-        $i = -1;
-        foreach ((array) $rewrite as $match => $query) {
-            ++$i;
-            if (! empty($requested_file) && str_starts_with($match, $requested_file) && $requested_file !== $requested_path) {
-                $request_match = $requested_file . '/' . $requested_path;
-            }
-            if ($i < $from) {
-                continue;
-            }
-            if (preg_match("#^$match#", $request_match, $matches) || preg_match("#^$match#", urldecode($request_match), $matches)) {
-                if (! empty($wp_rewrite->use_verbose_page_rules) && preg_match('/pagename=\$matches\[([0-9]+)\]/', $query, $varmatch)) {
-                    $page = get_page_by_path($matches[ $varmatch[1] ]);
-                    if (! $page) {
-                        continue;
-                    }
-                    $post_status_obj = get_post_status_object($page->post_status);
-                    if (! $post_status_obj->public && ! $post_status_obj->protected && ! $post_status_obj->private && $post_status_obj->exclude_from_search) {
-                        continue;
-                    }
-                }
-                $query = preg_replace('!^.+\?!', '', $query);
-                $query = addslashes(WP_MatchesMapRegex::apply($query, $matches));
-                parse_str($query, $perma_query_vars);
-                return array('matched_rule' => $match, 'matched_query' => $query, 'perma_query_vars' => $perma_query_vars);
-            }
-        }
-        return array('matched_rule' => null, 'matched_query' => null, 'perma_query_vars' => null);
     }
 }

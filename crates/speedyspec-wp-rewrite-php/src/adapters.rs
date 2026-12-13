@@ -8,9 +8,9 @@ use speedyspec_routing::{GuardAnswer, Rule, RuleGuard};
 use speedyspec_wp_hooks::WpHookApi;
 use speedyspec_wp_hooks_contracts::HookName;
 use speedyspec_wp_rewrite::{
-    Multisite, PageHierarchy, PageRow, PostTypes, PublicQueryVars, QueryableTaxonomy,
-    RandomContentRedirects, RandomablePostType, RewriteError, SiteTranslations, SiteUrls,
-    Taxonomies, ViewablePosts, WpLoaded,
+    Multisite, PageHierarchy, PageRow, PostTypes, PregMatch, PublicQueryVars, QueryableTaxonomy,
+    RandomContentRedirects, RandomablePostType, RewriteError, RuleMatcher, SiteTranslations,
+    SiteUrls, Taxonomies, ViewablePosts, WpLoaded,
 };
 
 use crate::values::{int, items, list, text, truthy};
@@ -363,6 +363,64 @@ impl RuleGuard for PhpPageByPath {
                 GuardAnswer::Reject
             }
         }
+    }
+}
+
+/// PCRE itself: `preg_match( "#^$pattern#", $subject, $matches )` run by PHP, so the semantics, the warnings and the
+/// capture array are PHP's own. An exception (an error handler that throws on the warning) is the error's cause, so
+/// the native functions rethrow it unchanged, as WordPress's loop lets it out.
+pub struct PhpPcre;
+
+/// A string as PHP holds it: `Value::Str` when it is UTF-8, else `Value::Bytes`.
+pub(crate) fn php_string(bytes: Vec<u8>) -> Value {
+    match String::from_utf8(bytes) {
+        Ok(text) => Value::Str(text),
+        Err(err) => Value::Bytes(err.into_bytes()),
+    }
+}
+
+/// PHP's string conversion, as bytes.
+pub(crate) fn php_bytes(value: &Value) -> Vec<u8> {
+    match value {
+        Value::Bytes(bytes) => bytes.clone(),
+        other => text(other).into_bytes(),
+    }
+}
+
+impl RuleMatcher for PhpPcre {
+    fn captures(&self, pattern: &[u8], subject: &[u8]) -> Result<PregMatch, RewriteError> {
+        let code = r#"return static function ($pattern, $subject) {
+            $found = preg_match($pattern, $subject, $matches);
+            return 1 === $found ? $matches : $found;
+        };"#;
+        let mut delimited = Vec::with_capacity(pattern.len() + 3);
+        delimited.extend_from_slice(b"#^");
+        delimited.extend_from_slice(pattern);
+        delimited.push(b'#');
+        let found = run(
+            "speedyspec://wp-rewrite-preg-match",
+            code,
+            &[php_string(delimited), php_string(subject.to_vec())],
+        )?;
+        Ok(match found {
+            // Numbered groups only (a named group is also listed under its name), at their own index.
+            Value::Array(entries) => {
+                let mut captures: Vec<Option<Vec<u8>>> = Vec::new();
+                for (key, value) in entries {
+                    if let Key::Int(i) = key
+                        && let Ok(i) = usize::try_from(i)
+                    {
+                        if captures.len() <= i {
+                            captures.resize(i + 1, None);
+                        }
+                        captures[i] = Some(php_bytes(&value));
+                    }
+                }
+                PregMatch::Matched(captures)
+            }
+            Value::Int(0) => PregMatch::NoMatch,
+            _ => PregMatch::Failed,
+        })
     }
 }
 

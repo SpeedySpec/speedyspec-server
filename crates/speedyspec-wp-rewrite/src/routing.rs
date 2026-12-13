@@ -6,6 +6,9 @@ use speedyspec_http::Method;
 use speedyspec_router::{CompiledTable, RouteRequest, Router, RuleSlot, TableCache, WpSubject};
 use speedyspec_routing::{Resolution, RouteMatch, Rule, RuleGuard, RuleMatch};
 
+use crate::rule_loop::{
+    RawRule, RuleMatcher, RulesOutcome, Step, anchors, try_rule, unanswered, wordpress_loop,
+};
 use crate::{RewriteError, RewriteOptions};
 
 /// What matching a request against WordPress's rules gives `WP::parse_request`.
@@ -75,23 +78,77 @@ impl WpRouting {
         )))
     }
 
-    /// Matches `subject` against `rules`: in PHP, the `$rewrite` array `parse_request` already holds.
+    /// Matches `subject` against `rules` (in PHP, the `$rewrite` array `parse_request` already holds) to the end, as
+    /// `parse_request` does: the router first, and each rule no Rust engine compiles through `pcre`, after which the
+    /// router resumes at the next rule. A guard that cannot answer is an error: nothing else can finish the loop.
     pub fn resolve_rules(
         &self,
         rules: Vec<Rule>,
         subject: &WpSubject,
         guard: &dyn RuleGuard,
-    ) -> Result<WpOutcome, RewriteError> {
+        pcre: &dyn RuleMatcher,
+    ) -> Result<RulesOutcome, RewriteError> {
         if rules.is_empty() {
-            return Ok(WpOutcome::NoRewrite);
+            return Ok(RulesOutcome::NoRewrite);
         }
         let table = self.table_for(rules)?;
-        Ok(outcome(table.resolve(
-            &request_for(subject),
-            guard,
-            &[],
-            false,
-        )))
+        let mut found = outcome(table.resolve(&request_for(subject), guard, &[], false));
+        // The first rule that makes `$request_match` become `file/path`, found once.
+        let mut anchor: Option<usize> = None;
+        loop {
+            match found {
+                WpOutcome::NoRewrite | WpOutcome::NoMatch => return Ok(RulesOutcome::NoMatch),
+                WpOutcome::Matched(m) => return Ok(RulesOutcome::Matched(m)),
+                WpOutcome::PendingGuard(index) => {
+                    let pattern = table.wordpress_rule(index).map(|r| r.pattern.clone());
+                    return Err(unanswered(&pattern.unwrap_or_default()));
+                }
+                WpOutcome::NeedsPhp(index) => {
+                    let Some(rule) = table.wordpress_rule(index) else {
+                        return Ok(RulesOutcome::NoMatch);
+                    };
+                    let anchor = *anchor.get_or_insert_with(|| {
+                        (0..)
+                            .map_while(|i| table.wordpress_rule(i))
+                            .position(|r| anchors(r.pattern.as_bytes(), subject))
+                            .unwrap_or(usize::MAX)
+                    });
+                    let anchored;
+                    let request_match = if index >= anchor {
+                        anchored = format!("{}/{}", subject.requested_file, subject.requested_path);
+                        anchored.as_str()
+                    } else {
+                        subject.requested_path.as_str()
+                    };
+                    let step = try_rule(
+                        rule.pattern.as_bytes(),
+                        rule.query.as_bytes(),
+                        request_match,
+                        pcre,
+                        guard,
+                    )?;
+                    if let Step::Matched(m) = step {
+                        return Ok(RulesOutcome::MatchedQuery(m));
+                    }
+                    found = match table.resume(subject, index + 1, guard) {
+                        Some(next) => outcome(Resolution::Route(next)),
+                        None => WpOutcome::NoMatch,
+                    };
+                }
+            }
+        }
+    }
+
+    /// Matches `subject` against rules the router cannot hold (a key that is not UTF-8): WordPress's whole loop from
+    /// the first rule, every rule through `pcre`.
+    pub fn resolve_raw_rules(
+        &self,
+        rules: &[RawRule],
+        subject: &WpSubject,
+        guard: &dyn RuleGuard,
+        pcre: &dyn RuleMatcher,
+    ) -> Result<RulesOutcome, RewriteError> {
+        wordpress_loop(rules, subject, pcre, guard)
     }
 
     /// Continues from rule `from` after PHP rejected a pending guard.

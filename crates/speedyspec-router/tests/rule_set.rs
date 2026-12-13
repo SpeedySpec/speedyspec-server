@@ -378,3 +378,30 @@ fn top_level_alternation_keeps_rule_order() {
         assert_eq!(matched(&r), Some(("zzz|b", "first=1")));
     }
 }
+
+/// The `regex` crate reads `a++` as `(a+)+`; PCRE's possessive quantifier never gives back, so `a++a` never matches.
+#[test]
+fn possessive_quantifiers_keep_pcre_semantics() {
+    for strategy in strategies() {
+        let rule_list = rules(&[
+            ("a++a/?$", "index.php?possessive=1"),
+            ("[a]*+a/?$", "index.php?class=1"),
+            ("(a)++/?$", "index.php?group=$matches[1]"),
+        ]);
+        let r = resolve_with(strategy.as_ref(), rule_list, "aaa", "aaa", &Guard::accept());
+        assert_eq!(matched(&r), Some(("(a)++/?$", "group=a")));
+    }
+}
+
+/// `! empty( $requested_file )`: a requested file of `'0'` anchors nothing.
+#[test]
+fn zero_requested_file_anchors_nothing() {
+    for strategy in strategies() {
+        let rule_list = rules(&[
+            ("0/x$", "index.php?anchored=1"),
+            ("x$", "index.php?plain=1"),
+        ]);
+        let r = resolve_with(strategy.as_ref(), rule_list, "x", "0", &Guard::accept());
+        assert_eq!(matched(&r), Some(("x$", "plain=1")));
+    }
+}

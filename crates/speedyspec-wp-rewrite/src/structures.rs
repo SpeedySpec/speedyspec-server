@@ -38,7 +38,7 @@ impl RewriteService {
             .find('%')
             .map_or(String::new(), |i| state.permalink_structure[..i].into());
         state.root = String::new();
-        if self.using_index_permalinks(state) == crate::IndexPermalinks::Yes {
+        if self.using_index_permalinks(state)? == crate::IndexPermalinks::Yes {
             state.root = format!("{}/", state.index);
         }
         state.random_base = self

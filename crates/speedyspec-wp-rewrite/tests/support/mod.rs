@@ -12,8 +12,8 @@ use speedyspec_wp_rewrite::memory::{
     MemoryRewriteStateSource, MemoryTaxonomies, MemoryViewablePosts, SingleSite, UntranslatedSite,
 };
 use speedyspec_wp_rewrite::{
-    FilteredRandomContentRedirects, PageHierarchy, PageRow, RewriteDeps, RewriteError,
-    RewriteService, RewriteState,
+    FilteredRandomContentRedirects, PageHierarchy, PageRow, PregMatch, RewriteDeps, RewriteError,
+    RewriteService, RewriteState, RuleMatcher,
 };
 
 /// Pages in a table: the rows `get_pages()` returns, their attachments, the hierarchy order and each URI.
@@ -70,7 +70,73 @@ pub struct Fixture {
     pub taxonomies: Rc<MemoryTaxonomies>,
     pub posts: Rc<MemoryViewablePosts>,
     pub pages: Rc<MemoryPageHierarchy>,
+    pub pcre: Rc<ScriptedPcre>,
     pub log: Log,
+}
+
+/// PCRE for tests: scripted answers first, then the `regex` crate over `^pattern` (a pattern it cannot compile fails,
+/// as an invalid PCRE pattern does). Every call is recorded.
+#[derive(Default)]
+pub struct ScriptedPcre {
+    pub answers: RefCell<Vec<(PatternSubject, PregMatch)>>,
+    pub calls: RefCell<Vec<PatternSubject>>,
+}
+
+/// A `(pattern, subject)` pair, as bytes.
+pub type PatternSubject = (Vec<u8>, Vec<u8>);
+
+impl ScriptedPcre {
+    pub fn answer(&self, pattern: &[u8], subject: &[u8], answer: PregMatch) {
+        self.answers
+            .borrow_mut()
+            .push(((pattern.to_vec(), subject.to_vec()), answer));
+    }
+
+    pub fn calls(&self) -> Vec<(String, String)> {
+        self.calls
+            .borrow()
+            .iter()
+            .map(|(p, s)| {
+                (
+                    String::from_utf8_lossy(p).into_owned(),
+                    String::from_utf8_lossy(s).into_owned(),
+                )
+            })
+            .collect()
+    }
+}
+
+impl RuleMatcher for ScriptedPcre {
+    fn captures(&self, pattern: &[u8], subject: &[u8]) -> Result<PregMatch, RewriteError> {
+        self.calls
+            .borrow_mut()
+            .push((pattern.to_vec(), subject.to_vec()));
+        if let Some((_, answer)) = self
+            .answers
+            .borrow()
+            .iter()
+            .find(|((p, s), _)| p == pattern && s == subject)
+        {
+            return Ok(answer.clone());
+        }
+        let Ok(pattern) = std::str::from_utf8(pattern) else {
+            return Ok(PregMatch::Failed);
+        };
+        match regex::bytes::RegexBuilder::new(&format!("^{pattern}"))
+            .unicode(false)
+            .build()
+        {
+            Ok(re) => Ok(match re.captures(subject) {
+                Some(caps) => PregMatch::Matched(
+                    caps.iter()
+                        .map(|m| m.map(|m| m.as_bytes().to_vec()))
+                        .collect(),
+                ),
+                None => PregMatch::NoMatch,
+            }),
+            Err(_) => Ok(PregMatch::Failed),
+        }
+    }
 }
 
 pub fn fixture(permalink_structure: &str) -> Fixture {
@@ -95,6 +161,7 @@ pub fn fixture_with(permalink_structure: &str, home: &str, site: &str) -> Fixtur
     let taxonomies = Rc::new(MemoryTaxonomies::default());
     let posts = Rc::new(MemoryViewablePosts::default());
     let pages = Rc::new(MemoryPageHierarchy::default());
+    let pcre = Rc::new(ScriptedPcre::default());
     let deps = RewriteDeps {
         options: options.clone(),
         urls: Rc::new(FixedUrls {
@@ -112,6 +179,7 @@ pub fn fixture_with(permalink_structure: &str, home: &str, site: &str) -> Fixtur
         query_vars: query_vars.clone(),
         hooks: hooks.clone(),
         state: source.clone(),
+        pcre: pcre.clone(),
     };
     let service = RewriteService::new(deps);
     Fixture {
@@ -125,6 +193,7 @@ pub fn fixture_with(permalink_structure: &str, home: &str, site: &str) -> Fixtur
         taxonomies,
         posts,
         pages,
+        pcre,
         log: Rc::default(),
     }
 }

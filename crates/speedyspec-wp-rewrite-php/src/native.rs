@@ -7,7 +7,7 @@ use std::rc::Rc;
 use speedyspec_container::Container;
 use speedyspec_cqrs::{HandlerRef, QueryRef};
 use speedyspec_php::ext_php_rs::builders::FunctionBuilder;
-use speedyspec_php::native::{self, NativeError};
+use speedyspec_php::native::{self, Args, NativeError};
 use speedyspec_php_ext::{PhpObject, Value};
 use speedyspec_router::wordpress::{matches_map_with, php_urlencode};
 use speedyspec_routing::{EndpointMask, PermastructArgs, Rule, RulePriority};
@@ -15,13 +15,14 @@ use speedyspec_wp_rewrite::{
     AddExternalRule, AddPermastruct, AddRewriteEndpoint, AddRewriteRule, AddRewriteTag,
     EndpointQueryVar, FlushRewriteRules, GenerateAllRewriteRules, GenerateRandomRewriteRules,
     GetIis7RewriteRules, GetModRewriteRules, GetRewriteRules, IndexPermalinks, InitRewrite,
-    RemovePermastruct, RemoveRewriteTag, RewriteError, RewriteService, RewriteState,
-    RewriteStateSource, RuleQuery, SetCategoryBase, SetPermalinkStructure, SetRandomBase,
-    SetTagBase, WpOutcome, WpRouting,
+    LoopMatch, RawRule, RemovePermastruct, RemoveRewriteTag, RewriteError, RewriteService,
+    RewriteState, RewriteStateSource, RuleQuery, RulesOutcome, SetCategoryBase,
+    SetPermalinkStructure, SetRandomBase, SetTagBase, WpRouting,
 };
 
+use crate::adapters::{php_bytes, php_string};
 use crate::values::{arg, int, items, key_text, rules_value, text, truthy};
-use crate::{PhpPageByPath, PhpRewriteState};
+use crate::{PhpPageByPath, PhpPcre, PhpRewriteState};
 use speedyspec_php_ext::Key;
 use speedyspec_router::WpSubject;
 use speedyspec_routing::{QueryValue, RuleMatch};
@@ -184,23 +185,22 @@ fn rules_or_empty(rules: Vec<Rule>) -> Value {
 }
 
 /// `using_index_permalinks()`'s result: `preg_match()`'s `1` or `0`, or `false`. An empty structure is `false` without
-/// a match; an index Rust cannot answer for goes to PHP's own `preg_match`, so its warning and result are WordPress's.
+/// a match; an index Rust cannot answer for exactly went to PHP's own `preg_match` (the `pcre` port), so its warning
+/// and its `false` are WordPress's.
 fn index_permalinks(service: &RewriteService, state: &RewriteState) -> Result<Value, NativeError> {
-    if state.permalink_structure.is_empty() {
+    if !service.using_permalinks(state) {
         return Ok(Value::Bool(false));
     }
-    Ok(match service.using_index_permalinks(state) {
-        IndexPermalinks::Yes => Value::Int(1),
-        IndexPermalinks::No => Value::Int(0),
-        IndexPermalinks::InvalidPattern => speedyspec_php::call(
-            &Value::Str("preg_match".into()),
-            &[
-                Value::Str(format!("#^/*{}#", state.index)),
-                Value::Str(state.permalink_structure.clone()),
-            ],
-        )
-        .map_err(fail)?,
-    })
+    Ok(
+        match service
+            .using_index_permalinks(state)
+            .map_err(rewrite_error)?
+        {
+            IndexPermalinks::Yes => Value::Int(1),
+            IndexPermalinks::No => Value::Int(0),
+            IndexPermalinks::InvalidPattern => Value::Bool(false),
+        },
+    )
 }
 
 /// A URI index as a PHP array: URIs to IDs (pages' as integers, from `array_keys()`; attachments' as strings, from `$wpdb`), an integer-like URI becoming an integer key, as PHP makes it.
@@ -346,9 +346,9 @@ fn call_method(
         "random_rewrite_rules" => query!(GenerateRandomRewriteRules { source }).map(rules_or_empty),
         "using_permalinks" => direct!(|st| Value::Bool(s.using_permalinks(&st))),
         "using_index_permalinks" => direct!(|st| index_permalinks(s, &st)?),
-        "using_mod_rewrite_permalinks" => direct!(|st| Value::Bool(
-            s.using_permalinks(&st) && !truthy(&index_permalinks(s, &st)?)
-        )),
+        "using_mod_rewrite_permalinks" => {
+            direct!(|st| Value::Bool(s.using_mod_rewrite_permalinks(&st).map_err(rewrite_error)?))
+        }
         "page_uri_index" => {
             let (pages, attachments) = s.page_uri_index().map_err(rewrite_error)?;
             Ok(Value::Array(vec![
@@ -468,12 +468,22 @@ fn captures_of(matches: Option<&Value>) -> std::collections::HashMap<usize, Stri
         .collect()
 }
 
+/// `WP_MatchesMapRegex::apply()`, byte for byte: a subject or capture that is not UTF-8 (a URL-decoded path) is
+/// URL-encoded as PHP's `urlencode()` encodes its bytes.
 fn native_matches_map(args: &[Value]) -> Result<Value, NativeError> {
-    let subject = args.first().map(text).unwrap_or_default();
-    let captures = captures_of(args.get(1));
-    Ok(Value::Str(matches_map_with(&subject, |n| {
-        captures.get(&n).map(String::as_str)
-    })))
+    let subject = args.first().map(php_bytes).unwrap_or_default();
+    let captures: std::collections::HashMap<usize, Vec<u8>> = args
+        .get(1)
+        .map(items)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|(_, value)| !matches!(value, Value::Null))
+        .filter_map(|(key, value)| Some((key_text(&key).parse::<usize>().ok()?, php_bytes(&value))))
+        .collect();
+    Ok(php_string(speedyspec_wp_rewrite::matches_map_with(
+        &subject,
+        |n| captures.get(&n).map(Vec::as_slice),
+    )))
 }
 
 /// WordPress's default `WP_MatchesMapRegex::$_pattern`.
@@ -522,7 +532,9 @@ fn native_matches_callback(args: &[Value]) -> Result<Value, NativeError> {
     let capture = usize::try_from(index)
         .ok()
         .and_then(|i| captures_of(Some(&matches)).remove(&i));
-    Ok(Value::Str(capture.map_or_else(String::new, |c| php_urlencode(&c))))
+    Ok(Value::Str(
+        capture.map_or_else(String::new, |c| php_urlencode(&c)),
+    ))
 }
 
 /// `WP_MatchesMapRegex::_map()`: the subject with its references substituted. A plugin may change `$_pattern`, and
@@ -594,42 +606,89 @@ fn match_value(found: Option<RuleMatch>) -> Value {
     }
 }
 
-/// `speedyspec_rewrite_match( $rewrite, $requested_path, $requested_file )`: `WP::parse_request`'s rule loop. Null
-/// when there are no rules; otherwise the matched rule, query and query variables, null when nothing matched.
-fn native_rewrite_match(args: &[Value]) -> Result<Value, NativeError> {
+/// `parse_str( $query, $perma_query_vars )`, by PHP itself: its nested arrays and name mangling are PHP's own.
+fn php_parse_str(query: Value) -> Result<Value, NativeError> {
+    let code = r#"return static function ($query) {
+        parse_str($query, $perma_query_vars);
+        return $perma_query_vars;
+    };"#;
+    speedyspec_php::eval("speedyspec://wp-rewrite-parse-str", code)
+        .and_then(|parse| speedyspec_php::call(&parse, &[query]))
+        .map_err(fail)
+}
+
+fn loop_match_value(found: LoopMatch) -> Result<Value, NativeError> {
+    let query = php_string(found.matched_query);
+    let entry = |name: &str, value: Value| (Key::Str(name.into()), value);
+    Ok(Value::Array(vec![
+        entry("matched_rule", php_string(found.matched_rule)),
+        entry("matched_query", query.clone()),
+        entry("perma_query_vars", php_parse_str(query)?),
+    ]))
+}
+
+/// `$rewrite` as bytes, through PHP's `array_keys()` and `array_values()`: for an array Rust cannot take whole (a key
+/// that is not UTF-8).
+fn raw_rules(rewrite: &Value) -> Result<Vec<RawRule>, NativeError> {
+    let array = |function: &str| {
+        speedyspec_php::call(&Value::Str(function.into()), std::slice::from_ref(rewrite))
+            .map(|value| crate::values::list(&value))
+            .map_err(fail)
+    };
+    let patterns = array("array_keys")?;
+    let queries = array("array_values")?;
+    Ok(patterns
+        .iter()
+        .zip(&queries)
+        .map(|(pattern, query)| RawRule {
+            pattern: php_bytes(pattern),
+            query: php_bytes(query),
+        })
+        .collect())
+}
+
+/// `speedyspec_rewrite_match( $rewrite, $requested_path, $requested_file )`: `WP::parse_request`'s rule loop, run to
+/// the end in Rust (PCRE through PHP's `preg_match` for each rule no Rust engine compiles). Null when there are no
+/// rules; otherwise the matched rule, query and query variables, null when nothing matched.
+fn native_rewrite_match(args: &Args<'_>) -> Result<Value, NativeError> {
     let shared = shared()?;
-    let rewrite = args.first().cloned().unwrap_or(Value::Null);
-    let rules = crate::values::rules(&rewrite);
     let subject = WpSubject {
-        requested_path: args.get(1).map(text).unwrap_or_default(),
-        requested_file: args.get(2).map(text).unwrap_or_default(),
+        requested_path: text(&args.value(1)?),
+        requested_file: text(&args.value(2)?),
     };
-    let outcome = shared
-        .routing
-        .resolve_rules(rules, &subject, &PhpPageByPath)
-        .map_err(rewrite_error)?;
-    let from = match outcome {
-        WpOutcome::NoRewrite => return Ok(Value::Null),
-        WpOutcome::NoMatch => return Ok(match_value(None)),
-        WpOutcome::Matched(m) => return Ok(match_value(Some(m))),
-        WpOutcome::PendingGuard(index) | WpOutcome::NeedsPhp(index) => index,
-    };
-    // WordPress's own loop, from the rule no Rust engine compiles (declared by the facade).
-    let args = [
-        rewrite,
-        Value::Str(subject.requested_path),
-        Value::Str(subject.requested_file),
-        Value::Int(from as i64),
-    ];
-    speedyspec_php::call(&Value::Str("speedyspec_rewrite_match_php".into()), &args).map_err(fail)
+    let outcome = match args.value(0) {
+        Ok(rewrite) => shared.routing.resolve_rules(
+            crate::values::rules(&rewrite),
+            &subject,
+            &PhpPageByPath,
+            &PhpPcre,
+        ),
+        // A key that is not UTF-8: the rules cannot reach the router, so WordPress's loop runs from the first rule.
+        Err(_) => {
+            let rules = raw_rules(&args.pass(0))?;
+            shared
+                .routing
+                .resolve_raw_rules(&rules, &subject, &PhpPageByPath, &PhpPcre)
+        }
+    }
+    .map_err(rewrite_error)?;
+    match outcome {
+        RulesOutcome::NoRewrite => Ok(Value::Null),
+        RulesOutcome::NoMatch => Ok(match_value(None)),
+        RulesOutcome::Matched(m) => Ok(match_value(Some(m))),
+        RulesOutcome::MatchedQuery(found) => loop_match_value(found),
+    }
 }
 
 pub(crate) fn functions() -> Vec<FunctionBuilder<'static>> {
     vec![
-        native::function("speedyspec_rewrite_match", native_rewrite_match),
+        native::raw_function("speedyspec_rewrite_match", native_rewrite_match),
         native::function(&format!("{NATIVE}call"), native_call),
         native::function(&format!("{NATIVE}matches_map"), native_matches_map),
-        native::function(&format!("{NATIVE}matches_callback"), native_matches_callback),
+        native::function(
+            &format!("{NATIVE}matches_callback"),
+            native_matches_callback,
+        ),
         native::function(
             &format!("{NATIVE}matches_map_private"),
             native_matches_map_private,

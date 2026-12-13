@@ -53,6 +53,11 @@ impl RuleSetMatcher {
         self.rules.is_empty()
     }
 
+    /// Rule `index`, as compiled.
+    pub fn rule(&self, index: usize) -> Option<&Rule> {
+        self.rules.get(index)
+    }
+
     fn matched(&self, index: usize, captures: &[Option<String>]) -> RouteMatch {
         let matched_query = self.templates[index].apply(captures);
         RouteMatch::Rule(RuleMatch {
@@ -103,7 +108,8 @@ impl RuleSetMatcher {
             return Some(self.matched(index, &[Some(String::new())]));
         }
         let file = &subject.requested_file;
-        let anchor = if !file.is_empty() && *file != subject.requested_path {
+        // `! empty( $requested_file )`: `'0'` is empty too.
+        let anchor = if !matches!(file.as_str(), "" | "0") && *file != subject.requested_path {
             self.rules
                 .iter()
                 .position(|rule| rule.pattern.starts_with(file.as_str()))
