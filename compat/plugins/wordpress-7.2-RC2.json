@@ -1722,6 +1722,1575 @@
         }
       }
     ],
+    "act-many-active-throws": [
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "act-echo/act-echo.php",
+              {
+                "array": [
+                  [
+                    "Name",
+                    "Act Echo"
+                  ],
+                  [
+                    "PluginURI",
+                    ""
+                  ],
+                  [
+                    "Version",
+                    ""
+                  ],
+                  [
+                    "Description",
+                    ""
+                  ],
+                  [
+                    "Author",
+                    ""
+                  ],
+                  [
+                    "AuthorURI",
+                    ""
+                  ],
+                  [
+                    "TextDomain",
+                    "act-echo"
+                  ],
+                  [
+                    "DomainPath",
+                    ""
+                  ],
+                  [
+                    "Network",
+                    false
+                  ],
+                  [
+                    "RequiresWP",
+                    ""
+                  ],
+                  [
+                    "RequiresPHP",
+                    ""
+                  ],
+                  [
+                    "UpdateURI",
+                    ""
+                  ],
+                  [
+                    "RequiresPlugins",
+                    ""
+                  ],
+                  [
+                    "Title",
+                    "Act Echo"
+                  ],
+                  [
+                    "AuthorName",
+                    ""
+                  ]
+                ]
+              }
+            ],
+            [
+              "act-error/act-error.php",
+              {
+                "array": [
+                  [
+                    "Name",
+                    "Act Error"
+                  ],
+                  [
+                    "PluginURI",
+                    ""
+                  ],
+                  [
+                    "Version",
+                    ""
+                  ],
+                  [
+                    "Description",
+                    ""
+                  ],
+                  [
+                    "Author",
+                    ""
+                  ],
+                  [
+                    "AuthorURI",
+                    ""
+                  ],
+                  [
+                    "TextDomain",
+                    "act-error"
+                  ],
+                  [
+                    "DomainPath",
+                    ""
+                  ],
+                  [
+                    "Network",
+                    false
+                  ],
+                  [
+                    "RequiresWP",
+                    ""
+                  ],
+                  [
+                    "RequiresPHP",
+                    ""
+                  ],
+                  [
+                    "UpdateURI",
+                    ""
+                  ],
+                  [
+                    "RequiresPlugins",
+                    ""
+                  ],
+                  [
+                    "Title",
+                    "Act Error"
+                  ],
+                  [
+                    "AuthorName",
+                    ""
+                  ]
+                ]
+              }
+            ],
+            [
+              "act-needs/act-needs.php",
+              {
+                "array": [
+                  [
+                    "Name",
+                    "Act Needs"
+                  ],
+                  [
+                    "PluginURI",
+                    ""
+                  ],
+                  [
+                    "Version",
+                    ""
+                  ],
+                  [
+                    "Description",
+                    ""
+                  ],
+                  [
+                    "Author",
+                    ""
+                  ],
+                  [
+                    "AuthorURI",
+                    ""
+                  ],
+                  [
+                    "TextDomain",
+                    "act-needs"
+                  ],
+                  [
+                    "DomainPath",
+                    ""
+                  ],
+                  [
+                    "Network",
+                    false
+                  ],
+                  [
+                    "RequiresWP",
+                    ""
+                  ],
+                  [
+                    "RequiresPHP",
+                    "99.0"
+                  ],
+                  [
+                    "UpdateURI",
+                    ""
+                  ],
+                  [
+                    "RequiresPlugins",
+                    ""
+                  ],
+                  [
+                    "Title",
+                    "Act Needs"
+                  ],
+                  [
+                    "AuthorName",
+                    ""
+                  ]
+                ]
+              }
+            ],
+            [
+              "act-net/act-net.php",
+              {
+                "array": [
+                  [
+                    "Name",
+                    "Act Network"
+                  ],
+                  [
+                    "PluginURI",
+                    ""
+                  ],
+                  [
+                    "Version",
+                    ""
+                  ],
+                  [
+                    "Description",
+                    ""
+                  ],
+                  [
+                    "Author",
+                    ""
+                  ],
+                  [
+                    "AuthorURI",
+                    ""
+                  ],
+                  [
+                    "TextDomain",
+                    "act-net"
+                  ],
+                  [
+                    "DomainPath",
+                    ""
+                  ],
+                  [
+                    "Network",
+                    true
+                  ],
+                  [
+                    "RequiresWP",
+                    ""
+                  ],
+                  [
+                    "RequiresPHP",
+                    ""
+                  ],
+                  [
+                    "UpdateURI",
+                    ""
+                  ],
+                  [
+                    "RequiresPlugins",
+                    ""
+                  ],
+                  [
+                    "Title",
+                    "Act Network"
+                  ],
+                  [
+                    "AuthorName",
+                    ""
+                  ]
+                ]
+              }
+            ],
+            [
+              "act-plain/act-plain.php",
+              {
+                "array": [
+                  [
+                    "Name",
+                    "Act Plain"
+                  ],
+                  [
+                    "PluginURI",
+                    ""
+                  ],
+                  [
+                    "Version",
+                    ""
+                  ],
+                  [
+                    "Description",
+                    ""
+                  ],
+                  [
+                    "Author",
+                    ""
+                  ],
+                  [
+                    "AuthorURI",
+                    ""
+                  ],
+                  [
+                    "TextDomain",
+                    "act-plain"
+                  ],
+                  [
+                    "DomainPath",
+                    ""
+                  ],
+                  [
+                    "Network",
+                    false
+                  ],
+                  [
+                    "RequiresWP",
+                    ""
+                  ],
+                  [
+                    "RequiresPHP",
+                    ""
+                  ],
+                  [
+                    "UpdateURI",
+                    ""
+                  ],
+                  [
+                    "RequiresPlugins",
+                    ""
+                  ],
+                  [
+                    "Title",
+                    "Act Plain"
+                  ],
+                  [
+                    "AuthorName",
+                    ""
+                  ]
+                ]
+              }
+            ],
+            [
+              "act-symlinked/plugin.php",
+              {
+                "array": [
+                  [
+                    "Name",
+                    "Act Symlinked"
+                  ],
+                  [
+                    "PluginURI",
+                    ""
+                  ],
+                  [
+                    "Version",
+                    ""
+                  ],
+                  [
+                    "Description",
+                    ""
+                  ],
+                  [
+                    "Author",
+                    ""
+                  ],
+                  [
+                    "AuthorURI",
+                    ""
+                  ],
+                  [
+                    "TextDomain",
+                    "act-symlinked"
+                  ],
+                  [
+                    "DomainPath",
+                    ""
+                  ],
+                  [
+                    "Network",
+                    false
+                  ],
+                  [
+                    "RequiresWP",
+                    ""
+                  ],
+                  [
+                    "RequiresPHP",
+                    ""
+                  ],
+                  [
+                    "UpdateURI",
+                    ""
+                  ],
+                  [
+                    "RequiresPlugins",
+                    ""
+                  ],
+                  [
+                    "Title",
+                    "Act Symlinked"
+                  ],
+                  [
+                    "AuthorName",
+                    ""
+                  ]
+                ]
+              }
+            ],
+            [
+              "act-throw/act-throw.php",
+              {
+                "array": [
+                  [
+                    "Name",
+                    "Act Throw"
+                  ],
+                  [
+                    "PluginURI",
+                    ""
+                  ],
+                  [
+                    "Version",
+                    ""
+                  ],
+                  [
+                    "Description",
+                    ""
+                  ],
+                  [
+                    "Author",
+                    ""
+                  ],
+                  [
+                    "AuthorURI",
+                    ""
+                  ],
+                  [
+                    "TextDomain",
+                    "act-throw"
+                  ],
+                  [
+                    "DomainPath",
+                    ""
+                  ],
+                  [
+                    "Network",
+                    false
+                  ],
+                  [
+                    "RequiresWP",
+                    ""
+                  ],
+                  [
+                    "RequiresPHP",
+                    ""
+                  ],
+                  [
+                    "UpdateURI",
+                    ""
+                  ],
+                  [
+                    "RequiresPlugins",
+                    ""
+                  ],
+                  [
+                    "Title",
+                    "Act Throw"
+                  ],
+                  [
+                    "AuthorName",
+                    ""
+                  ]
+                ]
+              }
+            ],
+            [
+              "alpha/alpha.php",
+              {
+                "array": [
+                  [
+                    "Name",
+                    "Alpha <em>Plugin</em> <script>x</script>"
+                  ],
+                  [
+                    "PluginURI",
+                    "https://example.org/alpha?a=1&b=2"
+                  ],
+                  [
+                    "Version",
+                    "1.0 <b>beta</b>"
+                  ],
+                  [
+                    "Description",
+                    "Alpha's \"description\" -- with <strong>markup</strong>, <img src=x> and <cite>a cite</cite>."
+                  ],
+                  [
+                    "Author",
+                    "Alpha <a href=\"https://example.org/a\">Team</a>"
+                  ],
+                  [
+                    "AuthorURI",
+                    "https://example.org/author"
+                  ],
+                  [
+                    "TextDomain",
+                    "alpha"
+                  ],
+                  [
+                    "DomainPath",
+                    "/languages"
+                  ],
+                  [
+                    "Network",
+                    false
+                  ],
+                  [
+                    "RequiresWP",
+                    "5.0"
+                  ],
+                  [
+                    "RequiresPHP",
+                    "7.4"
+                  ],
+                  [
+                    "UpdateURI",
+                    ""
+                  ],
+                  [
+                    "RequiresPlugins",
+                    ""
+                  ],
+                  [
+                    "Title",
+                    "Alpha <em>Plugin</em> <script>x</script>"
+                  ],
+                  [
+                    "AuthorName",
+                    "Alpha <a href=\"https://example.org/a\">Team</a>"
+                  ]
+                ]
+              }
+            ],
+            [
+              "alpha/second.php",
+              {
+                "array": [
+                  [
+                    "Name",
+                    "Alpha Second"
+                  ],
+                  [
+                    "PluginURI",
+                    ""
+                  ],
+                  [
+                    "Version",
+                    ""
+                  ],
+                  [
+                    "Description",
+                    ""
+                  ],
+                  [
+                    "Author",
+                    ""
+                  ],
+                  [
+                    "AuthorURI",
+                    ""
+                  ],
+                  [
+                    "TextDomain",
+                    "alpha"
+                  ],
+                  [
+                    "DomainPath",
+                    ""
+                  ],
+                  [
+                    "Network",
+                    false
+                  ],
+                  [
+                    "RequiresWP",
+                    ""
+                  ],
+                  [
+                    "RequiresPHP",
+                    ""
+                  ],
+                  [
+                    "UpdateURI",
+                    ""
+                  ],
+                  [
+                    "RequiresPlugins",
+                    ""
+                  ],
+                  [
+                    "Title",
+                    "Alpha Second"
+                  ],
+                  [
+                    "AuthorName",
+                    ""
+                  ]
+                ]
+              }
+            ],
+            [
+              "beta.php",
+              {
+                "array": [
+                  [
+                    "Name",
+                    "beta single"
+                  ],
+                  [
+                    "PluginURI",
+                    ""
+                  ],
+                  [
+                    "Version",
+                    ""
+                  ],
+                  [
+                    "Description",
+                    ""
+                  ],
+                  [
+                    "Author",
+                    ""
+                  ],
+                  [
+                    "AuthorURI",
+                    ""
+                  ],
+                  [
+                    "TextDomain",
+                    ""
+                  ],
+                  [
+                    "DomainPath",
+                    ""
+                  ],
+                  [
+                    "Network",
+                    true
+                  ],
+                  [
+                    "RequiresWP",
+                    ""
+                  ],
+                  [
+                    "RequiresPHP",
+                    ""
+                  ],
+                  [
+                    "UpdateURI",
+                    ""
+                  ],
+                  [
+                    "RequiresPlugins",
+                    ""
+                  ],
+                  [
+                    "Title",
+                    "beta single"
+                  ],
+                  [
+                    "AuthorName",
+                    ""
+                  ]
+                ]
+              }
+            ],
+            [
+              "gamma9/other.php",
+              {
+                "array": [
+                  [
+                    "Name",
+                    "gamma 9"
+                  ],
+                  [
+                    "PluginURI",
+                    ""
+                  ],
+                  [
+                    "Version",
+                    ""
+                  ],
+                  [
+                    "Description",
+                    ""
+                  ],
+                  [
+                    "Author",
+                    ""
+                  ],
+                  [
+                    "AuthorURI",
+                    ""
+                  ],
+                  [
+                    "TextDomain",
+                    "gamma9"
+                  ],
+                  [
+                    "DomainPath",
+                    ""
+                  ],
+                  [
+                    "Network",
+                    false
+                  ],
+                  [
+                    "RequiresWP",
+                    ""
+                  ],
+                  [
+                    "RequiresPHP",
+                    ""
+                  ],
+                  [
+                    "UpdateURI",
+                    ""
+                  ],
+                  [
+                    "RequiresPlugins",
+                    ""
+                  ],
+                  [
+                    "Title",
+                    "gamma 9"
+                  ],
+                  [
+                    "AuthorName",
+                    ""
+                  ]
+                ]
+              }
+            ],
+            [
+              "gamma9/gamma.php",
+              {
+                "array": [
+                  [
+                    "Name",
+                    "Gamma 9"
+                  ],
+                  [
+                    "PluginURI",
+                    ""
+                  ],
+                  [
+                    "Version",
+                    ""
+                  ],
+                  [
+                    "Description",
+                    ""
+                  ],
+                  [
+                    "Author",
+                    ""
+                  ],
+                  [
+                    "AuthorURI",
+                    ""
+                  ],
+                  [
+                    "TextDomain",
+                    "gamma9"
+                  ],
+                  [
+                    "DomainPath",
+                    ""
+                  ],
+                  [
+                    "Network",
+                    false
+                  ],
+                  [
+                    "RequiresWP",
+                    ""
+                  ],
+                  [
+                    "RequiresPHP",
+                    ""
+                  ],
+                  [
+                    "UpdateURI",
+                    ""
+                  ],
+                  [
+                    "RequiresPlugins",
+                    ""
+                  ],
+                  [
+                    "Title",
+                    "Gamma 9"
+                  ],
+                  [
+                    "AuthorName",
+                    ""
+                  ]
+                ]
+              }
+            ],
+            [
+              "gamma10/gamma.php",
+              {
+                "array": [
+                  [
+                    "Name",
+                    "Gamma 10"
+                  ],
+                  [
+                    "PluginURI",
+                    ""
+                  ],
+                  [
+                    "Version",
+                    ""
+                  ],
+                  [
+                    "Description",
+                    ""
+                  ],
+                  [
+                    "Author",
+                    ""
+                  ],
+                  [
+                    "AuthorURI",
+                    ""
+                  ],
+                  [
+                    "TextDomain",
+                    "gamma10"
+                  ],
+                  [
+                    "DomainPath",
+                    ""
+                  ],
+                  [
+                    "Network",
+                    false
+                  ],
+                  [
+                    "RequiresWP",
+                    ""
+                  ],
+                  [
+                    "RequiresPHP",
+                    ""
+                  ],
+                  [
+                    "UpdateURI",
+                    ""
+                  ],
+                  [
+                    "RequiresPlugins",
+                    ""
+                  ],
+                  [
+                    "Title",
+                    "Gamma 10"
+                  ],
+                  [
+                    "AuthorName",
+                    ""
+                  ]
+                ]
+              }
+            ],
+            [
+              "hello.php",
+              {
+                "array": [
+                  [
+                    "Name",
+                    "Hello Fixture"
+                  ],
+                  [
+                    "PluginURI",
+                    "http://example.org/hello"
+                  ],
+                  [
+                    "Version",
+                    "2.0"
+                  ],
+                  [
+                    "Description",
+                    "It's a \"hello\" -- plugin..."
+                  ],
+                  [
+                    "Author",
+                    "Matt"
+                  ],
+                  [
+                    "AuthorURI",
+                    "http://example.org/matt"
+                  ],
+                  [
+                    "TextDomain",
+                    ""
+                  ],
+                  [
+                    "DomainPath",
+                    ""
+                  ],
+                  [
+                    "Network",
+                    false
+                  ],
+                  [
+                    "RequiresWP",
+                    ""
+                  ],
+                  [
+                    "RequiresPHP",
+                    ""
+                  ],
+                  [
+                    "UpdateURI",
+                    ""
+                  ],
+                  [
+                    "RequiresPlugins",
+                    ""
+                  ],
+                  [
+                    "Title",
+                    "Hello Fixture"
+                  ],
+                  [
+                    "AuthorName",
+                    "Matt"
+                  ]
+                ]
+              }
+            ],
+            [
+              "needs-both.php",
+              {
+                "array": [
+                  [
+                    "Name",
+                    "Needs Both"
+                  ],
+                  [
+                    "PluginURI",
+                    ""
+                  ],
+                  [
+                    "Version",
+                    ""
+                  ],
+                  [
+                    "Description",
+                    ""
+                  ],
+                  [
+                    "Author",
+                    ""
+                  ],
+                  [
+                    "AuthorURI",
+                    ""
+                  ],
+                  [
+                    "TextDomain",
+                    ""
+                  ],
+                  [
+                    "DomainPath",
+                    ""
+                  ],
+                  [
+                    "Network",
+                    false
+                  ],
+                  [
+                    "RequiresWP",
+                    "99.0"
+                  ],
+                  [
+                    "RequiresPHP",
+                    "99.1"
+                  ],
+                  [
+                    "UpdateURI",
+                    ""
+                  ],
+                  [
+                    "RequiresPlugins",
+                    ""
+                  ],
+                  [
+                    "Title",
+                    "Needs Both"
+                  ],
+                  [
+                    "AuthorName",
+                    ""
+                  ]
+                ]
+              }
+            ],
+            [
+              "needs-deps.php",
+              {
+                "array": [
+                  [
+                    "Name",
+                    "Needs Deps"
+                  ],
+                  [
+                    "PluginURI",
+                    ""
+                  ],
+                  [
+                    "Version",
+                    ""
+                  ],
+                  [
+                    "Description",
+                    ""
+                  ],
+                  [
+                    "Author",
+                    ""
+                  ],
+                  [
+                    "AuthorURI",
+                    ""
+                  ],
+                  [
+                    "TextDomain",
+                    ""
+                  ],
+                  [
+                    "DomainPath",
+                    ""
+                  ],
+                  [
+                    "Network",
+                    false
+                  ],
+                  [
+                    "RequiresWP",
+                    ""
+                  ],
+                  [
+                    "RequiresPHP",
+                    ""
+                  ],
+                  [
+                    "UpdateURI",
+                    ""
+                  ],
+                  [
+                    "RequiresPlugins",
+                    "alpha, missing-plugin"
+                  ],
+                  [
+                    "Title",
+                    "Needs Deps"
+                  ],
+                  [
+                    "AuthorName",
+                    ""
+                  ]
+                ]
+              }
+            ],
+            [
+              "needs-php.php",
+              {
+                "array": [
+                  [
+                    "Name",
+                    "Needs PHP"
+                  ],
+                  [
+                    "PluginURI",
+                    ""
+                  ],
+                  [
+                    "Version",
+                    ""
+                  ],
+                  [
+                    "Description",
+                    ""
+                  ],
+                  [
+                    "Author",
+                    ""
+                  ],
+                  [
+                    "AuthorURI",
+                    ""
+                  ],
+                  [
+                    "TextDomain",
+                    ""
+                  ],
+                  [
+                    "DomainPath",
+                    ""
+                  ],
+                  [
+                    "Network",
+                    false
+                  ],
+                  [
+                    "RequiresWP",
+                    ""
+                  ],
+                  [
+                    "RequiresPHP",
+                    "99.0"
+                  ],
+                  [
+                    "UpdateURI",
+                    ""
+                  ],
+                  [
+                    "RequiresPlugins",
+                    ""
+                  ],
+                  [
+                    "Title",
+                    "Needs PHP"
+                  ],
+                  [
+                    "AuthorName",
+                    ""
+                  ]
+                ]
+              }
+            ],
+            [
+              "needs-wp.php",
+              {
+                "array": [
+                  [
+                    "Name",
+                    "Needs WP"
+                  ],
+                  [
+                    "PluginURI",
+                    ""
+                  ],
+                  [
+                    "Version",
+                    ""
+                  ],
+                  [
+                    "Description",
+                    ""
+                  ],
+                  [
+                    "Author",
+                    ""
+                  ],
+                  [
+                    "AuthorURI",
+                    ""
+                  ],
+                  [
+                    "TextDomain",
+                    ""
+                  ],
+                  [
+                    "DomainPath",
+                    ""
+                  ],
+                  [
+                    "Network",
+                    false
+                  ],
+                  [
+                    "RequiresWP",
+                    "99.0"
+                  ],
+                  [
+                    "RequiresPHP",
+                    ""
+                  ],
+                  [
+                    "UpdateURI",
+                    ""
+                  ],
+                  [
+                    "RequiresPlugins",
+                    ""
+                  ],
+                  [
+                    "Title",
+                    "Needs WP"
+                  ],
+                  [
+                    "AuthorName",
+                    ""
+                  ]
+                ]
+              }
+            ],
+            [
+              "sitewide/sitewide.php",
+              {
+                "array": [
+                  [
+                    "Name",
+                    "Sitewide Old"
+                  ],
+                  [
+                    "PluginURI",
+                    ""
+                  ],
+                  [
+                    "Version",
+                    ""
+                  ],
+                  [
+                    "Description",
+                    ""
+                  ],
+                  [
+                    "Author",
+                    ""
+                  ],
+                  [
+                    "AuthorURI",
+                    ""
+                  ],
+                  [
+                    "TextDomain",
+                    "sitewide"
+                  ],
+                  [
+                    "DomainPath",
+                    ""
+                  ],
+                  [
+                    "Network",
+                    true
+                  ],
+                  [
+                    "RequiresWP",
+                    ""
+                  ],
+                  [
+                    "RequiresPHP",
+                    ""
+                  ],
+                  [
+                    "UpdateURI",
+                    ""
+                  ],
+                  [
+                    "RequiresPlugins",
+                    ""
+                  ],
+                  [
+                    "Title",
+                    "Sitewide Old"
+                  ],
+                  [
+                    "AuthorName",
+                    ""
+                  ]
+                ]
+              }
+            ]
+          ]
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": {
+          "array": [
+            [
+              "answer",
+              {
+                "array": [
+                  [
+                    "threw",
+                    "RuntimeException"
+                  ],
+                  [
+                    "message",
+                    "gettext refused"
+                  ]
+                ]
+              }
+            ],
+            [
+              "log",
+              {
+                "array": [
+                  [
+                    0,
+                    {
+                      "array": [
+                        [
+                          "deprecated_argument",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "get_plugin_data"
+                              ],
+                              [
+                                1,
+                                "The <code>Site Wide Only: true</code> plugin header is deprecated. Use <code>Network: true</code> instead."
+                              ],
+                              [
+                                2,
+                                "3.0.0"
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ],
+                  [
+                    1,
+                    {
+                      "array": [
+                        [
+                          "load_plugin_textdomain",
+                          {
+                            "array": [
+                              [
+                                0,
+                                "act-needs"
+                              ],
+                              [
+                                1,
+                                "act-needs"
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ],
+            [
+              "buffers_left",
+              {
+                "array": []
+              }
+            ],
+            [
+              "active_plugins",
+              {
+                "array": [
+                  [
+                    0,
+                    "act-needs/act-needs.php"
+                  ]
+                ]
+              }
+            ],
+            [
+              "active_sitewide_plugins",
+              "not multisite"
+            ],
+            [
+              "networkwide",
+              null
+            ]
+          ]
+        },
+        "invocations": [
+          {
+            "fixture": "pre_option_active_plugins",
+            "args": {
+              "array": [
+                [
+                  0,
+                  false
+                ],
+                [
+                  1,
+                  "active_plugins"
+                ],
+                [
+                  2,
+                  {
+                    "array": []
+                  }
+                ]
+              ]
+            }
+          },
+          {
+            "fixture": "option_active_plugins",
+            "args": {
+              "array": [
+                [
+                  0,
+                  {
+                    "array": [
+                      [
+                        0,
+                        "act-needs/act-needs.php"
+                      ]
+                    ]
+                  }
+                ],
+                [
+                  1,
+                  "active_plugins"
+                ]
+              ]
+            }
+          },
+          {
+            "fixture": "gettext_thrower",
+            "args": {
+              "array": [
+                [
+                  0,
+                  "Act Needs"
+                ],
+                [
+                  1,
+                  "Act Needs"
+                ],
+                [
+                  2,
+                  "act-needs"
+                ]
+              ]
+            }
+          }
+        ],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      }
+    ],
     "act-many-throws": [
       {
         "returned": true,
