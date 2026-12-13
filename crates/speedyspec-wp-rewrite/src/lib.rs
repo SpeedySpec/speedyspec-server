@@ -11,6 +11,7 @@ mod messages;
 mod numeric_slugs;
 mod ports;
 mod reads;
+mod rewrite_api;
 mod registration;
 mod routing;
 mod rule_loop;
@@ -27,6 +28,7 @@ pub use ports::{
     FilteredRandomContentRedirects, OptionsRewriteOptions, rules_from_value, rules_to_value,
 };
 pub use reads::IndexPermalinks;
+pub use rewrite_api::{RewriteApi, RewriteObject, ServiceRewriteObject};
 pub use registration::{EndpointQueryVar, RuleQuery};
 pub use routing::{WpOutcome, WpRouting};
 pub use rule_loop::{

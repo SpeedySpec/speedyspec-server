@@ -11,9 +11,9 @@ use speedyspec_php_ext::{Key, Value};
 use std::rc::Rc;
 
 use speedyspec_cqrs::QueryRef;
-use speedyspec_wp_rewrite::{RewriteError, RewriteStateSource, UrlToPostId};
+use speedyspec_wp_rewrite::{RewriteError, UrlToPostId};
 
-use crate::PhpGlobalRewriteState;
+use crate::PhpRewriteObject;
 use crate::adapters::query_vars_of;
 use crate::native::shared;
 use crate::values::{arg, text, truthy};
@@ -218,13 +218,14 @@ fn wp_filter_taxonomy_base(args: &[Value]) -> Result<Value, NativeError> {
     Ok(Value::Str(base.trim_matches('/').to_string()))
 }
 
-/// `url_to_postid( $url )`, through the bus (`UrlToPostId`), over the `$wp_rewrite` global.
+/// `url_to_postid( $url )`, through the bus (`UrlToPostId`), reading the `$wp_rewrite` global through PHP's dispatch
+/// only where WordPress reads it.
 fn url_to_postid(args: &[Value]) -> Result<Value, NativeError> {
     let shared = shared()?;
-    let source: Rc<dyn RewriteStateSource> = Rc::new(PhpGlobalRewriteState);
+    let object = Rc::new(PhpRewriteObject);
     let url = arg(args, 0).map(text).unwrap_or_default();
     let id = QueryRef::new(shared.container.clone())
-        .call(UrlToPostId { source, url })
+        .call(UrlToPostId { object, url })
         .map_err(fail)?
         .map_err(rewrite_error)?;
     Ok(Value::Int(i64::try_from(id).unwrap_or(i64::MAX)))

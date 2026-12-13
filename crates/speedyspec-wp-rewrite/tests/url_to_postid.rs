@@ -16,7 +16,13 @@ use speedyspec_wp_rewrite::{
     Permalinks, PostLookup, PostQuery, PostRef, PostStatusFlags, PostTypes, PublicQueryVars,
     RandomablePostType, Rewrite, RewriteError, RewriteState,
 };
+use speedyspec_wp_rewrite::{RewriteApi, RewriteObject, RewriteStateSource, ServiceRewriteObject};
 use support::{Fixture, fixture_customized};
+
+/// The fixture's rewrite object: its service over its state source, read at each call.
+fn object(f: &Fixture) -> ServiceRewriteObject {
+    ServiceRewriteObject::new(f.service.clone(), f.source.clone())
+}
 
 fn cases() -> Json {
     serde_json::from_str(include_str!("fixtures/url_to_postid/cases.json")).unwrap()
@@ -229,9 +235,10 @@ fn url_to_postid_cases_match_wordpress() {
         speedyspec_wp_rewrite::RewriteOptions::set_rules(f.options.as_ref(), &rules).unwrap();
         let mut state = RewriteState::default();
         f.service.init(&mut state).unwrap();
+        f.source.store(&state);
         let id = f
             .service
-            .url_to_postid(&mut state, f.source.as_ref(), &scalar(&case["url"]))
+            .url_to_postid(&object(&f), &scalar(&case["url"]))
             .unwrap();
         assert_eq!(id, case["result"].as_u64().unwrap(), "{}", case["name"]);
         assert_eq!(script.remaining(), Vec::<Json>::new(), "{}: calls left", case["name"]);
@@ -247,7 +254,7 @@ fn numeric_slug_cases_match_wordpress() {
         let (f, script) = scripted(case, &scalar(&case["structure"]), "http://example.org");
         let resolved = f
             .service
-            .resolve_numeric_slug_conflicts(&RewriteState::default(), query_vars(&case["vars"]))
+            .resolve_numeric_slug_conflicts(query_vars(&case["vars"]))
             .unwrap();
         assert_eq!(textual(&pairs(&resolved)), textual(&case["result"]), "{}", case["name"]);
         assert_eq!(script.remaining(), Vec::<Json>::new(), "{}: calls left", case["name"]);
@@ -271,7 +278,7 @@ fn numeric_slug_untouched_without_date_vars() {
     });
     let resolved = f
         .service
-        .resolve_numeric_slug_conflicts(&RewriteState::default(), vars.clone())
+        .resolve_numeric_slug_conflicts(vars.clone())
         .unwrap();
     assert_eq!(resolved, vars);
     assert!(lookup.lookups.borrow().is_empty(), "no post is looked up");
@@ -279,7 +286,7 @@ fn numeric_slug_untouched_without_date_vars() {
 
 /// A site at `http://example.org` with `/%postname%/` permalinks, the post `hello-world` (ID 1) answering the name
 /// query.
-fn postname_site() -> (Fixture, Rc<MemoryPostLookup>, RewriteState) {
+fn postname_site() -> (Fixture, Rc<MemoryPostLookup>) {
     let lookup = Rc::new(MemoryPostLookup::default());
     lookup
         .answers
@@ -295,12 +302,13 @@ fn postname_site() -> (Fixture, Rc<MemoryPostLookup>, RewriteState) {
     let mut state = RewriteState::default();
     f.service.init(&mut state).unwrap();
     f.service.flush_rules(&mut state, f.source.as_ref(), false).unwrap();
-    (f, lookup, state)
+    f.source.store(&state);
+    (f, lookup)
 }
 
 #[test]
 fn url_to_postid_filter_runs_first() {
-    let (f, _lookup, mut state) = postname_site();
+    let (f, _lookup) = postname_site();
     let seen = Rc::new(RefCell::new(Vec::new()));
     let log = seen.clone();
     f.hooks
@@ -316,7 +324,7 @@ fn url_to_postid_filter_runs_first() {
         .unwrap();
     let id = f
         .service
-        .url_to_postid(&mut state, f.source.as_ref(), "http://elsewhere.test/nothing/")
+        .url_to_postid(&object(&f), "http://elsewhere.test/nothing/")
         .unwrap();
     assert_eq!(id, 1, "the filtered URL is resolved, and the host check sees it");
     assert_eq!(
@@ -327,10 +335,10 @@ fn url_to_postid_filter_runs_first() {
 
 #[test]
 fn foreign_host_is_zero() {
-    let (f, lookup, mut state) = postname_site();
+    let (f, lookup) = postname_site();
     let id = f
         .service
-        .url_to_postid(&mut state, f.source.as_ref(), "http://some-other-domain.com/hello-world/?p=7")
+        .url_to_postid(&object(&f), "http://some-other-domain.com/hello-world/?p=7")
         .unwrap();
     assert_eq!(id, 0);
     assert!(lookup.queries.borrow().is_empty(), "no query runs for another host");
@@ -345,15 +353,16 @@ fn plain_permalink_p_param() {
     });
     let mut state = RewriteState::default();
     f.service.init(&mut state).unwrap();
+    f.source.store(&state);
     assert_eq!(
         f.service
-            .url_to_postid(&mut state, f.source.as_ref(), "http://example.org/?p=5")
+            .url_to_postid(&object(&f), "http://example.org/?p=5")
             .unwrap(),
         5
     );
     assert_eq!(
         f.service
-            .url_to_postid(&mut state, f.source.as_ref(), "http://example.org/hello-world/")
+            .url_to_postid(&object(&f), "http://example.org/hello-world/")
             .unwrap(),
         0,
         "plain permalinks have no rules to match"
@@ -361,11 +370,38 @@ fn plain_permalink_p_param() {
 }
 
 #[test]
-fn rewrite_contract_loads_the_bound_state() {
-    let (f, _lookup, state) = postname_site();
-    f.source.cell().replace(state);
-    let id = Rewrite::url_to_postid(&f.service, "http://example.org/hello-world/").unwrap();
-    assert_eq!(id, 1);
+fn rewrite_contract_reads_the_bound_state() {
+    let (f, _lookup) = postname_site();
+    let api = RewriteApi::new(f.service.clone(), Rc::new(object(&f)));
+    assert_eq!(Rewrite::url_to_postid(&api, "http://example.org/hello-world/").unwrap(), 1);
+    assert!(Rewrite::using_permalinks(&api, &f.source.load().unwrap()));
+}
+
+/// A rewrite object that fails every read: `url_to_postid()` must not touch `$wp_rewrite` before the rules.
+struct NoRewriteObject;
+
+impl RewriteObject for NoRewriteObject {
+    fn wp_rewrite_rules(&self) -> Result<Vec<Rule>, RewriteError> {
+        Err(RewriteError::new("wp_rewrite_rules() on null"))
+    }
+    fn using_index_permalinks(&self) -> Result<bool, RewriteError> {
+        Err(RewriteError::new("using_index_permalinks() on null"))
+    }
+    fn index(&self) -> Result<String, RewriteError> {
+        Err(RewriteError::new("index on null"))
+    }
+    fn use_verbose_page_rules(&self) -> Result<bool, RewriteError> {
+        Err(RewriteError::new("use_verbose_page_rules on null"))
+    }
+}
+
+#[test]
+fn steps_before_the_rules_need_no_rewrite_object() {
+    let (f, _lookup) = postname_site();
+    let id = |url: &str| f.service.url_to_postid(&NoRewriteObject, url);
+    assert_eq!(id("http://other.test/hello-world/").unwrap(), 0);
+    assert_eq!(id("http://example.org/?p=5").unwrap(), 5);
+    assert_eq!(id("http://example.org/hello-world/").unwrap_err().message, "wp_rewrite_rules() on null");
 }
 
 #[test]
@@ -382,10 +418,9 @@ fn a_collaborator_error_propagates() {
     let f = fixture_customized("/%postname%/", "http://example.org", "http://example.org", |deps| {
         deps.permalinks = Rc::new(Failing)
     });
-    let mut state = RewriteState::default();
     let err = f
         .service
-        .url_to_postid(&mut state, f.source.as_ref(), "http://example.org/x/")
+        .url_to_postid(&object(&f), "http://example.org/x/")
         .unwrap_err();
     assert_eq!(err.message, "home_url filter threw");
 }

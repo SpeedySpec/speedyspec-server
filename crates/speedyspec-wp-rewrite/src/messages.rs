@@ -10,7 +10,7 @@ use speedyspec_cqrs::{
 };
 use speedyspec_routing::{EndpointMask, PermastructArgs, QueryVars, Rule, RulePriority};
 
-use crate::{EndpointQueryVar, RewriteError, RewriteService, RewriteStateSource, RuleQuery};
+use crate::{EndpointQueryVar, RewriteError, RewriteObject, RewriteService, RewriteStateSource, RuleQuery};
 
 macro_rules! rewrite_message {
     ($kind:ident $name:ident { $($field:ident : $ty:ty),* } -> $result:ty, |$svc:ident, $state:ident, $src:ident, $m:ident| $body:expr) => {
@@ -92,10 +92,44 @@ rewrite_message!(query GenerateRandomRewriteRules {} -> R<Vec<Rule>>, |s, st, sr
 rewrite_message!(query GetModRewriteRules {} -> R<String>, |s, st, src, m| s.mod_rewrite_rules(&mut st, src.as_ref()));
 rewrite_message!(query GetIis7RewriteRules { add_parent_tags: bool } -> R<String>,
     |s, st, src, m| s.iis7_url_rewrite_rules(&st, m.add_parent_tags));
-rewrite_message!(query UrlToPostId { url: String } -> R<u64>,
-    |s, st, src, m| s.url_to_postid(&mut st, src.as_ref(), &m.url));
-rewrite_message!(query ResolveNumericSlugConflicts { vars: QueryVars } -> R<QueryVars>,
-    |s, st, src, m| s.resolve_numeric_slug_conflicts(&st, m.vars));
+
+/// `url_to_postid( $url )`. Not a state message: WordPress reads `$wp_rewrite` only after the filter, the host check,
+/// the `p=` parameters and the front page, one method or property at a time, so `object` is read at each of those
+/// moments and nothing is loaded up front or stored back.
+#[derive(Clone)]
+pub struct UrlToPostId {
+    pub object: Rc<dyn RewriteObject>,
+    pub url: String,
+}
+
+impl Query for UrlToPostId {
+    type Result = R<u64>;
+    const KEY: &'static str = "SpeedySpec\\WpRewrite\\UrlToPostIdHandler";
+}
+
+impl QueryHandler<UrlToPostId> for RewriteService {
+    fn handle(&self, m: UrlToPostId) -> R<u64> {
+        self.url_to_postid(m.object.as_ref(), &m.url)
+    }
+}
+
+/// `wp_resolve_numeric_slug_conflicts( $vars )`. Not a state message: WordPress reads the `permalink_structure`
+/// option, never `$wp_rewrite`.
+#[derive(Clone)]
+pub struct ResolveNumericSlugConflicts {
+    pub vars: QueryVars,
+}
+
+impl Query for ResolveNumericSlugConflicts {
+    type Result = R<QueryVars>;
+    const KEY: &'static str = "SpeedySpec\\WpRewrite\\ResolveNumericSlugConflictsHandler";
+}
+
+impl QueryHandler<ResolveNumericSlugConflicts> for RewriteService {
+    fn handle(&self, m: ResolveNumericSlugConflicts) -> R<QueryVars> {
+        self.resolve_numeric_slug_conflicts(m.vars)
+    }
+}
 
 /// Binds `service` as the handler of every rewrite message.
 pub fn register_rewrite_handlers(container: &Container, service: Rc<RewriteService>) {

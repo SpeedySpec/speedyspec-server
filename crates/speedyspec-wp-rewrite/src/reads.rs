@@ -1,7 +1,7 @@
 //! `WP_Rewrite`'s small reads over a [`RewriteState`]: which permalink style is in use, and `preg_index()`.
 
 use regex::bytes::RegexBuilder;
-use speedyspec_wp_rewrite_contracts::{Rewrite, RewriteError, RewriteState};
+use speedyspec_wp_rewrite_contracts::{RewriteError, RewriteState};
 
 use crate::rule_loop::php_empty;
 use crate::{PregMatch, RewriteService};
@@ -83,21 +83,3 @@ impl RewriteService {
     }
 }
 
-impl Rewrite for RewriteService {
-    fn using_permalinks(&self, s: &RewriteState) -> bool {
-        RewriteService::using_permalinks(self, s)
-    }
-
-    /// Loads the state from the bound source (in PHP, `$wp_rewrite`), resolves the URL, and stores the state back
-    /// when `wp_rewrite_rules()` changed it.
-    fn url_to_postid(&self, url: &str) -> Result<u64, RewriteError> {
-        let source = self.deps.state.clone();
-        let mut state = source.load()?;
-        let before = state.clone();
-        let id = RewriteService::url_to_postid(self, &mut state, source.as_ref(), url);
-        if state != before {
-            source.store(&state);
-        }
-        id
-    }
-}

@@ -2,7 +2,7 @@
 //! when the query variables name such a post where the permalink structure puts the post name, they resolve to it.
 
 use speedyspec_routing::{QueryValue, QueryVars};
-use speedyspec_wp_rewrite_contracts::{RewriteError, RewriteState};
+use speedyspec_wp_rewrite_contracts::RewriteError;
 
 use crate::RewriteService;
 use crate::url_to_postid::{assign, php_int};
@@ -139,10 +139,9 @@ impl RewriteService {
     }
 
     /// `wp_resolve_numeric_slug_conflicts( $vars )`. WordPress reads the `permalink_structure` option, not
-    /// `$wp_rewrite`, so `_s` is not read; it is the state the bus hands every rewrite query.
+    /// `$wp_rewrite`.
     pub fn resolve_numeric_slug_conflicts(
         &self,
-        _s: &RewriteState,
         mut vars: QueryVars,
     ) -> Result<QueryVars, RewriteError> {
         if let Some(resolution) = self.numeric_slug_resolution(&vars)? {

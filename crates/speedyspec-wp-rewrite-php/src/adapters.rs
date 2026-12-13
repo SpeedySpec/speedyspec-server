@@ -10,7 +10,7 @@ use speedyspec_wp_hooks_contracts::HookName;
 use speedyspec_wp_rewrite::{
     Multisite, PageHierarchy, PageRow, Permalinks, PostLookup, PostQuery, PostRef, PostStatusFlags,
     PostTypes, PregMatch, PublicQueryVars, QueryableTaxonomy, RandomContentRedirects,
-    RandomablePostType, RewriteError, RuleMatcher, SiteTranslations, SiteUrls, Taxonomies,
+    RandomablePostType, RewriteError, RewriteObject, RuleMatcher, SiteTranslations, SiteUrls, Taxonomies,
     UrlParsing, UrlParts, ViewablePosts, WpLoaded, verbose_page_index,
 };
 
@@ -637,6 +637,54 @@ impl Permalinks for PhpPermalinks {
         )
         .map(|url| text(&url))
         .map_err(|failure| caught("set_url_scheme()", failure))
+    }
+}
+
+/// `url_to_postid()`'s reads of `$wp_rewrite` (Adapter): each runs WordPress's own expression on the live global at
+/// the moment WordPress evaluates it, so a subclass's overrides run, a property a callback wrote is the one read,
+/// nothing is written back, and a missing `$wp_rewrite` fails with PHP's own `Error`.
+pub struct PhpRewriteObject;
+
+impl PhpRewriteObject {
+    fn read(name: &str, expression: &str) -> Result<Value, RewriteError> {
+        run(
+            name,
+            &format!("return static function () {{ global $wp_rewrite; return {expression}; }};"),
+            &[],
+        )
+    }
+}
+
+impl RewriteObject for PhpRewriteObject {
+    /// `$rewrite = $wp_rewrite->wp_rewrite_rules()`; `empty( $rewrite )` is no rules, and the loop walks
+    /// `(array) $rewrite`.
+    fn wp_rewrite_rules(&self) -> Result<Vec<Rule>, RewriteError> {
+        let rules = Self::read(
+            "speedyspec://url-to-postid/wp-rewrite-rules",
+            "( static function ( $rewrite ) { return empty( $rewrite ) ? array() : (array) $rewrite; } )( $wp_rewrite->wp_rewrite_rules() )",
+        )?;
+        Ok(crate::values::rules(&rules))
+    }
+
+    fn using_index_permalinks(&self) -> Result<bool, RewriteError> {
+        Self::read(
+            "speedyspec://url-to-postid/using-index-permalinks",
+            "(bool) $wp_rewrite->using_index_permalinks()",
+        )
+        .map(|value| truthy(&value))
+    }
+
+    /// `$wp_rewrite->index . '/'` without the slash: PHP's string conversion.
+    fn index(&self) -> Result<String, RewriteError> {
+        Self::read("speedyspec://url-to-postid/index", "(string) $wp_rewrite->index").map(|value| text(&value))
+    }
+
+    fn use_verbose_page_rules(&self) -> Result<bool, RewriteError> {
+        Self::read(
+            "speedyspec://url-to-postid/use-verbose-page-rules",
+            "(bool) $wp_rewrite->use_verbose_page_rules",
+        )
+        .map(|value| truthy(&value))
     }
 }
 

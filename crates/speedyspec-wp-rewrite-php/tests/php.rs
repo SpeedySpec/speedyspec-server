@@ -10,6 +10,7 @@ use speedyspec_php_ext::{Value, twins_area};
 use speedyspec_wp_hooks_memory::MemoryHookStore;
 use speedyspec_wp_hooks_php::WpHooksArea;
 use speedyspec_wp_rewrite::memory::MemoryRewriteOptions;
+use speedyspec_wp_rewrite::{Rewrite, keys};
 use speedyspec_wp_rewrite_php::RewriteArea;
 
 fn check(name: &str, ok: bool, detail: impl std::fmt::Debug) {
@@ -924,7 +925,7 @@ fn main() {
         flushed.is_ok() && options.stored_rules().is_some_and(|r| !r.is_empty()),
         &flushed,
     );
-    url_to_postid_checks(&php);
+    url_to_postid_checks(&php, &container);
 }
 
 /// WordPress 7.2-RC2's own `url_to_postid()` and `wp_resolve_numeric_slug_conflicts()`, read from the pinned release
@@ -1001,7 +1002,7 @@ flush_rewrite_rules(false);
 return true;
 "#;
 
-fn url_to_postid_checks(php: &Php) {
+fn url_to_postid_checks(php: &Php, container: &Container) {
     let loaded = eval(php, &reference_functions());
     check("reference_functions_load", matches!(loaded, Ok(Value::Bool(true))), &loaded);
     let stubs = eval(php, URL_TO_POSTID_STUBS);
@@ -1062,6 +1063,55 @@ fn url_to_postid_checks(php: &Php) {
         remove_filter('home_url', $throw);
         return $caught === $thrown;"#,
     );
+    yes(
+        php,
+        "url_to_postid_reads_wp_rewrite_only_at_the_rules",
+        r#"$saved = $GLOBALS['wp_rewrite'];
+        unset($GLOBALS['wp_rewrite']);
+        try {
+            $foreign = url_to_postid('https://other.test/hello-world/');
+            $p = url_to_postid('https://example.test/?p=5');
+            try { url_to_postid('https://example.test/hello-world/'); $caught = null; } catch (Throwable $e) { $caught = $e; }
+        } finally {
+            $GLOBALS['wp_rewrite'] = $saved;
+        }
+        if (!$caught instanceof Error || 'Call to a member function wp_rewrite_rules() on null' !== $caught->getMessage()) {
+            return array('caught', $caught ? get_class($caught) . ': ' . $caught->getMessage() : null);
+        }
+        return 0 === $foreign && 5 === $p ? true : array($foreign, $p);"#,
+    );
+    yes(
+        php,
+        "url_to_postid_dispatches_to_a_wp_rewrite_subclass",
+        r#"$saved = $GLOBALS['wp_rewrite'];
+        $GLOBALS['wp_rewrite'] = new class extends WP_Rewrite {
+            public function wp_rewrite_rules() { return array('custom/([^/]+)/?$' => 'index.php?p=$matches[1]'); }
+        };
+        $GLOBALS['wp_rewrite']->init();
+        $GLOBALS['stub_calls'] = array();
+        try { $id = url_to_postid('https://example.test/custom/9/'); } finally { $GLOBALS['wp_rewrite'] = $saved; }
+        $query = end($GLOBALS['stub_calls']);
+        return array('WP_Query', array('p' => '9')) === $query ? true : array($id, $query);"#,
+    );
+    yes(
+        php,
+        "url_to_postid_keeps_a_filters_wp_rewrite_write",
+        r#"$before = $GLOBALS['wp_rewrite']->index;
+        $write = function ($url) { $GLOBALS['wp_rewrite']->index = 'x'; return $url; };
+        add_filter('url_to_postid', $write);
+        // No rules loaded yet: wp_rewrite_rules() loads them, so the object changes during the call.
+        $GLOBALS['wp_rewrite']->rules = null;
+        url_to_postid('https://example.test/hello-world/');
+        remove_filter('url_to_postid', $write);
+        $after = $GLOBALS['wp_rewrite']->index;
+        $GLOBALS['wp_rewrite']->index = $before;
+        return 'x' === $after ? true : $after;"#,
+    );
+    let bound = container
+        .make_port::<dyn Rewrite>(keys::REWRITE)
+        .map_err(|err| err.to_string())
+        .and_then(|rewrite| rewrite.url_to_postid("https://example.test/?p=5").map_err(|err| err.message));
+    check("rewrite_contract_is_bound_in_the_container", bound == Ok(5), &bound);
     yes(
         php,
         "numeric_slug_conflicts_match_wordpress",

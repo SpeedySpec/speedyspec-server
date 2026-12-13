@@ -22,13 +22,13 @@ use speedyspec_router_php::BoundRouteTableStore;
 use speedyspec_router_store_memory::MemoryRouteTableStore;
 use speedyspec_wp_hooks::WpHookApi;
 use speedyspec_wp_rewrite::{
-    PageHierarchy, RewriteDeps, RewriteOptions, RewriteService, WpRouting,
+    PageHierarchy, Rewrite, RewriteApi, RewriteDeps, RewriteOptions, RewriteService, WpRouting, keys,
     register_rewrite_handlers,
 };
 
 pub use adapters::{
     HookWpLoaded, PhpMultisite, PhpPageByPath, PhpPageHierarchy, PhpPcre, PhpPermalinks,
-    PhpPostLookup, PhpPostTypes, PhpQueryVars, PhpRandomContentRedirects, PhpRewriteOptions,
+    PhpPostLookup, PhpPostTypes, PhpQueryVars, PhpRandomContentRedirects, PhpRewriteObject, PhpRewriteOptions,
     PhpSiteTranslations, PhpSiteUrls, PhpTaxonomies, PhpUrlParsing, PhpViewablePosts,
 };
 pub use compat::rewrite_scenario_runner;
@@ -83,6 +83,9 @@ impl RewriteArea {
         };
         let service = Rc::new(RewriteService::new(deps));
         register_rewrite_handlers(&container, service.clone());
+        // Other seams reach `url_to_postid()` through the Rewrite API bound here (ruling R12).
+        let api: Rc<dyn Rewrite> = Rc::new(RewriteApi::new(service.clone(), Rc::new(PhpRewriteObject)));
+        container.singleton_port::<dyn Rewrite>(keys::REWRITE, move |_, _| Ok(api.clone()));
         native::install(container, service.clone(), routing);
         RewriteArea { service }
     }

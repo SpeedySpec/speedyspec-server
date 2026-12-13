@@ -64,7 +64,7 @@ impl PageHierarchy for MemoryPageHierarchy {
 pub type Log = Rc<RefCell<Vec<(String, Vec<HookValue>)>>>;
 
 pub struct Fixture {
-    pub service: RewriteService,
+    pub service: Rc<RewriteService>,
     pub options: Rc<MemoryRewriteOptions>,
     pub hooks: Rc<WpHookApi>,
     pub loaded: Rc<FlagWpLoaded>,
@@ -207,7 +207,7 @@ pub fn fixture_customized(
         routing,
     };
     customize(&mut deps);
-    let service = RewriteService::new(deps);
+    let service = Rc::new(RewriteService::new(deps));
     Fixture {
         service,
         options,

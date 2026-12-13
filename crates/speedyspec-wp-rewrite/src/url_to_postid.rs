@@ -8,12 +8,10 @@ use std::cell::RefCell;
 use regex::bytes::RegexBuilder;
 use speedyspec_routing::{GuardAnswer, QueryValue, QueryVars, Rule, RuleGuard};
 use speedyspec_wp_hooks_contracts::{HookName, HookValue};
-use speedyspec_wp_rewrite_contracts::{
-    PostLookup, PostQuery, RewriteError, RewriteState, RewriteStateSource,
-};
+use speedyspec_wp_rewrite_contracts::{PostLookup, PostQuery, RewriteError};
 
 use crate::rule_loop::{php_empty, verbose_page_index};
-use crate::{IndexPermalinks, RewriteService, RulesOutcome};
+use crate::{RewriteObject, RewriteService, RulesOutcome};
 
 /// What `parse_url()` gives for a URL: the components `url_to_postid()` reads.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -120,10 +118,12 @@ pub(crate) fn assign(vars: &mut QueryVars, key: &str, value: QueryValue) {
     }
 }
 
-/// `url_to_postid()`'s verbose page check over the [`PostLookup`] port: a rule whose query sets
-/// `pagename=$matches[N]` matches only when that page exists with a status that is public, protected or private, or
-/// not excluded from search. A failed lookup is not an answer: the guard keeps the error and answers `Unavailable`.
+/// `url_to_postid()`'s verbose page check over the [`PostLookup`] port: when `$wp_rewrite->use_verbose_page_rules`
+/// is set (read at each matched rule, as WordPress reads it), a rule whose query sets `pagename=$matches[N]` matches
+/// only when that page exists with a status that is public, protected or private, or not excluded from search. A
+/// failed read or lookup is not an answer: the guard keeps the error and answers `Unavailable`.
 struct VerbosePageGuard<'a> {
+    object: &'a dyn RewriteObject,
     lookup: &'a dyn PostLookup,
     failure: RefCell<Option<RewriteError>>,
 }
@@ -141,6 +141,14 @@ impl VerbosePageGuard<'_> {
 
 impl RuleGuard for VerbosePageGuard<'_> {
     fn check(&self, rule: &Rule, captures: &[Option<String>]) -> GuardAnswer {
+        match self.object.use_verbose_page_rules() {
+            Ok(true) => {}
+            Ok(false) => return GuardAnswer::Accept,
+            Err(err) => {
+                *self.failure.borrow_mut() = Some(err);
+                return GuardAnswer::Unavailable;
+            }
+        }
         let Some(index) = verbose_page_index(&rule.query) else {
             return GuardAnswer::Accept;
         };
@@ -156,15 +164,6 @@ impl RuleGuard for VerbosePageGuard<'_> {
     }
 }
 
-/// Without verbose page rules, every match stands.
-struct AcceptAll;
-
-impl RuleGuard for AcceptAll {
-    fn check(&self, _: &Rule, _: &[Option<String>]) -> GuardAnswer {
-        GuardAnswer::Accept
-    }
-}
-
 impl RewriteService {
     /// `parse_url( $url, PHP_URL_HOST )` without a leading `www.`; empty when there is no host.
     fn host_without_www(&self, url: &str) -> Result<String, RewriteError> {
@@ -175,15 +174,11 @@ impl RewriteService {
         })
     }
 
-    /// `url_to_postid( $url )` over `s` (in PHP, `$wp_rewrite`), which `wp_rewrite_rules()` may update; `source` is
-    /// where a deferred flush reads the state back. Every collaborator is called as WordPress calls it, in the same
-    /// order, and an error from any of them (a PHP exception, in PHP) ends the call.
-    pub fn url_to_postid(
-        &self,
-        s: &mut RewriteState,
-        source: &dyn RewriteStateSource,
-        url: &str,
-    ) -> Result<u64, RewriteError> {
+    /// `url_to_postid( $url )`. `object` is `$wp_rewrite`: its methods and properties are read only when WordPress
+    /// reads them, after the filter, the host check, the `p=` parameters and the front page, so those steps need no
+    /// rewrite object. Every collaborator is called as WordPress calls it, in the same order, and an error from any of
+    /// them (a PHP exception, in PHP) ends the call.
+    pub fn url_to_postid(&self, object: &dyn RewriteObject, url: &str) -> Result<u64, RewriteError> {
         let d = &self.deps;
         let filtered = d.hooks.apply_filters(
             &HookName::from("url_to_postid"),
@@ -235,15 +230,15 @@ impl RewriteService {
             }
         }
 
-        let rules = self.wp_rewrite_rules(s, source)?;
+        let rules = object.wp_rewrite_rules()?;
         // Not using rewrite rules, and 'p=N' and 'page_id=N' methods failed, so we're out of options.
         if rules.is_empty() {
             return Ok(0);
         }
 
         // Strip 'index.php/' if we're not using path info permalinks.
-        if self.using_index_permalinks(s)? != IndexPermalinks::Yes {
-            url = url.replace(&format!("{}/", s.index), "");
+        if !object.using_index_permalinks()? {
+            url = url.replace(&format!("{}/", object.index()?), "");
         }
 
         if trailingslashit(&url).contains(&d.permalinks.home_url("/")?) {
@@ -264,13 +259,13 @@ impl RewriteService {
         let post_type_query_vars = d.post_types.query_vars()?;
 
         let verbose = VerbosePageGuard {
+            object,
             lookup: d.post_lookup.as_ref(),
             failure: RefCell::new(None),
         };
-        let guard: &dyn RuleGuard = if s.use_verbose_page_rules { &verbose } else { &AcceptAll };
         let outcome = d
             .routing
-            .resolve_url(rules, request, guard, d.pcre.as_ref())
+            .resolve_url(rules, request, &verbose, d.pcre.as_ref())
             .map_err(|err| verbose.failure.borrow_mut().take().unwrap_or(err))?;
         let matched_query = match outcome {
             RulesOutcome::NoRewrite | RulesOutcome::NoMatch => return Ok(0),
