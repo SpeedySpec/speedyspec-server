@@ -20,6 +20,7 @@ speedyspec-wp-html = { path = "../speedyspec-wp-html" }
 speedyspec-wp-html-contracts.workspace = true
 
 [dev-dependencies]
+criterion = { version = "0.8", default-features = false }
 speedyspec-container.workspace = true
 speedyspec-hooks.workspace = true
 speedyspec-hooks-memory.workspace = true
@@ -36,4 +37,8 @@ harness = false
 
 [[test]]
 name = "wordpress"
+harness = false
+
+[[bench]]
+name = "seam_symbols"
 harness = false
