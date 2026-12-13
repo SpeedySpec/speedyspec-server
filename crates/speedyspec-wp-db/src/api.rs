@@ -377,6 +377,32 @@ impl NativeWpdb {
         }
     }
 
+    /// `wpdb::_do_query`: sends the statement and counts it, logging it with `SAVEQUERIES`. No `query` filter, no
+    /// invalid-text check and no reading of the result into the state: `query()` does those around it. `true` when
+    /// the statement ran (mysqli_query()'s answer was truthy).
+    pub fn do_query(&self, sql: &[u8]) -> bool {
+        let saving = self.before_run();
+        // A timing left by a statement run without logging (the connection setup) is not this one's.
+        self.timed().take_timing();
+        let start = crate::microtime();
+        // As with an empty `$this->dbh`, nothing is sent while the connection isn't ready, but it counts.
+        let ran = self.read(|s| s.ready)
+            && match parse_bytes(sql) {
+                Ok(stmt) => match stmt.kind() {
+                    StatementKind::Select | StatementKind::Show | StatementKind::Other => {
+                        self.store.query(&stmt).is_ok()
+                    }
+                    _ => self.store.execute(&stmt).is_ok(),
+                },
+                Err(_) => false,
+            };
+        self.modify(|s| s.num_queries += 1);
+        self.log_run_since(saving, Some(start), || {
+            String::from_utf8_lossy(sql).into_owned()
+        });
+        ran
+    }
+
     fn run(&self, stmt: &Statement) -> Result<RunResult, DbError> {
         let saving = self.before_run();
         let result = match stmt.kind() {

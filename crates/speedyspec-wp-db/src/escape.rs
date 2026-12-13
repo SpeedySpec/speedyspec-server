@@ -147,9 +147,26 @@ pub fn esc_like(text: &[u8]) -> Vec<u8> {
     out
 }
 
+/// `wpdb::_escape_identifier_value`: doubles each backtick, byte for byte, as `str_replace()` does.
+pub fn escape_identifier_value(identifier: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(identifier.len() + 2);
+    for &b in identifier {
+        if b == b'`' {
+            out.push(b'`');
+        }
+        out.push(b);
+    }
+    out
+}
+
 /// `wpdb::quote_identifier`.
 pub fn quote_identifier(identifier: &str) -> String {
-    format!("`{}`", identifier.replace('`', "``"))
+    let escaped = escape_identifier_value(identifier.as_bytes());
+    // Only ASCII backticks are added, so UTF-8 in is UTF-8 out.
+    format!(
+        "`{}`",
+        String::from_utf8(escaped).expect("backticks keep UTF-8 valid")
+    )
 }
 
 /// A PHP string value from bytes: `Str` when UTF-8, else `Bytes`.
