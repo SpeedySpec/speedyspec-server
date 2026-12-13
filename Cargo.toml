@@ -46,6 +46,7 @@ speedyspec-wp-extension-directory-contracts = "0.1.0"
 speedyspec-wp-filesystem-contracts = "0.1.0"
 speedyspec-wp-hooks = "0.2.0"
 speedyspec-wp-hooks-contracts = "0.2.0"
+speedyspec-wp-rewrite-contracts = "0.1.0"
 speedyspec-wp-hooks-memory = "0.2.0"
 speedyspec-wp-hooks-php = "0.2.7"
 speedyspec-wp-html-split = "0.2.0"
@@ -95,5 +96,12 @@ codegen-units = 1
 # The Rust patterns (speedyspec-wp-text) run on the static PHP's own PCRE2 version, built with every symbol
 # renamed so it links into the same binary as PHP's copy. See vendor/pcre2-sys/README.md.
 [patch.crates-io]
+# Removed in the route phase 1 plan's Task 9, once speedyspec-wp-rewrite-contracts 0.1.0 is published.
+speedyspec-wp-rewrite-contracts = { path = "/Volumes/Extreme SSD AI/worktrees/speedyspec-platform-route-1/crates/speedyspec-wp-rewrite-contracts" }
+# The contracts crate's own path dependencies, byte-identical to the published 0.2.0 and 0.2.2, so every crate shares one instance.
+speedyspec-routing = { path = "/Volumes/Extreme SSD AI/worktrees/speedyspec-platform-route-1/crates/speedyspec-routing" }
+speedyspec-wp-hooks-contracts = { path = "/Volumes/Extreme SSD AI/worktrees/speedyspec-platform-route-1/crates/speedyspec-wp-hooks-contracts" }
+speedyspec-http = { path = "/Volumes/Extreme SSD AI/worktrees/speedyspec-platform-route-1/crates/speedyspec-http" }
+speedyspec-hooks = { path = "/Volumes/Extreme SSD AI/worktrees/speedyspec-platform-route-1/crates/speedyspec-hooks" }
 pcre2-sys = { path = "vendor/pcre2-sys" }
 

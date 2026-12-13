@@ -13,18 +13,19 @@ mod registration;
 mod routing;
 mod server_rules;
 mod service;
-mod state;
 mod storage;
 mod structures;
 
 pub use messages::*;
 pub use ports::{
-    FilteredRandomContentRedirects, Multisite, OptionsRewriteOptions, PageUris, PostTypes,
-    PublicQueryVars, QueryableTaxonomy, RandomContentRedirects, RandomablePostType, RewriteOptions,
-    RewriteStateSource, SiteTranslations, SiteUrls, Taxonomies, UriIndex, ViewablePosts, WpLoaded,
-    rules_from_value, rules_to_value,
+    FilteredRandomContentRedirects, OptionsRewriteOptions, rules_from_value, rules_to_value,
 };
 pub use registration::{EndpointQueryVar, RuleQuery};
 pub use routing::{WpOutcome, WpRouting};
-pub use service::{RewriteDeps, RewriteError, RewriteService};
-pub use state::RewriteState;
+pub use service::{RewriteDeps, RewriteService};
+pub use speedyspec_wp_rewrite_contracts::{
+    Multisite, PageHierarchy, PageRow, PageUris, Permalinks, PostLookup, PostRef, PostStatusFlags,
+    PostTypes, PublicQueryVars, QueryableTaxonomy, RandomContentRedirects, RandomablePostType,
+    Rewrite, RewriteError, RewriteOptions, RewriteState, RewriteStateSource, SiteTranslations,
+    SiteUrls, Taxonomies, UriIndex, ViewablePosts, WpLoaded, keys,
+};
