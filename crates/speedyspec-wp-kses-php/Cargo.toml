@@ -30,6 +30,7 @@ speedyspec-container-php.workspace = true
 speedyspec-hooks-memory.workspace = true
 speedyspec-wp-hooks-memory.workspace = true
 speedyspec-wp-kses-testkit = { path = "../speedyspec-wp-kses-testkit" }
+speedyspec-wp-text-corpus = { path = "../speedyspec-wp-text-corpus" }
 serde_json = "1"
 sha2 = "0.11"
 tempfile = "3"

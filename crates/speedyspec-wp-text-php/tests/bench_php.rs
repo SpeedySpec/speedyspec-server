@@ -3,6 +3,12 @@
 //! `SPEEDYSPEC_TEXT_BENCH=1 cargo test --release -p speedyspec-wp-text-php --test bench_php` (add
 //! `SPEEDYSPEC_TEXT_BENCH_ONLY=<function>` to time one function).
 //!
+//! `SPEEDYSPEC_BENCH_REPORT=<path>` also writes a JSON report (`speedyspec_wp_text_corpus::BenchReport`) of the 33
+//! formatting.php symbols in `REPORT`, each timed against WordPress's own PHP on the corpus's inputs (the full
+//! recorded arguments; five symbols the corpus never calls use fixed arguments). Rows of symbols with no gate are
+//! report-only and never fail the run; a symbol whose results differ keeps its row with `agree: false`. The gates
+//! below are unchanged.
+//!
 //! The release's formatting.php is loaded a second time inside `namespace Legacy`, its string callbacks pointed at
 //! the `Legacy\` functions, so both run side by side over the same globals, settings and hooks.
 //!
@@ -29,7 +35,9 @@ use speedyspec_php_ext::{Key, Value, twins_area};
 use speedyspec_wp_hooks_memory::MemoryHookStore;
 use speedyspec_wp_hooks_php::WpHooksArea;
 use speedyspec_wp_kses_php::KsesArea;
-use speedyspec_wp_text_corpus::{inputs, page};
+use speedyspec_wp_text_corpus::{
+    BenchReport, BenchRow, Estimate, Php as Recorded, cases, inputs, page, to_value,
+};
 use speedyspec_wp_text_php::{TextArea, prepare_release};
 
 /// The chain's floor and its target (spec).
@@ -64,6 +72,226 @@ const FUNCTIONS: &[&str] = &[
     "make_clickable",
     "wp_rel_nofollow",
 ];
+
+/// Samples per symbol and input group (each is the mean time of a call over several passes).
+const SAMPLES: usize = 30;
+
+/// Where a report symbol's inputs come from.
+enum Inputs {
+    /// Every usable recorded call, with its full arguments, called as `{F}(...$d)`.
+    Corpus,
+    /// The strings of wpautop's inputs as `$d`, with the template's other arguments fixed.
+    Text,
+    /// One call with fixed arguments.
+    Fixed,
+}
+
+/// The 33 formatting.php symbols the report covers (of the 59 eligible: a symbol is reported only when everything it
+/// reaches, including string callbacks and default-filters.php hook callbacks, is native). The ones also in `FUNCTIONS` are timed on that gate's inputs;
+/// the rest by their template (`{F}` is the function, native or `Legacy\`, `$d` an input).
+const REPORT: &[(&str, &str, Inputs)] = &[
+    ("wp_html_split", "{F}(...$d)", Inputs::Corpus),
+    ("get_html_split_regex", "{F}()", Inputs::Fixed),
+    ("wp_replace_in_html_tags", "{F}(...$d)", Inputs::Corpus),
+    ("shortcode_unautop", "", Inputs::Corpus),
+    ("wp_specialchars_decode", "{F}(...$d)", Inputs::Corpus),
+    ("sanitize_key", "", Inputs::Corpus),
+    ("sanitize_sql_orderby", "{F}(...$d)", Inputs::Corpus),
+    ("sanitize_html_class", "", Inputs::Corpus),
+    ("sanitize_locale_name", "{F}(...$d)", Inputs::Corpus),
+    ("convert_invalid_entities", "{F}(...$d)", Inputs::Corpus),
+    ("force_balance_tags", "", Inputs::Corpus),
+    ("zeroise", "{F}(...$d)", Inputs::Corpus),
+    ("backslashit", "{F}(...$d)", Inputs::Corpus),
+    ("trailingslashit", "{F}(...$d)", Inputs::Corpus),
+    ("untrailingslashit", "{F}(...$d)", Inputs::Corpus),
+    (
+        "antispambot",
+        "[mt_srand(7), {F}('someone@example.com', 1)][1]",
+        Inputs::Fixed,
+    ),
+    ("_split_str_by_whitespace", "{F}($d, 100)", Inputs::Text),
+    ("sanitize_email", "", Inputs::Corpus),
+    ("ent2ncr", "{F}(...$d)", Inputs::Corpus),
+    ("_deep_replace", "{F}(...$d)", Inputs::Corpus),
+    ("htmlentities2", "{F}(...$d)", Inputs::Corpus),
+    ("tag_escape", "{F}(...$d)", Inputs::Corpus),
+    ("wp_make_link_relative", "{F}(...$d)", Inputs::Corpus),
+    (
+        "wp_parse_str",
+        "[{F}('a=1&b[]=2&c=%20x', $r), $r][1]",
+        Inputs::Fixed,
+    ),
+    ("normalize_whitespace", "{F}(...$d)", Inputs::Corpus),
+    ("wp_basename", "{F}(...$d)", Inputs::Corpus),
+    ("sanitize_mime_type", "{F}(...$d)", Inputs::Corpus),
+    ("wp_slash", "{F}(...$d)", Inputs::Corpus),
+    ("wp_spaces_regexp", "{F}()", Inputs::Fixed),
+    ("url_shorten", "{F}(...$d)", Inputs::Corpus),
+    ("sanitize_hex_color", "{F}(...$d)", Inputs::Corpus),
+    ("sanitize_hex_color_no_hash", "{F}(...$d)", Inputs::Corpus),
+    ("maybe_hash_hex_color", "{F}(...$d)", Inputs::Corpus),
+];
+
+/// Whether a recorded value can be passed back to PHP as an argument.
+fn plain(value: &Recorded) -> bool {
+    match value {
+        Recorded::Other(_) | Recorded::Threw { .. } => false,
+        Recorded::Array(pairs) => pairs.iter().all(|(_, v)| plain(v)),
+        _ => true,
+    }
+}
+
+/// `SAMPLES` timings (nanoseconds per call) of the native and the legacy call over `$GLOBALS['bench_docs']`, taken
+/// alternately so both see the same machine load. A sample is the mean over enough passes to last a couple of
+/// milliseconds.
+fn samples(native: &str, legacy: &str) -> Result<(Vec<f64>, Vec<f64>), String> {
+    let code = format!(
+        "$docs = $GLOBALS['bench_docs']; $c = count($docs);
+        $t = hrtime(true); foreach ($docs as $d) {{ {native}; }} $one = max(hrtime(true) - $t, 1);
+        $reps = max(1, min(100000, (int) (2000000 / $one)));
+        $n = []; $l = [];
+        for ($s = 0; $s < {SAMPLES}; $s++) {{
+            $t = hrtime(true);
+            for ($rep = 0; $rep < $reps; $rep++) {{ foreach ($docs as $d) {{ {native}; }} }}
+            $n[] = (hrtime(true) - $t) / (1.0 * $reps * $c);
+            $t = hrtime(true);
+            for ($rep = 0; $rep < $reps; $rep++) {{ foreach ($docs as $d) {{ {legacy}; }} }}
+            $l[] = (hrtime(true) - $t) / (1.0 * $reps * $c);
+        }}
+        return [$n, $l];"
+    );
+    let floats = |value: &Value| match value {
+        Value::Array(items) => items
+            .iter()
+            .map(|(_, v)| match v {
+                Value::Float(f) => Ok(*f),
+                other => Err(format!("{other:?}")),
+            })
+            .collect::<Result<Vec<f64>, String>>(),
+        other => Err(format!("{other:?}")),
+    };
+    match speedyspec_php::eval("samples", &code) {
+        Ok(Value::Array(pair)) if pair.len() == 2 => Ok((floats(&pair[0].1)?, floats(&pair[1].1)?)),
+        other => Err(format!("{other:?}")),
+    }
+}
+
+/// Whether the runtime declares `symbol` natively: the global function is internal, or a PHP declaration the
+/// runtime evaluates (`speedyspec://` code, the facade over the native), not WordPress's own file.
+fn is_native(symbol: &str) -> bool {
+    let code = format!(
+        "$f = new ReflectionFunction('{symbol}'); return $f->isInternal() || str_starts_with((string) $f->getFileName(), 'speedyspec://');"
+    );
+    matches!(speedyspec_php::eval("native", &code), Ok(Value::Bool(true)))
+}
+
+/// The report row of a symbol on one input group (already in `$GLOBALS['bench_docs']`): compared, then timed, or kept
+/// with `agree: false`.
+fn row(symbol: &str, group: &str, native: &str, legacy: &str) -> BenchRow {
+    if !is_native(symbol) {
+        eprintln!("report-only: {symbol} is not declared natively; its {group} row is not timed");
+        return BenchRow::untimed(symbol, group, false, agree(native, legacy).is_ok());
+    }
+    if let Err(why) = agree(native, legacy) {
+        eprintln!("report-only: native and legacy {symbol} differ on {group}: {why}");
+        return BenchRow::disagreeing(symbol, group);
+    }
+    match samples(native, legacy) {
+        Ok((mut n, mut l)) => BenchRow {
+            symbol: symbol.to_string(),
+            group: group.to_string(),
+            native_ns: Estimate::from_samples(&mut n),
+            wordpress_ns: Estimate::from_samples(&mut l),
+            agree: true,
+            native: true,
+        },
+        Err(why) => {
+            eprintln!("report-only: {symbol} on {group} could not be timed: {why}");
+            BenchRow::disagreeing(symbol, group)
+        }
+    }
+}
+
+/// Sets `$GLOBALS['bench_docs']` to a list of argument lists.
+fn set_arg_docs(docs: &[Vec<Value>]) {
+    let list = Value::Array(
+        docs.iter()
+            .enumerate()
+            .map(|(i, args)| {
+                let args = args
+                    .iter()
+                    .enumerate()
+                    .map(|(j, a)| (Key::Int(j as i64), a.clone()))
+                    .collect();
+                (Key::Int(i as i64), Value::Array(args))
+            })
+            .collect(),
+    );
+    speedyspec_php::set_global("bench_docs", &list).unwrap();
+}
+
+/// The report rows of a symbol with no gate of its own.
+fn rows_for(symbol: &str, template: &str, source: &Inputs) -> Vec<BenchRow> {
+    let native = template.replace("{F}", symbol);
+    let legacy = template.replace("{F}", &format!("Legacy\\{symbol}"));
+    let mut rows = Vec::new();
+    match source {
+        Inputs::Fixed => {
+            set_docs(&[Vec::new()]);
+            rows.push(row(symbol, "fixed", &native, &legacy));
+        }
+        Inputs::Text => {
+            let (posts, short): (Vec<_>, Vec<_>) = inputs("wpautop")
+                .into_iter()
+                .partition(|(s, _)| s.contains("/whole_posts/"));
+            let strip =
+                |v: Vec<(String, Vec<u8>)>| v.into_iter().map(|(_, b)| b).collect::<Vec<_>>();
+            set_docs(&strip(short));
+            rows.push(row(symbol, "short", &native, &legacy));
+            set_docs(&strip(posts));
+            rows.push(row(symbol, "whole_posts", &native, &legacy));
+            set_docs(&[page("wpautop")]);
+            rows.push(row(symbol, "page", &native, &legacy));
+        }
+        Inputs::Corpus => {
+            let usable: Vec<_> = cases(symbol)
+                .into_iter()
+                .filter(|c| !c.args.is_empty() && c.args.iter().all(plain) && plain(&c.returned))
+                .collect();
+            assert!(
+                !usable.is_empty(),
+                "the corpus has no usable cases for {symbol}"
+            );
+            let args = |c: &speedyspec_wp_text_corpus::Case| c.args.iter().map(to_value).collect();
+            let posts: Vec<Vec<Value>> = usable
+                .iter()
+                .filter(|c| c.scenario.contains("/whole_posts/"))
+                .map(args)
+                .collect();
+            let short: Vec<Vec<Value>> = usable
+                .iter()
+                .filter(|c| {
+                    !c.scenario.contains("/whole_posts/") && !c.scenario.contains("backtrack")
+                })
+                .map(args)
+                .collect();
+            if !short.is_empty() {
+                set_arg_docs(&short);
+                rows.push(row(symbol, "short", &native, &legacy));
+            }
+            if !posts.is_empty() {
+                set_arg_docs(&posts);
+                rows.push(row(symbol, "whole_posts", &native, &legacy));
+                let mut first = posts[0].clone();
+                first[0] = Value::Bytes(page(symbol));
+                set_arg_docs(&[first]);
+                rows.push(row(symbol, "page", &native, &legacy));
+            }
+        }
+    }
+    rows
+}
 
 /// Every function formatting.php declares (each gets a `Legacy\` twin, and its string callbacks are rewritten).
 fn declared(source: &str) -> Vec<String> {
@@ -208,6 +436,8 @@ fn main() {
         "function", "group", "native MB/s", "legacy MB/s", "ratio", "met"
     );
     let mut missed = Vec::new();
+    let report_wanted = std::env::var_os("SPEEDYSPEC_BENCH_REPORT").is_some();
+    let mut report_rows: Vec<BenchRow> = Vec::new();
     // SPEEDYSPEC_TEXT_BENCH_ONLY=name times one function (and skips the chain).
     let only = std::env::var("SPEEDYSPEC_TEXT_BENCH_ONLY").ok();
     for function in FUNCTIONS
@@ -244,7 +474,16 @@ fn main() {
             set_docs(&docs);
             let (native, legacy) = (format!("{function}($d)"), format!("Legacy\\{function}($d)"));
             if let Err(why) = agree(&native, &legacy) {
-                panic!("native and legacy {function} differ on {group}: {why}");
+                // Still a failure of the gate, but the report keeps the row.
+                eprintln!("native and legacy {function} differ on {group}: {why}");
+                missed.push(format!("{function}/{group} differs"));
+                if REPORT.iter().any(|(s, _, _)| s == function) {
+                    report_rows.push(BenchRow::disagreeing(function, group));
+                }
+                continue;
+            }
+            if REPORT.iter().any(|(s, _, _)| s == function) && report_wanted {
+                report_rows.push(row(function, group, &native, &legacy));
             }
             let bytes: usize = docs.iter().map(Vec::len).sum();
             let (n, l) = (rate(&native, bytes), rate(&legacy, bytes));
@@ -262,6 +501,16 @@ fn main() {
         }
     }
 
+    if report_wanted {
+        for (symbol, template, source) in REPORT {
+            let gated = FUNCTIONS.contains(symbol);
+            if !gated && only.as_deref().is_none_or(|o| o == *symbol) {
+                report_rows.extend(rows_for(symbol, template, source));
+            }
+        }
+        let report = BenchReport::current(report_rows, &speedyspec_wp_text_corpus::wordpress());
+        report.write_if_requested().expect("the report is written");
+    }
     if only.as_deref().is_some_and(|o| o != "chain") {
         if !missed.is_empty() {
             eprintln!("FAIL: under the gate: {}", missed.join(", "));
