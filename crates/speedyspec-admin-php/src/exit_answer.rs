@@ -35,6 +35,11 @@
 //! headers for an allowed `Origin`, none for any other, after taking back the `Access-Control-*` headers WordPress's
 //! `serve_request()` sends to every origin; and `Vary: Origin` always.
 //!
+//! One documented break follows from discarding every buffer (`speedyspec-admin-parity`'s `breaks.json`,
+//! `extensions/plugins-activate-exit`): the reference's `_wp_admin_code_guard_shutdown()` discards only the buffers
+//! opened since its guard was armed, so a plugin that prints and exits while it activates gets its text sent ahead of
+//! the JSON. Here the answer is the JSON alone, which the admin site can always parse.
+//!
 //! Pattern: Strategy (the answer a screen run latches is the environment's [`ExitAnswer`]).
 
 use std::cell::{Cell, RefCell};
