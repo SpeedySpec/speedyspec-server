@@ -71,3 +71,26 @@ fn secrets_store_key_is_the_secrets_contracts() {
         "SpeedySpec\\Secrets\\SecretsStore"
     );
 }
+
+#[test]
+fn auth_keys_are_the_contracts() {
+    use speedyspec_wp_users_contracts as c;
+    assert_eq!(
+        speedyspec_wp_users_php::AUTH_KEYS,
+        [
+            c::AUTHENTICATOR,
+            c::LOGOUT,
+            c::AUTH_COOKIE_VALIDATOR,
+            c::AUTH_COOKIE_GENERATOR,
+            c::AUTH_COOKIE_PARSER,
+            c::AUTH_COOKIE_SETTER,
+            c::AUTH_COOKIE_CLEARER,
+            c::AUTH_REDIRECT,
+            c::RESPONSE_COOKIES,
+            c::APPLICATION_PASSWORD_LOOKUP,
+            c::SESSION_MANAGER,
+            c::AUTHENTICATION,
+            c::USER_SESSIONS,
+        ]
+    );
+}

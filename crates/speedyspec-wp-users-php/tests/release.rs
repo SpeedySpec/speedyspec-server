@@ -10,8 +10,36 @@
 
 use speedyspec_wp_users_php::{
     CAPABILITIES_FILE, MULTISITE_FILE, MULTISITE_FUNCTIONS, PORTED_FUNCTIONS, ROLE_CLASS_FILES,
-    ROLE_CLASS_STUB, USER_CLASS_FILE, USER_CLASS_STUB, USER_FUNCTIONS, prepare_release,
+    ROLE_CLASS_STUB, SESSION_CLASS_FILES, SESSION_CLASS_STUB, USER_CLASS_FILE, USER_CLASS_STUB,
+    USER_FUNCTIONS, prepare_release,
 };
+
+/// user.php's sign-in, authentication callback and session functions the area declares (WordPress 7.2-RC2).
+const AUTH_USER_FUNCTIONS: [&str; 11] = [
+    "wp_signon",
+    "wp_authenticate_username_password",
+    "wp_authenticate_email_password",
+    "wp_authenticate_cookie",
+    "wp_authenticate_spam_check",
+    "wp_validate_logged_in_cookie",
+    "wp_get_session_token",
+    "wp_get_all_sessions",
+    "wp_destroy_current_session",
+    "wp_destroy_other_sessions",
+    "wp_destroy_all_sessions",
+];
+
+/// pluggable.php's sign-in and auth cookie functions, which the area declares and pluggable.php keeps guarded.
+const AUTH_PLUGGABLES: [&str; 8] = [
+    "wp_authenticate",
+    "wp_logout",
+    "wp_validate_auth_cookie",
+    "wp_generate_auth_cookie",
+    "wp_parse_auth_cookie",
+    "wp_set_auth_cookie",
+    "wp_clear_auth_cookie",
+    "auth_redirect",
+];
 
 /// user.php's write functions the area declares (WordPress 7.2-RC2).
 const WRITE_FUNCTIONS: [&str; 12] = [
@@ -296,6 +324,47 @@ fn main() {
     for name in WRITE_FUNCTIONS {
         if user_file.contains(&format!("\nfunction {name}(")) {
             eprintln!("FAIL: {name}() is left in an older preparation's user.php");
+            failures += 1;
+        }
+    }
+    // Phase 7: user.php's sign-in and session functions, the two cookie constant functions and the session token
+    // classes are the area's; pluggable.php keeps its guarded sign-in and cookie functions, which the area declares
+    // first.
+    let mut pinned: Vec<(&str, &str)> = AUTH_USER_FUNCTIONS
+        .iter()
+        .map(|name| ("wp-includes/user.php", *name))
+        .collect();
+    pinned.push(("wp-includes/default-constants.php", "wp_cookie_constants"));
+    pinned.push((
+        "wp-includes/ms-default-constants.php",
+        "ms_cookie_constants",
+    ));
+    for (file, name) in &pinned {
+        let listed = USER_FUNCTIONS
+            .iter()
+            .any(|(f, names)| f == file && names.contains(name));
+        let text = std::fs::read_to_string(root.join(file)).expect("a release file");
+        if !listed || text.contains(&format!("\nfunction {name}(")) {
+            eprintln!("FAIL: {name}() is not stripped from the prepared {file}");
+            failures += 1;
+        }
+    }
+    let defaults = std::fs::read_to_string(root.join("wp-includes/default-constants.php"))
+        .expect("default-constants.php");
+    if !defaults.contains("\nfunction wp_plugin_directory_constants(") {
+        eprintln!("FAIL: the prepared default-constants.php lost wp_plugin_directory_constants()");
+        failures += 1;
+    }
+    for file in SESSION_CLASS_FILES {
+        let text = std::fs::read_to_string(root.join(file)).expect("a session class file");
+        if text != SESSION_CLASS_STUB || text.contains("class WP_") {
+            eprintln!("FAIL: {file} is not the stub");
+            failures += 1;
+        }
+    }
+    for kept in AUTH_PLUGGABLES {
+        if !pluggable.contains(&format!("if ( ! function_exists( '{kept}' ) ) :")) {
+            eprintln!("FAIL: pluggable.php lost its guarded {kept}()");
             failures += 1;
         }
     }

@@ -389,6 +389,13 @@ impl Constants for PhpConstants {
             _ => Ok(None),
         }
     }
+
+    fn define(&self, name: &str, value: &PhpValue) -> Result<bool, UserError> {
+        Ok(truthy(&call_helper(
+            "define_constant",
+            &[Value::Str(name.into()), php_value(value)?],
+        )?))
+    }
 }
 
 /// The site and network: `is_multisite()`, `get_current_blog_id()`, `$wpdb->get_blog_prefix()` and the blog
@@ -501,6 +508,47 @@ impl Sites for PhpSites {
             return Ok(1);
         }
         Ok(to_php_int(&rust_value(&call_php("get_current_network_id", &[])?)?).max(0) as u64)
+    }
+
+    /// ms-functions.php's `is_user_spammy( $user )`, declared only on multisite; `false` without it.
+    fn is_user_spammy(&self, user: &HookValue) -> Result<bool, UserError> {
+        not_parked()?;
+        if !exists("is_user_spammy") {
+            return Ok(false);
+        }
+        Ok(truthy(&call_php(
+            "is_user_spammy",
+            &[crate::write_adapters::live(user)?],
+        )?))
+    }
+
+    /// `get_network()`'s `path`, `domain` and `cookie_domain`; `None` without it or without a network.
+    fn network(&self) -> Result<Option<speedyspec_wp_users_contracts::Network>, UserError> {
+        not_parked()?;
+        if !exists("get_network") {
+            return Ok(None);
+        }
+        let PhpValue::Array(items) = rust_value(&call_helper("network_facts", &[])?)? else {
+            return Ok(None);
+        };
+        let text = |name: &str| {
+            items
+                .iter()
+                .find(|(k, _)| *k == PhpKey::Str(name.as_bytes().to_vec()))
+                .map(|(_, v)| String::from_utf8_lossy(&to_php_string(v)).into_owned())
+                .unwrap_or_default()
+        };
+        Ok(Some(speedyspec_wp_users_contracts::Network {
+            path: text("path"),
+            domain: text("domain"),
+            cookie_domain: text("cookie_domain"),
+        }))
+    }
+
+    /// ms-load.php's `is_subdomain_install()`; `false` without it.
+    fn is_subdomain_install(&self) -> Result<bool, UserError> {
+        not_parked()?;
+        Ok(exists("is_subdomain_install") && truthy(&call_php("is_subdomain_install", &[])?))
     }
 
     fn is_large_network_users(&self) -> Result<bool, UserError> {
@@ -1296,6 +1344,10 @@ impl Constants for Resolved<dyn Constants> {
     fn value(&self, name: &str) -> Result<Option<PhpValue>, UserError> {
         self.port().value(name)
     }
+
+    fn define(&self, name: &str, value: &PhpValue) -> Result<bool, UserError> {
+        self.port().define(name, value)
+    }
 }
 
 impl Sites for Resolved<dyn Sites> {
@@ -1359,6 +1411,18 @@ impl Sites for Resolved<dyn Sites> {
 
     fn current_network_id(&self) -> Result<u64, UserError> {
         self.port().current_network_id()
+    }
+
+    fn is_user_spammy(&self, user: &HookValue) -> Result<bool, UserError> {
+        self.port().is_user_spammy(user)
+    }
+
+    fn network(&self) -> Result<Option<speedyspec_wp_users_contracts::Network>, UserError> {
+        self.port().network()
+    }
+
+    fn is_subdomain_install(&self) -> Result<bool, UserError> {
+        self.port().is_subdomain_install()
     }
 }
 

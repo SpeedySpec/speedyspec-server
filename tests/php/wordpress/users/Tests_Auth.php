@@ -201,6 +201,7 @@ class Tests_Auth extends WP_UnitTestCase {
 
 	/**
 	 * @ticket 21022
+	 * @group documented-break
 	 */
 	public function test_wp_check_password_supports_phpass_hash() {
 		$password = 'password';
@@ -218,6 +219,7 @@ class Tests_Auth extends WP_UnitTestCase {
 	 * Notably the bcrypt cost was increased in PHP 8.4: https://wiki.php.net/rfc/bcrypt_cost_2023 .
 	 *
 	 * @ticket 21022
+	 * @group documented-break
 	 */
 	public function test_wp_check_password_supports_hash_with_increased_bcrypt_cost() {
 		$password = 'password';
@@ -241,6 +243,7 @@ class Tests_Auth extends WP_UnitTestCase {
 	 * A reduction of the cost is unlikely to occur but is fully supported.
 	 *
 	 * @ticket 21022
+	 * @group documented-break
 	 */
 	public function test_wp_check_password_supports_hash_with_reduced_bcrypt_cost() {
 		$password = 'password';
@@ -317,6 +320,7 @@ class Tests_Auth extends WP_UnitTestCase {
 
 	/**
 	 * @ticket 21022
+	 * @group documented-break
 	 */
 	public function test_wp_check_password_supports_md5_hash() {
 		$password = 'password';
@@ -454,6 +458,7 @@ class Tests_Auth extends WP_UnitTestCase {
 
 	/**
 	 * @ticket 21022
+	 * @group documented-break
 	 */
 	public function test_password_is_hashed_with_bcrypt() {
 		$password = 'password';
@@ -486,6 +491,7 @@ class Tests_Auth extends WP_UnitTestCase {
 	 *
 	 * @ticket 21022
 	 * @dataProvider data_passwords
+	 * @group documented-break
 	 */
 	public function test_user_password_against_old_users_table_schema( string $password ) {
 		// Mimic the schema of the users table prior to WordPress 4.4.
@@ -515,6 +521,7 @@ class Tests_Auth extends WP_UnitTestCase {
 	 * Ensure the hash of the user activation key remains less than 60 characters in length to account for the old users table schema.
 	 *
 	 * @ticket 21022
+	 * @group documented-break
 	 */
 	public function test_user_activation_key_against_old_users_table_schema() {
 		// Mimic the schema of the users table prior to WordPress 4.4.
@@ -695,6 +702,9 @@ class Tests_Auth extends WP_UnitTestCase {
 		$this->assertSame( 'incorrect_password', $user->get_error_code() );
 	}
 
+	/**
+	 * @group documented-break
+	 */
 	public function test_valid_password_at_phpass_length_limit_is_accepted() {
 		$limit = str_repeat( 'a', self::$phpass_length_limit );
 
@@ -1132,6 +1142,7 @@ class Tests_Auth extends WP_UnitTestCase {
 
 	/**
 	 * @ticket 21022
+	 * @group documented-break
 	 */
 	public function test_phpass_application_password_is_accepted() {
 		add_filter( 'application_password_is_api_request', '__return_true' );
@@ -1178,6 +1189,7 @@ class Tests_Auth extends WP_UnitTestCase {
 	 * @dataProvider data_usernames
 	 *
 	 * @ticket 21022
+	 * @group documented-break
 	 */
 	public function test_phpass_password_is_rehashed_after_successful_user_password_authentication( $username_or_email ) {
 		$password = 'password';
@@ -1214,6 +1226,7 @@ class Tests_Auth extends WP_UnitTestCase {
 	 * @dataProvider data_usernames
 	 *
 	 * @ticket 21022
+	 * @group documented-break
 	 */
 	public function test_md5_password_is_rehashed_after_successful_user_password_authentication( $username_or_email ) {
 		$password = 'password';
@@ -1250,6 +1263,7 @@ class Tests_Auth extends WP_UnitTestCase {
 	 * @dataProvider data_usernames
 	 *
 	 * @ticket 21022
+	 * @group documented-break
 	 */
 	public function test_bcrypt_password_is_rehashed_with_new_cost_after_successful_user_password_authentication( $username_or_email ) {
 		$password = 'password';
@@ -1335,6 +1349,7 @@ class Tests_Auth extends WP_UnitTestCase {
 
 	/**
 	 * @ticket 21022
+	 * @group documented-break
 	 */
 	public function test_password_hashing_options_can_be_filtered() {
 		$password = 'password';

@@ -92,7 +92,26 @@ pub const USER_FUNCTIONS: &[(&str, &[&str])] = &[
             "send_confirmation_on_profile_email",
             "new_user_email_admin_notice",
             "wp_register_persisted_preferences_meta",
+            "wp_signon",
+            "wp_authenticate_username_password",
+            "wp_authenticate_email_password",
+            "wp_authenticate_cookie",
+            "wp_authenticate_spam_check",
+            "wp_validate_logged_in_cookie",
+            "wp_get_session_token",
+            "wp_get_all_sessions",
+            "wp_destroy_current_session",
+            "wp_destroy_other_sessions",
+            "wp_destroy_all_sessions",
         ],
+    ),
+    (
+        "wp-includes/default-constants.php",
+        &["wp_cookie_constants"],
+    ),
+    (
+        "wp-includes/ms-default-constants.php",
+        &["ms_cookie_constants"],
     ),
     (
         CAPABILITIES_FILE,
@@ -140,6 +159,17 @@ pub const USER_CLASS_STUB: &str = "<?php\n\
 
 /// `capabilities.php`'s text without the ported functions, each with its docblock. A function is a line
 /// `function <name>(` at the start of a line through the next line that is `}` alone, as WordPress formats them.
+/// The release files that declare `WP_Session_Tokens` and `WP_User_Meta_Session_Tokens`.
+pub const SESSION_CLASS_FILES: [&str; 2] = [
+    "wp-includes/class-wp-session-tokens.php",
+    "wp-includes/class-wp-user-meta-session-tokens.php",
+];
+
+/// What the prepared release holds at each of [`SESSION_CLASS_FILES`].
+pub const SESSION_CLASS_STUB: &str = "<?php\n\
+// WP_Session_Tokens and WP_User_Meta_Session_Tokens are declared by SpeedySpec's native users area\n\
+// (speedyspec-wp-users-php's sessions.php) at the start of every request, so this file declares nothing.\n";
+
 /// The release file that declares `WP_User_Query`.
 pub const USER_QUERY_FILE: &str = "wp-includes/class-wp-user-query.php";
 
@@ -214,7 +244,8 @@ pub fn native_bodies(
 /// Prepares `release` (a `wordpress/` root) in `out`: [`CAPABILITIES_FILE`] stripped of [`PORTED_FUNCTIONS`], each
 /// file of [`USER_FUNCTIONS`] stripped of its functions, [`MULTISITE_FILE`]'s [`MULTISITE_FUNCTIONS`] given native
 /// bodies, [`ADMIN_USER_FILE`]'s [`ADMIN_USER_FUNCTIONS`] too, each of [`ROLE_CLASS_FILES`] written as [`ROLE_CLASS_STUB`]
-/// and [`USER_CLASS_FILE`] as [`USER_CLASS_STUB`]. Returns `out`.
+/// [`USER_CLASS_FILE`] as [`USER_CLASS_STUB`], and each of [`SESSION_CLASS_FILES`] as [`SESSION_CLASS_STUB`]. Returns
+/// `out`.
 pub fn prepare_release(release: &Path, out: &Path) -> Result<PathBuf, String> {
     let mirror = ReleaseMirror::new(release, out)?;
     // The copy's own text: what another area (or an earlier call) already wrote there, else the release's.
@@ -260,5 +291,8 @@ pub fn prepare_release(release: &Path, out: &Path) -> Result<PathBuf, String> {
     }
     mirror.write(USER_CLASS_FILE, USER_CLASS_STUB)?;
     mirror.write(USER_QUERY_FILE, USER_QUERY_STUB)?;
+    for file in SESSION_CLASS_FILES {
+        mirror.write(file, SESSION_CLASS_STUB)?;
+    }
     Ok(out.to_path_buf())
 }
