@@ -3246,6 +3246,46 @@
         }
       },
       {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
+        "returned": true,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        }
+      },
+      {
         "returned": {
           "array": [
             [
@@ -3305,6 +3345,57 @@
           ]
         },
         "invocations": [
+          {
+            "fixture": "pre_option_active_plugins",
+            "args": {
+              "array": [
+                [
+                  0,
+                  false
+                ],
+                [
+                  1,
+                  "active_plugins"
+                ],
+                [
+                  2,
+                  {
+                    "array": []
+                  }
+                ]
+              ]
+            }
+          },
+          {
+            "fixture": "option_active_plugins",
+            "args": {
+              "array": [
+                [
+                  0,
+                  {
+                    "array": [
+                      [
+                        0,
+                        "act-plain/act-plain.php"
+                      ],
+                      [
+                        1,
+                        "gone/gone.php"
+                      ],
+                      [
+                        2,
+                        "hello.php"
+                      ]
+                    ]
+                  }
+                ],
+                [
+                  1,
+                  "active_plugins"
+                ]
+              ]
+            }
+          },
           {
             "fixture": "gettext_thrower",
             "args": {

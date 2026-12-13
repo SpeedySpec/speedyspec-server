@@ -3277,6 +3277,30 @@
         {
           "call": "add_filter",
           "args": [
+            "pre_option_active_plugins",
+            {
+              "callback": "return_arg",
+              "label": "pre_option_active_plugins"
+            },
+            10,
+            3
+          ]
+        },
+        {
+          "call": "add_filter",
+          "args": [
+            "option_active_plugins",
+            {
+              "callback": "return_arg",
+              "label": "option_active_plugins"
+            },
+            10,
+            2
+          ]
+        },
+        {
+          "call": "add_filter",
+          "args": [
             "gettext",
             {
               "callback": "throw",
@@ -3373,6 +3397,54 @@
             },
             10,
             2
+          ]
+        },
+        {
+          "call": "add_filter",
+          "args": [
+            "pre_option_active_plugins",
+            {
+              "callback": "return_arg",
+              "label": "pre_option_active_plugins"
+            },
+            10,
+            3
+          ]
+        },
+        {
+          "call": "add_filter",
+          "args": [
+            "option_active_plugins",
+            {
+              "callback": "return_arg",
+              "label": "option_active_plugins"
+            },
+            10,
+            2
+          ]
+        },
+        {
+          "call": "add_filter",
+          "args": [
+            "pre_site_option_active_sitewide_plugins",
+            {
+              "callback": "return_arg",
+              "label": "pre_site_option_active_sitewide_plugins"
+            },
+            10,
+            4
+          ]
+        },
+        {
+          "call": "add_filter",
+          "args": [
+            "site_option_active_sitewide_plugins",
+            {
+              "callback": "return_arg",
+              "label": "site_option_active_sitewide_plugins"
+            },
+            10,
+            3
           ]
         },
         {
@@ -3476,6 +3548,34 @@
             10,
             2
           ]
+        },
+        {
+          "call": "add_filter",
+          "args": [
+            "pre_option_active_plugins",
+            {
+              "callback": "return_arg",
+              "label": "pre_option_active_plugins"
+            },
+            10,
+            3
+          ]
+        },
+        {
+          "call": "add_filter",
+          "args": [
+            "option_active_plugins",
+            {
+              "callback": "return_arg",
+              "label": "option_active_plugins"
+            },
+            10,
+            2
+          ]
+        },
+        {
+          "call": "get_plugins",
+          "args": []
         },
         {
           "call": "add_filter",
