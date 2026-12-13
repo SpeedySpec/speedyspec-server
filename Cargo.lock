@@ -7861,9 +7861,9 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-wp-plugins-contracts"
-version = "0.1.0"
+version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b0217c652b2bf5093128ba6145ddf689791933040c55a65ac35cd9825e2ee79a"
+checksum = "68b947fd8242b33e350a810da084232508dbbeb610261d250821a5cdefec8efe"
 dependencies = [
  "speedyspec-php-serialize",
  "speedyspec-wp-filesystem-contracts",
@@ -9060,7 +9060,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.3.4",
+ "getrandom 0.4.4",
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",
