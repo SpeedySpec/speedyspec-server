@@ -1,6 +1,9 @@
-//! WordPress 7.1.5's own translation tests (`tests/php/wordpress/l10n`, copied from wordpress-develop at tag 7.1.5)
-//! pass against the native translation functions, run by the pinned PHPUnit inside the embedded PHP. Tests marked
-//! `@group documented-break` are excluded, and each must be listed in compat/i18n/breaks.json.
+//! WordPress's own translation tests (`tests/php/wordpress/l10n`: 7.1.5's, copied from wordpress-develop at tag
+//! 7.1.5, and 7.2-RC2's text domain loading tests, with RC2's `tests/phpunit/tests/l10n.php` as
+//! `tests/php/wordpress/Tests_L10n.php`) pass against the native translation functions, run by the pinned PHPUnit
+//! inside the embedded PHP; the bootstrap refuses to run unless the loading functions and `WP_Textdomain_Registry` are
+//! the native ones. Tests marked `@group documented-break` are excluded, and each must be listed in
+//! compat/i18n/breaks.json or compat/i18n-loading/breaks.json.
 
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -63,32 +66,48 @@ fn phpunit() -> PathBuf {
     path
 }
 
+/// Tests left out because they need code no area loads here; they are untested, not different, so none is a
+/// documented break. One reason each:
+///
+/// - `Tests_L10n::test_length_of_*` (the excerpt, RSS excerpt, dashboard draft and comment excerpt tests): posts,
+///   comments and their template functions (`the_excerpt()`, `wp_dashboard_recent_drafts()`, `get_comment_excerpt()`)
+///   and the database they read; none is loaded by this suite.
+const EXCLUDE_FILTER: &str = "Tests_L10n::test_length_of_";
+
+/// The copied test files.
+fn copied_tests() -> Vec<PathBuf> {
+    let mut files: Vec<PathBuf> = std::fs::read_dir(root().join("tests/php/wordpress/l10n"))
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .collect();
+    files.push(root().join("tests/php/wordpress/Tests_L10n.php"));
+    files
+}
+
 /// `Class::method` of every test marked `@group documented-break` in the copied tests.
 fn marked_breaks() -> Vec<String> {
     let mut found = Vec::new();
-    for dir in ["tests/php/wordpress/l10n"] {
-        for entry in std::fs::read_dir(root().join(dir)).unwrap() {
-            let text = std::fs::read_to_string(entry.unwrap().path()).unwrap();
-            let class = text
-                .lines()
-                .find_map(|l| {
-                    l.strip_prefix("class ")
-                        .map(|r| r.split_whitespace().next().unwrap().to_string())
-                })
-                .unwrap_or_default();
-            let mut marked = false;
-            for line in text.lines() {
-                if line.contains("@group documented-break") {
-                    marked = true;
-                } else if marked && line.trim_start().starts_with("public function ") {
-                    let name = line.trim_start()["public function ".len()..]
-                        .split('(')
-                        .next()
-                        .unwrap()
-                        .trim();
-                    found.push(format!("{class}::{name}"));
-                    marked = false;
-                }
+    for path in copied_tests() {
+        let text = std::fs::read_to_string(path).unwrap();
+        let class = text
+            .lines()
+            .find_map(|l| {
+                l.strip_prefix("class ")
+                    .map(|r| r.split_whitespace().next().unwrap().to_string())
+            })
+            .unwrap_or_default();
+        let mut marked = false;
+        for line in text.lines() {
+            if line.contains("@group documented-break") {
+                marked = true;
+            } else if marked && line.trim_start().starts_with("public function ") {
+                let name = line.trim_start()["public function ".len()..]
+                    .split('(')
+                    .next()
+                    .unwrap()
+                    .trim();
+                found.push(format!("{class}::{name}"));
+                marked = false;
             }
         }
     }
@@ -96,18 +115,20 @@ fn marked_breaks() -> Vec<String> {
 }
 
 fn main() {
-    let breaks: serde_json::Value = serde_json::from_str(
-        &std::fs::read_to_string(root().join("compat/i18n/breaks.json")).unwrap(),
-    )
-    .unwrap();
-    let listed: Vec<String> = breaks["wordpress_tests"]
-        .as_array()
-        .map(|t| {
-            t.iter()
-                .filter_map(|t| t["test"].as_str().map(str::to_string))
-                .collect()
-        })
-        .unwrap_or_default();
+    let mut listed: Vec<String> = Vec::new();
+    for area in ["i18n", "i18n-loading"] {
+        let breaks: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(root().join(format!("compat/{area}/breaks.json"))).unwrap(),
+        )
+        .unwrap();
+        if let Some(tests) = breaks["wordpress_tests"].as_array() {
+            listed.extend(
+                tests
+                    .iter()
+                    .filter_map(|t| t["test"].as_str().map(str::to_string)),
+            );
+        }
+    }
     let unlisted: Vec<String> = marked_breaks()
         .into_iter()
         .filter(|t| !listed.contains(t))
@@ -149,6 +170,8 @@ fn main() {
         config.display().to_string(),
         "--log-junit".to_string(),
         junit.display().to_string(),
+        "--exclude-filter".to_string(),
+        EXCLUDE_FILTER.to_string(),
     ];
     let status = php.run_file(&phar, &argv);
     // The suite's own totals: an exit status of 0 alone does not show that any test ran.
@@ -164,7 +187,7 @@ fn main() {
     let (tests, failures, errors) = (total("tests"), total("failures"), total("errors"));
     check(
         "wordpress_i18n_tests_pass",
-        matches!(status, Ok(0)) && tests >= 30 && failures == 0 && errors == 0,
+        matches!(status, Ok(0)) && tests >= 250 && failures == 0 && errors == 0,
         (&status, tests, failures, errors),
     );
 }
