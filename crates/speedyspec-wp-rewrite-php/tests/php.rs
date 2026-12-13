@@ -281,6 +281,50 @@ fn main() {
     );
     yes(
         &php,
+        "callback_urlencodes_capture",
+        r#"$m = new WP_MatchesMapRegex('', [1 => 'a b']);
+        return $m->callback(['$matches[1]']) === 'a+b';"#,
+    );
+    yes(
+        &php,
+        "callback_missing_index_is_empty",
+        r#"$m = new WP_MatchesMapRegex('', [1 => 'a b']);
+        return $m->callback(['$matches[7]']) === '' && $m->callback(['$matches[]']) === '';"#,
+    );
+    yes(
+        &php,
+        "callback_reads_the_live_matches",
+        r#"$m = new WP_MatchesMapRegex('', [1 => 'a']);
+        $set = Closure::bind(function () { $this->_matches = [1 => 'z&']; }, $m, WP_MatchesMapRegex::class);
+        $set();
+        return $m->callback(['$matches[1]']) === 'z%26';"#,
+    );
+    yes(
+        &php,
+        "map_is_private_and_matches_apply",
+        r#"$m = new WP_MatchesMapRegex('p=$matches[2]&q=$matches[1]', ['', 'x y', 'z']);
+        $r = new ReflectionMethod('WP_MatchesMapRegex', '_map');
+        $call = Closure::bind(function () { return $this->_map(); }, $m, WP_MatchesMapRegex::class);
+        return $r->isPrivate() && $call() === WP_MatchesMapRegex::apply('p=$matches[2]&q=$matches[1]', ['', 'x y', 'z'])
+            && $call() === 'p=z&q=x+y';"#,
+    );
+    yes(
+        &php,
+        "map_honours_a_changed_pattern",
+        r#"$m = new WP_MatchesMapRegex('a={1}b', [1 => 'x y']);
+        $m->_pattern = '(\{[1-9]+[0-9]*\})';
+        $call = Closure::bind(function () { return $this->_map(); }, $m, WP_MatchesMapRegex::class);
+        // PCRE semantics: the callback reads substr($matches[0], 9, -1), so '{1}' is index 0 (empty).
+        return $call() === 'a=b';"#,
+    );
+    yes(
+        &php,
+        "refresh_is_private",
+        r#"$r = new ReflectionMethod('WP_Rewrite', 'refresh_rewrite_rules');
+        return $r->isPrivate();"#,
+    );
+    yes(
+        &php,
         "add_feed_registers_action",
         r#"global $wp_rewrite;
         function my_feed() {}

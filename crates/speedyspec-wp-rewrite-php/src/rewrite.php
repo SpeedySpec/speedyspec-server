@@ -603,6 +603,18 @@ namespace
         {
             return N\call($this, __FUNCTION__, func_get_args());
         }
+
+        /**
+         * Refreshes the rewrite rules, saving the fresh value to the database.
+         *
+         * If the wp_loaded action has not occurred yet, will postpone saving to the database.
+         *
+         * @since 6.4.0 WordPress
+         */
+        private function refresh_rewrite_rules()
+        {
+            return N\call($this, __FUNCTION__, func_get_args());
+        }
     }
 
     /**
@@ -636,7 +648,7 @@ namespace
         {
             $this->_subject = $subject;
             $this->_matches = $matches;
-            $this->output   = N\matches_map((string) $subject, (array) $matches);
+            $this->output   = $this->_map();
         }
 
         public static function apply($subject, $matches)
@@ -654,8 +666,18 @@ namespace
          */
         public function callback($matches)
         {
-            $index = (int) substr($matches[0], 9, -1);
-            return (isset($this->_matches[ $index ]) ? urlencode($this->_matches[ $index ]) : '');
+            return N\matches_callback($this, $matches);
+        }
+
+        /**
+         * Does the actual mapping.
+         *
+         * @return string
+         *   The subject with its references substituted.
+         */
+        private function _map()
+        {
+            return N\matches_map_private($this);
         }
     }
 

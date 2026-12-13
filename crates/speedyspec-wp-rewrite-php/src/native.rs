@@ -9,7 +9,7 @@ use speedyspec_cqrs::{HandlerRef, QueryRef};
 use speedyspec_php::ext_php_rs::builders::FunctionBuilder;
 use speedyspec_php::native::{self, NativeError};
 use speedyspec_php_ext::{PhpObject, Value};
-use speedyspec_router::wordpress::matches_map_with;
+use speedyspec_router::wordpress::{matches_map_with, php_urlencode};
 use speedyspec_routing::{EndpointMask, PermastructArgs, Rule, RulePriority};
 use speedyspec_wp_rewrite::{
     AddExternalRule, AddPermastruct, AddRewriteEndpoint, AddRewriteRule, AddRewriteTag,
@@ -363,6 +363,11 @@ fn call_method(
         "post_permalinks_share_random_base" => {
             direct!(|st| Value::Bool(s.post_permalinks_share_random_base(&st)))
         }
+        "refresh_rewrite_rules" => direct!(|st| {
+            s.refresh_rewrite_rules(&mut st, source.as_ref())
+                .map_err(rewrite_error)?;
+            Value::Null
+        }),
         "wp_rewrite_rules" => {
             let rules = query!(GetRewriteRules {
                 source: source.clone()
@@ -451,20 +456,98 @@ fn native_call(args: &[Value]) -> Result<Value, NativeError> {
     call_method(&shared, object, &method, &method_args)
 }
 
-fn native_matches_map(args: &[Value]) -> Result<Value, NativeError> {
-    let subject = args.first().map(text).unwrap_or_default();
-    // Sparse, as PHP's array may be: a huge integer key costs one entry, not an allocation up to it.
-    let captures: std::collections::HashMap<usize, String> = args
-        .get(1)
+/// A PHP array of captures as a sparse index map, as PHP's array may be: a huge integer key costs one entry, not an
+/// allocation up to it. A null capture is unset (`isset()` is false for it).
+fn captures_of(matches: Option<&Value>) -> std::collections::HashMap<usize, String> {
+    matches
         .map(items)
         .unwrap_or_default()
         .into_iter()
         .filter(|(_, value)| !matches!(value, Value::Null))
         .filter_map(|(key, value)| Some((key_text(&key).parse::<usize>().ok()?, text(&value))))
-        .collect();
+        .collect()
+}
+
+fn native_matches_map(args: &[Value]) -> Result<Value, NativeError> {
+    let subject = args.first().map(text).unwrap_or_default();
+    let captures = captures_of(args.get(1));
     Ok(Value::Str(matches_map_with(&subject, |n| {
         captures.get(&n).map(String::as_str)
     })))
+}
+
+/// WordPress's default `WP_MatchesMapRegex::$_pattern`.
+const MATCHES_PATTERN: &str = r"(\$matches\[[1-9]+[0-9]*\])";
+
+/// A private property of a `WP_MatchesMapRegex`, read live from the object (`get_mangled_object_vars()` names it
+/// `"\0WP_MatchesMapRegex\0name"`).
+fn matches_property(object: &Value, name: &str) -> Result<Value, NativeError> {
+    let vars = speedyspec_php::call(
+        &Value::Str("get_mangled_object_vars".into()),
+        std::slice::from_ref(object),
+    )
+    .map_err(fail)?;
+    let mangled = format!("\0WP_MatchesMapRegex\0{name}");
+    // `_pattern` is public: its name is not mangled.
+    Ok(items(&vars)
+        .into_iter()
+        .find(|(key, _)| {
+            let key = key_text(key);
+            key == mangled || key == name
+        })
+        .map_or(Value::Null, |(_, value)| value))
+}
+
+/// `WP_MatchesMapRegex::callback( $matches )`: the URL-encoded capture the reference names, or `''`.
+fn native_matches_callback(args: &[Value]) -> Result<Value, NativeError> {
+    let object = args.first().cloned().unwrap_or(Value::Null);
+    let reference = args
+        .get(1)
+        .map(items)
+        .unwrap_or_default()
+        .into_iter()
+        .find(|(key, _)| key_text(key) == "0")
+        .map(|(_, value)| text(&value))
+        .unwrap_or_default();
+    // `(int) substr( $matches[0], 9, -1 )`
+    let bytes = reference.as_bytes();
+    let inner = if bytes.len() > 9 {
+        &bytes[9..bytes.len() - 1]
+    } else {
+        &[][..]
+    };
+    let index = String::from_utf8_lossy(inner).into_owned();
+    let index = int(&Value::Str(index));
+    let matches = matches_property(&object, "_matches")?;
+    let capture = usize::try_from(index)
+        .ok()
+        .and_then(|i| captures_of(Some(&matches)).remove(&i));
+    Ok(Value::Str(capture.map_or_else(String::new, |c| php_urlencode(&c))))
+}
+
+/// `WP_MatchesMapRegex::_map()`: the subject with its references substituted. A plugin may change `$_pattern`, and
+/// then PCRE decides what matches, so PHP's own `preg_replace_callback()` runs.
+fn native_matches_map_private(args: &[Value]) -> Result<Value, NativeError> {
+    let object = args.first().cloned().unwrap_or(Value::Null);
+    let pattern = matches_property(&object, "_pattern")?;
+    let subject = matches_property(&object, "_subject")?;
+    if let (Value::Str(p), Value::Str(subject)) = (&pattern, &subject)
+        && p == MATCHES_PATTERN
+    {
+        let captures = captures_of(Some(&matches_property(&object, "_matches")?));
+        return Ok(Value::Str(matches_map_with(subject, |n| {
+            captures.get(&n).map(String::as_str)
+        })));
+    }
+    let callback = Value::Array(vec![
+        (Key::Int(0), object),
+        (Key::Int(1), Value::Str("callback".into())),
+    ]);
+    speedyspec_php::call(
+        &Value::Str("preg_replace_callback".into()),
+        &[pattern, callback, subject],
+    )
+    .map_err(fail)
 }
 
 fn query_value(value: &QueryValue) -> Value {
@@ -546,5 +629,10 @@ pub(crate) fn functions() -> Vec<FunctionBuilder<'static>> {
         native::function("speedyspec_rewrite_match", native_rewrite_match),
         native::function(&format!("{NATIVE}call"), native_call),
         native::function(&format!("{NATIVE}matches_map"), native_matches_map),
+        native::function(&format!("{NATIVE}matches_callback"), native_matches_callback),
+        native::function(
+            &format!("{NATIVE}matches_map_private"),
+            native_matches_map_private,
+        ),
     ]
 }
