@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.1.0](https://github.com/SpeedySpec/speedyspec-server/compare/speedyspec-php-runtime-v2.0.0...speedyspec-php-runtime-v2.1.0) (2026-12-13)
+
+
+### Features
+
+* **users:** sessions and sign-in native (users port, phase 7) ([#266](https://github.com/SpeedySpec/speedyspec-server/issues/266)) ([93fbdd2](https://github.com/SpeedySpec/speedyspec-server/commit/93fbdd2334abbe4df8e7cfbd7f7c9654011d7715))
+
 ## [2.0.0](https://github.com/SpeedySpec/speedyspec-server/compare/speedyspec-php-runtime-v1.11.0...speedyspec-php-runtime-v2.0.0) (2026-12-12)
 
 
