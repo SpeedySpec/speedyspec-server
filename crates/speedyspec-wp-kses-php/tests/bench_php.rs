@@ -2,8 +2,8 @@
 //! least 5x), on the benchmark corpus. Run on demand: `SPEEDYSPEC_KSES_BENCH=1 cargo test --release -p speedyspec-wp-kses-php
 //! --test bench_php`.
 //!
-//! `SPEEDYSPEC_BENCH_REPORT=<path>` also writes a JSON report (`speedyspec_wp_text_corpus::BenchReport`) of the 28
-//! kses.php symbols no native replaces yet, each timed against WordPress's own PHP on the inputs below. Those rows are
+//! `SPEEDYSPEC_BENCH_REPORT=<path>` also writes a JSON report (`speedyspec_wp_text_corpus::BenchReport`) of the 26
+//! kses.php symbols (of the 59 eligible: a symbol is reported only when everything it reaches, including string callbacks and default-filters.php hook callbacks, is native), each timed against WordPress's own PHP on the inputs below. Those rows are
 //! report-only: they never fail the run. `wp_kses_post()`'s gate is unchanged.
 //!
 //! The release's kses.php is loaded a second time inside `namespace Legacy`, its string callbacks pointed at the
@@ -36,7 +36,8 @@ enum Inputs {
     Fixed,
 }
 
-/// The 28 kses.php symbols the report covers, and how each is called.
+/// The 26 kses.php symbols the report covers (of the 59 eligible: a symbol is reported only when everything it
+/// reaches, including string callbacks and default-filters.php hook callbacks, is native), and how each is called.
 const REPORT: &[(&str, &str, Inputs)] = &[
     ("wp_kses_allowed_html", "{F}('post')", Inputs::Fixed),
     (
@@ -44,9 +45,7 @@ const REPORT: &[(&str, &str, Inputs)] = &[
         "{F}(array('p' => array()), 'pre_comment_content')",
         Inputs::Fixed,
     ),
-    ("wp_kses_hook", "{F}($d, $A, $P)", Inputs::Text),
     ("wp_kses_version", "{F}()", Inputs::Fixed),
-    ("wp_kses_split", "{F}($d, $A, $P)", Inputs::Text),
     ("wp_kses_uri_attributes", "{F}()", Inputs::Fixed),
     (
         "wp_kses_attr_parse",

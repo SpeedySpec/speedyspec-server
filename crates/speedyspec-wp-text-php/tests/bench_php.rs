@@ -3,7 +3,7 @@
 //! `SPEEDYSPEC_TEXT_BENCH=1 cargo test --release -p speedyspec-wp-text-php --test bench_php` (add
 //! `SPEEDYSPEC_TEXT_BENCH_ONLY=<function>` to time one function).
 //!
-//! `SPEEDYSPEC_BENCH_REPORT=<path>` also writes a JSON report (`speedyspec_wp_text_corpus::BenchReport`) of the 40
+//! `SPEEDYSPEC_BENCH_REPORT=<path>` also writes a JSON report (`speedyspec_wp_text_corpus::BenchReport`) of the 33
 //! formatting.php symbols in `REPORT`, each timed against WordPress's own PHP on the corpus's inputs (the full
 //! recorded arguments; five symbols the corpus never calls use fixed arguments). Rows of symbols with no gate are
 //! report-only and never fail the run; a symbol whose results differ keeps its row with `agree: false`. The gates
@@ -86,10 +86,10 @@ enum Inputs {
     Fixed,
 }
 
-/// The 40 formatting.php symbols the report covers. The ones also in `FUNCTIONS` are timed on that gate's inputs;
+/// The 33 formatting.php symbols the report covers (of the 59 eligible: a symbol is reported only when everything it
+/// reaches, including string callbacks and default-filters.php hook callbacks, is native). The ones also in `FUNCTIONS` are timed on that gate's inputs;
 /// the rest by their template (`{F}` is the function, native or `Legacy\`, `$d` an input).
 const REPORT: &[(&str, &str, Inputs)] = &[
-    ("wpautop", "", Inputs::Corpus),
     ("wp_html_split", "{F}(...$d)", Inputs::Corpus),
     ("get_html_split_regex", "{F}()", Inputs::Fixed),
     ("wp_replace_in_html_tags", "{F}(...$d)", Inputs::Corpus),
@@ -110,9 +110,7 @@ const REPORT: &[(&str, &str, Inputs)] = &[
         "[mt_srand(7), {F}('someone@example.com', 1)][1]",
         Inputs::Fixed,
     ),
-    ("make_clickable", "", Inputs::Corpus),
     ("_split_str_by_whitespace", "{F}($d, 100)", Inputs::Text),
-    ("wp_iso_descrambler", "{F}(...$d)", Inputs::Corpus),
     ("sanitize_email", "", Inputs::Corpus),
     ("ent2ncr", "{F}(...$d)", Inputs::Corpus),
     ("_deep_replace", "{F}(...$d)", Inputs::Corpus),
@@ -124,13 +122,9 @@ const REPORT: &[(&str, &str, Inputs)] = &[
         "[{F}('a=1&b[]=2&c=%20x', $r), $r][1]",
         Inputs::Fixed,
     ),
-    ("wp_pre_kses_less_than", "{F}(...$d)", Inputs::Corpus),
-    ("links_add_base_url", "{F}(...$d)", Inputs::Corpus),
-    ("links_add_target", "{F}(...$d)", Inputs::Corpus),
     ("normalize_whitespace", "{F}(...$d)", Inputs::Corpus),
     ("wp_basename", "{F}(...$d)", Inputs::Corpus),
     ("sanitize_mime_type", "{F}(...$d)", Inputs::Corpus),
-    ("sanitize_trackback_urls", "{F}(...$d)", Inputs::Corpus),
     ("wp_slash", "{F}(...$d)", Inputs::Corpus),
     ("wp_spaces_regexp", "{F}()", Inputs::Fixed),
     ("url_shorten", "{F}(...$d)", Inputs::Corpus),
