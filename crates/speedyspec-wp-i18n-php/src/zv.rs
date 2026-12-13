@@ -487,6 +487,27 @@ pub fn new_reference(value: Zval) -> *mut zend_reference {
     }
 }
 
+/// Whether a PHP reference holds `null` (or nothing).
+pub fn reference_is_null(r: *mut zend_reference) -> bool {
+    use speedyspec_php::ext_php_rs::ffi::{IS_NULL, IS_UNDEF};
+    // SAFETY: a live reference's value.
+    let t = type_of(unsafe { &raw const (*r).val });
+    t == IS_NULL || t == IS_UNDEF
+}
+
+/// `$ref = $value`: the value (whose share moves in) put in the reference, the old one released, so every variable
+/// bound to the reference sees it.
+pub fn reference_assign(r: *mut zend_reference, value: Zval) {
+    let value = std::mem::ManuallyDrop::new(value);
+    // SAFETY: a live reference; the old value is read out before being overwritten, then released.
+    unsafe {
+        let target = &raw mut (*r).val;
+        let old: Zval = std::ptr::read(target as *const Zval);
+        std::ptr::copy_nonoverlapping(&*value as *const Zval as *const zval, target, 1);
+        drop(old);
+    }
+}
+
 /// A zval holding `obj`, with its own share.
 pub fn object_zval(obj: *mut zend_object) -> Zval {
     use speedyspec_php::ext_php_rs::ffi::IS_OBJECT_EX;

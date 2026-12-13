@@ -250,12 +250,17 @@ thread_local! {
     static NOOP: Cell<(u64, usize)> = const { Cell::new((0, 0)) };
 }
 
-/// The request's `$noop_translations` reference, made (`new NOOP_Translations()`) on first use.
+/// The request's `$noop_translations` reference: `if ( null === $noop_translations ) { $noop_translations = new
+/// NOOP_Translations(); }`, so a `null` written through a bound `$l10n` entry is replaced, as in WordPress.
 fn noop_reference() -> Result<*mut zend_reference, NativeError> {
     let generation = state()?.generation.get();
     let (made_in, r) = NOOP.with(Cell::get);
     if made_in == generation && r != 0 {
-        return Ok(r as *mut zend_reference);
+        let r = r as *mut zend_reference;
+        if zv::reference_is_null(r) {
+            zv::reference_assign(r, construct("NOOP_Translations", &mut [])?);
+        }
+        return Ok(r);
     }
     let object = construct("NOOP_Translations", &mut [])?;
     let r = zv::new_reference(object);

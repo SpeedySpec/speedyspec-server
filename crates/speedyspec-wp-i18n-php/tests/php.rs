@@ -628,6 +628,21 @@ fn loading_cases(php: &Php) {
     );
 
     let r = eval(
+        "loading-noop-nulled",
+        "unset($GLOBALS['l10n']['nulled-a'], $GLOBALS['l10n']['nulled-b']);
+         get_translations_for_domain('nulled-a');
+         $GLOBALS['l10n']['nulled-a'] = null;
+         $b = get_translations_for_domain('nulled-b');
+         return json_encode(array(get_class($b), __('x', 'nulled-b'),
+             $GLOBALS['l10n']['nulled-a'] instanceof NOOP_Translations));",
+    );
+    check(
+        "a_nulled_noop_entry_makes_a_new_noop_as_wordpress",
+        text(&r) == r#"["NOOP_Translations","x",true]"#,
+        &r,
+    );
+
+    let r = eval(
         "loading-unloaded",
         "function speedyspec_test_locale_de() { return 'de_DE'; }
          add_filter('pre_determine_locale', 'speedyspec_test_locale_de');
