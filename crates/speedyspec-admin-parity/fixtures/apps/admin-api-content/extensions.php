@@ -5,6 +5,17 @@
  * served as before. Functions copied verbatim from the reference commit are under the file they come from; the rest
  * stand in for a request with no recovery mode session and no translations, as the stand-in has none. Each is
  * declared only when nothing else declares it. Test data, never loaded by the runtime outside tests.
+ *
+ * Two stand-ins answer one fixed way, so they cannot confirm a native implementation, only agree with a recording made
+ * with neither feature (the pin's recording has no translations and no recovery mode session):
+ *
+ * - `load_plugin_textdomain()` loads nothing. Translated plugin data (`get_plugin_data( ..., true )`) is always the
+ *   header's own text: plugins-activate-requires (the plugin's name in the requirement error) would need a native
+ *   text domain load to check a translated name.
+ * - Recovery mode is never active (`Parity_Recovery_Mode`). `wp_paused_plugins()->delete()` then always fails and
+ *   deactivation never clears a paused entry: plugins-resume-not-paused passes by that alone, and a resume that
+ *   succeeds, or a deactivation in recovery mode (plugins-deactivate-*, plugins-bulk-deactivate-selected), would need
+ *   native recovery mode.
  */
 
 /**
@@ -50,7 +61,8 @@ parity_load_wordpress_file( 'class-wp-paused-extensions-storage.php', 'WP_Paused
 parity_load_wordpress_file( 'class-wp-plugin-dependencies.php', 'WP_Plugin_Dependencies' );
 
 /**
- * Recovery mode, never active: a REST request of the stand-in carries no recovery mode cookie.
+ * Recovery mode, never active: a REST request of the stand-in carries no recovery mode cookie. Fixed, so it cannot
+ * stand for native recovery mode (see the file header).
  */
 class Parity_Recovery_Mode {
 	/**
@@ -111,7 +123,8 @@ if ( ! function_exists( 'is_textdomain_loaded' ) ) {
 		return isset( $l10n[ $domain ] ) && ! $l10n[ $domain ] instanceof NOOP_Translations;
 	}
 }
-// No translations: nothing is loaded, as load_plugin_textdomain() answers when no file is found.
+// No translations: nothing is loaded, as load_plugin_textdomain() answers when no file is found. Fixed, so it cannot
+// stand for a native text domain load (see the file header).
 if ( ! function_exists( 'load_plugin_textdomain' ) ) {
 	function load_plugin_textdomain( $domain, $deprecated = false, $plugin_rel_path = false ) {
 		return false;

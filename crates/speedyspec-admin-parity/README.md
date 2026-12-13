@@ -79,13 +79,27 @@ replay compares the same hooks, options and rows the recording traced. Neither r
 | Replay | Site | Scenarios | Order |
 | --- | --- | --- | --- |
 | `fixtures/recording/content/replay.sh` | compose project `ss-p7-content` | `scenarios/content/<folder>` (`DIRS`) | the seed before each folder; before each scenario of the folders `EACH` names |
-| `fixtures/recording/extensions/replay.sh` | compose project `wp-record-extensions` (MySQL `127.0.0.1:8976`) | `scenarios/extensions` matching `ONLY` (a shell pattern, default `*`) | the seed once, then file-name order, as record.sh records them |
+| `fixtures/recording/extensions/replay.sh` | compose project `wp-record-extensions` (its published MySQL, `127.0.0.1:8976` by default) | `scenarios/extensions` matching `ONLY` (a shell pattern, default `*`) | the seed once, then file-name order, as record.sh records them |
 
 The extensions replay passes `PARITY_WP_CONTENT_DIR` (the site's `wp-content`), and the stand-in then loads
 `extensions.php`: `WP_CONTENT_DIR`, `WP_PLUGIN_DIR` and `WPMU_PLUGIN_DIR` are the site's own, so the plugin routes
 activate and deactivate the site's plugins, and `ABSPATH` is a prepared copy of the files WordPress code requires
 through it (without the functions the runtime declares). It also puts the fixture files back (`seed.sh <dir> files`)
-before it starts, since a recording deletes `parity-doomed`.
+before it starts, since a recording deletes `parity-doomed`. The worker's database is the address the project
+publishes (`docker compose port mysql 3306`), the same MySQL the seed restore writes to; `DB_ADDR` may name it and must
+match. The content replay's worker connects to `127.0.0.1:8976` too, so the two sites cannot be up at once on their
+default ports. The script refuses a site dir that is not an extensions recording site.
+
+`ONLY` replays a subset from the seed in file-name order, so a scenario sees the writes of the matching ones before it,
+not of the ones left out. `ONLY='plugins-*'` is safe because every plugin scenario puts the options it reads back
+first (`setup`); a subset of scenarios that do not would see other state than they were recorded against.
+
+Two stand-ins in `extensions.php` answer one fixed way, so a pass cannot confirm a native implementation of them:
+`load_plugin_textdomain()` loads nothing (translated plugin data is the header's text; plugins-activate-requires would
+need a native text domain load to check a translated name), and recovery mode is never active
+(plugins-resume-not-paused passes by that alone; a resume that succeeds, or plugins-deactivate-* and
+plugins-bulk-deactivate-selected in recovery mode, would need native recovery mode). The pin's recording has neither
+translations nor a recovery mode session, so today's answers agree with it.
 
 ```sh
 # Once: a recording site left up. The checkout must be at the inventory's reference_commit, with its built files.
