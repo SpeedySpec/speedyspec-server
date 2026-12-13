@@ -364,6 +364,120 @@ fn main() {
     );
     yes(
         &php,
+        "functions_are_native",
+        r#"foreach (['add_rewrite_rule', 'add_rewrite_tag', 'remove_rewrite_tag', 'add_permastruct', 'remove_permastruct',
+            'add_feed', 'flush_rewrite_rules', 'add_rewrite_endpoint', '_wp_filter_taxonomy_base',
+            'wp_flush_rewrite_rules_on_site_language_change'] as $f) {
+            if (!(new ReflectionFunction($f))->isInternal()) { return $f; }
+        }
+        return true;"#,
+    );
+    yes(
+        &php,
+        "add_rewrite_tag_ignores_short_tag",
+        r#"global $wp_rewrite;
+        $before = $wp_rewrite->rewritecode;
+        add_rewrite_tag('%a', '([0-9]+)');
+        add_rewrite_tag('a%%', '([0-9]+)');
+        add_rewrite_tag('%ab', '([0-9]+)');
+        return $wp_rewrite->rewritecode === $before && !in_array('%a', $wp_rewrite->rewritecode, true);"#,
+    );
+    yes(
+        &php,
+        "add_rewrite_tag_adds_query_var",
+        r#"global $wp_rewrite, $wp;
+        add_rewrite_tag('%book%', '([^/]+)');
+        $i = array_search('%book%', $wp_rewrite->rewritecode, true);
+        return in_array('book', $wp->public_query_vars, true) && false !== $i && 'book=' === $wp_rewrite->queryreplace[$i];"#,
+    );
+    yes(
+        &php,
+        "add_permastruct_legacy_fourth_arg",
+        r#"global $wp_rewrite;
+        add_permastruct('x', '/x/%x%', false, EP_ALL);
+        add_permastruct('y', '/y/%y%', false);
+        return $wp_rewrite->extra_permastructs['x']['ep_mask'] === EP_ALL && $wp_rewrite->extra_permastructs['x']['with_front'] === false
+            && $wp_rewrite->extra_permastructs['y']['with_front'] === false && $wp_rewrite->extra_permastructs['y']['ep_mask'] === EP_NONE;"#,
+    );
+    yes(
+        &php,
+        "remove_permastruct_and_tag",
+        r#"global $wp_rewrite;
+        remove_permastruct('x');
+        remove_rewrite_tag('%book%');
+        return !isset($wp_rewrite->extra_permastructs['x']) && !in_array('%book%', $wp_rewrite->rewritecode, true);"#,
+    );
+    yes(
+        &php,
+        "add_feed_replaces_callback",
+        r#"global $wp_rewrite;
+        $first = static function () {};
+        add_feed('guide', $first);
+        $hook = add_feed('guide', 'strtoupper');
+        $feeds = array_keys($wp_rewrite->feeds, 'guide', true);
+        return 'do_feed_guide' === $hook && 10 === has_action('do_feed_guide', 'strtoupper')
+            && 10 === has_action('do_feed_guide', $first) && 1 === count($feeds);"#,
+    );
+    // WordPress's `remove_action( $hook, $hook )` removes only a callback named like the hook, nothing else.
+    yes(
+        &php,
+        "add_feed_removes_the_hook_named_callback",
+        r#"function do_feed_named() {}
+        add_feed('named', 'do_feed_named');
+        add_feed('named', 'strtoupper');
+        return false === has_action('do_feed_named', 'do_feed_named') && 10 === has_action('do_feed_named', 'strtoupper');"#,
+    );
+    yes(
+        &php,
+        "add_feed_sees_closures_and_arrays",
+        r#"$c = static function () {};
+        add_feed('closure', $c);
+        add_feed('arr', array('Stub_Wpdb', 'prepare'));
+        return 10 === has_action('do_feed_closure', $c) && 10 === has_action('do_feed_arr', array('Stub_Wpdb', 'prepare'));"#,
+    );
+    yes(
+        &php,
+        "flush_rewrite_rules_skips_without_object",
+        r#"$keep = $GLOBALS['wp_rewrite'];
+        $GLOBALS['wp_rewrite'] = new stdClass();
+        $r = flush_rewrite_rules();
+        $GLOBALS['wp_rewrite'] = $keep;
+        return null === $r;"#,
+    );
+    yes(
+        &php,
+        "taxonomy_base_strips_index",
+        r#"return '/index.php/topics/' !== _wp_filter_taxonomy_base('/index.php/topics/') && 'topics' === _wp_filter_taxonomy_base('/index.php/topics/')
+            && 'a/b' === _wp_filter_taxonomy_base('/a/b/') && '0' === _wp_filter_taxonomy_base('0') && null === _wp_filter_taxonomy_base(null);"#,
+    );
+    yes(
+        &php,
+        "subclass_override_runs",
+        r#"class Recording_Rewrite extends WP_Rewrite {
+            public $calls = array();
+            public function add_rule($regex, $query, $after = 'bottom') { $this->calls[] = array($regex, $after); parent::add_rule($regex, $query, $after); }
+            public function add_endpoint($name, $places, $query_var = true) { $this->calls[] = $name; parent::add_endpoint($name, $places, $query_var); }
+        }
+        $keep = $GLOBALS['wp_rewrite'];
+        $GLOBALS['wp_rewrite'] = $sub = new Recording_Rewrite();
+        add_rewrite_rule('sub/?$', 'index.php?sub=1', 'top');
+        add_rewrite_endpoint('subep', EP_ROOT);
+        $GLOBALS['wp_rewrite'] = $keep;
+        return $sub->calls === array(array('sub/?$', 'top'), 'subep') && $sub->extra_rules_top['sub/?$'] === 'index.php?sub=1';"#,
+    );
+    options.set("rewrite_rules", "a:0:{}");
+    yes(
+        &php,
+        "language_change_runs",
+        "return null === wp_flush_rewrite_rules_on_site_language_change();",
+    );
+    check(
+        "language_change_clears_rules",
+        options.get("rewrite_rules").as_deref() == Some(""),
+        options.get("rewrite_rules"),
+    );
+    yes(
+        &php,
         "plain_permalinks_do_not_404",
         r#"return speedyspec_rewrite_match(array(), 'anything', 'anything') === null;"#,
     );

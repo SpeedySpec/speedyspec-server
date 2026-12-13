@@ -1,11 +1,12 @@
 //! WordPress's rewrite API in PHP, over the Rust port.
 //!
 //! [`RewriteArea`] declares, at the start of every request, the `EP_*` constants, the `WP_Rewrite` class (every
-//! public property WordPress declares, with native methods), `WP_MatchesMapRegex`, and `rewrite.php`'s functions, so
+//! public property WordPress declares, with native methods), `WP_MatchesMapRegex`, and, as natives, `rewrite.php`'s functions, so
 //! plugins and themes see WordPress's whole rewrite API. WordPress creates the `$wp_rewrite` global itself.
 
 mod adapters;
 mod compat;
+mod functions;
 mod native;
 mod state;
 mod values;
@@ -89,7 +90,9 @@ impl RewriteArea {
 
 impl NativeArea for RewriteArea {
     fn functions(&self) -> Vec<FunctionBuilder<'static>> {
-        native::functions()
+        let mut functions = native::functions();
+        functions.extend(functions::functions());
+        functions
     }
 
     fn request_start(&self) {

@@ -681,91 +681,6 @@ namespace
         }
     }
 
-    function add_rewrite_rule($regex, $query, $after = 'bottom')
-    {
-        global $wp_rewrite;
-
-        $wp_rewrite->add_rule($regex, $query, $after);
-    }
-
-    function add_rewrite_tag($tag, $regex, $query = '')
-    {
-        if (strlen($tag) < 3 || '%' !== $tag[0] || '%' !== $tag[ strlen($tag) - 1 ]) {
-            return;
-        }
-
-        global $wp_rewrite, $wp;
-
-        if (empty($query)) {
-            $qv = trim($tag, '%');
-            $wp->add_query_var($qv);
-            $query = $qv . '=';
-        }
-
-        $wp_rewrite->add_rewrite_tag($tag, $regex, $query);
-    }
-
-    function remove_rewrite_tag($tag)
-    {
-        global $wp_rewrite;
-
-        $wp_rewrite->remove_rewrite_tag($tag);
-    }
-
-    function add_permastruct($name, $struct, $args = array())
-    {
-        global $wp_rewrite;
-
-        if (! is_array($args)) {
-            $args = array('with_front' => $args);
-        }
-
-        if (func_num_args() === 4) {
-            $args['ep_mask'] = func_get_arg(3);
-        }
-
-        $wp_rewrite->add_permastruct($name, $struct, $args);
-    }
-
-    function remove_permastruct($name)
-    {
-        global $wp_rewrite;
-
-        $wp_rewrite->remove_permastruct($name);
-    }
-
-    function add_feed($feedname, $callback)
-    {
-        global $wp_rewrite;
-
-        if (! in_array($feedname, $wp_rewrite->feeds, true)) {
-            $wp_rewrite->feeds[] = $feedname;
-        }
-
-        $hook = 'do_feed_' . $feedname;
-
-        remove_action($hook, $hook);
-        add_action($hook, $callback, 10, 2);
-
-        return $hook;
-    }
-
-    function flush_rewrite_rules($hard = true)
-    {
-        global $wp_rewrite;
-
-        if (is_callable(array($wp_rewrite, 'flush_rules'))) {
-            $wp_rewrite->flush_rules($hard);
-        }
-    }
-
-    function add_rewrite_endpoint($name, $places, $query_var = true)
-    {
-        global $wp_rewrite;
-
-        $wp_rewrite->add_endpoint($name, $places, $query_var);
-    }
-
     /**
      * Runs WordPress's own rule loop from WP::parse_request, from rule `$from` on.
      *
@@ -816,25 +731,5 @@ namespace
             }
         }
         return array('matched_rule' => null, 'matched_query' => null, 'perma_query_vars' => null);
-    }
-
-    /**
-     * Clears the rewrite rules when the site language changes, so they are regenerated with the new language's
-     *  translated slugs, such as the default random content base. As WordPress has it.
-     *
-     * @since 7.2.0 WordPress
-     */
-    function wp_flush_rewrite_rules_on_site_language_change(): void
-    {
-        update_option('rewrite_rules', '');
-    }
-
-    function _wp_filter_taxonomy_base($base)
-    {
-        if (! empty($base)) {
-            $base = preg_replace('|^/index\.php/|', '', $base);
-            $base = trim($base, '/');
-        }
-        return $base;
     }
 }
