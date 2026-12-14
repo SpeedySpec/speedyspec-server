@@ -256,11 +256,15 @@ namespace SpeedySpec\WpPosts\Php
 
     /**
      * `new WP_Post( $entry )` for an entry with exactly `WP_Post`'s declared properties, given as their values in
-     * class order: the constructor assigns each property by name, and so does this.
+     * class order: the constructor assigns each property by name, and so does this. The object is a clone of one
+     * made without the constructor (which, given an empty object, assigns nothing), so the hot path pays no native
+     * constructor call.
      */
     function post_declared(array $v)
     {
-        $post = new \WP_Post(new \stdClass());
+        static $prototype = null;
+        $prototype ??= (new \ReflectionClass(\WP_Post::class))->newInstanceWithoutConstructor();
+        $post = clone $prototype;
         [
             $post->ID, $post->post_author, $post->post_date, $post->post_date_gmt, $post->post_content,
             $post->post_title, $post->post_excerpt, $post->post_status, $post->comment_status, $post->ping_status,

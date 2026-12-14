@@ -7,6 +7,8 @@
 //!   for the `supports` that `register_post_type()`'s `add_supports()` unsets.
 //! - `direct_method_calls`: `add_rewrite_rules()` then `remove_rewrite_rules()` on a directly built type leaves the
 //!   rewrite tags, permastructs and top rules as they were, and the permastruct is there in between.
+//! - `viewable_filter_decides_the_query_var`: `add_rewrite_rules()` asks `is_post_type_viewable( $this )`, filter
+//!   and all, before it reads the permalink structure, and adds no query var when the filter says no.
 //! - `rest_controller_is_cached`: a REST controller is built once, of the type's class, and handed back after; a type
 //!   not shown in REST has none.
 //! - `reset_default_labels_clears`: the default labels are kept in the class's static `$default_labels`, as stock
@@ -90,6 +92,31 @@ fn main() {
             $type->remove_rewrite_rules();
             $after = [$wp_rewrite->extra_permastructs, $wp_rewrite->rewritecode, $wp_rewrite->extra_rules_top];
             return $during && $before === $after ? true : [$during, $before, $after];"#,
+    );
+    ok &= yes(
+        &php,
+        &setup,
+        "viewable_filter_decides_the_query_var",
+        r#"global $wp_rewrite, $wp;
+            foreach (['WP_Rewrite' => 'class-wp-rewrite.php', 'WP' => 'class-wp.php'] as $class => $file) {
+                if (!class_exists($class, false)) { require ABSPATH . WPINC . '/' . $file; }
+            }
+            if (!function_exists('add_rewrite_tag')) { require ABSPATH . WPINC . '/rewrite.php'; }
+            update_option('permalink_structure', '/%postname%/');
+            $wp_rewrite = new WP_Rewrite();
+            $wp = new WP();
+            $type = new WP_Post_Type('gizmo', ['public' => true, 'rewrite' => ['slug' => 'gizmos']]);
+            $log = [];
+            $viewable = function ($is, $object) use (&$log) { $log[] = 'viewable:' . $object->name; return false; };
+            $permalinks = function ($value) use (&$log) { $log[] = 'permalinks'; return $value; };
+            add_filter('is_post_type_viewable', $viewable, 10, 2);
+            add_filter('option_permalink_structure', $permalinks);
+            $type->add_rewrite_rules();
+            remove_filter('is_post_type_viewable', $viewable, 10);
+            remove_filter('option_permalink_structure', $permalinks);
+            $added = in_array('gizmo', $wp->public_query_vars, true);
+            $type->remove_rewrite_rules();
+            return !$added && ['viewable:gizmo', 'permalinks'] === $log ? true : [$added, $log];"#,
     );
     ok &= yes(
         &php,

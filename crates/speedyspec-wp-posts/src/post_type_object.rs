@@ -1,5 +1,5 @@
-//! The rules of `WP_Post_Type`'s rewrite and REST methods (class-wp-post-type.php, WordPress 7.2-RC2): the calls
-//! `add_rewrite_rules()` makes (L729-L768), what `remove_rewrite_rules()` takes away (L822-L842), and which class each
+//! The rules of `WP_Post_Type`'s rewrite and REST methods (class-wp-post-type.php, WordPress 7.2-RC2): the query var
+//! and the calls `add_rewrite_rules()` makes (L729-L768), what `remove_rewrite_rules()` takes away (L822-L842), and which class each
 //! REST controller getter builds (L883-L993). The adapter reads `$wp` and `$wp_rewrite`, makes the calls and builds
 //! the controllers.
 
@@ -7,11 +7,9 @@ use speedyspec_php_serialize::semantics::{get, is_empty, to_php_string};
 use speedyspec_php_serialize::{PhpKey, PhpValue};
 use speedyspec_wp_posts_contracts::PostType;
 
-/// What `add_rewrite_rules()` reads beside the object.
+/// What `add_rewrite_rules()` reads beside the object, after its query var step.
 #[derive(Debug, Clone, Default)]
 pub struct RewriteContext {
-    /// Whether the global `$wp` is set.
-    pub wp: bool,
     /// `is_admin() || get_option( 'permalink_structure' )`.
     pub rewrites: bool,
     /// `$wp_rewrite->front`.
@@ -24,11 +22,9 @@ pub struct RewriteContext {
     pub pagination_base: Vec<u8>,
 }
 
-/// One call `add_rewrite_rules()` makes, in its order.
+/// One rewrite call `add_rewrite_rules()` makes after its query var step, in its order.
 #[derive(Debug, Clone, PartialEq)]
 pub enum RewriteCall {
-    /// `$wp->add_query_var( $query_var )`.
-    QueryVar(PhpValue),
     /// `add_rewrite_tag( $tag, $regex, $query )`.
     Tag {
         tag: Vec<u8>,
@@ -77,14 +73,27 @@ impl RestController {
     }
 }
 
-/// `add_rewrite_rules()`'s calls for `post_type`, in stock's order.
+/// `add_rewrite_rules()`'s first step: the query var to hand `$wp->add_query_var()`, if any. `viewable` is
+/// `is_post_type_viewable( $this )`, filter and all, asked only when `query_var` isn't false and `$wp` is set, as
+/// stock's `&&` asks it.
+pub fn query_var_call<E>(
+    post_type: &PostType,
+    wp: bool,
+    viewable: impl FnOnce() -> Result<bool, E>,
+) -> Result<Option<PhpValue>, E> {
+    let query_var = prop(post_type, "query_var");
+    Ok(if !is_false(&query_var) && wp && viewable()? {
+        Some(query_var)
+    } else {
+        None
+    })
+}
+
+/// `add_rewrite_rules()`'s rewrite calls for `post_type`, after its query var step, in stock's order.
 pub fn rewrite_calls(post_type: &PostType, context: &RewriteContext) -> Vec<RewriteCall> {
     let name = post_type.name().as_str().as_bytes().to_vec();
     let mut calls = Vec::new();
     let query_var = prop(post_type, "query_var");
-    if !is_false(&query_var) && context.wp && crate::queries::is_post_type_viewable(post_type) {
-        calls.push(RewriteCall::QueryVar(query_var.clone()));
-    }
     let rewrite = prop(post_type, "rewrite");
     if is_false(&rewrite) || !context.rewrites {
         return calls;
@@ -292,7 +301,6 @@ mod tests {
 
     fn context() -> RewriteContext {
         RewriteContext {
-            wp: true,
             rewrites: true,
             front: b("/blog/"),
             root: b(""),
@@ -315,7 +323,6 @@ mod tests {
         assert_eq!(
             rewrite_calls(&book(vec![]), &context()),
             vec![
-                RewriteCall::QueryVar(s("book")),
                 RewriteCall::Tag {
                     tag: b("%book%"),
                     regex: b("([^/]+)"),
@@ -386,20 +393,44 @@ mod tests {
     }
 
     #[test]
-    fn no_rewrites_without_permalinks_and_no_query_var_without_wp() {
+    fn no_rewrites_without_permalinks() {
         let mut c = context();
         c.rewrites = false;
-        assert_eq!(
-            rewrite_calls(&book(vec![]), &c),
-            vec![RewriteCall::QueryVar(s("book"))]
-        );
-        c.wp = false;
         assert!(rewrite_calls(&book(vec![]), &c).is_empty());
-        let off = book(vec![
-            ("rewrite", PhpValue::Bool(false)),
-            ("publicly_queryable", PhpValue::Bool(false)),
-        ]);
+        let off = book(vec![("rewrite", PhpValue::Bool(false))]);
         assert!(rewrite_calls(&off, &context()).is_empty());
+    }
+
+    /// The viewable check is asked only when stock's `&&` reaches it, and its answer decides.
+    #[test]
+    fn query_var_asks_viewable_only_when_stock_does() {
+        let asked = &std::cell::Cell::new(0);
+        let viewable = |answer: bool| {
+            move || -> Result<bool, ()> {
+                asked.set(asked.get() + 1);
+                Ok(answer)
+            }
+        };
+        assert_eq!(
+            query_var_call(&book(vec![]), true, viewable(true)),
+            Ok(Some(s("book")))
+        );
+        assert_eq!(
+            query_var_call(&book(vec![]), true, viewable(false)),
+            Ok(None)
+        );
+        assert_eq!(asked.get(), 2);
+        assert_eq!(
+            query_var_call(&book(vec![]), false, viewable(true)),
+            Ok(None)
+        );
+        let no_var = book(vec![("query_var", PhpValue::Bool(false))]);
+        assert_eq!(query_var_call(&no_var, true, viewable(true)), Ok(None));
+        assert_eq!(asked.get(), 2);
+        assert_eq!(
+            query_var_call(&book(vec![]), true, || Err::<bool, _>("thrown")),
+            Err("thrown")
+        );
     }
 
     #[test]

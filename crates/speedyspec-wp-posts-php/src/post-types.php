@@ -183,15 +183,23 @@ namespace SpeedySpec\WpPosts\Php
     }
 
     /**
-     * What WP_Post_Type::add_rewrite_rules() reads beside the object: whether `$wp` is set,
+     * Whether the global `$wp` is set, as WP_Post_Type::add_rewrite_rules() and remove_rewrite_rules() test it.
+     */
+    function wp_is_set()
+    {
+        global $wp;
+        return (bool) $wp;
+    }
+
+    /**
+     * What WP_Post_Type::add_rewrite_rules() reads after its query var step:
      * `is_admin() || get_option( 'permalink_structure' )` (asked only for a type with rewrites, as WordPress's `&&`
      * asks it), and `$wp_rewrite`'s front, root, feeds and pagination base.
      */
     function rewrite_context($has_rewrites)
     {
-        global $wp, $wp_rewrite;
+        global $wp_rewrite;
         return array(
-            'wp' => (bool) $wp,
             'rewrites' => $has_rewrites && (\is_admin() || \get_option('permalink_structure')),
             'front' => $wp_rewrite->front ?? '',
             'root' => $wp_rewrite->root ?? '',

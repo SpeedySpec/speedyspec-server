@@ -41,8 +41,9 @@ use speedyspec_wp_posts::{
     NAME_LENGTH_VERSION, PostTypePorts, RestController, RewriteCall, RewriteContext, add_supports,
     apply_filtered_labels, custom_object_labels, default_labels, filter_object_list, initial_calls,
     is_post_status_viewable, is_post_type_viewable, merge_filtered_labels, meta_capabilities,
-    post_type_capabilities, post_type_labels, post_types_by_support, resolve_post_status,
-    resolve_post_type, rest_controller_class, rewrite_calls, rewrite_removals, unregistration,
+    post_type_capabilities, post_type_labels, post_types_by_support, query_var_call,
+    resolve_post_status, resolve_post_type, rest_controller_class, rewrite_calls, rewrite_removals,
+    unregistration,
 };
 use speedyspec_wp_posts_contracts::{PostStatusName, PostTypeError, PostTypeName};
 
@@ -393,19 +394,28 @@ fn call_if_declared(name: &str, args: &[Value]) -> Result<(), NativeError> {
     Ok(())
 }
 
-/// `WP_Post_Type::add_rewrite_rules()` (class-wp-post-type.php 729-768): the rule's calls, through `$wp`,
+/// `WP_Post_Type::add_rewrite_rules()` (class-wp-post-type.php 729-768): the query var through
+/// `is_post_type_viewable( $this )` (its filter fires as in stock) and `$wp`, then the rule's calls through
 /// `add_rewrite_tag()`, `add_rewrite_rule()` and `add_permastruct()`.
 fn post_type_add_rewrite_rules(x: &[Value]) -> R {
     let object = a(x, 0);
     let name = String::from_utf8_lossy(&type_name(&object)?).into_owned();
     let post_type = post_type_from(&name, &object);
+    let wp = matches!(helper("wp_is_set", &[]).map_err(thrown)?, Value::Bool(true));
+    let viewable = || {
+        php("is_post_type_viewable", std::slice::from_ref(&object))
+            .map(|v| matches!(v, Value::Bool(true)))
+            .map_err(thrown)
+    };
+    if let Some(query_var) = query_var_call(&post_type, wp, viewable)? {
+        helper("wp_add_query_var", &[php_out(&query_var)?]).map_err(thrown)?;
+    }
     let has_rewrites = post_type.get("rewrite") != Some(&PhpValue::Bool(false));
     let found = to_array(php_in(
         &helper("rewrite_context", &[Value::Bool(has_rewrites)]).map_err(thrown)?,
     )?);
     let field = |key: &str| get(&found, key).cloned().unwrap_or(PhpValue::Null);
     let context = RewriteContext {
-        wp: !is_empty(&field("wp")),
         rewrites: !is_empty(&field("rewrites")),
         front: to_php_string(&field("front")),
         root: to_php_string(&field("root")),
@@ -417,9 +427,6 @@ fn post_type_add_rewrite_rules(x: &[Value]) -> R {
     };
     for call in rewrite_calls(&post_type, &context) {
         match call {
-            RewriteCall::QueryVar(query_var) => {
-                helper("wp_add_query_var", &[php_out(&query_var)?]).map_err(thrown)?;
-            }
             RewriteCall::Tag { tag, regex, query } => {
                 call_if_declared(
                     "add_rewrite_tag",

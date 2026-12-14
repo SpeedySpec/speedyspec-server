@@ -51,8 +51,8 @@ pub use hierarchy::{
 };
 pub use initial::{InitialCall, InitialOptions, create_initial_post_types, initial_calls};
 pub use post_type_object::{
-    RestController, RewriteCall, RewriteContext, RewriteRemovals, rest_controller_class,
-    rewrite_calls, rewrite_removals,
+    RestController, RewriteCall, RewriteContext, RewriteRemovals, query_var_call,
+    rest_controller_class, rewrite_calls, rewrite_removals,
 };
 
 pub use key::{NAME_LENGTH_VERSION, check_post_type_name, sanitize_key};

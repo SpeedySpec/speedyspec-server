@@ -339,7 +339,7 @@ impl ContainerUserCacheWarmer {
         if let Some(warmer) = bound {
             return warmer
                 .cache_users(&speedyspec_php_serialize::to_hook_value(ids))
-                .map_err(|e| speedyspec_php::native::NativeError::throw("Error", e.to_string()));
+                .map_err(user_error);
         }
         if !exists("cache_users") {
             return Ok(());
@@ -347,6 +347,21 @@ impl ContainerUserCacheWarmer {
         let ids = crate::codec::to_php(ids).map_err(crate::registry::thrown)?;
         php("cache_users", &[ids]).map_err(crate::registry::thrown)?;
         Ok(())
+    }
+}
+
+/// A users port's failure as PHP sees it, as the users area's own natives rethrow it: the class WordPress's code
+/// threw (a `wp_die()` handler's `WPDieException`, a callback's own exception), `TypeError` for PHP's type errors,
+/// else `Error`. The port hands back the class and message, not the exception object.
+fn user_error(
+    error: speedyspec_wp_users_contracts::UserError,
+) -> speedyspec_php::native::NativeError {
+    use speedyspec_php::native::NativeError;
+    use speedyspec_wp_users_contracts::UserError;
+    match error {
+        UserError::Type(message) => NativeError::throw("TypeError", message),
+        UserError::Thrown { class, message } => NativeError::throw(&class, message),
+        other => NativeError::throw("Error", other.to_string()),
     }
 }
 
@@ -384,7 +399,7 @@ impl ContainerAdminRefererCheck {
                     &speedyspec_php_serialize::to_hook_value(&text(query_arg)),
                 )
                 .map(|_| ())
-                .map_err(|e| speedyspec_php::native::NativeError::throw("Error", e.to_string()));
+                .map_err(user_error);
         }
         php(
             "check_admin_referer",
@@ -392,5 +407,44 @@ impl ContainerAdminRefererCheck {
         )
         .map_err(crate::registry::thrown)?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::user_error;
+    use speedyspec_php::native::NativeError;
+    use speedyspec_wp_users_contracts::UserError;
+
+    fn thrown(e: NativeError) -> (String, String) {
+        match e {
+            NativeError::Throw { class, message } => (class, message),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    /// A users port's failure keeps the class WordPress's code threw (a `wp_die()` handler's `WPDieException`),
+    /// as the users area's own natives rethrow it.
+    #[test]
+    fn user_errors_keep_their_class() {
+        let die = UserError::Thrown {
+            class: "WPDieException".into(),
+            message: "The link you followed has expired.".into(),
+        };
+        assert_eq!(
+            thrown(user_error(die)),
+            (
+                "WPDieException".into(),
+                "The link you followed has expired.".into()
+            )
+        );
+        assert_eq!(
+            thrown(user_error(UserError::Type("bad".into()))),
+            ("TypeError".into(), "bad".into())
+        );
+        assert_eq!(
+            thrown(user_error(UserError::Cache("down".into()))).0,
+            "Error"
+        );
     }
 }

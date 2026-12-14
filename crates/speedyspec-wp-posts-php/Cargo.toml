@@ -83,6 +83,10 @@ name = "post_class"
 harness = false
 
 [[test]]
+name = "post_meta"
+harness = false
+
+[[test]]
 name = "post_type_class"
 harness = false
 
