@@ -1258,9 +1258,20 @@ fn criterion_home(exe: &Path) -> PathBuf {
     if let Some(home) = std::env::var_os("CRITERION_HOME") {
         return PathBuf::from(home);
     }
+    // Where Criterion itself writes: `$CARGO_TARGET_DIR/criterion`, else beside the target the binary was built in.
+    // The binary may sit in `<target>/<profile>/deps` or in `<target>/<profile>/build/<crate>/<hash>/out`.
+    if let Some(target) = std::env::var_os("CARGO_TARGET_DIR") {
+        return PathBuf::from(target).join("criterion");
+    }
     exe.ancestors()
-        .nth(3)
-        .expect("the bench binary sits in <target>/<profile>/deps")
+        .find(|dir| {
+            matches!(
+                dir.file_name().and_then(|n| n.to_str()),
+                Some("release" | "debug")
+            )
+        })
+        .and_then(Path::parent)
+        .expect("the bench binary sits under <target>/<profile>")
         .join("criterion")
 }
 
