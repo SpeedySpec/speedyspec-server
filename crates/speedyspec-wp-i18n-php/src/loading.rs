@@ -18,7 +18,7 @@ use std::rc::Rc;
 use speedyspec_hooks::{Key, Value};
 use speedyspec_php::ext_php_rs::builders::FunctionBuilder;
 use speedyspec_php::ext_php_rs::ffi::zend_reference;
-use speedyspec_php::native::{self, NativeError};
+use speedyspec_php::native::{self, NativeError, Param};
 use speedyspec_wp_hooks_contracts::HookName;
 use speedyspec_wp_i18n::loading::{
     available_language, installed_translation, jit_mofile, pomo_header_value,
@@ -39,29 +39,95 @@ use crate::zv::{self, ArrayKey, NewError};
 
 type R = Result<Value, NativeError>;
 
+/// The natives, each declared with RC2's parameter names and defaults so PHP places named arguments as it does for
+/// WordPress's functions (`load_plugin_textdomain('x', plugin_rel_path: 'lang')`).
 pub(crate) fn functions() -> Vec<FunctionBuilder<'static>> {
+    let req = Param::required;
+    let opt = Param::optional;
     vec![
-        native::function("load_textdomain", load_textdomain),
-        native::function("unload_textdomain", unload_textdomain),
-        native::function("load_default_textdomain", load_default_textdomain),
-        native::function("load_plugin_textdomain", load_plugin_textdomain),
-        native::function("load_muplugin_textdomain", load_muplugin_textdomain),
-        native::function("load_theme_textdomain", load_theme_textdomain),
-        native::function("load_child_theme_textdomain", load_child_theme_textdomain),
-        native::function(
+        native::function_with_params(
+            "load_textdomain",
+            &[req("domain"), req("mofile"), opt("locale", "null")],
+            load_textdomain,
+        ),
+        native::function_with_params(
+            "unload_textdomain",
+            &[req("domain"), opt("reloadable", "false")],
+            unload_textdomain,
+        ),
+        native::function_with_params(
+            "load_default_textdomain",
+            &[opt("locale", "null")],
+            load_default_textdomain,
+        ),
+        native::function_with_params(
+            "load_plugin_textdomain",
+            &[
+                req("domain"),
+                opt("deprecated", "false"),
+                opt("plugin_rel_path", "false"),
+            ],
+            load_plugin_textdomain,
+        ),
+        native::function_with_params(
+            "load_muplugin_textdomain",
+            &[req("domain"), opt("mu_plugin_rel_path", "''")],
+            load_muplugin_textdomain,
+        ),
+        native::function_with_params(
+            "load_theme_textdomain",
+            &[req("domain"), opt("path", "false")],
+            load_theme_textdomain,
+        ),
+        native::function_with_params(
+            "load_child_theme_textdomain",
+            &[req("domain"), opt("path", "false")],
+            load_child_theme_textdomain,
+        ),
+        native::function_with_params(
             "_load_textdomain_just_in_time",
+            &[req("domain")],
             load_textdomain_just_in_time,
         ),
-        native::function("get_translations_for_domain", get_translations_for_domain),
-        native::function("is_textdomain_loaded", is_textdomain_loaded),
-        native::function("has_translation", has_translation),
-        native::function("get_available_languages", get_available_languages),
-        native::function(
+        native::function_with_params(
+            "get_translations_for_domain",
+            &[req("domain")],
+            get_translations_for_domain,
+        ),
+        native::function_with_params(
+            "is_textdomain_loaded",
+            &[req("domain")],
+            is_textdomain_loaded,
+        ),
+        native::function_with_params(
+            "has_translation",
+            &[
+                req("singular"),
+                opt("textdomain", "'default'"),
+                opt("locale", "null"),
+            ],
+            has_translation,
+        ),
+        native::function_with_params(
+            "get_available_languages",
+            &[opt("dir", "null")],
+            get_available_languages,
+        ),
+        native::function_with_params(
             "wp_get_installed_translations",
+            &[req("type")],
             wp_get_installed_translations,
         ),
-        native::function("wp_get_pomo_file_data", wp_get_pomo_file_data),
-        native::function("wp_get_l10n_php_file_data", wp_get_l10n_php_file_data),
+        native::function_with_params(
+            "wp_get_pomo_file_data",
+            &[req("po_file")],
+            wp_get_pomo_file_data,
+        ),
+        native::function_with_params(
+            "wp_get_l10n_php_file_data",
+            &[req("php_file")],
+            wp_get_l10n_php_file_data,
+        ),
     ]
 }
 

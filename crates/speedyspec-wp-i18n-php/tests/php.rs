@@ -624,6 +624,67 @@ fn loading_cases(php: &Php) {
     );
     check("loading_functions_are_native", text(&r) == "[]", &r);
 
+    // Each native declares RC2's parameters: the same names, the same optional ones and the same defaults as a
+    // userland twin with WordPress's signature, so PHP places named arguments as it does for WordPress's functions.
+    let r = eval(
+        "loading-signatures",
+        "function speedyspec_twin_load_textdomain($domain, $mofile, $locale = null) {}
+         function speedyspec_twin_unload_textdomain($domain, $reloadable = false) {}
+         function speedyspec_twin_load_default_textdomain($locale = null) {}
+         function speedyspec_twin_load_plugin_textdomain($domain, $deprecated = false, $plugin_rel_path = false) {}
+         function speedyspec_twin_load_muplugin_textdomain($domain, $mu_plugin_rel_path = '') {}
+         function speedyspec_twin_load_theme_textdomain($domain, $path = false) {}
+         function speedyspec_twin_load_child_theme_textdomain($domain, $path = false) {}
+         function speedyspec_twin__load_textdomain_just_in_time($domain) {}
+         function speedyspec_twin_get_translations_for_domain($domain) {}
+         function speedyspec_twin_is_textdomain_loaded($domain) {}
+         function speedyspec_twin_has_translation($singular, $textdomain = 'default', $locale = null) {}
+         function speedyspec_twin_get_available_languages($dir = null) {}
+         function speedyspec_twin_wp_get_installed_translations($type) {}
+         function speedyspec_twin_wp_get_pomo_file_data($po_file) {}
+         function speedyspec_twin_wp_get_l10n_php_file_data($php_file) {}
+         function speedyspec_twin_load_script_translations($file, $handle, $domain) {}
+         function speedyspec_twin__load_script_textdomain_from_src($handle, $src, $domain, $path, $is_module) {}
+         $shape = function ($name) {
+             $out = array();
+             foreach ((new ReflectionFunction($name))->getParameters() as $p) {
+                 $out[] = array($p->getName(), $p->isOptional(),
+                     $p->isDefaultValueAvailable() ? var_export($p->getDefaultValue(), true) : null);
+             }
+             return $out;
+         };
+         $differ = array();
+         $compared = 0;
+         foreach (get_defined_functions()['user'] as $twin) {
+             if (!str_starts_with($twin, 'speedyspec_twin_')) { continue; }
+             $name = substr($twin, strlen('speedyspec_twin_'));
+             $compared++;
+             if ($shape($name) !== $shape($twin)) { $differ[] = $name; }
+         }
+         return json_encode(array($compared, $differ));",
+    );
+    check(
+        "loading_natives_declare_wordpress_signatures",
+        text(&r) == "[17,[]]",
+        &r,
+    );
+
+    let r = eval(
+        "loading-named-arguments",
+        "unset($GLOBALS['l10n']['named']);
+         $set = load_plugin_textdomain('named', plugin_rel_path: '/lang/');
+         $paths = (new ReflectionProperty('WP_Textdomain_Registry', 'custom_paths'))
+             ->getValue($GLOBALS['wp_textdomain_registry']);
+         return json_encode(array($set, $paths['named'] === WP_PLUGIN_DIR . '/lang',
+             unload_textdomain(domain: 'named', reloadable: true), is_textdomain_loaded(domain: 'named'),
+             has_translation(singular: 'x', locale: 'de_DE'), get_available_languages(dir: '/nowhere')));",
+    );
+    check(
+        "loading_natives_take_named_arguments",
+        text(&r) == "[true,true,false,false,false,[]]",
+        &r,
+    );
+
     let r = eval(
         "loading-noop-shared",
         "unset($GLOBALS['l10n']['none'], $GLOBALS['l10n']['other']);
