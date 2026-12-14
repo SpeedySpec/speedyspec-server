@@ -239,6 +239,14 @@ namespace SpeedySpec\WpPosts\Php
     }
 
     /**
+     * `isset( $_GET['meta-box-loader'] )`, for use_block_editor_for_post().
+     */
+    function meta_box_loader()
+    {
+        return isset($_GET['meta-box-loader']);
+    }
+
+    /**
      * The array as PHP holds it, for Rust to keep and pass back by reference.
      */
     function values(array $v)

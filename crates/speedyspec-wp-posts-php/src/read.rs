@@ -167,6 +167,8 @@ pub(crate) struct Reading {
     current: Rc<PhpCurrentPost>,
     /// `cache_users()`, for `update_post_author_caches()`.
     warmer: crate::adapters::ContainerUserCacheWarmer,
+    /// `check_admin_referer()`, for `use_block_editor_for_post()`.
+    pub(crate) referer: crate::adapters::ContainerAdminRefererCheck,
 }
 
 impl Reading {
@@ -175,6 +177,7 @@ impl Reading {
             handlers: Handlers::new(container),
             current,
             warmer: crate::adapters::ContainerUserCacheWarmer::new(container),
+            referer: crate::adapters::ContainerAdminRefererCheck::new(container),
         }
     }
 }
@@ -185,7 +188,7 @@ thread_local! {
     static GIVE_NEXT: std::cell::RefCell<Option<PhpValue>> = const { std::cell::RefCell::new(None) };
 }
 
-fn reading() -> Result<Rc<Reading>, NativeError> {
+pub(crate) fn reading() -> Result<Rc<Reading>, NativeError> {
     READING
         .with(|r| r.borrow().clone())
         .ok_or_else(|| NativeError::throw("Error", "the posts API is not available"))

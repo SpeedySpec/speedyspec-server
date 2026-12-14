@@ -41,6 +41,7 @@
 //! (`create_initial_post_types()`' table of calls, and the handlers).
 
 mod adapters;
+mod callbacks;
 mod codec;
 mod hooks;
 mod port_twins;

@@ -349,3 +349,48 @@ impl ContainerUserCacheWarmer {
         Ok(())
     }
 }
+
+/// `check_admin_referer( $action, $query_arg )` for `use_block_editor_for_post()`'s meta box loader (Adapter): the
+/// users area's `AdminRefererCheck` when the container binds one, else WordPress's function.
+pub struct ContainerAdminRefererCheck {
+    container: std::rc::Weak<speedyspec_container::Container>,
+}
+
+impl ContainerAdminRefererCheck {
+    pub fn new(
+        container: &std::rc::Rc<speedyspec_container::Container>,
+    ) -> ContainerAdminRefererCheck {
+        ContainerAdminRefererCheck {
+            container: std::rc::Rc::downgrade(container),
+        }
+    }
+
+    /// `check_admin_referer( $action, $query_arg )`; its answer is not used.
+    pub(crate) fn check(
+        &self,
+        action: &str,
+        query_arg: &str,
+    ) -> Result<(), speedyspec_php::native::NativeError> {
+        use speedyspec_wp_users_contracts::{ADMIN_REFERER_CHECK, AdminRefererCheck};
+        let bound = self.container.upgrade().and_then(|c| {
+            c.make_port::<dyn AdminRefererCheck>(ADMIN_REFERER_CHECK)
+                .ok()
+        });
+        if let Some(check) = bound {
+            let text = |t: &str| PhpValue::Str(t.as_bytes().to_vec());
+            return check
+                .check_admin_referer(
+                    &speedyspec_php_serialize::to_hook_value(&text(action)),
+                    &speedyspec_php_serialize::to_hook_value(&text(query_arg)),
+                )
+                .map(|_| ())
+                .map_err(|e| speedyspec_php::native::NativeError::throw("Error", e.to_string()));
+        }
+        php(
+            "check_admin_referer",
+            &[Value::Str(action.into()), Value::Str(query_arg.into())],
+        )
+        .map_err(crate::registry::thrown)?;
+        Ok(())
+    }
+}

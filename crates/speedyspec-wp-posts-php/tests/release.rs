@@ -15,6 +15,23 @@ fn release() -> std::path::PathBuf {
 }
 
 /// Functions of `post.php` that stay WordPress's own.
+/// The post callbacks and rules that are native (Task 4 of the query seam's phase 2).
+const CALLBACKS: &[&str] = &[
+    "is_post_publicly_viewable",
+    "is_post_embeddable",
+    "use_block_editor_for_post",
+    "use_block_editor_for_post_type",
+    "wp_check_for_changed_slugs",
+    "wp_check_for_changed_dates",
+    "wp_create_initial_post_meta",
+    "wp_untrash_post_set_previous_status",
+    "wp_after_insert_post",
+    "wp_resolve_post_date",
+    "wp_unique_post_slug",
+    "wp_add_trashed_suffix_to_post_name_for_trashed_posts",
+    "wp_add_trashed_suffix_to_post_name_for_post",
+];
+
 const KEPT: &[&str] = &[
     "get_posts",
     "get_children",
@@ -22,12 +39,9 @@ const KEPT: &[&str] = &[
     "wp_get_recent_posts",
     "wp_get_post_terms",
     "wp_get_attachment_metadata",
-    "wp_unique_post_slug",
     "wp_set_post_categories",
-    "wp_add_trashed_suffix_to_post_name_for_trashed_posts",
     "wp_insert_attachment",
     "wp_delete_attachment",
-    "wp_untrash_post_set_previous_status",
 ];
 
 /// The writers and their default callbacks, which the release copy must not declare.
@@ -58,8 +72,8 @@ fn strips_exactly_the_ported_functions() {
     let release = release();
     let source = std::fs::read_to_string(release.join("wp-includes/post.php")).unwrap();
     let stripped = strip_ported(&source).unwrap();
-    assert_eq!(PORTED_FUNCTIONS.len(), 93);
-    for name in WRITERS {
+    assert_eq!(PORTED_FUNCTIONS.len(), 106);
+    for name in WRITERS.iter().chain(CALLBACKS) {
         assert!(PORTED_FUNCTIONS.contains(name), "{name} is not ported");
     }
     for name in PORTED_FUNCTIONS {

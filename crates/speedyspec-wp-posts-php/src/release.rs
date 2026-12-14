@@ -113,6 +113,19 @@ pub const PORTED_FUNCTIONS: &[&str] = &[
     "get_private_posts_cap_sql",
     "get_posts_by_author_sql",
     "update_post_author_caches",
+    "is_post_publicly_viewable",
+    "is_post_embeddable",
+    "use_block_editor_for_post",
+    "use_block_editor_for_post_type",
+    "wp_check_for_changed_slugs",
+    "wp_check_for_changed_dates",
+    "wp_create_initial_post_meta",
+    "wp_untrash_post_set_previous_status",
+    "wp_after_insert_post",
+    "wp_resolve_post_date",
+    "wp_unique_post_slug",
+    "wp_add_trashed_suffix_to_post_name_for_trashed_posts",
+    "wp_add_trashed_suffix_to_post_name_for_post",
 ];
 
 /// `post.php`'s text without the ported functions, each with its docblock. A function is a line

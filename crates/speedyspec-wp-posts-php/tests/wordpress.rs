@@ -183,14 +183,14 @@ const RUNS: &[Run] = &[
         suite: &READ,
         multisite: false,
         exclude_groups: &["documented-break", "ms-required"],
-        min_tests: 288,
+        min_tests: 308,
     },
     Run {
         name: "multisite",
         suite: &READ,
         multisite: true,
         exclude_groups: &["documented-break", "ms-excluded"],
-        min_tests: 288,
+        min_tests: 308,
     },
     Run {
         name: "write_single_site",
