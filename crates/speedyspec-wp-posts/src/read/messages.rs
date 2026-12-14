@@ -124,6 +124,7 @@ message!(query GetPostStatuses {} -> R<PhpValue>, |a, m| a.get_post_statuses());
 message!(query GetPageStatuses {} -> R<PhpValue>, |a, m| a.get_page_statuses());
 message!(query WpPrivacyStatuses {} -> R<PhpValue>, |a, m| a.privacy_statuses());
 message!(query GetPostMimeTypes {} -> R<PhpValue>, |a, m| a.get_post_mime_types());
+message!(query WpIsPostRevision { post: PostRef } -> R<Option<PostId>>, |a, m| a.wp_is_post_revision(m.post));
 
 macro_rules! bind_all {
     ($container:expr, $api:expr; commands: $($c:ty),*; queries: $($q:ty),*) => {
@@ -144,5 +145,5 @@ pub fn register_posts_handlers(container: &Container, api: Rc<PostsApi>) {
             GetPageByPath, GetPageChildren, GetPageHierarchy, GetPageUri, GetLastPostDate, GetLastPostModified,
             GetLastPostTime, WpGetPostParentId, GetAvailablePostMimeTypes, GetPung, GetToPing, GetEnclosed,
             IsSticky, PageTraverseName, GetExtended, GetPostStatuses, GetPageStatuses, WpPrivacyStatuses,
-            GetPostMimeTypes);
+            GetPostMimeTypes, WpIsPostRevision);
 }

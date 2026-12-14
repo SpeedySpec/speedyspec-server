@@ -100,6 +100,16 @@ pub const PORTED_FUNCTIONS: &[&str] = &[
     "_wp_privacy_statuses",
     "get_post_mime_types",
     "_post_type_meta_capabilities",
+    "add_post_meta",
+    "delete_post_meta",
+    "get_post_meta",
+    "update_post_meta",
+    "delete_post_meta_by_key",
+    "register_post_meta",
+    "unregister_post_meta",
+    "get_post_custom",
+    "get_post_custom_keys",
+    "get_post_custom_values",
 ];
 
 /// `post.php`'s text without the ported functions, each with its docblock. A function is a line

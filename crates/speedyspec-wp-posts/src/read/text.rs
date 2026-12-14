@@ -1,11 +1,11 @@
 //! post.php's label and text readers (7.2-RC2): `get_extended()` (L1091-L1112), `get_post_statuses()`,
 //! `get_page_statuses()` and `_wp_privacy_statuses()` (L1368-L1414), and `get_post_mime_types()` (L3777-L3884) with
-//! its `post_mime_types` filter. The rules are [`extended`](crate::extended), the status tables and
+//! its `post_mime_types` filter, and `wp_is_post_revision()` (revision.php) for the meta wrappers. The rules are [`extended`](crate::extended), the status tables and
 //! [`post_mime_types`](crate::post_mime_types); this is their use case on [`PostsApi`].
 
 use speedyspec_php_serialize::semantics::to_php_string;
 use speedyspec_php_serialize::{PhpKey, PhpValue};
-use speedyspec_wp_posts_contracts::PostError;
+use speedyspec_wp_posts_contracts::{PostError, PostId, PostRef};
 
 use crate::PostsApi;
 
@@ -48,6 +48,15 @@ impl PostsApi {
     /// `_wp_privacy_statuses()`.
     pub fn privacy_statuses(&self) -> Result<PhpValue, PostError> {
         Ok(table(crate::privacy_statuses(&*self.d.translator)?))
+    }
+
+    /// `wp_is_post_revision( $post )`: the parent of a revision (`0` for one with none), `None` (false) for any
+    /// other post or none. The meta wrappers write to the parent this answers.
+    pub fn wp_is_post_revision(&self, post: PostRef) -> Result<Option<PostId>, PostError> {
+        Ok(self
+            .get_post(post)?
+            .as_ref()
+            .and_then(crate::is_post_revision))
     }
 
     /// `get_post_mime_types()`, through `post_mime_types`.

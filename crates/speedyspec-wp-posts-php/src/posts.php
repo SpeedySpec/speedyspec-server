@@ -5,7 +5,7 @@ namespace
     use SpeedySpec\WpPosts\Native as N;
 
     // post.php (WordPress 7.2-RC2): reading posts and the post caches, native, with get_extended(), the status
-    // tables and get_post_mime_types(). The meta wrappers, the WP_Query callers, update_post_author_caches() and the
+    // tables and get_post_mime_types(). The WP_Query callers, update_post_author_caches() and the
     // attachment readers stay WordPress's own.
 
     function is_sticky($post_id = 0)
@@ -251,6 +251,14 @@ namespace SpeedySpec\WpPosts\Php
     /**
      * `$value instanceof WP_Post`.
      */
+    /**
+     * `$custom[ $key ] ?? null` for a key that is no array key, so PHP raises its own error.
+     */
+    function custom_value($custom, $key)
+    {
+        return $custom[$key] ?? null;
+    }
+
     function is_post($value): bool
     {
         return $value instanceof \WP_Post;

@@ -53,7 +53,7 @@ use speedyspec_wp_posts::{
     PrimePostParentIdCaches, SanitizePost, SanitizePostField, UpdatePostCacheObjects,
     UpdatePostCachesObjects, UpdatePostParentCaches, UpdatePostmetaCache,
     WpCacheSetPostsLastChanged, WpCountAttachments, WpCountPosts, WpGetPostParentId,
-    WpPrivacyStatuses,
+    WpIsPostRevision, WpPrivacyStatuses,
 };
 use speedyspec_wp_posts_contracts::{
     LastPostField, MimeFilter, Post, PostError, PostId, PostParent, PostRef, PostTypeArg,
@@ -106,6 +106,7 @@ pub(crate) struct Handlers {
     page_statuses: QueryRef<GetPageStatuses>,
     privacy_statuses: QueryRef<WpPrivacyStatuses>,
     post_mime_types: QueryRef<GetPostMimeTypes>,
+    revision: QueryRef<WpIsPostRevision>,
 }
 
 impl Handlers {
@@ -150,6 +151,7 @@ impl Handlers {
             page_statuses: QueryRef::new(c.clone()),
             privacy_statuses: QueryRef::new(c.clone()),
             post_mime_types: QueryRef::new(c.clone()),
+            revision: QueryRef::new(c.clone()),
         }
     }
 }
@@ -1037,6 +1039,155 @@ fn get_post_mime_types(_: &[Value]) -> R {
     php_out(&ask(|h| &h.post_mime_types, GetPostMimeTypes {})?)
 }
 
+/// `$post_id` as the meta wrappers hand it to the meta area: the parent when `wp_is_post_revision( $post_id )` names
+/// one, else the argument as given (the meta area runs `is_numeric()` and `absint()` on it, as WordPress does).
+fn meta_target(post_id: &Value) -> Result<Value, NativeError> {
+    let parent = with_post(post_id, |post| {
+        ask(|h| &h.revision, WpIsPostRevision { post })
+    })?
+    .flatten();
+    Ok(match parent {
+        Some(PostId(id)) if id > 0 => Value::Int(i64::try_from(id).unwrap_or(i64::MAX)),
+        _ => post_id.clone(),
+    })
+}
+
+/// Calls the meta area's function for the `post` meta type.
+fn metadata(function: &str, args: Vec<Value>) -> R {
+    let mut call = vec![Value::Str("post".into())];
+    call.extend(args);
+    php(function, &call).map_err(thrown)
+}
+
+/// An optional argument, or its default.
+fn or(x: &[Value], i: usize, default: Value) -> Value {
+    x.get(i).cloned().unwrap_or(default)
+}
+
+fn empty() -> Value {
+    Value::Str(String::new())
+}
+
+fn add_post_meta(x: &[Value]) -> R {
+    let target = meta_target(&a(x, 0))?;
+    metadata(
+        "add_metadata",
+        vec![target, a(x, 1), a(x, 2), or(x, 3, Value::Bool(false))],
+    )
+}
+
+fn delete_post_meta(x: &[Value]) -> R {
+    let target = meta_target(&a(x, 0))?;
+    metadata("delete_metadata", vec![target, a(x, 1), or(x, 2, empty())])
+}
+
+fn update_post_meta(x: &[Value]) -> R {
+    let target = meta_target(&a(x, 0))?;
+    metadata(
+        "update_metadata",
+        vec![target, a(x, 1), a(x, 2), or(x, 3, empty())],
+    )
+}
+
+fn get_post_meta(x: &[Value]) -> R {
+    metadata(
+        "get_metadata",
+        vec![a(x, 0), or(x, 1, empty()), or(x, 2, Value::Bool(false))],
+    )
+}
+
+fn delete_post_meta_by_key(x: &[Value]) -> R {
+    metadata(
+        "delete_metadata",
+        vec![Value::Int(0), a(x, 0), empty(), Value::Bool(true)],
+    )
+}
+
+/// `register_post_meta( $post_type, $meta_key, array $args )`: `$args['object_subtype']` is the post type.
+fn register_post_meta(x: &[Value]) -> R {
+    let mut args = match php_in(&a(x, 2))? {
+        PhpValue::Array(items) => items,
+        _ => Vec::new(),
+    };
+    let subtype = php_in(&a(x, 0))?;
+    let key = PhpKey::Str(b"object_subtype".to_vec());
+    match args.iter_mut().find(|(k, _)| *k == key) {
+        Some((_, v)) => *v = subtype,
+        None => args.push((key, subtype)),
+    }
+    metadata(
+        "register_meta",
+        vec![a(x, 1), php_out(&PhpValue::Array(args))?],
+    )
+}
+
+fn unregister_post_meta(x: &[Value]) -> R {
+    metadata("unregister_meta_key", vec![a(x, 1), a(x, 0)])
+}
+
+/// `get_post_custom( $post_id )`: `absint()`, then the loop's post through `get_the_ID()` (post-template.php), then
+/// every key's values.
+fn post_custom(post_id: &Value) -> R {
+    let id = php("absint", std::slice::from_ref(post_id)).map_err(thrown)?;
+    let id = if truthy(&id) {
+        id
+    } else {
+        let current = php("get_the_ID", &[]).map_err(thrown)?;
+        if matches!(&*current.read(), Value::Bool(false)) {
+            return Ok(Value::Bool(false));
+        }
+        current
+    };
+    metadata("get_metadata", vec![id, empty(), Value::Bool(false)])
+}
+
+fn get_post_custom(x: &[Value]) -> R {
+    post_custom(&or(x, 0, Value::Int(0)))
+}
+
+fn get_post_custom_keys(x: &[Value]) -> R {
+    let custom = post_custom(&or(x, 0, Value::Int(0)))?;
+    let PhpValue::Array(items) = php_in(&custom)? else {
+        return Ok(Value::Null);
+    };
+    if items.is_empty() {
+        return Ok(Value::Null);
+    }
+    let keys = items
+        .into_iter()
+        .enumerate()
+        .map(|(i, (k, _))| {
+            let key = match k {
+                PhpKey::Int(n) => PhpValue::Int(n),
+                PhpKey::Str(s) => PhpValue::Str(s),
+            };
+            (PhpKey::Int(i as i64), key)
+        })
+        .collect();
+    php_out(&PhpValue::Array(keys))
+}
+
+/// `get_post_custom_values( $key, $post_id )`: `$custom[ $key ] ?? null`; PHP reads a key that is no array key
+/// (an array or an object), as it throws for one.
+fn get_post_custom_values(x: &[Value]) -> R {
+    let key = or(x, 0, empty());
+    if !truthy(&key) {
+        return Ok(Value::Null);
+    }
+    let custom = post_custom(&or(x, 1, Value::Int(0)))?;
+    let php_key = php_in(&key)?;
+    let Some(offset) = speedyspec_php_serialize::semantics::to_array_key(&php_key) else {
+        return helper("custom_value", &[custom, key]).map_err(thrown);
+    };
+    let PhpValue::Array(items) = php_in(&custom)? else {
+        return Ok(Value::Null);
+    };
+    match items.into_iter().find(|(k, _)| *k == offset) {
+        Some((_, value)) => php_out(&value),
+        None => Ok(Value::Null),
+    }
+}
+
 /// The functions the facade calls, with WordPress's names.
 pub(crate) const ENTRIES: &[(&str, Native)] = &[
     ("get_post", get_post),
@@ -1086,6 +1237,16 @@ pub(crate) const ENTRIES: &[(&str, Native)] = &[
     ("get_page_statuses", get_page_statuses),
     ("_wp_privacy_statuses", privacy_statuses),
     ("get_post_mime_types", get_post_mime_types),
+    ("add_post_meta", add_post_meta),
+    ("delete_post_meta", delete_post_meta),
+    ("get_post_meta", get_post_meta),
+    ("update_post_meta", update_post_meta),
+    ("delete_post_meta_by_key", delete_post_meta_by_key),
+    ("register_post_meta", register_post_meta),
+    ("unregister_post_meta", unregister_post_meta),
+    ("get_post_custom", get_post_custom),
+    ("get_post_custom_keys", get_post_custom_keys),
+    ("get_post_custom_values", get_post_custom_values),
 ];
 
 fn clean_post_cache(x: &[Value]) -> R {

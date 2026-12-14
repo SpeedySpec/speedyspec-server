@@ -105,6 +105,7 @@ pub use write_ports::{
 const FACADE: &str = include_str!("post-types.php");
 const READING: &str = include_str!("posts.php");
 const WRITING: &str = include_str!("post-writes.php");
+const META: &str = include_str!("post-meta.php");
 
 thread_local! {
     /// The Hook API the native functions use, for the life of the worker.
@@ -264,6 +265,7 @@ impl NativeArea for PostsArea {
             ("speedyspec://wp-post-types", FACADE),
             ("speedyspec://wp-posts", READING),
             ("speedyspec://wp-post-writes", WRITING),
+            ("speedyspec://wp-post-meta", META),
         ] {
             if let Err(err) = speedyspec_php::eval(label, source) {
                 eprintln!("speedyspec_wordpress: installing the post functions failed: {err}");
