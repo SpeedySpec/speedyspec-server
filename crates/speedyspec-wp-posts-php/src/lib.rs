@@ -90,10 +90,7 @@ pub use ports::{
     POST_REPOSITORY, PhpCacheInvalidation, PhpCurrentPost, PhpFormatting, PhpMicrotime,
     PhpTaxonomy, PhpUsers, PhpValueCache, ResolvedRepository, SystemMicrotime,
 };
-pub use release::{
-    CLASS_FILE, GET_INSTANCE_BODY, PORTED_FUNCTIONS, prepare_release, strip_ported,
-    swap_get_instance,
-};
+pub use release::{CLASS_FILE, CLASS_STUB, PORTED_FUNCTIONS, prepare_release, strip_ported};
 pub use runner::{php_string, posts_read_scenario_runner, posts_write_scenario_runner};
 pub use twins::{PhpPostRepository, PostRepositoryTwin};
 pub use write_ports::{
@@ -104,6 +101,7 @@ pub use write_ports::{
 };
 
 const FACADE: &str = include_str!("post-types.php");
+const CLASS: &str = include_str!("post-class.php");
 const READING: &str = include_str!("posts.php");
 const WRITING: &str = include_str!("post-writes.php");
 const META: &str = include_str!("post-meta.php");
@@ -265,6 +263,7 @@ impl NativeArea for PostsArea {
         codec::forget_renderings();
         for (label, source) in [
             ("speedyspec://wp-post-types", FACADE),
+            ("speedyspec://wp-post-class", CLASS),
             ("speedyspec://wp-posts", READING),
             ("speedyspec://wp-post-writes", WRITING),
             ("speedyspec://wp-post-meta", META),

@@ -23,9 +23,10 @@
 //! An object `$post` is handed over for one dispatch only: every dispatch saves the pending object, puts its own
 //! (or none) in place, and restores the saved one after (see [`PhpCurrentPost`]).
 //!
-//! `WP_Post::get_instance()` keeps its signature and its int checks, but the prepared release swaps its body for the
-//! native raw read (`post_instance`), so a direct caller and `WP_Post::filter( 'raw' )` read through the bound post
-//! repository and the `posts` cache, as `get_post()` does.
+//! `WP_Post` is the area's own class (post-class.php; the prepared release stubs class-wp-post.php): each method is
+//! one native call. `get_instance()` keeps its int checks, then the native raw read (`post_instance`), so a direct
+//! caller and `WP_Post::filter( 'raw' )` read through the bound post repository and the `posts` cache, as `get_post()`
+//! does; `__isset()`, `__get()` and `to_array()` are the `WpPostIsset`, `WpPostGet` and `WpPostToArray` queries.
 //!
 //! Known differences, none of them recorded:
 //! - the readers beside `get_post()` (`get_post_field()`, `get_post_status()`, `get_post_type()`,
@@ -53,7 +54,7 @@ use speedyspec_wp_posts::{
     PostEntry, PostObject, PrimePostCachesGiven, PrimePostParentIdCaches, SanitizePost,
     SanitizePostField, UpdatePostCacheObjects, UpdatePostCachesObjects, UpdatePostParentCaches,
     UpdatePostmetaCache, WpCacheSetPostsLastChanged, WpCountAttachments, WpCountPosts,
-    WpGetPostParentId, WpIsPostRevision, WpPrivacyStatuses,
+    WpGetPostParentId, WpIsPostRevision, WpPostGet, WpPostIsset, WpPostToArray, WpPrivacyStatuses,
 };
 use speedyspec_wp_posts_contracts::{
     LastPostField, MimeFilter, Post, PostError, PostId, PostParent, PostRef, PostTypeArg,
@@ -109,6 +110,9 @@ pub(crate) struct Handlers {
     revision: QueryRef<WpIsPostRevision>,
     author_sql: QueryRef<GetPostsByAuthorSql>,
     private_sql: QueryRef<GetPrivatePostsCapSql>,
+    magic_isset: QueryRef<WpPostIsset>,
+    magic_get: QueryRef<WpPostGet>,
+    to_array: QueryRef<WpPostToArray>,
 }
 
 impl Handlers {
@@ -156,6 +160,9 @@ impl Handlers {
             revision: QueryRef::new(c.clone()),
             author_sql: QueryRef::new(c.clone()),
             private_sql: QueryRef::new(c.clone()),
+            magic_isset: QueryRef::new(c.clone()),
+            magic_get: QueryRef::new(c.clone()),
+            to_array: QueryRef::new(c.clone()),
         }
     }
 }
@@ -392,10 +399,72 @@ fn instance(id: i64) -> Result<Option<Instance>, NativeError> {
     }
 }
 
-/// `WP_Post::get_instance( $post_id )`'s body in the prepared release (`release::GET_INSTANCE_BODY`), after its int
-/// checks: the post read by id through the use case, or `false`.
+/// `WP_Post::get_instance( $post_id )`'s body (post-class.php), after its int checks: the post read by id through
+/// the use case, or `false`.
 fn post_instance(x: &[Value]) -> R {
     Ok(Instance::post(instance(int(&a(x, 0))?)?).unwrap_or(Value::Bool(false)))
+}
+
+/// The properties of `$this`, a `WP_Post`, as PHP holds them now.
+fn this_properties(this: &Value) -> Result<Vec<(PhpKey, PhpValue)>, NativeError> {
+    Ok(match copy(this)? {
+        PhpValue::Object { properties, .. } => properties,
+        _ => Vec::new(),
+    })
+}
+
+/// `WP_Post::__construct( $post )` (class-wp-post.php 241-247): each of `get_object_vars( $post )` set on `$this`.
+fn post_construct(x: &[Value]) -> R {
+    let vars = php("get_object_vars", &[a(x, 1)]).map_err(thrown)?;
+    helper("assign", &[a(x, 0), vars]).map_err(thrown)?;
+    Ok(Value::Null)
+}
+
+/// `WP_Post::__isset( $key )`.
+fn post_isset(x: &[Value]) -> R {
+    let m = WpPostIsset {
+        properties: this_properties(&a(x, 0))?,
+        key: to_php_string(&copy(&a(x, 1))?),
+    };
+    Ok(Value::Bool(ask(|h| &h.magic_isset, m)?))
+}
+
+/// `WP_Post::__get( $key )`.
+fn post_get(x: &[Value]) -> R {
+    let m = WpPostGet {
+        properties: this_properties(&a(x, 0))?,
+        key: to_php_string(&copy(&a(x, 1))?),
+    };
+    php_out(&ask(|h| &h.magic_get, m)?)
+}
+
+/// `WP_Post::filter( $filter )` (class-wp-post.php 339-349): `$this` for its own filter, the post read again for
+/// `raw`, else `sanitize_post( $this, $filter )`.
+fn post_filter(x: &[Value]) -> R {
+    let (this, filter) = (a(x, 0), a(x, 1));
+    let vars = crate::codec::object_vars(&this).map_err(thrown)?;
+    let current = crate::codec::property(&vars, "filter")
+        .cloned()
+        .unwrap_or(Value::Null);
+    let wanted = copy(&filter)?;
+    if copy(&current)? == wanted {
+        return Ok(this);
+    }
+    if matches!(&wanted, PhpValue::Str(f) if f.as_slice() == b"raw") {
+        let id = crate::codec::property(&vars, "ID")
+            .cloned()
+            .unwrap_or(Value::Null);
+        return post_instance(&[id]);
+    }
+    php("sanitize_post", &[this, filter]).map_err(thrown)
+}
+
+/// `WP_Post::to_array()`.
+fn post_to_array(x: &[Value]) -> R {
+    let m = WpPostToArray {
+        properties: this_properties(&a(x, 0))?,
+    };
+    php_out(&PhpValue::Array(ask(|h| &h.to_array, m)?))
 }
 
 /// A `WP_Post` [`instance`] built, and whether its `filter` is the string `raw`.
@@ -1253,6 +1322,11 @@ fn update_post_author_caches(x: &[Value]) -> R {
 pub(crate) const ENTRIES: &[(&str, Native)] = &[
     ("get_post", get_post),
     ("post_instance", post_instance),
+    ("post_construct", post_construct),
+    ("post_isset", post_isset),
+    ("post_get", post_get),
+    ("post_filter", post_filter),
+    ("post_to_array", post_to_array),
     ("get_post_field", get_post_field),
     ("get_post_mime_type", get_post_mime_type),
     ("get_post_status", get_post_status),

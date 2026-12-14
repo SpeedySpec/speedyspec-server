@@ -1,12 +1,11 @@
-//! The release copy the native post functions run beside: `post.php` loses the 93 ported functions (the registries,
-//! the readers, the text and status tables, the meta wrappers, the author SQL, and the writers with their default
-//! callbacks) and keeps the rest (the `WP_Query` callers, the attachment functions,
-//! `wp_untrash_post_set_previous_status()`), and it still parses.
+//! The release copy the native post functions run beside: `post.php` loses the 106 ported functions (the registries,
+//! the readers, the text and status tables, the meta wrappers, the author SQL, the writers with their default
+//! callbacks, and the post callbacks and rules) and keeps the rest (the `WP_Query` callers and the attachment
+//! functions), and it still parses; `class-wp-post.php` is a stub.
 //! The mirror strips every ported function, the writers included.
 
 use speedyspec_wp_posts_php::{
-    CLASS_FILE, GET_INSTANCE_BODY, PORTED_FUNCTIONS, prepare_release, strip_ported,
-    swap_get_instance,
+    CLASS_FILE, CLASS_STUB, PORTED_FUNCTIONS, prepare_release, strip_ported,
 };
 
 fn release() -> std::path::PathBuf {
@@ -181,39 +180,21 @@ fn facades_declare_every_ported_function() {
     }
 }
 
-/// The prepared release swaps `WP_Post::get_instance()`'s body for the native raw read and keeps the rest of the
-/// class: the signature, the docblock, the other methods. The copy parses.
+/// The prepared release stubs `class-wp-post.php` (the area declares `WP_Post`, post-class.php): the copy declares
+/// no class, and it parses.
 #[test]
-fn get_instance_body_is_swapped() {
+fn class_file_is_stubbed() {
     let release = release();
     let source = std::fs::read_to_string(release.join(CLASS_FILE)).unwrap();
-    let swapped = swap_get_instance(&source).unwrap();
     assert!(
-        source.contains("$wpdb->get_row("),
-        "the release reads wpdb itself"
-    );
-    assert!(
-        !swapped.contains("$wpdb->get_row("),
-        "the swapped class still reads wpdb"
-    );
-    assert!(swapped.contains(GET_INSTANCE_BODY));
-    assert!(swapped.contains("\tpublic static function get_instance( $post_id ) {\n"));
-    for method in ["__construct", "__isset", "__get", "filter", "to_array"] {
-        assert!(
-            swapped.contains(&format!("public function {method}(")),
-            "{method} was removed"
-        );
-    }
-    assert_eq!(
-        source.matches("function ").count(),
-        swapped.matches("function ").count()
+        source.contains("final class WP_Post {"),
+        "the release declares WP_Post"
     );
     let out = tempfile::tempdir().unwrap();
     let root = prepare_release(&release, &out.path().join("wordpress")).unwrap();
-    assert_eq!(
-        std::fs::read_to_string(root.join(CLASS_FILE)).unwrap(),
-        swapped
-    );
+    let stub = std::fs::read_to_string(root.join(CLASS_FILE)).unwrap();
+    assert_eq!(stub, CLASS_STUB);
+    assert!(!stub.contains("class "), "the stub declares a class");
     let php = std::env::var("PHP").unwrap_or_else(|_| "php".into());
     let lint = std::process::Command::new(&php)
         .arg("-l")

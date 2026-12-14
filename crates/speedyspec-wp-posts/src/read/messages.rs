@@ -7,7 +7,7 @@ use speedyspec_container::Container;
 use speedyspec_cqrs::{
     Command, CommandHandler, Query, QueryHandler, bind_command_handler, bind_query_handler,
 };
-use speedyspec_php_serialize::PhpValue;
+use speedyspec_php_serialize::{PhpKey, PhpValue};
 use speedyspec_wp_posts_contracts::{
     LastPostField, MimeFilter, MimeType, Post, PostError, PostId, PostRef, PostTypeArg,
     PostTypeName, Slug,
@@ -61,6 +61,12 @@ type R<T> = Result<T, PostError>;
 
 message!(query GetPost { post: PostRef } -> R<Option<Post>>, |a, m| a.get_post(m.post));
 message!(query GetPostObject { post: PostRef } -> R<Option<PostObject>>, |a, m| a.post_object(m.post));
+message!(query WpPostIsset { properties: Vec<(PhpKey, PhpValue)>, key: Vec<u8> } -> R<bool>,
+    |a, m| a.wp_post_isset(m.properties, &m.key));
+message!(query WpPostGet { properties: Vec<(PhpKey, PhpValue)>, key: Vec<u8> } -> R<PhpValue>,
+    |a, m| a.wp_post_get(m.properties, &m.key));
+message!(query WpPostToArray { properties: Vec<(PhpKey, PhpValue)> } -> R<Vec<(PhpKey, PhpValue)>>,
+    |a, m| a.wp_post_to_array(m.properties));
 message!(query GetPostAncestors { post: PostRef } -> R<Vec<PostId>>, |a, m| a.get_post_ancestors(m.post));
 message!(query GetPostField { field: Vec<u8>, post: PostRef, context: String } -> R<PhpValue>,
     |a, m| a.get_post_field(&m.field, m.post, &m.context));
@@ -148,5 +154,6 @@ pub fn register_posts_handlers(container: &Container, api: Rc<PostsApi>) {
             GetPageByPath, GetPageChildren, GetPageHierarchy, GetPageUri, GetLastPostDate, GetLastPostModified,
             GetLastPostTime, WpGetPostParentId, GetAvailablePostMimeTypes, GetPung, GetToPing, GetEnclosed,
             IsSticky, PageTraverseName, GetExtended, GetPostStatuses, GetPageStatuses, WpPrivacyStatuses,
-            GetPostMimeTypes, WpIsPostRevision, GetPostsByAuthorSql, GetPrivatePostsCapSql);
+            GetPostMimeTypes, WpIsPostRevision, GetPostsByAuthorSql, GetPrivatePostsCapSql, WpPostIsset, WpPostGet,
+            WpPostToArray);
 }

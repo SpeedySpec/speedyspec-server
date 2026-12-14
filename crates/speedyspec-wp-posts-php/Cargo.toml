@@ -78,6 +78,10 @@ harness = false
 name = "native_post_query"
 harness = false
 
+[[test]]
+name = "post_class"
+harness = false
+
 [[bench]]
 name = "read"
 harness = false
