@@ -13,10 +13,12 @@ use serde::Deserialize;
 use serde_json::Value;
 
 mod bench;
+mod report;
 #[cfg(feature = "values")]
 mod values;
 
 pub use bench::{inputs, page, short_inputs};
+pub use report::{BenchReport, BenchRow, Estimate, machine};
 #[cfg(feature = "values")]
 pub use values::{diagnostics, from_value, to_value};
 

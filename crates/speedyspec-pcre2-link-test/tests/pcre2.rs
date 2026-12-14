@@ -32,6 +32,7 @@ fn main() {
         hooks: Rc::new(MemoryHooks::new()),
         preload: &[],
         areas: Vec::new(),
+        strip_native_under: Vec::new(),
     })
     .expect("PHP boots");
     let split = php

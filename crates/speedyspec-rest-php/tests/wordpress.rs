@@ -132,6 +132,7 @@ fn main() {
         hooks: Rc::new(MemoryHooks::new()),
         preload: &[],
         areas,
+        strip_native_under: Vec::new(),
     })
     .expect("PHP boots");
     let config = root().join("tests/php/phpunit-rest.xml");

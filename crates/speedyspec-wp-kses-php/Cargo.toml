@@ -1,6 +1,6 @@
 [package]
 name = "speedyspec-wp-kses-php"
-version = "0.6.0"
+version = "0.7.0"
 publish = false
 description = "WordPress's kses functions (wp_kses and the rest) as native PHP functions over the Rust kses API."
 edition.workspace = true
@@ -30,6 +30,7 @@ speedyspec-container-php.workspace = true
 speedyspec-hooks-memory.workspace = true
 speedyspec-wp-hooks-memory.workspace = true
 speedyspec-wp-kses-testkit = { path = "../speedyspec-wp-kses-testkit" }
+speedyspec-wp-text-corpus = { path = "../speedyspec-wp-text-corpus" }
 serde_json = "1"
 sha2 = "0.11"
 tempfile = "3"

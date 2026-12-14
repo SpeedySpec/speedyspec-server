@@ -78,6 +78,7 @@ fn run() -> Result<(), String> {
         hooks: Rc::new(MemoryHooks::new()),
         preload: &[],
         areas: Vec::new(),
+        strip_native_under: Vec::new(),
     })
     .map_err(|e| e.to_string())?;
     php.eval("speedyspec://compat/driver", DRIVER)
