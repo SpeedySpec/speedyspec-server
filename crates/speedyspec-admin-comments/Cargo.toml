@@ -1,6 +1,6 @@
 [package]
 name = "speedyspec-admin-comments"
-version = "0.3.0"
+version = "0.4.0"
 publish = false
 description = "The admin's comment routes over ss-admin-api/v1 (the Comments list, bulk actions, moderation, delete, Quick Edit, reply), as plain Rust over the admin, comments, posts and list-tables contracts."
 edition.workspace = true
