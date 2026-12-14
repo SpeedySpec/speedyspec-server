@@ -33,7 +33,8 @@ const XML_NAMES: &[&str] = &["amp", "apos", "gt", "lt", "quot"];
 
 /// `htmlspecialchars( $text, $flags, $charset, $double_encode )`.
 ///
-/// On UTF-8, input that is not valid UTF-8 gives an empty string, as PHP does without `ENT_SUBSTITUTE`. Otherwise
+/// On UTF-8 or an East Asian multibyte set, input that is not valid in that set gives an empty string, as PHP does
+/// without `ENT_SUBSTITUTE`. Otherwise
 /// `<`, `>`, `&` and (by `flags`) the quotes become references; with `double_encode` false, a reference that is
 /// already valid is kept as it is. Input with nothing to escape is borrowed.
 pub fn htmlspecialchars<'a>(
@@ -42,7 +43,12 @@ pub fn htmlspecialchars<'a>(
     charset: &Charset,
     double_encode: bool,
 ) -> Cow<'a, [u8]> {
-    if *charset == Charset::Utf8 && std::str::from_utf8(text).is_err() {
+    let valid = match charset {
+        Charset::Utf8 => std::str::from_utf8(text).is_ok(),
+        Charset::Multibyte(set) => set.is_valid(text),
+        Charset::SingleByte(_) => true,
+    };
+    if !valid {
         return Cow::Borrowed(&[]);
     }
     let special = |b: u8| {

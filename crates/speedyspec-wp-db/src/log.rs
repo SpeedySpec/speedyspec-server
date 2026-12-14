@@ -33,13 +33,39 @@ impl NativeWpdb {
 
     /// Runs after each statement: with `SAVEQUERIES`, logs it as `_do_query` does.
     pub(crate) fn after_run(&self, _stmt: &Statement, saving: bool) {
+        self.log_run(saving, || self.last_query_text());
+    }
+
+    /// Logs the statement just run, with `SAVEQUERIES`; `query` gives the text logged.
+    pub(crate) fn log_run(&self, saving: bool, query: impl FnOnce() -> String) {
+        self.log_run_since(saving, None, query);
+    }
+
+    /// As `log_run`; when `since` is given and nothing reached the store (the text didn't parse, or there's no
+    /// connection), the statement is still logged, timed from `since` with nothing emitted, as `_do_query` logs
+    /// whatever it sends.
+    pub(crate) fn log_run_since(
+        &self,
+        saving: bool,
+        since: Option<f64>,
+        query: impl FnOnce() -> String,
+    ) {
         let timing = self.timed().take_timing();
         if !saving {
             return;
         }
-        let Some(timing) = timing else { return };
+        let timing = match (timing, since) {
+            (Some(timing), _) => timing,
+            (None, Some(start)) => crate::Timing {
+                start,
+                elapsed: (crate::microtime() - start).max(0.0),
+                emitted: Vec::new(),
+                engine: String::new(),
+            },
+            (None, None) => return,
+        };
         self.modify(|s| s.time_start = Some(timing.start));
-        let query = self.last_query_text();
+        let query = query();
         let caller = self.host.caller();
         self.append_log(
             &query,

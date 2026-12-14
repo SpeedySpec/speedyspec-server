@@ -137,6 +137,7 @@ fn boot_with(native_hooks: bool) -> Booted {
         hooks: Rc::new(MemoryHooks::new()),
         preload: &[],
         areas,
+        strip_native_under: Vec::new(),
     })
     .expect("PHP boots");
     Booted {

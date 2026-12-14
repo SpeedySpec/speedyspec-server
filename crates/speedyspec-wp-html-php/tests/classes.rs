@@ -18,6 +18,7 @@ fn main() {
         hooks: Rc::new(MemoryHooks::new()),
         preload: &[],
         areas: vec![Rc::new(HtmlArea) as Rc<dyn NativeArea>],
+        strip_native_under: Vec::new(),
     })
     .expect("PHP boots");
 

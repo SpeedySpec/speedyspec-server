@@ -589,6 +589,20 @@ fn n_esc_like(args: &[Value]) -> R {
     )?))
 }
 
+/// `wpdb::_escape_identifier_value`. Pure, and private in PHP, so no handler: nothing can override it.
+fn n_escape_identifier_value(args: &[Value]) -> R {
+    Ok(bytes_value(escape_identifier_value(
+        &bytes(&a(args, 1)).unwrap_or_default(),
+    )))
+}
+
+/// `wpdb::_do_query`: private in PHP, so it runs on the instance itself rather than through a handler.
+fn n_do_query(args: &[Value]) -> R {
+    let c = ctx(args)?;
+    c.db.do_query(&bytes(&a(args, 1)).unwrap_or_default());
+    Ok(Value::Null)
+}
+
 fn n_quote_identifier(args: &[Value]) -> R {
     Ok(Value::Str(quote_identifier(&string(&a(args, 1)))))
 }
@@ -971,6 +985,8 @@ pub(crate) fn functions() -> Vec<FunctionBuilder<'static>> {
         ("weak_escape", n_weak_escape),
         ("esc_like", n_esc_like),
         ("quote_identifier", n_quote_identifier),
+        ("escape_identifier_value", n_escape_identifier_value),
+        ("do_query", n_do_query),
         ("placeholder_escape", n_placeholder_escape),
         ("add_placeholder_escape", n_add_placeholder_escape),
         ("remove_placeholder_escape", n_remove_placeholder_escape),
