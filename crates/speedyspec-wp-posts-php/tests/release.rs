@@ -1,5 +1,5 @@
-//! The release copy the native post functions run beside: `post.php` loses the 74 ported functions (the registries,
-//! the readers, and the writers with their default callbacks) and keeps the rest (the meta wrappers, the `WP_Query`
+//! The release copy the native post functions run beside: `post.php` loses the 80 ported functions (the registries,
+//! the readers, the text and status tables, and the writers with their default callbacks) and keeps the rest (the meta wrappers, the `WP_Query`
 //! callers, `update_post_author_caches()`, the attachment functions, `wp_untrash_post_set_previous_status()`), and it
 //! still parses.
 //! The mirror strips every ported function, the writers included.
@@ -28,7 +28,6 @@ const KEPT: &[&str] = &[
     "get_post_custom",
     "update_post_author_caches",
     "wp_get_attachment_metadata",
-    "get_extended",
     "wp_unique_post_slug",
     "wp_set_post_categories",
     "wp_add_trashed_suffix_to_post_name_for_trashed_posts",
@@ -65,7 +64,7 @@ fn strips_exactly_the_ported_functions() {
     let release = release();
     let source = std::fs::read_to_string(release.join("wp-includes/post.php")).unwrap();
     let stripped = strip_ported(&source).unwrap();
-    assert_eq!(PORTED_FUNCTIONS.len(), 74);
+    assert_eq!(PORTED_FUNCTIONS.len(), 80);
     for name in WRITERS {
         assert!(PORTED_FUNCTIONS.contains(name), "{name} is not ported");
     }

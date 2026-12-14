@@ -1084,6 +1084,8 @@ fn fixture_with(wrap: impl FnOnce(Rc<MemoryPostRepository>) -> Rc<dyn PostReposi
         clock: Rc::new(FixedClock),
         invalidation: Rc::new(Never),
         options: options.clone(),
+        translator: Rc::new(speedyspec_wp_posts::Untranslated),
+        mime_lists: Rc::new(speedyspec_wp_posts::NoMimeLists),
     });
     let cron: Rc<Cron> = Rc::default();
     let rewriting: Rc<Rewriting> = Rc::default();

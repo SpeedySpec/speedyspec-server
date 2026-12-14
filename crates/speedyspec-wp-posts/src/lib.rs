@@ -19,6 +19,7 @@ mod initial;
 mod key;
 mod labels;
 mod list;
+mod mime;
 mod pages;
 mod post_type;
 mod queries;
@@ -53,6 +54,7 @@ pub use list::{
     FilterOperator, ListItem, filter_object_list, post_stati, post_status_names, post_type_names,
     post_types, post_types_by_support,
 };
+pub use mime::post_mime_types;
 pub use pages::{page_children, page_hierarchy};
 pub use post_type::{
     PostTypePorts, ResolvedPostType, apply_filtered_labels, filter_post_type_labels,

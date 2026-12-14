@@ -4,8 +4,9 @@ namespace
 {
     use SpeedySpec\WpPosts\Native as N;
 
-    // post.php (WordPress 7.2-RC2): reading posts and the post caches, native. The meta wrappers, the WP_Query
-    // callers, update_post_author_caches() and the attachment readers stay WordPress's own.
+    // post.php (WordPress 7.2-RC2): reading posts and the post caches, native, with get_extended(), the status
+    // tables and get_post_mime_types(). The meta wrappers, the WP_Query callers, update_post_author_caches() and the
+    // attachment readers stay WordPress's own.
 
     function is_sticky($post_id = 0)
     {
@@ -180,6 +181,31 @@ namespace
     function get_available_post_mime_types($type = 'attachment')
     {
         return N\get_available_post_mime_types($type);
+    }
+
+    function get_extended($post)
+    {
+        return N\get_extended($post);
+    }
+
+    function get_post_statuses()
+    {
+        return N\get_post_statuses();
+    }
+
+    function get_page_statuses()
+    {
+        return N\get_page_statuses();
+    }
+
+    function _wp_privacy_statuses()
+    {
+        return N\_wp_privacy_statuses();
+    }
+
+    function get_post_mime_types()
+    {
+        return N\get_post_mime_types();
     }
 }
 

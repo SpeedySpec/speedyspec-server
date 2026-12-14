@@ -46,12 +46,14 @@ use speedyspec_php_serialize::semantics::{get, to_php_int, to_php_string};
 use speedyspec_php_serialize::{PhpKey, PhpValue};
 use speedyspec_wp_posts::{
     CleanPostCache, CountPostsCacheKey, GetAllPageIds, GetAvailablePostMimeTypes, GetEnclosed,
-    GetLastPostDate, GetLastPostModified, GetLastPostTime, GetPageByPath, GetPageChildren,
-    GetPageHierarchy, GetPageUri, GetPostAncestors, GetPostField, GetPostMimeType, GetPostObject,
-    GetPostStatus, GetPostType, GetPung, GetToPing, IsSticky, PageTraverseName, PostEntry,
-    PostObject, PrimePostCachesGiven, PrimePostParentIdCaches, SanitizePost, SanitizePostField,
-    UpdatePostCacheObjects, UpdatePostCachesObjects, UpdatePostParentCaches, UpdatePostmetaCache,
+    GetExtended, GetLastPostDate, GetLastPostModified, GetLastPostTime, GetPageByPath,
+    GetPageChildren, GetPageHierarchy, GetPageStatuses, GetPageUri, GetPostAncestors, GetPostField,
+    GetPostMimeType, GetPostMimeTypes, GetPostObject, GetPostStatus, GetPostStatuses, GetPostType,
+    GetPung, GetToPing, IsSticky, PageTraverseName, PostEntry, PostObject, PrimePostCachesGiven,
+    PrimePostParentIdCaches, SanitizePost, SanitizePostField, UpdatePostCacheObjects,
+    UpdatePostCachesObjects, UpdatePostParentCaches, UpdatePostmetaCache,
     WpCacheSetPostsLastChanged, WpCountAttachments, WpCountPosts, WpGetPostParentId,
+    WpPrivacyStatuses,
 };
 use speedyspec_wp_posts_contracts::{
     LastPostField, MimeFilter, Post, PostError, PostId, PostParent, PostRef, PostTypeArg,
@@ -99,6 +101,11 @@ pub(crate) struct Handlers {
     enclosed: QueryRef<GetEnclosed>,
     sticky: QueryRef<IsSticky>,
     traverse: QueryRef<PageTraverseName>,
+    extended: QueryRef<GetExtended>,
+    post_statuses: QueryRef<GetPostStatuses>,
+    page_statuses: QueryRef<GetPageStatuses>,
+    privacy_statuses: QueryRef<WpPrivacyStatuses>,
+    post_mime_types: QueryRef<GetPostMimeTypes>,
 }
 
 impl Handlers {
@@ -138,6 +145,11 @@ impl Handlers {
             enclosed: QueryRef::new(c.clone()),
             sticky: QueryRef::new(c.clone()),
             traverse: QueryRef::new(c.clone()),
+            extended: QueryRef::new(c.clone()),
+            post_statuses: QueryRef::new(c.clone()),
+            page_statuses: QueryRef::new(c.clone()),
+            privacy_statuses: QueryRef::new(c.clone()),
+            post_mime_types: QueryRef::new(c.clone()),
         }
     }
 }
@@ -1002,6 +1014,29 @@ fn is_sticky(x: &[Value]) -> R {
     php_out(&ask(|h| &h.sticky, m)?)
 }
 
+fn get_extended(x: &[Value]) -> R {
+    let m = GetExtended {
+        post: php_in(&a(x, 0))?,
+    };
+    php_out(&ask(|h| &h.extended, m)?)
+}
+
+fn get_post_statuses(_: &[Value]) -> R {
+    php_out(&ask(|h| &h.post_statuses, GetPostStatuses {})?)
+}
+
+fn get_page_statuses(_: &[Value]) -> R {
+    php_out(&ask(|h| &h.page_statuses, GetPageStatuses {})?)
+}
+
+fn privacy_statuses(_: &[Value]) -> R {
+    php_out(&ask(|h| &h.privacy_statuses, WpPrivacyStatuses {})?)
+}
+
+fn get_post_mime_types(_: &[Value]) -> R {
+    php_out(&ask(|h| &h.post_mime_types, GetPostMimeTypes {})?)
+}
+
 /// The functions the facade calls, with WordPress's names.
 pub(crate) const ENTRIES: &[(&str, Native)] = &[
     ("get_post", get_post),
@@ -1046,6 +1081,11 @@ pub(crate) const ENTRIES: &[(&str, Native)] = &[
     ("get_to_ping", get_to_ping),
     ("get_enclosed", get_enclosed),
     ("is_sticky", is_sticky),
+    ("get_extended", get_extended),
+    ("get_post_statuses", get_post_statuses),
+    ("get_page_statuses", get_page_statuses),
+    ("_wp_privacy_statuses", privacy_statuses),
+    ("get_post_mime_types", get_post_mime_types),
 ];
 
 fn clean_post_cache(x: &[Value]) -> R {

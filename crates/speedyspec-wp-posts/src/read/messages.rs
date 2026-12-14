@@ -119,6 +119,12 @@ message!(query PageTraverseName { page_id: PhpValue, children: PhpValue, result:
 message!(query GetAvailablePostMimeTypes { post_type: String } -> R<Vec<PhpValue>>,
     |a, m| a.get_available_post_mime_types(&m.post_type));
 
+message!(query GetExtended { post: PhpValue } -> R<PhpValue>, |a, m| a.get_extended(&m.post));
+message!(query GetPostStatuses {} -> R<PhpValue>, |a, m| a.get_post_statuses());
+message!(query GetPageStatuses {} -> R<PhpValue>, |a, m| a.get_page_statuses());
+message!(query WpPrivacyStatuses {} -> R<PhpValue>, |a, m| a.privacy_statuses());
+message!(query GetPostMimeTypes {} -> R<PhpValue>, |a, m| a.get_post_mime_types());
+
 macro_rules! bind_all {
     ($container:expr, $api:expr; commands: $($c:ty),*; queries: $($q:ty),*) => {
         $( { let a = $api.clone(); bind_command_handler::<$c>($container, move |_, _| Ok(a.clone())); } )*
@@ -137,5 +143,6 @@ pub fn register_posts_handlers(container: &Container, api: Rc<PostsApi>) {
             SanitizePost, SanitizePostField, CountPostsCacheKey, WpCountPosts, WpCountAttachments, GetAllPageIds,
             GetPageByPath, GetPageChildren, GetPageHierarchy, GetPageUri, GetLastPostDate, GetLastPostModified,
             GetLastPostTime, WpGetPostParentId, GetAvailablePostMimeTypes, GetPung, GetToPing, GetEnclosed,
-            IsSticky, PageTraverseName);
+            IsSticky, PageTraverseName, GetExtended, GetPostStatuses, GetPageStatuses, WpPrivacyStatuses,
+            GetPostMimeTypes);
 }

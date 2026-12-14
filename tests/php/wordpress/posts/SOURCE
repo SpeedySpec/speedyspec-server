@@ -6,3 +6,5 @@ updatePostCache,objects,getAvailablePostMimeTypes,getLastPostDate,getLastPostMod
 wpCountAttachments,isPostStatusViewable,isPostTypeViewable,types}.php unchanged;
 post/primePostParentsCaches.php as Tests_Post_PrimePostParentIdCaches.php and post/wpPostType.php as
 Tests_Post_WP_Post_Type.php (PHPUnit 11 finds a test class by its file name).
+post/getExtended.php, post/getPostMimeTypes.php and post/wpPostMimeTypeWhere.php as Tests_Post_GetExtended.php,
+Tests_Post_GetPostMimeTypes.php and Tests_Post_WpPostMimeTypeWhere.php (query seam phase 2).

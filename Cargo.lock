@@ -7915,6 +7915,7 @@ dependencies = [
  "hex",
  "indexmap",
  "md-5",
+ "pcre2",
  "serde_json",
  "speedyspec-container",
  "speedyspec-cqrs",

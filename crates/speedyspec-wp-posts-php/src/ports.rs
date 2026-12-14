@@ -605,3 +605,27 @@ impl PostRepository for ResolvedRepository {
         self.resolved()?.auto_drafts_older_than_a_week()
     }
 }
+
+/// `wp_get_ext_types()` and `wp_get_mime_types()`, WordPress's own (functions.php, with their filters); empty lists
+/// when functions.php isn't loaded.
+pub struct PhpMimeLists;
+
+impl PhpMimeLists {
+    fn list(name: &str) -> Result<PhpValue, PostError> {
+        if !exists(name) {
+            return Ok(PhpValue::Array(Vec::new()));
+        }
+        let answer = call(name, &[])?;
+        crate::codec::from_php(&answer).map_err(thrown_error)
+    }
+}
+
+impl speedyspec_wp_posts::MimeLists for PhpMimeLists {
+    fn ext_types(&self) -> Result<PhpValue, PostError> {
+        PhpMimeLists::list("wp_get_ext_types")
+    }
+
+    fn mime_types(&self) -> Result<PhpValue, PostError> {
+        PhpMimeLists::list("wp_get_mime_types")
+    }
+}

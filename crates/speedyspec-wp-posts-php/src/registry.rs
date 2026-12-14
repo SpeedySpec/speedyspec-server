@@ -1050,7 +1050,38 @@ pub(crate) fn reset_depth() {
 }
 
 /// The functions the facade calls, with WordPress's names.
+/// `_post_type_meta_capabilities( $capabilities = array() )` (post.php 2113-2122): each `read_post`, `delete_post`
+/// or `edit_post` key's value becomes a key of `$post_type_meta_caps`, as WordPress writes it (PHP makes the key).
+fn post_type_meta_capabilities(x: &[Value]) -> R {
+    let given = match x.first() {
+        Some(value) => php_in(value)?,
+        None => PhpValue::Array(Vec::new()),
+    };
+    let pairs: Vec<(PhpKey, PhpValue)> = to_array(given)
+        .into_iter()
+        .filter(|(core, _)| {
+            matches!(core, PhpKey::Str(k) if matches!(k.as_slice(), b"read_post" | b"delete_post" | b"edit_post"))
+        })
+        .enumerate()
+        .map(|(i, (core, custom))| {
+            let core = match core {
+                PhpKey::Str(k) => PhpValue::Str(k),
+                PhpKey::Int(n) => PhpValue::Int(n),
+            };
+            (
+                PhpKey::Int(i as i64),
+                PhpValue::Array(vec![(PhpKey::Int(0), custom), (PhpKey::Int(1), core)]),
+            )
+        })
+        .collect();
+    if !pairs.is_empty() {
+        helper("meta_caps_add", &[php_out(&PhpValue::Array(pairs))?]).map_err(thrown)?;
+    }
+    Ok(Value::Null)
+}
+
 pub(crate) const ENTRIES: &[(&str, Native)] = &[
+    ("_post_type_meta_capabilities", post_type_meta_capabilities),
     ("register_post_type", register_post_type),
     ("unregister_post_type", unregister_post_type),
     ("register_post_status", register_post_status),

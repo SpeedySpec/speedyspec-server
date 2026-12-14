@@ -155,6 +155,8 @@ impl PostsArea {
             clock: Rc::new(PhpMicrotime),
             invalidation: Rc::new(PhpCacheInvalidation),
             options: Rc::new(PhpValueOptions::new(options)),
+            translator: Rc::new(PhpTranslator),
+            mime_lists: Rc::new(crate::ports::PhpMimeLists),
         });
         register_posts_handlers(&container, api.clone());
         let writes = PostWritesApi::new(WriteDeps {

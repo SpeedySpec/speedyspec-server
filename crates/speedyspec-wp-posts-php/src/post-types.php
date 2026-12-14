@@ -56,6 +56,11 @@ namespace
         return N\unregister_post_type($post_type);
     }
 
+    function _post_type_meta_capabilities($capabilities = array()): void
+    {
+        N\_post_type_meta_capabilities($capabilities);
+    }
+
     function get_post_type_capabilities($args)
     {
         return N\get_post_type_capabilities($args);

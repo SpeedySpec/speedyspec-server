@@ -54,3 +54,26 @@ pub trait CacheInvalidation {
     /// `! empty( $_wp_suspend_cache_invalidation )`.
     fn suspended(&self) -> bool;
 }
+
+/// `wp_get_ext_types()` and `wp_get_mime_types()` (functions.php), each with its own filter, for
+/// `get_post_mime_types()`.
+pub trait MimeLists {
+    /// `wp_get_ext_types()`: the extensions of each file type group.
+    fn ext_types(&self) -> Result<PhpValue, PostError>;
+    /// `wp_get_mime_types()`: each extension pattern's MIME type.
+    fn mime_types(&self) -> Result<PhpValue, PostError>;
+}
+
+/// [`MimeLists`] with no lists (Null Object): `get_post_mime_types()` keeps only the image, audio and video groups.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct NoMimeLists;
+
+impl MimeLists for NoMimeLists {
+    fn ext_types(&self) -> Result<PhpValue, PostError> {
+        Ok(PhpValue::Array(Vec::new()))
+    }
+
+    fn mime_types(&self) -> Result<PhpValue, PostError> {
+        Ok(PhpValue::Array(Vec::new()))
+    }
+}

@@ -94,6 +94,12 @@ pub const PORTED_FUNCTIONS: &[&str] = &[
     "check_and_publish_future_post",
     "add_ping",
     "wp_delete_auto_drafts",
+    "get_extended",
+    "get_post_statuses",
+    "get_page_statuses",
+    "_wp_privacy_statuses",
+    "get_post_mime_types",
+    "_post_type_meta_capabilities",
 ];
 
 /// `post.php`'s text without the ported functions, each with its docblock. A function is a line
