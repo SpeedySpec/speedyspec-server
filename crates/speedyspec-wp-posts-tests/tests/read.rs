@@ -428,6 +428,9 @@ fn fixture_with(posts: Vec<Post>) -> Fixture {
         clock: Rc::new(Clock::default()),
         invalidation: suspend.clone(),
         options: Rc::new(NoOptions),
+        translator: Rc::new(speedyspec_wp_posts::Untranslated),
+        mime_lists: Rc::new(speedyspec_wp_posts::NoMimeLists),
+        author_sql: Rc::new(speedyspec_wp_posts::PlainAuthorSql),
     });
     Fixture {
         api,

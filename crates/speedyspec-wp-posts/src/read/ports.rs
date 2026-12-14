@@ -54,3 +54,50 @@ pub trait CacheInvalidation {
     /// `! empty( $_wp_suspend_cache_invalidation )`.
     fn suspended(&self) -> bool;
 }
+
+/// `wp_get_ext_types()` and `wp_get_mime_types()` (functions.php), each with its own filter, for
+/// `get_post_mime_types()`.
+pub trait MimeLists {
+    /// `wp_get_ext_types()`: the extensions of each file type group.
+    fn ext_types(&self) -> Result<PhpValue, PostError>;
+    /// `wp_get_mime_types()`: each extension pattern's MIME type.
+    fn mime_types(&self) -> Result<PhpValue, PostError>;
+}
+
+/// [`MimeLists`] with no lists (Null Object): `get_post_mime_types()` keeps only the image, audio and video groups.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct NoMimeLists;
+
+impl MimeLists for NoMimeLists {
+    fn ext_types(&self) -> Result<PhpValue, PostError> {
+        Ok(PhpValue::Array(Vec::new()))
+    }
+
+    fn mime_types(&self) -> Result<PhpValue, PostError> {
+        Ok(PhpValue::Array(Vec::new()))
+    }
+}
+
+/// What `get_posts_by_author_sql()` reads beside the post types and the users functions: the deprecated
+/// `pub_priv_sql_capability` filter (with `_deprecated_hook()`) and `$wpdb->prepare()`.
+pub trait AuthorSqlSupport {
+    /// `apply_filters_deprecated( 'pub_priv_sql_capability', array( '' ), '3.2.0' )`.
+    fn deprecated_capability(&self) -> Result<PhpValue, PostError>;
+    /// `$wpdb->prepare( ' AND post_author = %d', $post_author )`.
+    fn prepare_author(&self, author: &PhpValue) -> Result<Vec<u8>, PostError>;
+}
+
+/// [`AuthorSqlSupport`] with no listener and `%d` as `wpdb` prints an integer (Null Object, for tests).
+#[derive(Debug, Clone, Copy, Default)]
+pub struct PlainAuthorSql;
+
+impl AuthorSqlSupport for PlainAuthorSql {
+    fn deprecated_capability(&self) -> Result<PhpValue, PostError> {
+        Ok(PhpValue::Str(Vec::new()))
+    }
+
+    fn prepare_author(&self, author: &PhpValue) -> Result<Vec<u8>, PostError> {
+        let id = speedyspec_php_serialize::semantics::to_php_int(author);
+        Ok(format!(" AND post_author = {id}").into_bytes())
+    }
+}

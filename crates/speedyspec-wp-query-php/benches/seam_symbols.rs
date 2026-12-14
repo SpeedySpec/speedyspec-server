@@ -69,6 +69,16 @@ function bench_pages() {
     }
     return $pages;
 }
+function bench_meta_box($post) {
+}
+// The setup boots no request and no REST server: the post type cases need `$wp` (the query var removal) and a
+// controller class (WordPress's REST controllers want the REST server loaded).
+require_once ABSPATH . WPINC . '/class-wp.php';
+if (!isset($GLOBALS['wp'])) { $GLOBALS['wp'] = new WP(); }
+require_once ABSPATH . WPINC . '/rest-api/endpoints/class-wp-rest-controller.php';
+class Bench_Rest_Controller extends WP_REST_Controller {
+    public function __construct($post_type) { $this->namespace = 'wp/v2'; $this->rest_base = $post_type; }
+}
 function bench_comments($query) {
     $query->comments = array((object) array('comment_ID' => 1), (object) array('comment_ID' => 2));
     $query->comment_count = 2;
@@ -94,6 +104,16 @@ const WQ_POSTS: &str = "$o = new WP_Query(); $GLOBALS['wp_the_query'] = $GLOBALS
 const LOOP: &str = "$GLOBALS['wp_the_query'] = $GLOBALS['wp_query'] = new WP_Query(array('posts_per_page' => 5)); \
     $p = get_post(17);";
 const DB: &str = "global $wpdb; $c = bench_invoker($wpdb, 'wpdb');";
+/// A post type object built and never registered, so its methods' registrations touch only `bench_book`.
+const PT: &str = "$o = new WP_Post_Type('bench_book', array('public' => true, 'show_in_rest' => true, \
+    'supports' => array('title', 'editor', 'revisions', 'autosave'), 'register_meta_box_cb' => 'bench_meta_box', \
+    'taxonomies' => array('category'), 'rewrite' => false));";
+/// [`PT`] with its features added, as `register_post_type()` adds them before the REST controllers are asked for.
+const PT_SUPPORTED: &str = "$o = new WP_Post_Type('bench_book', array('public' => true, 'show_in_rest' => true, \
+    'supports' => array('title', 'editor', 'revisions', 'autosave'), 'rewrite' => false, \
+    'rest_controller_class' => 'Bench_Rest_Controller', 'revisions_rest_controller_class' => 'Bench_Rest_Controller', \
+    'autosave_rest_controller_class' => 'Bench_Rest_Controller')); $o->add_supports();";
+const RAW_POST: &str = "$raw = (object) get_object_vars(get_post(1));";
 
 /// `(bench, symbol id, setup, body, check)`: `check` is a PHP expression over `$r` (the body's answer), or empty for
 /// `bench_fingerprint($r)`.
@@ -739,6 +759,162 @@ const CASES: &[Case] = &[
         "is_post_status_viewable('publish')",
         "",
     ),
+    // ----- phase 2: post meta, WP_Post and WP_Post_Type (unregister_post_meta times its register_post_meta too, as
+    // unregistering needs a registered key on every run)
+    (
+        "post_registry",
+        "function:get_post_type_capabilities",
+        "",
+        "get_post_type_capabilities((object) array('capability_type' => array('book', 'books'), 'map_meta_cap' => true, 'capabilities' => array()))",
+        "",
+    ),
+    (
+        "post_registry",
+        "function:_post_type_meta_capabilities",
+        "",
+        "_post_type_meta_capabilities(array('read_post' => 'read_book', 'delete_post' => 'delete_book', 'edit_post' => 'edit_book'))",
+        "$GLOBALS['post_type_meta_caps']",
+    ),
+    (
+        "post_registry",
+        "function:use_block_editor_for_post_type",
+        "",
+        "use_block_editor_for_post_type('post')",
+        "",
+    ),
+    (
+        "post_registry",
+        "function:unregister_post_meta",
+        "",
+        "array(register_post_meta('post', 'bench_key', array('single' => true)), unregister_post_meta('post', 'bench_key'))",
+        "",
+    ),
+    (
+        "post_registry",
+        "function:get_extended",
+        "",
+        "get_extended('Intro text.<!--more Read on-->The rest of the post.')",
+        "",
+    ),
+    (
+        "post_registry",
+        "function:wp_match_mime_types",
+        "",
+        "wp_match_mime_types(array('image', 'video/mp4'), array('image/jpeg', 'image/png', 'video/mp4', 'text/plain'))",
+        "",
+    ),
+    (
+        "post_registry",
+        "function:wp_post_mime_type_where",
+        "",
+        "wp_post_mime_type_where(array('image/*', 'video', 'application/pdf'), 'p')",
+        "",
+    ),
+    (
+        "post_registry",
+        "function:wp_count_attachments",
+        "",
+        "wp_count_attachments()",
+        "",
+    ),
+    (
+        "post_registry",
+        "function:wp_untrash_post_set_previous_status",
+        "",
+        "wp_untrash_post_set_previous_status('draft', 1, 'publish')",
+        "",
+    ),
+    (
+        "post_registry",
+        "method:WP_Post::__construct",
+        RAW_POST,
+        "new WP_Post($raw)",
+        "",
+    ),
+    (
+        "post_registry",
+        "method:WP_Post_Type::add_supports",
+        PT,
+        "array($o->supports = array('title', 'editor'), $o->add_supports())",
+        "",
+    ),
+    (
+        "post_registry",
+        "method:WP_Post_Type::remove_supports",
+        PT_SUPPORTED,
+        "$o->remove_supports()",
+        "",
+    ),
+    (
+        "post_registry",
+        "method:WP_Post_Type::add_hooks",
+        PT,
+        "$o->add_hooks()",
+        "has_action('future_bench_book')",
+    ),
+    (
+        "post_registry",
+        "method:WP_Post_Type::remove_hooks",
+        PT,
+        "$o->remove_hooks()",
+        "has_action('future_bench_book')",
+    ),
+    (
+        "post_registry",
+        "method:WP_Post_Type::register_meta_boxes",
+        PT,
+        "$o->register_meta_boxes()",
+        "has_action('add_meta_boxes_bench_book')",
+    ),
+    (
+        "post_registry",
+        "method:WP_Post_Type::unregister_meta_boxes",
+        PT,
+        "$o->unregister_meta_boxes()",
+        "has_action('add_meta_boxes_bench_book')",
+    ),
+    (
+        "post_registry",
+        "method:WP_Post_Type::register_taxonomies",
+        PT,
+        "$o->register_taxonomies()",
+        "get_taxonomy('category')->object_type",
+    ),
+    (
+        "post_registry",
+        "method:WP_Post_Type::remove_rewrite_rules",
+        PT,
+        "$o->remove_rewrite_rules()",
+        "",
+    ),
+    (
+        "post_registry",
+        "method:WP_Post_Type::reset_default_labels",
+        "",
+        "WP_Post_Type::reset_default_labels()",
+        "",
+    ),
+    (
+        "post_registry",
+        "method:WP_Post_Type::get_rest_controller",
+        PT_SUPPORTED,
+        "$o->get_rest_controller()",
+        "get_class($r)",
+    ),
+    (
+        "post_registry",
+        "method:WP_Post_Type::get_revisions_rest_controller",
+        PT_SUPPORTED,
+        "$o->get_revisions_rest_controller()",
+        "get_class($r)",
+    ),
+    (
+        "post_registry",
+        "method:WP_Post_Type::get_autosave_rest_controller",
+        PT_SUPPORTED,
+        "$o->get_autosave_rest_controller()",
+        "get_class($r)",
+    ),
     // ----- wpdb (close() is left out: after its first call the loop would time the early return of a closed handle)
     // col_meta is wpdb's internal column cache: the native one keeps the columns it reads (Field, Type, Collation),
     // so the tables and columns cached are compared, not each column's every field.
@@ -975,6 +1151,8 @@ fn boot(side: &str) -> Php {
             hooks: Rc::new(MemoryHooks::new()),
             preload: &[],
             areas: vec![],
+            // Stock's side: nothing is native, so nothing is stripped.
+            strip_native_under: Vec::new(),
         })
         .expect("PHP boots");
         let setup = format!(
@@ -1080,9 +1258,20 @@ fn criterion_home(exe: &Path) -> PathBuf {
     if let Some(home) = std::env::var_os("CRITERION_HOME") {
         return PathBuf::from(home);
     }
+    // Where Criterion itself writes: `$CARGO_TARGET_DIR/criterion`, else beside the target the binary was built in.
+    // The binary may sit in `<target>/<profile>/deps` or in `<target>/<profile>/build/<crate>/<hash>/out`.
+    if let Some(target) = std::env::var_os("CARGO_TARGET_DIR") {
+        return PathBuf::from(target).join("criterion");
+    }
     exe.ancestors()
-        .nth(3)
-        .expect("the bench binary sits in <target>/<profile>/deps")
+        .find(|dir| {
+            matches!(
+                dir.file_name().and_then(|n| n.to_str()),
+                Some("release" | "debug")
+            )
+        })
+        .and_then(Path::parent)
+        .expect("the bench binary sits under <target>/<profile>")
         .join("criterion")
 }
 

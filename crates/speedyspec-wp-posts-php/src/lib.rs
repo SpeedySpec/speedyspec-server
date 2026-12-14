@@ -41,6 +41,7 @@
 //! (`create_initial_post_types()`' table of calls, and the handlers).
 
 mod adapters;
+mod callbacks;
 mod codec;
 mod hooks;
 mod port_twins;
@@ -90,8 +91,8 @@ pub use ports::{
     PhpTaxonomy, PhpUsers, PhpValueCache, ResolvedRepository, SystemMicrotime,
 };
 pub use release::{
-    CLASS_FILE, GET_INSTANCE_BODY, PORTED_FUNCTIONS, prepare_release, strip_ported,
-    swap_get_instance,
+    CLASS_FILE, CLASS_STUB, PORTED_FUNCTIONS, POST_TYPE_CLASS_FILE, POST_TYPE_CLASS_STUB,
+    prepare_release, strip_ported,
 };
 pub use runner::{php_string, posts_read_scenario_runner, posts_write_scenario_runner};
 pub use twins::{PhpPostRepository, PostRepositoryTwin};
@@ -102,9 +103,12 @@ pub use write_ports::{
     REWRITE, Resolved, SCHEDULING, TAXONOMY, THEME, UPLOADS, USERS,
 };
 
+const POST_TYPE_CLASS: &str = include_str!("post-type-class.php");
 const FACADE: &str = include_str!("post-types.php");
+const CLASS: &str = include_str!("post-class.php");
 const READING: &str = include_str!("posts.php");
 const WRITING: &str = include_str!("post-writes.php");
+const META: &str = include_str!("post-meta.php");
 
 thread_local! {
     /// The Hook API the native functions use, for the life of the worker.
@@ -155,6 +159,9 @@ impl PostsArea {
             clock: Rc::new(PhpMicrotime),
             invalidation: Rc::new(PhpCacheInvalidation),
             options: Rc::new(PhpValueOptions::new(options)),
+            translator: Rc::new(PhpTranslator),
+            mime_lists: Rc::new(crate::ports::PhpMimeLists),
+            author_sql: Rc::new(crate::ports::PhpAuthorSql),
         });
         register_posts_handlers(&container, api.clone());
         let writes = PostWritesApi::new(WriteDeps {
@@ -259,9 +266,12 @@ impl NativeArea for PostsArea {
         codec::clear_live();
         codec::forget_renderings();
         for (label, source) in [
+            ("speedyspec://wp-post-type-class", POST_TYPE_CLASS),
             ("speedyspec://wp-post-types", FACADE),
+            ("speedyspec://wp-post-class", CLASS),
             ("speedyspec://wp-posts", READING),
             ("speedyspec://wp-post-writes", WRITING),
+            ("speedyspec://wp-post-meta", META),
         ] {
             if let Err(err) = speedyspec_php::eval(label, source) {
                 eprintln!("speedyspec_wordpress: installing the post functions failed: {err}");

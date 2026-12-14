@@ -11,8 +11,9 @@ use std::rc::Rc;
 use speedyspec_container::Container;
 use speedyspec_cqrs::{Command, CommandHandler, bind_command_handler};
 use speedyspec_php_serialize::PhpValue;
+use speedyspec_wp_hooks_contracts::HookValue;
 use speedyspec_wp_posts_contracts::{
-    PostArg, PostError, PostId, PostObject, PostReturn, PostStatusName, WriteResult,
+    PostArg, PostError, PostId, PostObject, PostParent, PostReturn, PostStatusName, WriteResult,
 };
 
 use crate::PostWritesApi;
@@ -68,6 +69,16 @@ command!(ResetFrontPageSettingsForPost { post_id: PhpValue } -> R<()>,
 command!(ResetPrivacyPolicyPageForPost { post_id: i64 } -> R<()>,
     |a, m| a.reset_privacy_policy_page_for_post(m.post_id));
 
+command!(WpAfterInsertPost { post: HookValue, update: bool, before: HookValue } -> R<()>,
+    |a, m| a.wp_after_insert_post(&m.post, m.update, m.before));
+command!(WpResolvePostDate { date: Vec<u8>, date_gmt: Vec<u8> } -> R<Option<Vec<u8>>>,
+    |a, m| a.wp_resolve_post_date(&m.date, &m.date_gmt));
+command!(WpUniquePostSlug { slug: Vec<u8>, post_id: PostId, status: String, post_type: String, parent: PostParent }
+    -> R<PhpValue>, |a, m| a.unique_post_slug(&m.slug, m.post_id, &m.status, &m.post_type, m.parent));
+command!(AddTrashedSuffixToTrashedPosts { name: PhpValue, post_id: PostId } -> R<()>,
+    |a, m| a.add_trashed_suffix_to_trashed_posts(&m.name, m.post_id));
+command!(AddTrashedSuffixToPost { post: PhpValue } -> R<PhpValue>, |a, m| a.add_trashed_suffix_to_post(m.post));
+
 macro_rules! bind_all {
     ($container:expr, $api:expr; $($c:ty),*) => {
         $( { let a = $api.clone(); bind_command_handler::<$c>($container, move |_, _| Ok(a.clone())); } )*
@@ -81,5 +92,6 @@ pub fn register_post_write_handlers(container: &Container, api: Rc<PostWritesApi
         ResetFrontPageSettingsForPost, ResetPrivacyPolicyPageForPost, WpTrashPost, WpUntrashPost, WpInsertPost,
         WpUpdatePost, WpPublishPost, CheckAndPublishFuturePost, WpTransitionPostStatus, AddPing,
         TransitionPostStatusDefault, FuturePostHook, PublishPostHook, CheckPostHierarchyForLoops,
-        WpDeleteAutoDrafts);
+        WpDeleteAutoDrafts, WpAfterInsertPost, WpResolvePostDate, WpUniquePostSlug, AddTrashedSuffixToTrashedPosts,
+        AddTrashedSuffixToPost);
 }
