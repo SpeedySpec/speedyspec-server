@@ -1,6 +1,6 @@
 [package]
 name = "speedyspec-admin-members-sql"
-version = "0.4.1"
+version = "0.5.0"
 publish = false
 description = "The hub's members, grants and links tables over the wpdb port: Data Mappers and Repositories."
 edition.workspace = true
