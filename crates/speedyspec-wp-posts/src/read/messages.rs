@@ -124,6 +124,9 @@ message!(query GetPostStatuses {} -> R<PhpValue>, |a, m| a.get_post_statuses());
 message!(query GetPageStatuses {} -> R<PhpValue>, |a, m| a.get_page_statuses());
 message!(query WpPrivacyStatuses {} -> R<PhpValue>, |a, m| a.privacy_statuses());
 message!(query GetPostMimeTypes {} -> R<PhpValue>, |a, m| a.get_post_mime_types());
+message!(query GetPostsByAuthorSql { post_type: PhpValue, full: bool, post_author: Option<PhpValue>, public_only: bool } -> R<Vec<u8>>,
+    |a, m| a.get_posts_by_author_sql(&m.post_type, m.full, m.post_author.as_ref(), m.public_only));
+message!(query GetPrivatePostsCapSql { post_type: PhpValue } -> R<Vec<u8>>, |a, m| a.get_private_posts_cap_sql(&m.post_type));
 message!(query WpIsPostRevision { post: PostRef } -> R<Option<PostId>>, |a, m| a.wp_is_post_revision(m.post));
 
 macro_rules! bind_all {
@@ -145,5 +148,5 @@ pub fn register_posts_handlers(container: &Container, api: Rc<PostsApi>) {
             GetPageByPath, GetPageChildren, GetPageHierarchy, GetPageUri, GetLastPostDate, GetLastPostModified,
             GetLastPostTime, WpGetPostParentId, GetAvailablePostMimeTypes, GetPung, GetToPing, GetEnclosed,
             IsSticky, PageTraverseName, GetExtended, GetPostStatuses, GetPageStatuses, WpPrivacyStatuses,
-            GetPostMimeTypes, WpIsPostRevision);
+            GetPostMimeTypes, WpIsPostRevision, GetPostsByAuthorSql, GetPrivatePostsCapSql);
 }

@@ -5,7 +5,7 @@ namespace
     use SpeedySpec\WpPosts\Native as N;
 
     // post.php (WordPress 7.2-RC2): reading posts and the post caches, native, with get_extended(), the status
-    // tables and get_post_mime_types(). The WP_Query callers, update_post_author_caches() and the
+    // tables and get_post_mime_types(). The WP_Query callers and the
     // attachment readers stay WordPress's own.
 
     function is_sticky($post_id = 0)
@@ -207,6 +207,21 @@ namespace
     {
         return N\get_post_mime_types();
     }
+
+    function get_private_posts_cap_sql($post_type)
+    {
+        return N\get_private_posts_cap_sql($post_type);
+    }
+
+    function get_posts_by_author_sql($post_type, $full = true, $post_author = null, $public_only = false)
+    {
+        return N\get_posts_by_author_sql($post_type, $full, $post_author, $public_only);
+    }
+
+    function update_post_author_caches($posts)
+    {
+        N\update_post_author_caches($posts);
+    }
 }
 
 /**
@@ -249,8 +264,22 @@ namespace SpeedySpec\WpPosts\Php
     }
 
     /**
-     * `$value instanceof WP_Post`.
+     * `apply_filters_deprecated( 'pub_priv_sql_capability', array( '' ), '3.2.0' )`.
      */
+    function author_capability()
+    {
+        return apply_filters_deprecated('pub_priv_sql_capability', array(''), '3.2.0');
+    }
+
+    /**
+     * `$wpdb->prepare( ' AND post_author = %d', $post_author )`.
+     */
+    function prepare_author($post_author)
+    {
+        global $wpdb;
+        return $wpdb->prepare(' AND post_author = %d', $post_author);
+    }
+
     /**
      * `$custom[ $key ] ?? null` for a key that is no array key, so PHP raises its own error.
      */
@@ -259,6 +288,9 @@ namespace SpeedySpec\WpPosts\Php
         return $custom[$key] ?? null;
     }
 
+    /**
+     * `$value instanceof WP_Post`.
+     */
     function is_post($value): bool
     {
         return $value instanceof \WP_Post;

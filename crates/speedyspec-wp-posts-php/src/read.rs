@@ -49,11 +49,11 @@ use speedyspec_wp_posts::{
     GetExtended, GetLastPostDate, GetLastPostModified, GetLastPostTime, GetPageByPath,
     GetPageChildren, GetPageHierarchy, GetPageStatuses, GetPageUri, GetPostAncestors, GetPostField,
     GetPostMimeType, GetPostMimeTypes, GetPostObject, GetPostStatus, GetPostStatuses, GetPostType,
-    GetPung, GetToPing, IsSticky, PageTraverseName, PostEntry, PostObject, PrimePostCachesGiven,
-    PrimePostParentIdCaches, SanitizePost, SanitizePostField, UpdatePostCacheObjects,
-    UpdatePostCachesObjects, UpdatePostParentCaches, UpdatePostmetaCache,
-    WpCacheSetPostsLastChanged, WpCountAttachments, WpCountPosts, WpGetPostParentId,
-    WpIsPostRevision, WpPrivacyStatuses,
+    GetPostsByAuthorSql, GetPrivatePostsCapSql, GetPung, GetToPing, IsSticky, PageTraverseName,
+    PostEntry, PostObject, PrimePostCachesGiven, PrimePostParentIdCaches, SanitizePost,
+    SanitizePostField, UpdatePostCacheObjects, UpdatePostCachesObjects, UpdatePostParentCaches,
+    UpdatePostmetaCache, WpCacheSetPostsLastChanged, WpCountAttachments, WpCountPosts,
+    WpGetPostParentId, WpIsPostRevision, WpPrivacyStatuses,
 };
 use speedyspec_wp_posts_contracts::{
     LastPostField, MimeFilter, Post, PostError, PostId, PostParent, PostRef, PostTypeArg,
@@ -107,6 +107,8 @@ pub(crate) struct Handlers {
     privacy_statuses: QueryRef<WpPrivacyStatuses>,
     post_mime_types: QueryRef<GetPostMimeTypes>,
     revision: QueryRef<WpIsPostRevision>,
+    author_sql: QueryRef<GetPostsByAuthorSql>,
+    private_sql: QueryRef<GetPrivatePostsCapSql>,
 }
 
 impl Handlers {
@@ -152,6 +154,8 @@ impl Handlers {
             privacy_statuses: QueryRef::new(c.clone()),
             post_mime_types: QueryRef::new(c.clone()),
             revision: QueryRef::new(c.clone()),
+            author_sql: QueryRef::new(c.clone()),
+            private_sql: QueryRef::new(c.clone()),
         }
     }
 }
@@ -161,6 +165,8 @@ pub(crate) struct Reading {
     handlers: Handlers,
     /// The global `$post`, and the object a native function hands over in its place.
     current: Rc<PhpCurrentPost>,
+    /// `cache_users()`, for `update_post_author_caches()`.
+    warmer: crate::adapters::ContainerUserCacheWarmer,
 }
 
 impl Reading {
@@ -168,6 +174,7 @@ impl Reading {
         Reading {
             handlers: Handlers::new(container),
             current,
+            warmer: crate::adapters::ContainerUserCacheWarmer::new(container),
         }
     }
 }
@@ -1188,6 +1195,57 @@ fn get_post_custom_values(x: &[Value]) -> R {
     }
 }
 
+fn get_private_posts_cap_sql(x: &[Value]) -> R {
+    let m = GetPrivatePostsCapSql {
+        post_type: php_in(&a(x, 0))?,
+    };
+    php_out(&PhpValue::Str(ask(|h| &h.private_sql, m)?))
+}
+
+/// `get_posts_by_author_sql( $post_type, $full = true, $post_author = null, $public_only = false )`.
+fn get_posts_by_author_sql(x: &[Value]) -> R {
+    let post_author = match x.get(2) {
+        Some(v) if !matches!(&*v.read(), Value::Null) => Some(php_in(v)?),
+        _ => None,
+    };
+    let m = GetPostsByAuthorSql {
+        post_type: php_in(&a(x, 0))?,
+        full: x.get(1).is_none_or(truthy),
+        post_author,
+        public_only: x
+            .get(3)
+            .is_some_and(|v| !matches!(&*v.read(), Value::Bool(false))),
+    };
+    php_out(&PhpValue::Str(ask(|h| &h.author_sql, m)?))
+}
+
+/// `update_post_author_caches( $posts )`: nothing before pluggable.php declares `cache_users()`; then every
+/// `post_author` `wp_list_pluck()` finds (functions.php), through `absint()`, `array_filter()` and
+/// `array_unique()`, warmed in one call.
+fn update_post_author_caches(x: &[Value]) -> R {
+    if !crate::adapters::exists("cache_users") {
+        return Ok(Value::Null);
+    }
+    let plucked = php(
+        "wp_list_pluck",
+        &[a(x, 0), Value::Str("post_author".into())],
+    )
+    .map_err(thrown)?;
+    let mut ids: Vec<(PhpKey, PhpValue)> = Vec::new();
+    if let PhpValue::Array(items) = php_in(&plucked)? {
+        for (key, value) in items {
+            let id = to_php_int(&value).unsigned_abs();
+            let id = PhpValue::Int(i64::try_from(id).unwrap_or(i64::MAX));
+            if !matches!(id, PhpValue::Int(0)) && !ids.iter().any(|(_, v)| *v == id) {
+                ids.push((key, id));
+            }
+        }
+    }
+    let r = reading()?;
+    r.warmer.cache_users(&PhpValue::Array(ids))?;
+    Ok(Value::Null)
+}
+
 /// The functions the facade calls, with WordPress's names.
 pub(crate) const ENTRIES: &[(&str, Native)] = &[
     ("get_post", get_post),
@@ -1247,6 +1305,9 @@ pub(crate) const ENTRIES: &[(&str, Native)] = &[
     ("get_post_custom", get_post_custom),
     ("get_post_custom_keys", get_post_custom_keys),
     ("get_post_custom_values", get_post_custom_values),
+    ("get_private_posts_cap_sql", get_private_posts_cap_sql),
+    ("get_posts_by_author_sql", get_posts_by_author_sql),
+    ("update_post_author_caches", update_post_author_caches),
 ];
 
 fn clean_post_cache(x: &[Value]) -> R {

@@ -310,3 +310,42 @@ impl TitleSanitizer for PhpTitleSanitizer {
         }
     }
 }
+
+/// `cache_users()` as the posts area calls it (Adapter): the warmer bound at `USER_CACHE_WARMER` (the users area's
+/// native one), else WordPress's `cache_users()` when it is declared, else nothing.
+pub struct ContainerUserCacheWarmer {
+    container: std::rc::Weak<speedyspec_container::Container>,
+}
+
+impl ContainerUserCacheWarmer {
+    pub fn new(
+        container: &std::rc::Rc<speedyspec_container::Container>,
+    ) -> ContainerUserCacheWarmer {
+        ContainerUserCacheWarmer {
+            container: std::rc::Rc::downgrade(container),
+        }
+    }
+
+    /// `cache_users( $ids )`.
+    pub(crate) fn cache_users(
+        &self,
+        ids: &PhpValue,
+    ) -> Result<(), speedyspec_php::native::NativeError> {
+        use speedyspec_wp_users_contracts::{USER_CACHE_WARMER, UserCacheWarmer};
+        let bound = self
+            .container
+            .upgrade()
+            .and_then(|c| c.make_port::<dyn UserCacheWarmer>(USER_CACHE_WARMER).ok());
+        if let Some(warmer) = bound {
+            return warmer
+                .cache_users(&speedyspec_php_serialize::to_hook_value(ids))
+                .map_err(|e| speedyspec_php::native::NativeError::throw("Error", e.to_string()));
+        }
+        if !exists("cache_users") {
+            return Ok(());
+        }
+        let ids = crate::codec::to_php(ids).map_err(crate::registry::thrown)?;
+        php("cache_users", &[ids]).map_err(crate::registry::thrown)?;
+        Ok(())
+    }
+}

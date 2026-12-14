@@ -20,7 +20,9 @@ use speedyspec_wp_posts_contracts::{
 };
 
 use crate::hook::{filter, hv, pv};
-use crate::read::ports::{CacheInvalidation, Microtime, MimeLists, Taxonomy, Users};
+use crate::read::ports::{
+    AuthorSqlSupport, CacheInvalidation, Microtime, MimeLists, Taxonomy, Users,
+};
 use crate::{Formatting, SanitizePorts};
 
 /// The `posts` entries found plain raw most recently, by their shared handle (a small Identity Map of a verdict).
@@ -94,6 +96,8 @@ pub struct PostsDeps {
     pub translator: Rc<dyn Translator>,
     /// `wp_get_ext_types()` and `wp_get_mime_types()`, for `get_post_mime_types()`.
     pub mime_lists: Rc<dyn MimeLists>,
+    /// The deprecated `pub_priv_sql_capability` filter and `$wpdb->prepare()`, for `get_posts_by_author_sql()`.
+    pub author_sql: Rc<dyn AuthorSqlSupport>,
 }
 
 /// WordPress's post reading (`post.php` and `WP_Post::get_instance()`), one method per function. It implements the

@@ -110,6 +110,9 @@ pub const PORTED_FUNCTIONS: &[&str] = &[
     "get_post_custom",
     "get_post_custom_keys",
     "get_post_custom_values",
+    "get_private_posts_cap_sql",
+    "get_posts_by_author_sql",
+    "update_post_author_caches",
 ];
 
 /// `post.php`'s text without the ported functions, each with its docblock. A function is a line

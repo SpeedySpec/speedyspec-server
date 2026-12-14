@@ -158,6 +158,7 @@ impl PostsArea {
             options: Rc::new(PhpValueOptions::new(options)),
             translator: Rc::new(PhpTranslator),
             mime_lists: Rc::new(crate::ports::PhpMimeLists),
+            author_sql: Rc::new(crate::ports::PhpAuthorSql),
         });
         register_posts_handlers(&container, api.clone());
         let writes = PostWritesApi::new(WriteDeps {

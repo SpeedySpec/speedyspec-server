@@ -77,3 +77,27 @@ impl MimeLists for NoMimeLists {
         Ok(PhpValue::Array(Vec::new()))
     }
 }
+
+/// What `get_posts_by_author_sql()` reads beside the post types and the users functions: the deprecated
+/// `pub_priv_sql_capability` filter (with `_deprecated_hook()`) and `$wpdb->prepare()`.
+pub trait AuthorSqlSupport {
+    /// `apply_filters_deprecated( 'pub_priv_sql_capability', array( '' ), '3.2.0' )`.
+    fn deprecated_capability(&self) -> Result<PhpValue, PostError>;
+    /// `$wpdb->prepare( ' AND post_author = %d', $post_author )`.
+    fn prepare_author(&self, author: &PhpValue) -> Result<Vec<u8>, PostError>;
+}
+
+/// [`AuthorSqlSupport`] with no listener and `%d` as `wpdb` prints an integer (Null Object, for tests).
+#[derive(Debug, Clone, Copy, Default)]
+pub struct PlainAuthorSql;
+
+impl AuthorSqlSupport for PlainAuthorSql {
+    fn deprecated_capability(&self) -> Result<PhpValue, PostError> {
+        Ok(PhpValue::Str(Vec::new()))
+    }
+
+    fn prepare_author(&self, author: &PhpValue) -> Result<Vec<u8>, PostError> {
+        let id = speedyspec_php_serialize::semantics::to_php_int(author);
+        Ok(format!(" AND post_author = {id}").into_bytes())
+    }
+}

@@ -5,9 +5,9 @@
 
 use speedyspec_php_serialize::semantics::to_php_string;
 use speedyspec_php_serialize::{PhpKey, PhpValue};
-use speedyspec_wp_posts_contracts::{PostError, PostId, PostRef};
+use speedyspec_wp_posts_contracts::{PostError, PostId, PostRef, PostType};
 
-use crate::PostsApi;
+use crate::{AuthorSqlPorts, PostsApi};
 
 /// A label table as PHP holds it: `array( name => label, … )`.
 fn table(rows: Vec<(&'static str, String)>) -> PhpValue {
@@ -59,11 +59,56 @@ impl PostsApi {
             .and_then(crate::is_post_revision))
     }
 
+    /// `get_posts_by_author_sql( $post_type, $full, $post_author, $public_only )`; `public_only` is
+    /// `$public_only !== false`, `post_author` `None` for `null`.
+    pub fn get_posts_by_author_sql(
+        &self,
+        post_type: &PhpValue,
+        full: bool,
+        post_author: Option<&PhpValue>,
+        public_only: bool,
+    ) -> Result<Vec<u8>, PostError> {
+        crate::posts_by_author_sql(post_type, full, post_author, public_only, self)
+    }
+
+    /// `get_private_posts_cap_sql( $post_type )`.
+    pub fn get_private_posts_cap_sql(&self, post_type: &PhpValue) -> Result<Vec<u8>, PostError> {
+        crate::private_posts_cap_sql(post_type, self)
+    }
+
     /// `get_post_mime_types()`, through `post_mime_types`.
     pub fn get_post_mime_types(&self) -> Result<PhpValue, PostError> {
         let ext_types = self.d.mime_lists.ext_types()?;
         let mime_types = self.d.mime_lists.mime_types()?;
         let types = crate::post_mime_types(&*self.d.translator, &ext_types, &mime_types)?;
         self.filter("post_mime_types", types, Vec::new)
+    }
+}
+
+/// The clause's ports over the API's own (Adapter): the post type registry, the users functions and
+/// [`AuthorSqlSupport`](crate::AuthorSqlSupport).
+impl AuthorSqlPorts for PostsApi {
+    fn post_type(&self, name: &str) -> Option<PostType> {
+        self.d.types.post_type(name)
+    }
+
+    fn deprecated_capability(&self) -> Result<PhpValue, PostError> {
+        self.d.author_sql.deprecated_capability()
+    }
+
+    fn current_user_can(&self, capability: &PhpValue) -> Result<bool, PostError> {
+        self.d.users.current_user_can(capability)
+    }
+
+    fn is_user_logged_in(&self) -> Result<bool, PostError> {
+        self.d.users.is_user_logged_in()
+    }
+
+    fn get_current_user_id(&self) -> Result<u64, PostError> {
+        self.d.users.get_current_user_id()
+    }
+
+    fn prepare_author(&self, author: &PhpValue) -> Result<Vec<u8>, PostError> {
+        self.d.author_sql.prepare_author(author)
     }
 }

@@ -18,4 +18,7 @@ pub use entry::PostEntry;
 pub use get::PostObject;
 pub(crate) use get::{Loaded, Reader};
 pub use messages::*;
-pub use ports::{CacheInvalidation, Microtime, MimeLists, NoMimeLists, Taxonomy, Users};
+pub use ports::{
+    AuthorSqlSupport, CacheInvalidation, Microtime, MimeLists, NoMimeLists, PlainAuthorSql,
+    Taxonomy, Users,
+};

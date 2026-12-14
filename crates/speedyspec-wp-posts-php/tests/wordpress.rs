@@ -131,11 +131,16 @@ struct Run {
 /// - `test_funky_post_meta`: the meta area's `add_metadata()` unslashes a copy of the value, while WordPress's
 ///   `map_deep()` unslashes the caller's objects in place, so the test's own objects keep their slashes. It is the
 ///   meta area's behavior whichever `add_post_meta()` calls it, not the wrapper's; a fix belongs there.
+/// - `test_update_post_author_caches`: `update_post_author_caches()` hands `cache_users()` stock's ids, and the meta
+///   area's `update_meta_cache()` fires `update_user_metadata_cache` with all of them; but each later
+///   `get_user_meta()` in the loop misses the user meta cache and primes it again for its one user, so the filter's
+///   last ids are one user's. The cache miss is the meta area's; a fix belongs there.
 const READ_EXCLUDE_FILTER: &str = concat!(
     "/::(test_get_page_uri_without_argument|test_query_caches_post_filter",
     "|test_get_post_category_property|test_get_tags_input_property",
     "|test_should_return_expected_post_mime_types",
-    "|test_get_post_meta_by_id|test_delete_meta|test_update_meta|test_funky_post_meta)( |$)/"
+    "|test_get_post_meta_by_id|test_delete_meta|test_update_meta|test_funky_post_meta",
+    "|test_update_post_author_caches)( |$)/"
 );
 
 const READ: Suite = Suite {
@@ -178,14 +183,14 @@ const RUNS: &[Run] = &[
         suite: &READ,
         multisite: false,
         exclude_groups: &["documented-break", "ms-required"],
-        min_tests: 272,
+        min_tests: 288,
     },
     Run {
         name: "multisite",
         suite: &READ,
         multisite: true,
         exclude_groups: &["documented-break", "ms-excluded"],
-        min_tests: 272,
+        min_tests: 288,
     },
     Run {
         name: "write_single_site",

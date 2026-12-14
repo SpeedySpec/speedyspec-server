@@ -28,6 +28,7 @@ speedyspec-wp-options-contracts.workspace = true
 speedyspec-wp-posts = { path = "../speedyspec-wp-posts" }
 speedyspec-wp-posts-contracts.workspace = true
 speedyspec-wp-posts-sql = { path = "../speedyspec-wp-posts-sql" }
+speedyspec-wp-users-contracts.workspace = true
 
 [dev-dependencies]
 speedyspec-data.workspace = true

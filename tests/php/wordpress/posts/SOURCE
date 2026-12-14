@@ -9,3 +9,4 @@ Tests_Post_WP_Post_Type.php (PHPUnit 11 finds a test class by its file name).
 post/getExtended.php, post/getPostMimeTypes.php and post/wpPostMimeTypeWhere.php as Tests_Post_GetExtended.php,
 Tests_Post_GetPostMimeTypes.php and Tests_Post_WpPostMimeTypeWhere.php (query seam phase 2).
 post/meta.php and post/postCustom.php as Tests_Post_Meta.php and Tests_Post_PostCustom.php (query seam phase 2).
+post/getPostsByAuthorSql.php and post/updatePostAuthorCaches.php as Tests_Post_GetPostsByAuthorSql.php and Tests_Post_UpdatePostAuthorCaches.php (query seam phase 2).
