@@ -14,11 +14,12 @@
 //! - applying the rules' results to `$_wp_post_type_features` and `$post_type_meta_caps` (all of the rebuilt map on
 //!   unregistering), and building the `WP_Post_Type` object for `$wp_post_types`.
 //!
-//! `WP_Post_Type` stays WordPress's class: the object is made without its constructor and given the resolved
-//! properties, and `set_props()` and `add_supports()` stay its own methods for a caller that uses them. The steps
-//! that belong to unported seams stay the class's methods too and are called as WordPress calls them:
-//! `add_rewrite_rules()`/`remove_rewrite_rules()` (rewrite), `register_meta_boxes()`/`unregister_meta_boxes()`,
-//! `add_hooks()`/`remove_hooks()`, and `register_taxonomies()`/`unregister_taxonomies()` (taxonomy).
+//! `WP_Post_Type` is the area's own class (post-type-class.php; the prepared release stubs class-wp-post-type.php),
+//! each method one native here: `register_post_type()` builds it with `new WP_Post_Type( $name, $args )`, whose
+//! constructor runs `set_props()`, then calls the steps as methods on the object as WordPress does. The rewrite and
+//! REST rules are the Rust ones (`rewrite_calls()`, `rewrite_removals()`, `rest_controller_class()`); the rewrite
+//! functions, `$wp`, the meta box and future-post hooks and the taxonomy functions are called as WordPress calls them,
+//! the rewrite functions only when declared.
 //!
 //! Approximations, none of them recorded:
 //! - a `stdClass` inside the args crosses as a copy (another object stays itself), so a `register_post_type_args`
@@ -37,10 +38,11 @@ use speedyspec_php_serialize::{PhpKey, PhpValue};
 use speedyspec_wp_hooks_contracts::{Count, HookApi, HookError, HookName, HookValue};
 use speedyspec_wp_posts::{
     FilterOperator, InitialCall, InitialOptions, LabelPair, LabelSource, ListItem,
-    NAME_LENGTH_VERSION, PostTypePorts, add_supports, apply_filtered_labels, custom_object_labels,
-    filter_object_list, initial_calls, is_post_status_viewable, is_post_type_viewable,
-    merge_filtered_labels, meta_capabilities, post_type_capabilities, post_type_labels,
-    post_types_by_support, resolve_post_status, resolve_post_type, unregistration,
+    NAME_LENGTH_VERSION, PostTypePorts, RestController, RewriteCall, RewriteContext, add_supports,
+    apply_filtered_labels, custom_object_labels, default_labels, filter_object_list, initial_calls,
+    is_post_status_viewable, is_post_type_viewable, merge_filtered_labels, meta_capabilities,
+    post_type_capabilities, post_type_labels, post_types_by_support, resolve_post_status,
+    resolve_post_type, rest_controller_class, rewrite_calls, rewrite_removals, unregistration,
 };
 use speedyspec_wp_posts_contracts::{PostStatusName, PostTypeError, PostTypeName};
 
@@ -274,8 +276,53 @@ fn register_post_type(x: &[Value]) -> R {
     let name_value = string(&name);
     let hooks = hooks()?;
 
-    // new WP_Post_Type( $post_type, $args ): set_props()' two args filters, then the rules.
-    let args = parse_args(&args)?;
+    let object = helper("new_post_type", &[name_value.clone(), args]).map_err(thrown)?;
+    stop_if_parked()?;
+    method(&object, "add_supports", &[]).map_err(thrown)?;
+    stop_if_parked()?;
+    method(&object, "add_rewrite_rules", &[]).map_err(thrown)?;
+    method(&object, "register_meta_boxes", &[]).map_err(thrown)?;
+    helper("store_post_type", &[name_value.clone(), object.clone()]).map_err(thrown)?;
+    method(&object, "add_hooks", &[]).map_err(thrown)?;
+    method(&object, "register_taxonomies", &[]).map_err(thrown)?;
+
+    let both = vec![name_value.clone(), object.clone()];
+    action(
+        &*hooks,
+        &HookName::from("registered_post_type"),
+        both.clone(),
+    )?;
+    let mut hook = b"registered_post_type_".to_vec();
+    hook.extend_from_slice(&name);
+    action(&*hooks, &hook_name(hook), both)?;
+    Ok(object)
+}
+
+/// `$this->name` of a `WP_Post_Type`, as bytes.
+fn type_name(object: &Value) -> Result<Vec<u8>, NativeError> {
+    Ok(to_php_string(&php_in(&object_property(object, "name")?)?))
+}
+
+/// `WP_Post_Type::__construct( $post_type, $args )` (class-wp-post-type.php 501-504): the name, then
+/// `$this->set_props( $args )`.
+fn post_type_construct(x: &[Value]) -> R {
+    let object = a(x, 0);
+    let name = Value::Array(vec![(Key::Str("name".into()), a(x, 1))]);
+    helper("assign", &[object.clone(), name]).map_err(thrown)?;
+    let args = x.get(2).cloned().unwrap_or(Value::Array(Vec::new()));
+    method(&object, "set_props", &[args]).map_err(thrown)?;
+    Ok(Value::Null)
+}
+
+/// `WP_Post_Type::set_props( $args )` (class-wp-post-type.php 516-680): `wp_parse_args()`, the two args filters,
+/// the rules (`resolve_post_type()`, the meta capabilities `get_post_type_capabilities()` remembers, the labels and
+/// their `post_type_labels_{$name}` filter), each property set on the object.
+fn post_type_set_props(x: &[Value]) -> R {
+    let object = a(x, 0);
+    let name = type_name(&object)?;
+    let name_value = string(&name);
+    let hooks = hooks()?;
+    let args = parse_args(&a(x, 1))?;
     let args = filter(
         &*hooks,
         &HookName::from("register_post_type_args"),
@@ -308,8 +355,18 @@ fn register_post_type(x: &[Value]) -> R {
             .map_err(hook_error)?;
         apply_filtered_labels(&mut post_type, to_array(php_in(&filtered)?));
     }
+    let properties = php_out(&PhpValue::Array(post_type.properties().to_vec()))?;
+    helper("assign", &[object, properties]).map_err(thrown)?;
+    Ok(Value::Null)
+}
 
-    // $post_type_object->add_supports().
+/// `WP_Post_Type::add_supports()` (class-wp-post-type.php 694-721): the rule's `add_post_type_support()` calls,
+/// then `supports` unset when the rule dropped it.
+fn post_type_add_supports(x: &[Value]) -> R {
+    let object = a(x, 0);
+    let name = String::from_utf8_lossy(&type_name(&object)?).into_owned();
+    let mut post_type = post_type_from(&name, &object);
+    let had = post_type.get("supports").is_some();
     for call in add_supports(&mut post_type, &PhpPostTypeSupports) {
         stop_if_parked()?;
         let features = list(call.features.iter().map(|f| Value::Str(f.clone())));
@@ -322,26 +379,263 @@ fn register_post_type(x: &[Value]) -> R {
         ))?;
         add_support(&string(call.post_type.as_bytes()), features, args)?;
     }
-    stop_if_parked()?;
+    if had && post_type.get("supports").is_none() {
+        helper("unset_property", &[object, Value::Str("supports".into())]).map_err(thrown)?;
+    }
+    Ok(Value::Null)
+}
 
-    let properties = php_out(&PhpValue::Array(post_type.properties().to_vec()))?;
-    let object = helper("post_type_object", &[properties]).map_err(thrown)?;
-    method(&object, "add_rewrite_rules", &[]).map_err(thrown)?;
-    method(&object, "register_meta_boxes", &[]).map_err(thrown)?;
-    helper("store_post_type", &[name_value.clone(), object.clone()]).map_err(thrown)?;
-    method(&object, "add_hooks", &[]).map_err(thrown)?;
-    method(&object, "register_taxonomies", &[]).map_err(thrown)?;
+/// Calls the PHP function `name` when it is declared (the rewrite functions belong to an unported seam).
+fn call_if_declared(name: &str, args: &[Value]) -> Result<(), NativeError> {
+    if exists(name) {
+        php(name, args).map_err(thrown)?;
+    }
+    Ok(())
+}
 
-    let both = vec![name_value.clone(), object.clone()];
-    action(
-        &*hooks,
-        &HookName::from("registered_post_type"),
-        both.clone(),
-    )?;
-    let mut hook = b"registered_post_type_".to_vec();
-    hook.extend_from_slice(&name);
-    action(&*hooks, &hook_name(hook), both)?;
-    Ok(object)
+/// `WP_Post_Type::add_rewrite_rules()` (class-wp-post-type.php 729-768): the rule's calls, through `$wp`,
+/// `add_rewrite_tag()`, `add_rewrite_rule()` and `add_permastruct()`.
+fn post_type_add_rewrite_rules(x: &[Value]) -> R {
+    let object = a(x, 0);
+    let name = String::from_utf8_lossy(&type_name(&object)?).into_owned();
+    let post_type = post_type_from(&name, &object);
+    let has_rewrites = post_type.get("rewrite") != Some(&PhpValue::Bool(false));
+    let found = to_array(php_in(
+        &helper("rewrite_context", &[Value::Bool(has_rewrites)]).map_err(thrown)?,
+    )?);
+    let field = |key: &str| get(&found, key).cloned().unwrap_or(PhpValue::Null);
+    let context = RewriteContext {
+        wp: !is_empty(&field("wp")),
+        rewrites: !is_empty(&field("rewrites")),
+        front: to_php_string(&field("front")),
+        root: to_php_string(&field("root")),
+        feeds: to_array(field("feeds"))
+            .iter()
+            .map(|(_, f)| to_php_string(f))
+            .collect(),
+        pagination_base: to_php_string(&field("pagination_base")),
+    };
+    for call in rewrite_calls(&post_type, &context) {
+        match call {
+            RewriteCall::QueryVar(query_var) => {
+                helper("wp_add_query_var", &[php_out(&query_var)?]).map_err(thrown)?;
+            }
+            RewriteCall::Tag { tag, regex, query } => {
+                call_if_declared(
+                    "add_rewrite_tag",
+                    &[string(&tag), string(&regex), string(&query)],
+                )?;
+            }
+            RewriteCall::Rule { regex, query } => call_if_declared(
+                "add_rewrite_rule",
+                &[string(&regex), string(&query), Value::Str("top".into())],
+            )?,
+            RewriteCall::Permastruct {
+                name,
+                structure,
+                args,
+            } => call_if_declared(
+                "add_permastruct",
+                &[string(&name), string(&structure), php_out(&args)?],
+            )?,
+        }
+    }
+    Ok(Value::Null)
+}
+
+/// `WP_Post_Type::remove_rewrite_rules()` (class-wp-post-type.php 822-842).
+fn post_type_remove_rewrite_rules(x: &[Value]) -> R {
+    let object = a(x, 0);
+    let name = String::from_utf8_lossy(&type_name(&object)?).into_owned();
+    let removals = rewrite_removals(&post_type_from(&name, &object));
+    if let Some(query_var) = removals.query_var {
+        helper("wp_remove_query_var", &[php_out(&query_var)?]).map_err(thrown)?;
+    }
+    if let Some((tag, permastruct, needle)) = removals.rewrites {
+        call_if_declared("remove_rewrite_tag", &[string(&tag)])?;
+        call_if_declared("remove_permastruct", &[string(&permastruct)])?;
+        helper("remove_top_rules", &[string(&needle)]).map_err(thrown)?;
+    }
+    Ok(Value::Null)
+}
+
+/// `'add_meta_boxes_' . $this->name` and `$this->register_meta_box_cb`, when the callback is set.
+fn meta_box_hook(object: &Value) -> Result<Option<(Value, Value)>, NativeError> {
+    let callback = object_property(object, "register_meta_box_cb")?;
+    if !truthy(&callback) {
+        return Ok(None);
+    }
+    let mut hook = b"add_meta_boxes_".to_vec();
+    hook.extend_from_slice(&type_name(object)?);
+    Ok(Some((string(&hook), callback)))
+}
+
+/// `WP_Post_Type::register_meta_boxes()` (class-wp-post-type.php 773-777).
+fn post_type_register_meta_boxes(x: &[Value]) -> R {
+    if let Some((hook, callback)) = meta_box_hook(&a(x, 0))? {
+        php(
+            "add_action",
+            &[hook, callback, Value::Int(10), Value::Int(1)],
+        )
+        .map_err(thrown)?;
+    }
+    Ok(Value::Null)
+}
+
+/// `WP_Post_Type::unregister_meta_boxes()` (class-wp-post-type.php 847-851).
+fn post_type_unregister_meta_boxes(x: &[Value]) -> R {
+    if let Some((hook, callback)) = meta_box_hook(&a(x, 0))? {
+        php("remove_action", &[hook, callback, Value::Int(10)]).map_err(thrown)?;
+    }
+    Ok(Value::Null)
+}
+
+/// `'future_' . $this->name`.
+fn future_hook(object: &Value) -> Result<Value, NativeError> {
+    let mut hook = b"future_".to_vec();
+    hook.extend_from_slice(&type_name(object)?);
+    Ok(string(&hook))
+}
+
+/// `WP_Post_Type::add_hooks()` (class-wp-post-type.php 784-786).
+fn post_type_add_hooks(x: &[Value]) -> R {
+    let hook = future_hook(&a(x, 0))?;
+    let callback = Value::Str("_future_post_hook".into());
+    php(
+        "add_action",
+        &[hook, callback, Value::Int(5), Value::Int(2)],
+    )
+    .map_err(thrown)?;
+    Ok(Value::Null)
+}
+
+/// `WP_Post_Type::remove_hooks()` (class-wp-post-type.php 869-871).
+fn post_type_remove_hooks(x: &[Value]) -> R {
+    let hook = future_hook(&a(x, 0))?;
+    let callback = Value::Str("_future_post_hook".into());
+    php("remove_action", &[hook, callback, Value::Int(5)]).map_err(thrown)?;
+    Ok(Value::Null)
+}
+
+/// `WP_Post_Type::register_taxonomies()` (class-wp-post-type.php 793-797).
+fn post_type_register_taxonomies(x: &[Value]) -> R {
+    let object = a(x, 0);
+    let name = string(&type_name(&object)?);
+    if let Value::Array(taxonomies) = object_property(&object, "taxonomies")? {
+        for (_, taxonomy) in taxonomies {
+            php(
+                "register_taxonomy_for_object_type",
+                &[taxonomy, name.clone()],
+            )
+            .map_err(thrown)?;
+        }
+    }
+    Ok(Value::Null)
+}
+
+/// `WP_Post_Type::unregister_taxonomies()` (class-wp-post-type.php 858-862).
+fn post_type_unregister_taxonomies(x: &[Value]) -> R {
+    let name = string(&type_name(&a(x, 0))?);
+    if let Value::Array(taxonomies) =
+        php("get_object_taxonomies", std::slice::from_ref(&name)).map_err(thrown)?
+    {
+        for (_, taxonomy) in taxonomies {
+            php(
+                "unregister_taxonomy_for_object_type",
+                &[taxonomy, name.clone()],
+            )
+            .map_err(thrown)?;
+        }
+    }
+    Ok(Value::Null)
+}
+
+/// `WP_Post_Type::remove_supports()` (class-wp-post-type.php 806-810).
+fn post_type_remove_supports(x: &[Value]) -> R {
+    helper("remove_supports", &[string(&type_name(&a(x, 0))?)]).map_err(thrown)?;
+    Ok(Value::Null)
+}
+
+/// A REST controller getter (class-wp-post-type.php 883-993): the rule's class, then `class_exists()`, the
+/// `WP_REST_Controller` subclass check, the controller built once with the type's name and kept on the object, and
+/// the `instanceof` check.
+fn rest_controller(object: &Value, which: RestController) -> R {
+    let name = type_name(object)?;
+    let feature_name = String::from_utf8_lossy(&name).into_owned();
+    let post_type = post_type_from(&feature_name, object);
+    let supports = |feature: &str| {
+        speedyspec_wp_posts_contracts::PostTypeSupports::supports(
+            &PhpPostTypeSupports,
+            &feature_name,
+            feature,
+        )
+    };
+    let Some(class) = rest_controller_class(&post_type, which, supports) else {
+        return Ok(Value::Null);
+    };
+    let class = string(&class);
+    if !truthy(&php("class_exists", std::slice::from_ref(&class)).map_err(thrown)?)
+        || !truthy(
+            &php(
+                "is_subclass_of",
+                &[class.clone(), Value::Str("WP_REST_Controller".into())],
+            )
+            .map_err(thrown)?,
+        )
+    {
+        return Ok(Value::Null);
+    }
+    let cache = which.cache_property();
+    let mut controller = object_property(object, cache)?;
+    if !truthy(&controller) {
+        controller = helper("new_instance", &[class.clone(), string(&name)]).map_err(thrown)?;
+        let kept = Value::Array(vec![(Key::Str(cache.into()), controller.clone())]);
+        helper("assign", &[object.clone(), kept]).map_err(thrown)?;
+    }
+    if !truthy(&php("is_a", &[controller.clone(), class]).map_err(thrown)?) {
+        return Ok(Value::Null);
+    }
+    Ok(controller)
+}
+
+fn post_type_get_rest_controller(x: &[Value]) -> R {
+    rest_controller(&a(x, 0), RestController::Posts)
+}
+
+fn post_type_get_revisions_rest_controller(x: &[Value]) -> R {
+    rest_controller(&a(x, 0), RestController::Revisions)
+}
+
+fn post_type_get_autosave_rest_controller(x: &[Value]) -> R {
+    rest_controller(&a(x, 0), RestController::Autosave)
+}
+
+/// `WP_Post_Type::get_default_labels()`'s labels (class-wp-post-type.php 995-1043): the kept ones (the class's
+/// `$default_labels`, passed in) when not empty, else `default_labels()` through the translator.
+fn post_type_default_labels(x: &[Value]) -> R {
+    let kept = a(x, 0);
+    if truthy(&kept) {
+        return Ok(kept);
+    }
+    let labels = default_labels(&PhpTranslator).map_err(crate::read::post_error)?;
+    let pair = |text: &Option<String>| {
+        text.as_ref()
+            .map_or(PhpValue::Null, |t| PhpValue::Str(t.as_bytes().to_vec()))
+    };
+    php_out(&PhpValue::Array(
+        labels
+            .iter()
+            .map(|(key, [flat, hierarchical])| {
+                (
+                    PhpKey::Str(key.as_bytes().to_vec()),
+                    PhpValue::Array(vec![
+                        (PhpKey::Int(0), pair(flat)),
+                        (PhpKey::Int(1), pair(hierarchical)),
+                    ]),
+                )
+            })
+            .collect(),
+    ))
 }
 
 /// `$post_type_meta_caps[ $custom ] = $core` for each pair.
@@ -1102,6 +1396,46 @@ pub(crate) const ENTRIES: &[(&str, Native)] = &[
     ("get_post_type_capabilities", get_post_type_capabilities),
     ("_get_custom_object_labels", get_custom_object_labels),
     ("create_initial_post_types", create_initial_post_types),
+    ("post_type_construct", post_type_construct),
+    ("post_type_set_props", post_type_set_props),
+    ("post_type_add_supports", post_type_add_supports),
+    ("post_type_add_rewrite_rules", post_type_add_rewrite_rules),
+    (
+        "post_type_register_meta_boxes",
+        post_type_register_meta_boxes,
+    ),
+    ("post_type_add_hooks", post_type_add_hooks),
+    (
+        "post_type_register_taxonomies",
+        post_type_register_taxonomies,
+    ),
+    ("post_type_remove_supports", post_type_remove_supports),
+    (
+        "post_type_remove_rewrite_rules",
+        post_type_remove_rewrite_rules,
+    ),
+    (
+        "post_type_unregister_meta_boxes",
+        post_type_unregister_meta_boxes,
+    ),
+    (
+        "post_type_unregister_taxonomies",
+        post_type_unregister_taxonomies,
+    ),
+    ("post_type_remove_hooks", post_type_remove_hooks),
+    (
+        "post_type_get_rest_controller",
+        post_type_get_rest_controller,
+    ),
+    (
+        "post_type_get_revisions_rest_controller",
+        post_type_get_revisions_rest_controller,
+    ),
+    (
+        "post_type_get_autosave_rest_controller",
+        post_type_get_autosave_rest_controller,
+    ),
+    ("post_type_default_labels", post_type_default_labels),
 ];
 
 pub(crate) fn functions() -> Vec<FunctionBuilder<'static>> {

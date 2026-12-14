@@ -82,6 +82,10 @@ harness = false
 name = "post_class"
 harness = false
 
+[[test]]
+name = "post_type_class"
+harness = false
+
 [[bench]]
 name = "read"
 harness = false

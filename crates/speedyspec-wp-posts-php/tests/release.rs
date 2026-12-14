@@ -1,11 +1,12 @@
 //! The release copy the native post functions run beside: `post.php` loses the 106 ported functions (the registries,
 //! the readers, the text and status tables, the meta wrappers, the author SQL, the writers with their default
 //! callbacks, and the post callbacks and rules) and keeps the rest (the `WP_Query` callers and the attachment
-//! functions), and it still parses; `class-wp-post.php` is a stub.
+//! functions), and it still parses; `class-wp-post.php` and `class-wp-post-type.php` are stubs.
 //! The mirror strips every ported function, the writers included.
 
 use speedyspec_wp_posts_php::{
-    CLASS_FILE, CLASS_STUB, PORTED_FUNCTIONS, prepare_release, strip_ported,
+    CLASS_FILE, CLASS_STUB, PORTED_FUNCTIONS, POST_TYPE_CLASS_FILE, POST_TYPE_CLASS_STUB,
+    prepare_release, strip_ported,
 };
 
 fn release() -> std::path::PathBuf {
@@ -178,6 +179,21 @@ fn facades_declare_every_ported_function() {
         };
         assert_eq!(line(&facade), line(&source), "{name}'s parameters differ");
     }
+}
+
+/// The prepared release stubs `class-wp-post-type.php` (the area declares `WP_Post_Type`, post-type-class.php).
+#[test]
+fn post_type_class_file_is_stubbed() {
+    let release = release();
+    let source = std::fs::read_to_string(release.join(POST_TYPE_CLASS_FILE)).unwrap();
+    assert!(
+        source.contains("final class WP_Post_Type {"),
+        "the release declares WP_Post_Type"
+    );
+    let out = tempfile::tempdir().unwrap();
+    let root = prepare_release(&release, &out.path().join("wordpress")).unwrap();
+    let stub = std::fs::read_to_string(root.join(POST_TYPE_CLASS_FILE)).unwrap();
+    assert_eq!(stub, POST_TYPE_CLASS_STUB);
 }
 
 /// The prepared release stubs `class-wp-post.php` (the area declares `WP_Post`, post-class.php): the copy declares

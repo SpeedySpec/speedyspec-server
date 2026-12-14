@@ -166,13 +166,24 @@ pub const CLASS_STUB: &str = "<?php\n\
 // WP_Post is declared by SpeedySpec's native posts area (speedyspec-wp-posts-php's post-class.php) at the start of\n\
 // every request, so this file declares nothing.\n";
 
+/// The release file that declares `WP_Post_Type` in WordPress; the area declares the class instead
+/// (post-type-class.php).
+pub const POST_TYPE_CLASS_FILE: &str = "wp-includes/class-wp-post-type.php";
+
+/// What the prepared release holds at [`POST_TYPE_CLASS_FILE`].
+pub const POST_TYPE_CLASS_STUB: &str = "<?php\n\
+// WP_Post_Type is declared by SpeedySpec's native posts area (speedyspec-wp-posts-php's post-type-class.php) at the\n\
+// start of every request, so this file declares nothing.\n";
+
 /// Prepares `release` (a `wordpress/` root) in `out`: links to each of its entries, except `wp-includes/post.php`,
-/// written without the ported functions, and [`CLASS_FILE`], written as [`CLASS_STUB`]. Reuses a copy already prepared, keeping the files another area's preparation wrote there
+/// written without the ported functions, [`CLASS_FILE`], written as [`CLASS_STUB`], and [`POST_TYPE_CLASS_FILE`], written
+/// as [`POST_TYPE_CLASS_STUB`]. Reuses a copy already prepared, keeping the files another area's preparation wrote there
 /// (see the module's docs). Returns `out`.
 pub fn prepare_release(release: &Path, out: &Path) -> Result<PathBuf, String> {
     let mirror = ReleaseMirror::new(release, out)?;
     let post = "wp-includes/post.php";
     mirror.write(post, &strip_ported(&mirror.read(post)?)?)?;
     mirror.write(CLASS_FILE, CLASS_STUB)?;
+    mirror.write(POST_TYPE_CLASS_FILE, POST_TYPE_CLASS_STUB)?;
     Ok(out.to_path_buf())
 }

@@ -25,6 +25,7 @@ mod meta;
 mod mime;
 mod pages;
 mod post_type;
+mod post_type_object;
 mod queries;
 mod read;
 mod reader;
@@ -49,6 +50,10 @@ pub use hierarchy::{
     post_parent_id,
 };
 pub use initial::{InitialCall, InitialOptions, create_initial_post_types, initial_calls};
+pub use post_type_object::{
+    RestController, RewriteCall, RewriteContext, RewriteRemovals, rest_controller_class,
+    rewrite_calls, rewrite_removals,
+};
 
 pub use key::{NAME_LENGTH_VERSION, check_post_type_name, sanitize_key};
 pub use labels::{
