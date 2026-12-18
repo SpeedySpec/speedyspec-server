@@ -4,8 +4,42 @@ use speedyspec_router::wordpress::{ExpandContext, PhpArray, generate_rewrite_rul
 use speedyspec_routing::{EndpointMask, PermastructArgs, Rule};
 use speedyspec_wp_hooks_contracts::{HookName, HookValue};
 
-use crate::ports::{rules_from_value, rules_to_value};
-use crate::{RewriteError, RewriteService, RewriteState, RewriteStateSource, UriIndex};
+use crate::options::{rules_from_value, rules_to_value};
+use crate::{
+    PageHierarchy, RewriteError, RewriteService, RewriteState, RewriteStateSource, UriIndex,
+};
+
+/// PHP's `$array[ $key ] = $value`: a repeated key keeps its first position and takes the new value.
+fn put(index: &mut UriIndex, uri: String, id: u64) {
+    match index.iter_mut().find(|(key, _)| *key == uri) {
+        Some(entry) => entry.1 = id.to_string(),
+        None => index.push((uri, id.to_string())),
+    }
+}
+
+/// `WP_Rewrite::page_uri_index()` over `pages`: the pages in hierarchy order, reversed so children come before their
+/// parents; for each, its attachments' URIs, then its own.
+pub fn page_uri_index(pages: &dyn PageHierarchy) -> Result<(UriIndex, UriIndex), RewriteError> {
+    let rows = pages.pages()?;
+    let order = pages.hierarchy(&rows)?;
+    if order.is_empty() {
+        return Ok((Vec::new(), Vec::new()));
+    }
+    let mut page_uris = UriIndex::new();
+    let mut attachment_uris = UriIndex::new();
+    for id in order.into_iter().rev() {
+        let uri = pages.page_uri(id)?;
+        for attachment in pages.attachments_of(id)? {
+            put(
+                &mut attachment_uris,
+                pages.page_uri(attachment.id)?,
+                attachment.id,
+            );
+        }
+        put(&mut page_uris, uri, id);
+    }
+    Ok((page_uris, attachment_uris))
+}
 
 /// The path of a URL, as `parse_url( $url )['path']`; `None` when it has none.
 pub(crate) fn url_path(url: &str) -> Option<String> {
@@ -59,9 +93,9 @@ impl RewriteService {
         ))
     }
 
-    /// `WP_Rewrite::page_uri_index()`.
-    pub fn page_uri_index(&self) -> (UriIndex, UriIndex) {
-        self.deps.pages.page_uris()
+    /// `WP_Rewrite::page_uri_index()`: every page's URI and every page attachment's URI, with their IDs.
+    pub fn page_uri_index(&self) -> Result<(UriIndex, UriIndex), RewriteError> {
+        page_uri_index(self.deps.hierarchy.as_ref())
     }
 
     /// `WP_Rewrite::page_rewrite_rules()`: registers `%pagename%` as `(.?.+?)` and expands the page structure.
@@ -160,7 +194,7 @@ impl RewriteService {
         }
         let index = state.index.clone();
         let at_root = matches!(
-            url_path(&self.deps.urls.home_url()).as_deref(),
+            url_path(&self.deps.permalinks.home_url("")?).as_deref(),
             None | Some("/")
         );
         let root_only = |pattern: &str, query: &str| {

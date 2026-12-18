@@ -1,78 +1,25 @@
-use std::any::Any;
 use std::cell::Cell;
-use std::fmt;
 use std::rc::Rc;
 
 use speedyspec_wp_hooks::WpHookApi;
-use speedyspec_wp_hooks_contracts::HookError;
 
-use crate::{
-    Multisite, PageUris, PostTypes, PublicQueryVars, RandomContentRedirects, RewriteOptions,
-    RewriteStateSource, SiteTranslations, SiteUrls, Taxonomies, ViewablePosts, WpLoaded,
+use crate::WpRouting;
+use speedyspec_wp_rewrite_contracts::{
+    Multisite, PageHierarchy, Permalinks, PostLookup, PostTypes, PublicQueryVars,
+    RandomContentRedirects, RewriteOptions, RewriteStateSource, RuleMatcher, SiteTranslations,
+    SiteUrls, Taxonomies, UrlParsing, ViewablePosts, WpLoaded,
 };
-
-/// Why a rewrite operation failed: an option or a hook callback failed.
-///
-/// `cause` is what a language bridge needs to rethrow the original failure unchanged (a PHP callback's exception
-/// object), carried from [`HookError::payload`].
-#[derive(Clone)]
-pub struct RewriteError {
-    pub message: String,
-    pub cause: Option<Rc<dyn Any>>,
-}
-
-impl RewriteError {
-    pub fn new(message: impl Into<String>) -> RewriteError {
-        RewriteError {
-            message: message.into(),
-            cause: None,
-        }
-    }
-}
-
-impl fmt::Debug for RewriteError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("RewriteError")
-            .field("message", &self.message)
-            .field("cause", &self.cause.is_some())
-            .finish()
-    }
-}
-
-/// Equal when the messages are: a cause is opaque.
-impl PartialEq for RewriteError {
-    fn eq(&self, other: &RewriteError) -> bool {
-        self.message == other.message
-    }
-}
-
-impl Eq for RewriteError {}
-
-impl fmt::Display for RewriteError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "rewrite: {}", self.message)
-    }
-}
-
-impl std::error::Error for RewriteError {}
-
-impl From<HookError> for RewriteError {
-    fn from(err: HookError) -> RewriteError {
-        RewriteError {
-            message: err.message,
-            cause: err.payload,
-        }
-    }
-}
 
 /// What the rewrite service needs from the rest of WordPress.
 #[derive(Clone)]
 pub struct RewriteDeps {
     pub options: Rc<dyn RewriteOptions>,
+    /// `site_url()`, for the server rules.
     pub urls: Rc<dyn SiteUrls>,
     pub multisite: Rc<dyn Multisite>,
     pub loaded: Rc<dyn WpLoaded>,
-    pub pages: Rc<dyn PageUris>,
+    /// Reading pages, for `page_uri_index()`.
+    pub hierarchy: Rc<dyn PageHierarchy>,
     pub post_types: Rc<dyn PostTypes>,
     pub taxonomies: Rc<dyn Taxonomies>,
     pub posts: Rc<dyn ViewablePosts>,
@@ -82,6 +29,17 @@ pub struct RewriteDeps {
     pub hooks: Rc<WpHookApi>,
     /// The canonical state: in PHP, the `$wp_rewrite` global. Work deferred to `wp_loaded` uses it.
     pub state: Rc<dyn RewriteStateSource>,
+    /// PCRE, for the patterns Rust cannot answer for exactly (`using_index_permalinks()` with an unusual index, and
+    /// rules no Rust engine compiles in `url_to_postid()`).
+    pub pcre: Rc<dyn RuleMatcher>,
+    /// Posts and post statuses, for `url_to_postid()` and `wp_resolve_numeric_slug_conflicts()`.
+    pub post_lookup: Rc<dyn PostLookup>,
+    /// `home_url()` and `set_url_scheme()`, for rule generation, the server rules and `url_to_postid()`.
+    pub permalinks: Rc<dyn Permalinks>,
+    /// PHP's `parse_url()` and `parse_str()`, for `url_to_postid()`.
+    pub url_parsing: Rc<dyn UrlParsing>,
+    /// Rule matching through the router, for `url_to_postid()`'s loop.
+    pub routing: Rc<WpRouting>,
 }
 
 /// `WP_Rewrite`'s methods, each over a [`crate::RewriteState`] the caller holds.

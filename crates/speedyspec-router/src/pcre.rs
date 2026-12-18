@@ -128,3 +128,83 @@ pub(crate) fn with_pcre_dollar(regex: &str) -> String {
     out.push_str(&regex[last..]);
     out
 }
+
+/// The index of the `]` closing the class that opens at `start` (`]` right after `[` or `[^` is literal, `[:name:]`
+/// is a POSIX class), or the end of `bytes`.
+fn class_end(bytes: &[u8], start: usize) -> usize {
+    let mut i = start + 1;
+    if bytes.get(i) == Some(&b'^') {
+        i += 1;
+    }
+    if bytes.get(i) == Some(&b']') {
+        i += 1;
+    }
+    while i < bytes.len() && bytes[i] != b']' {
+        if bytes[i] == b'\\' {
+            i += 1;
+        } else if bytes[i] == b'['
+            && bytes.get(i + 1) == Some(&b':')
+            && let Some(end) = bytes[i + 2..].windows(2).position(|w| w == b":]")
+        {
+            i += end + 3;
+        }
+        i += 1;
+    }
+    i
+}
+
+/// The index of the `}` ending a counted quantifier (`{n}`, `{n,}`, `{n,m}`) that opens at `start`.
+fn counted_end(bytes: &[u8], start: usize) -> Option<usize> {
+    let mut i = start + 1;
+    let digits = |i: &mut usize| {
+        let from = *i;
+        while bytes.get(*i).is_some_and(u8::is_ascii_digit) {
+            *i += 1;
+        }
+        *i > from
+    };
+    if !digits(&mut i) {
+        return None;
+    }
+    if bytes.get(i) == Some(&b',') {
+        i += 1;
+        digits(&mut i);
+    }
+    (bytes.get(i) == Some(&b'}')).then_some(i)
+}
+
+/// Whether `regex` has a possessive quantifier (`*+`, `++`, `?+`, `{n,m}+`) outside escapes and classes. The `regex`
+/// crate accepts one as a repetition of a repetition, which gives back what PCRE's possessive quantifier never does.
+pub(crate) fn has_possessive_quantifier(regex: &str) -> bool {
+    let bytes = regex.as_bytes();
+    let mut after_quantifier = false;
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'\\' => {
+                i += 1;
+                after_quantifier = false;
+            }
+            b'[' => {
+                i = class_end(bytes, i);
+                after_quantifier = false;
+            }
+            b'+' if after_quantifier => return true,
+            // A lazy quantifier is complete.
+            b'?' if after_quantifier => after_quantifier = false,
+            // `(?` opens a group with options; it is not a quantifier.
+            b'?' if i > 0 && bytes[i - 1] == b'(' => after_quantifier = false,
+            b'*' | b'+' | b'?' => after_quantifier = true,
+            b'{' => match counted_end(bytes, i) {
+                Some(end) => {
+                    i = end;
+                    after_quantifier = true;
+                }
+                None => after_quantifier = false,
+            },
+            _ => after_quantifier = false,
+        }
+        i += 1;
+    }
+    false
+}

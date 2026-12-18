@@ -159,3 +159,27 @@ proptest! {
         }
     }
 }
+
+#[test]
+fn possessive_patterns_skip_the_regex_crate() {
+    for pattern in [
+        "^a++a",
+        "^a*+",
+        "^a?+b",
+        "^a{1,3}+a",
+        "^[ab]++",
+        r"^\d++",
+        "^(?:ab)++",
+    ] {
+        assert!(
+            !matches!(engine_for(pattern), EngineChoice::Regex),
+            "{pattern}"
+        );
+    }
+    for pattern in [r"^a\++", "^[+]+", "^a+?", r"^(a)+\+", "^a{2}"] {
+        assert!(
+            matches!(engine_for(pattern), EngineChoice::Regex),
+            "{pattern}"
+        );
+    }
+}

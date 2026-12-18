@@ -8,9 +8,12 @@ use speedyspec_container::Container;
 use speedyspec_cqrs::{
     Command, CommandHandler, Query, QueryHandler, bind_command_handler, bind_query_handler,
 };
-use speedyspec_routing::{EndpointMask, PermastructArgs, Rule, RulePriority};
+use speedyspec_routing::{EndpointMask, PermastructArgs, QueryVars, Rule, RulePriority};
 
-use crate::{EndpointQueryVar, RewriteError, RewriteService, RewriteStateSource, RuleQuery};
+use crate::{
+    EndpointQueryVar, NumericSlugResolution, RewriteError, RewriteObject, RewriteService,
+    RewriteStateSource, RuleQuery,
+};
 
 macro_rules! rewrite_message {
     ($kind:ident $name:ident { $($field:ident : $ty:ty),* } -> $result:ty, |$svc:ident, $state:ident, $src:ident, $m:ident| $body:expr) => {
@@ -76,7 +79,7 @@ rewrite_message!(command AddPermastruct { name: String, structure: String, args:
 rewrite_message!(command RemovePermastruct { name: String } -> R<()>,
     |s, st, src, m| { s.remove_permastruct(&mut st, &m.name); Ok(()) });
 rewrite_message!(command AddRewriteEndpoint { name: String, places: EndpointMask, query_var: EndpointQueryVar } -> R<()>,
-    |s, st, src, m| { s.add_endpoint(&mut st, &m.name, m.places, m.query_var); Ok(()) });
+    |s, st, src, m| s.add_endpoint(&mut st, &m.name, m.places, m.query_var));
 rewrite_message!(command FlushRewriteRules { hard: bool } -> R<()>,
     |s, st, src, m| s.flush_rules(&mut st, src.as_ref(), m.hard));
 rewrite_message!(command SetPermalinkStructure { structure: String } -> R<()>,
@@ -93,6 +96,46 @@ rewrite_message!(query GetModRewriteRules {} -> R<String>, |s, st, src, m| s.mod
 rewrite_message!(query GetIis7RewriteRules { add_parent_tags: bool } -> R<String>,
     |s, st, src, m| s.iis7_url_rewrite_rules(&st, m.add_parent_tags));
 
+/// `url_to_postid( $url )`. Not a state message: WordPress reads `$wp_rewrite` only after the filter, the host check,
+/// the `p=` parameters and the front page, one method or property at a time, so `object` is read at each of those
+/// moments and nothing is loaded up front or stored back.
+#[derive(Clone)]
+pub struct UrlToPostId {
+    pub object: Rc<dyn RewriteObject>,
+    pub url: String,
+}
+
+impl Query for UrlToPostId {
+    type Result = R<u64>;
+    const KEY: &'static str = "SpeedySpec\\WpRewrite\\UrlToPostIdHandler";
+}
+
+impl QueryHandler<UrlToPostId> for RewriteService {
+    fn handle(&self, m: UrlToPostId) -> R<u64> {
+        self.url_to_postid(m.object.as_ref(), &m.url)
+    }
+}
+
+/// `wp_resolve_numeric_slug_conflicts( $vars )`: the change it makes to `vars`, `None` when it returns them unchanged.
+/// The caller applies it ([`NumericSlugResolution::apply`], or to its own array, as the PHP native does, so every
+/// other entry keeps its type). Not a state message: WordPress reads the `permalink_structure` option, never
+/// `$wp_rewrite`.
+#[derive(Clone)]
+pub struct ResolveNumericSlugConflicts {
+    pub vars: QueryVars,
+}
+
+impl Query for ResolveNumericSlugConflicts {
+    type Result = R<Option<NumericSlugResolution>>;
+    const KEY: &'static str = "SpeedySpec\\WpRewrite\\ResolveNumericSlugConflictsHandler";
+}
+
+impl QueryHandler<ResolveNumericSlugConflicts> for RewriteService {
+    fn handle(&self, m: ResolveNumericSlugConflicts) -> R<Option<NumericSlugResolution>> {
+        self.numeric_slug_resolution(&m.vars)
+    }
+}
+
 /// Binds `service` as the handler of every rewrite message.
 pub fn register_rewrite_handlers(container: &Container, service: Rc<RewriteService>) {
     macro_rules! bind {
@@ -106,6 +149,6 @@ pub fn register_rewrite_handlers(container: &Container, service: Rc<RewriteServi
             RemovePermastruct, AddRewriteEndpoint, FlushRewriteRules, SetPermalinkStructure, SetCategoryBase,
             SetTagBase, SetRandomBase;
         queries: GetRewriteRules, GenerateAllRewriteRules, GeneratePermastructRules, GenerateRandomRewriteRules,
-            GetModRewriteRules, GetIis7RewriteRules
+            GetModRewriteRules, GetIis7RewriteRules, UrlToPostId, ResolveNumericSlugConflicts
     );
 }

@@ -56,10 +56,10 @@ impl RewriteService {
         }
         // WordPress leaves `$site_root` as the parsed array when the site URL has no path, and PHP prints an array
         // as "Array"; kept so the text matches.
-        let site_root = url_path(&self.deps.urls.site_url())
+        let site_root = url_path(&self.deps.urls.site_url()?)
             .map_or("Array".to_string(), |p| trailingslashit(&p));
-        let home_root =
-            url_path(&self.deps.urls.home_url()).map_or("/".to_string(), |p| trailingslashit(&p));
+        let home_root = url_path(&self.deps.permalinks.home_url("")?)
+            .map_or("/".to_string(), |p| trailingslashit(&p));
 
         let mut rules = String::from("<IfModule mod_rewrite.c>\nRewriteEngine On\n");
         rules.push_str("RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]\n");
@@ -129,7 +129,7 @@ impl RewriteService {
         }
         rules.push_str(&format!(
             "\n\t\t\t<rule name=\"WordPress: {}\" patternSyntax=\"Wildcard\">\n\t\t\t\t<match url=\"*\" />\n\t\t\t\t\t<conditions>\n\t\t\t\t\t\t<add input=\"{{REQUEST_FILENAME}}\" matchType=\"IsFile\" negate=\"true\" />\n\t\t\t\t\t\t<add input=\"{{REQUEST_FILENAME}}\" matchType=\"IsDirectory\" negate=\"true\" />\n\t\t\t\t\t</conditions>\n\t\t\t\t<action type=\"Rewrite\" url=\"index.php\" />\n\t\t\t</rule>",
-            esc_attr(&self.deps.urls.home_url())
+            esc_attr(&self.deps.permalinks.home_url("")?)
         ));
         if add_parent_tags {
             rules.push_str(

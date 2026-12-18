@@ -8133,6 +8133,17 @@ dependencies = [
  "speedyspec-wp-hooks-contracts",
  "speedyspec-wp-hooks-memory",
  "speedyspec-wp-options-contracts",
+ "speedyspec-wp-rewrite-contracts",
+]
+
+[[package]]
+name = "speedyspec-wp-rewrite-contracts"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bab28f4341e3d50a77187c8088f296dd12b9024d0ebe9c6846fb56e4caec5899"
+dependencies = [
+ "speedyspec-routing",
+ "speedyspec-wp-hooks-contracts",
 ]
 
 [[package]]
