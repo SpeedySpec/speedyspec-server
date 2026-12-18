@@ -1416,11 +1416,11 @@ async fn after_switch_theme_exit_on_a_path_answers_with_the_admin_cors() {
     let script = format!(
         r#"<?php
 {SERVED_ANYWAY}
-class Probe_Noop_Translations {{
+// The runtime's native get_translations_for_domain() answers WordPress's NOOP_Translations for the guard's domain.
+class NOOP_Translations {{
     public function translate( $text, $context = null ) {{ return $text; }}
     public function translate_plural( $single, $plural, $number, $context = null ) {{ return 1 === $number ? $single : $plural; }}
 }}
-function get_translations_for_domain( $domain ) {{ return new Probe_Noop_Translations(); }}
 function wp_redirect( $location, $status = 302 ) {{
     $location = apply_filters( 'wp_redirect', $location, $status );
     header( "Location: $location", true, $status );
