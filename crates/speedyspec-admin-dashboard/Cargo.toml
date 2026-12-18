@@ -1,6 +1,6 @@
 [package]
 name = "speedyspec-admin-dashboard"
-version = "0.2.1"
+version = "0.3.0"
 publish = false
 description = "The admin's Dashboard routes over ss-admin-api/v1 (the Dashboard, Quick Draft, WordPress Events and News), as plain Rust over the admin, dashboard, posts and comments contracts."
 edition.workspace = true

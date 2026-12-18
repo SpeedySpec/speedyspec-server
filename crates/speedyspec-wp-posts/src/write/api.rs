@@ -202,6 +202,21 @@ impl PostWritesApi {
         })
     }
 
+    /// `wp_after_insert_post( $post, $update, $post_before )` called on its own, with the post's object: its `ID` read
+    /// from the object (0 when it has none).
+    pub fn wp_after_insert_post(
+        &self,
+        post: &HookValue,
+        update: bool,
+        before: HookValue,
+    ) -> Result<(), PostError> {
+        let id = match self.d.objects.read(post)? {
+            Some(properties) => crate::write::insert::id_and_type(&properties).0,
+            None => PostId(0),
+        };
+        self.after_insert_post(post, id, update, before)
+    }
+
     /// `wp_after_insert_post( $post, $update, $post_before )` (post.php 5594-5613) for the object `handle` of the
     /// post `id`: `get_post( $post )` hands a raw `WP_Post` back as it is and re-reads any other by its `ID`, and
     /// nothing runs without a post; `$post_id` is then `$post->ID`.

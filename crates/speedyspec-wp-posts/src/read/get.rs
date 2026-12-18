@@ -310,27 +310,106 @@ impl PostsApi {
         sanitize_post_field_word(&self.sanitize_ports(), field, value, id, context)
     }
 
+    /// `WP_Post::__isset( $key )` (class-wp-post.php 258-276) for the object with `properties`: the four magic keys
+    /// always, another key when the post has meta of it.
+    pub fn wp_post_isset(
+        &self,
+        properties: Vec<(PhpKey, PhpValue)>,
+        key: &[u8],
+    ) -> Result<bool, PostError> {
+        if is_magic(key) {
+            return Ok(true);
+        }
+        let loaded = Loaded::from_properties(properties);
+        self.d
+            .metadata
+            .exists(
+                &Self::post_meta(),
+                Self::meta_object(&loaded),
+                &MetaKey::new(key.to_vec()),
+            )
+            .map_err(meta_error)
+    }
+
+    /// `WP_Post::__get( $key )` (class-wp-post.php 286-329) for the object with `properties`: a magic key's value,
+    /// else the post's meta of `key` (`get_post_meta( $this->ID, $key, true )`), sanitized for the object's `filter`.
+    pub fn wp_post_get(
+        &self,
+        properties: Vec<(PhpKey, PhpValue)>,
+        key: &[u8],
+    ) -> Result<PhpValue, PostError> {
+        let loaded = Loaded::from_properties(properties);
+        if is_magic(key) {
+            return Ok(self.magic(&loaded, key)?.unwrap_or(PhpValue::Null));
+        }
+        let value = self
+            .d
+            .metadata
+            .get(
+                &Self::post_meta(),
+                Self::meta_object(&loaded),
+                Some(&MetaKey::new(key.to_vec())),
+                true,
+            )
+            .map_err(meta_error)?;
+        self.filter_field(&loaded, key, value)
+    }
+
+    /// `WP_Post::to_array()` (class-wp-post.php 357-367): the object's properties, then each magic key `__get()`
+    /// answers, set where the object holds it already and appended otherwise.
+    pub fn wp_post_to_array(
+        &self,
+        properties: Vec<(PhpKey, PhpValue)>,
+    ) -> Result<Vec<(PhpKey, PhpValue)>, PostError> {
+        let loaded = Loaded::from_properties(properties);
+        let mut array = loaded.properties.clone();
+        for key in [
+            &b"ancestors"[..],
+            b"page_template",
+            b"post_category",
+            b"tags_input",
+        ] {
+            let value = self.magic(&loaded, key)?.unwrap_or(PhpValue::Null);
+            let name = PhpKey::Str(key.to_vec());
+            match array.iter_mut().find(|(k, _)| *k == name) {
+                Some((_, slot)) => *slot = value,
+                None => array.push((name, value)),
+            }
+        }
+        Ok(array)
+    }
+
+    /// The meta object of a loaded post: its `ID`.
+    fn meta_object(loaded: &Loaded) -> ObjectId {
+        ObjectId(u64::try_from(loaded.id()).unwrap_or(0))
+    }
+
+    /// `sanitize_post_field( $key, $value, $this->ID, $this->filter )` when the object's `filter` is set, as `__get()`
+    /// runs it.
+    fn filter_field(
+        &self,
+        loaded: &Loaded,
+        key: &[u8],
+        value: PhpValue,
+    ) -> Result<PhpValue, PostError> {
+        match get(&loaded.properties, "filter") {
+            Some(f) if truthy(f) => sanitize_post_field_word(
+                &self.sanitize_ports(),
+                key,
+                value,
+                loaded.id(),
+                &String::from_utf8_lossy(&speedyspec_php_serialize::semantics::to_php_string(f)),
+            ),
+            _ => Ok(value),
+        }
+    }
+
     /// `WP_Post::__isset( $key )` then `__get( $key )` for a key that is not a set property; `None` when `__isset()`
     /// is false.
     fn magic(&self, loaded: &Loaded, key: &[u8]) -> Result<Option<PhpValue>, PostError> {
-        let id = loaded.id();
-        let object = ObjectId(u64::try_from(id).unwrap_or(0));
+        let object = Self::meta_object(loaded);
         let meta = Self::post_meta();
-        let filter = get(&loaded.properties, "filter").cloned();
-        let filtered = |value: PhpValue| -> Result<PhpValue, PostError> {
-            match &filter {
-                Some(f) if truthy(f) => sanitize_post_field_word(
-                    &self.sanitize_ports(),
-                    key,
-                    value,
-                    id,
-                    &String::from_utf8_lossy(&speedyspec_php_serialize::semantics::to_php_string(
-                        f,
-                    )),
-                ),
-                _ => Ok(value),
-            }
-        };
+        let filtered = |value: PhpValue| self.filter_field(loaded, key, value);
         if is_magic(key) {
             return Ok(Some(match key {
                 b"page_template" => self

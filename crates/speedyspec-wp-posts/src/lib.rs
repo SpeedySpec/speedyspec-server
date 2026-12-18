@@ -10,6 +10,8 @@
 //! `wp_update_post()`, the status transitions and `set_post_type()`, with their messages
 //! ([`register_post_write_handlers`]) and default callbacks ([`register_post_write_callbacks`]).
 
+mod author_sql;
+mod callbacks;
 mod caps;
 mod content;
 mod dates;
@@ -19,8 +21,11 @@ mod initial;
 mod key;
 mod labels;
 mod list;
+mod meta;
+mod mime;
 mod pages;
 mod post_type;
+mod post_type_object;
 mod queries;
 mod read;
 mod reader;
@@ -32,6 +37,8 @@ mod status;
 mod test_support;
 mod write;
 
+pub use author_sql::{AuthorSqlPorts, posts_by_author_sql, private_posts_cap_sql};
+pub use callbacks::{OldValueChange, UpdatedPost, old_value_changes};
 pub use caps::{meta_capabilities, post_type_capabilities};
 pub use content::{Extended, extended};
 pub use dates::{
@@ -43,6 +50,10 @@ pub use hierarchy::{
     post_parent_id,
 };
 pub use initial::{InitialCall, InitialOptions, create_initial_post_types, initial_calls};
+pub use post_type_object::{
+    RestController, RewriteCall, RewriteContext, RewriteRemovals, query_var_call,
+    rest_controller_class, rewrite_calls, rewrite_removals,
+};
 
 pub use key::{NAME_LENGTH_VERSION, check_post_type_name, sanitize_key};
 pub use labels::{
@@ -53,6 +64,8 @@ pub use list::{
     FilterOperator, ListItem, filter_object_list, post_stati, post_status_names, post_type_names,
     post_types, post_types_by_support,
 };
+pub use meta::is_post_revision;
+pub use mime::post_mime_types;
 pub use pages::{page_children, page_hierarchy};
 pub use post_type::{
     PostTypePorts, ResolvedPostType, apply_filtered_labels, filter_post_type_labels,

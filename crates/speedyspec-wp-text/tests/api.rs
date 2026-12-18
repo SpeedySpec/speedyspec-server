@@ -264,6 +264,36 @@ fn hook_error_payload_survives() {
 }
 
 #[test]
+fn esc_url_returns_an_empty_url_before_clean_url() {
+    // WordPress 7.2-RC2 formatting.php L4607-4609 and L4681-4683: a URL emptied by the character filter, or one whose
+    // protocol is refused, comes back as "" without `clean_url` running.
+    let h = api::harness();
+    add(&h, "clean_url", |args| {
+        HookValue::Str(format!(
+            "{}:{}",
+            String::from_utf8_lossy(&bytes_of(&args[2])),
+            String::from_utf8_lossy(&bytes_of(&args[0]))
+        ))
+    });
+    let https = speedyspec_wp_kses_contracts::Protocols(vec![
+        b"http".to_vec().into(),
+        b"https".to_vec().into(),
+    ]);
+    let refused = h
+        .api
+        .esc_url(b"ftp://example.com/", Some(&https), b"display")
+        .unwrap();
+    assert_eq!(bytes_of(&refused), b"");
+    let emptied = h.api.esc_url(b"<>", None, b"display").unwrap();
+    assert_eq!(bytes_of(&emptied), b"");
+    let kept = h
+        .api
+        .esc_url(b"https://example.com/", Some(&https), b"display")
+        .unwrap();
+    assert_eq!(bytes_of(&kept), b"display:https://example.com/");
+}
+
+#[test]
 fn new_request_forgets_run_wptexturize_false() {
     let h = api::harness();
     add(&h, "run_wptexturize", |_| HookValue::Bool(false));

@@ -1,6 +1,6 @@
 [package]
 name = "speedyspec-wp-posts"
-version = "0.5.0"
+version = "0.5.1"
 publish = false
 description = "WordPress's post type and post status rules: names, labels, registration and the registries."
 edition.workspace = true
@@ -23,6 +23,8 @@ speedyspec-wp-db-contracts.workspace = true
 speedyspec-container.workspace = true
 speedyspec-cqrs.workspace = true
 indexmap = "2"
+# PCRE2 as the static PHP links it (vendor/pcre2-sys), for preg_match() with WordPress's patterns.
+pcre2 = "0.2"
 # A pure utility, as indexmap is: get_page_by_path()'s md5() cache key. Not a seam member, so no seam edge.
 md5 = { package = "md-5", version = "0.11.0" }
 

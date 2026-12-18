@@ -94,6 +94,38 @@ pub const PORTED_FUNCTIONS: &[&str] = &[
     "check_and_publish_future_post",
     "add_ping",
     "wp_delete_auto_drafts",
+    "get_extended",
+    "get_post_statuses",
+    "get_page_statuses",
+    "_wp_privacy_statuses",
+    "get_post_mime_types",
+    "_post_type_meta_capabilities",
+    "add_post_meta",
+    "delete_post_meta",
+    "get_post_meta",
+    "update_post_meta",
+    "delete_post_meta_by_key",
+    "register_post_meta",
+    "unregister_post_meta",
+    "get_post_custom",
+    "get_post_custom_keys",
+    "get_post_custom_values",
+    "get_private_posts_cap_sql",
+    "get_posts_by_author_sql",
+    "update_post_author_caches",
+    "is_post_publicly_viewable",
+    "is_post_embeddable",
+    "use_block_editor_for_post",
+    "use_block_editor_for_post_type",
+    "wp_check_for_changed_slugs",
+    "wp_check_for_changed_dates",
+    "wp_create_initial_post_meta",
+    "wp_untrash_post_set_previous_status",
+    "wp_after_insert_post",
+    "wp_resolve_post_date",
+    "wp_unique_post_slug",
+    "wp_add_trashed_suffix_to_post_name_for_trashed_posts",
+    "wp_add_trashed_suffix_to_post_name_for_post",
 ];
 
 /// `post.php`'s text without the ported functions, each with its docblock. A function is a line
@@ -126,49 +158,32 @@ pub fn strip_ported(source: &str) -> Result<String, String> {
         .collect())
 }
 
-/// The release file that declares `WP_Post`, whose `get_instance()` body the prepared release swaps.
+/// The release file that declares `WP_Post` in WordPress; the area declares the class instead (post-class.php).
 pub const CLASS_FILE: &str = "wp-includes/class-wp-post.php";
 
-/// `WP_Post::get_instance()`'s first line, as WordPress formats it.
-const GET_INSTANCE: &str = "\tpublic static function get_instance( $post_id ) {";
+/// What the prepared release holds at [`CLASS_FILE`].
+pub const CLASS_STUB: &str = "<?php\n\
+// WP_Post is declared by SpeedySpec's native posts area (speedyspec-wp-posts-php's post-class.php) at the start of\n\
+// every request, so this file declares nothing.\n";
 
-/// The swapped body: WordPress's own int checks and `false` answers, then the native raw read
-/// (`SpeedySpec\WpPosts\Native\post_instance()`), which reads through the bound post repository and the `posts`
-/// cache, so `get_post()` and a direct caller of `WP_Post::get_instance()` share one read path.
-pub const GET_INSTANCE_BODY: &str = "\t\t// SpeedySpec: the native raw read (the bound post repository and the posts cache), the one read\n\
-\t\t// path get_post() uses too.\n\
-\t\t$post_id = (int) $post_id;\n\
-\t\tif ( $post_id <= 0 ) {\n\
-\t\t\treturn false;\n\
-\t\t}\n\
-\n\
-\t\treturn \\SpeedySpec\\WpPosts\\Native\\post_instance( $post_id );\n";
+/// The release file that declares `WP_Post_Type` in WordPress; the area declares the class instead
+/// (post-type-class.php).
+pub const POST_TYPE_CLASS_FILE: &str = "wp-includes/class-wp-post-type.php";
 
-/// `class-wp-post.php`'s text with `get_instance()`'s body (the lines between its first line and the `}` that
-/// closes it, at the method's indent) replaced by [`GET_INSTANCE_BODY`]. Its signature and docblock stay.
-pub fn swap_get_instance(source: &str) -> Result<String, String> {
-    let lines: Vec<&str> = source.split_inclusive('\n').collect();
-    let start = lines
-        .iter()
-        .position(|l| l.trim_end() == GET_INSTANCE)
-        .ok_or("class-wp-post.php has no get_instance()")?;
-    let end = (start + 1..lines.len())
-        .find(|&i| lines[i].trim_end() == "\t}")
-        .ok_or("class-wp-post.php's get_instance() has no end")?;
-    let mut out: String = lines[..=start].concat();
-    out.push_str(GET_INSTANCE_BODY);
-    out.push_str(&lines[end..].concat());
-    Ok(out)
-}
+/// What the prepared release holds at [`POST_TYPE_CLASS_FILE`].
+pub const POST_TYPE_CLASS_STUB: &str = "<?php\n\
+// WP_Post_Type is declared by SpeedySpec's native posts area (speedyspec-wp-posts-php's post-type-class.php) at the\n\
+// start of every request, so this file declares nothing.\n";
 
 /// Prepares `release` (a `wordpress/` root) in `out`: links to each of its entries, except `wp-includes/post.php`,
-/// written without the ported functions, and [`CLASS_FILE`], written with `WP_Post::get_instance()`'s body swapped
-/// ([`swap_get_instance`]). Reuses a copy already prepared, keeping the files another area's preparation wrote there
+/// written without the ported functions, [`CLASS_FILE`], written as [`CLASS_STUB`], and [`POST_TYPE_CLASS_FILE`], written
+/// as [`POST_TYPE_CLASS_STUB`]. Reuses a copy already prepared, keeping the files another area's preparation wrote there
 /// (see the module's docs). Returns `out`.
 pub fn prepare_release(release: &Path, out: &Path) -> Result<PathBuf, String> {
     let mirror = ReleaseMirror::new(release, out)?;
     let post = "wp-includes/post.php";
     mirror.write(post, &strip_ported(&mirror.read(post)?)?)?;
-    mirror.write(CLASS_FILE, &swap_get_instance(&mirror.read(CLASS_FILE)?)?)?;
+    mirror.write(CLASS_FILE, CLASS_STUB)?;
+    mirror.write(POST_TYPE_CLASS_FILE, POST_TYPE_CLASS_STUB)?;
     Ok(out.to_path_buf())
 }

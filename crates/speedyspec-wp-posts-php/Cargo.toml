@@ -1,6 +1,6 @@
 [package]
 name = "speedyspec-wp-posts-php"
-version = "0.10.0"
+version = "0.10.1"
 publish = false
 description = "WordPress's post registries, post reading and post writing (register_post_type(), get_post() and the post caches, wp_insert_post(), wp_update_post() and the status transitions) as native PHP over the Rust post rules and use cases."
 edition.workspace = true
@@ -28,6 +28,7 @@ speedyspec-wp-options-contracts.workspace = true
 speedyspec-wp-posts = { path = "../speedyspec-wp-posts" }
 speedyspec-wp-posts-contracts.workspace = true
 speedyspec-wp-posts-sql = { path = "../speedyspec-wp-posts-sql" }
+speedyspec-wp-users-contracts.workspace = true
 
 [dev-dependencies]
 speedyspec-data.workspace = true
@@ -75,6 +76,18 @@ harness = false
 
 [[test]]
 name = "native_post_query"
+harness = false
+
+[[test]]
+name = "post_class"
+harness = false
+
+[[test]]
+name = "post_meta"
+harness = false
+
+[[test]]
+name = "post_type_class"
 harness = false
 
 [[bench]]

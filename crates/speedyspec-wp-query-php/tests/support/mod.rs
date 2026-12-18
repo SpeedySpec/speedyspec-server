@@ -213,6 +213,7 @@ fn boot_areas(
         hooks: Rc::new(MemoryHooks::new()),
         preload: &[],
         areas,
+        strip_native_under: Vec::new(),
     })
     .expect("PHP boots");
     Booted {

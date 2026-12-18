@@ -23,9 +23,10 @@
 //! An object `$post` is handed over for one dispatch only: every dispatch saves the pending object, puts its own
 //! (or none) in place, and restores the saved one after (see [`PhpCurrentPost`]).
 //!
-//! `WP_Post::get_instance()` keeps its signature and its int checks, but the prepared release swaps its body for the
-//! native raw read (`post_instance`), so a direct caller and `WP_Post::filter( 'raw' )` read through the bound post
-//! repository and the `posts` cache, as `get_post()` does.
+//! `WP_Post` is the area's own class (post-class.php; the prepared release stubs class-wp-post.php): each method is
+//! one native call. `get_instance()` keeps its int checks, then the native raw read (`post_instance`), so a direct
+//! caller and `WP_Post::filter( 'raw' )` read through the bound post repository and the `posts` cache, as `get_post()`
+//! does; `__isset()`, `__get()` and `to_array()` are the `WpPostIsset`, `WpPostGet` and `WpPostToArray` queries.
 //!
 //! Known differences, none of them recorded:
 //! - the readers beside `get_post()` (`get_post_field()`, `get_post_status()`, `get_post_type()`,
@@ -46,12 +47,14 @@ use speedyspec_php_serialize::semantics::{get, to_php_int, to_php_string};
 use speedyspec_php_serialize::{PhpKey, PhpValue};
 use speedyspec_wp_posts::{
     CleanPostCache, CountPostsCacheKey, GetAllPageIds, GetAvailablePostMimeTypes, GetEnclosed,
-    GetLastPostDate, GetLastPostModified, GetLastPostTime, GetPageByPath, GetPageChildren,
-    GetPageHierarchy, GetPageUri, GetPostAncestors, GetPostField, GetPostMimeType, GetPostObject,
-    GetPostStatus, GetPostType, GetPung, GetToPing, IsSticky, PageTraverseName, PostEntry,
-    PostObject, PrimePostCachesGiven, PrimePostParentIdCaches, SanitizePost, SanitizePostField,
-    UpdatePostCacheObjects, UpdatePostCachesObjects, UpdatePostParentCaches, UpdatePostmetaCache,
-    WpCacheSetPostsLastChanged, WpCountAttachments, WpCountPosts, WpGetPostParentId,
+    GetExtended, GetLastPostDate, GetLastPostModified, GetLastPostTime, GetPageByPath,
+    GetPageChildren, GetPageHierarchy, GetPageStatuses, GetPageUri, GetPostAncestors, GetPostField,
+    GetPostMimeType, GetPostMimeTypes, GetPostObject, GetPostStatus, GetPostStatuses, GetPostType,
+    GetPostsByAuthorSql, GetPrivatePostsCapSql, GetPung, GetToPing, IsSticky, PageTraverseName,
+    PostEntry, PostObject, PrimePostCachesGiven, PrimePostParentIdCaches, SanitizePost,
+    SanitizePostField, UpdatePostCacheObjects, UpdatePostCachesObjects, UpdatePostParentCaches,
+    UpdatePostmetaCache, WpCacheSetPostsLastChanged, WpCountAttachments, WpCountPosts,
+    WpGetPostParentId, WpIsPostRevision, WpPostGet, WpPostIsset, WpPostToArray, WpPrivacyStatuses,
 };
 use speedyspec_wp_posts_contracts::{
     LastPostField, MimeFilter, Post, PostError, PostId, PostParent, PostRef, PostTypeArg,
@@ -99,6 +102,17 @@ pub(crate) struct Handlers {
     enclosed: QueryRef<GetEnclosed>,
     sticky: QueryRef<IsSticky>,
     traverse: QueryRef<PageTraverseName>,
+    extended: QueryRef<GetExtended>,
+    post_statuses: QueryRef<GetPostStatuses>,
+    page_statuses: QueryRef<GetPageStatuses>,
+    privacy_statuses: QueryRef<WpPrivacyStatuses>,
+    post_mime_types: QueryRef<GetPostMimeTypes>,
+    revision: QueryRef<WpIsPostRevision>,
+    author_sql: QueryRef<GetPostsByAuthorSql>,
+    private_sql: QueryRef<GetPrivatePostsCapSql>,
+    magic_isset: QueryRef<WpPostIsset>,
+    magic_get: QueryRef<WpPostGet>,
+    to_array: QueryRef<WpPostToArray>,
 }
 
 impl Handlers {
@@ -138,6 +152,17 @@ impl Handlers {
             enclosed: QueryRef::new(c.clone()),
             sticky: QueryRef::new(c.clone()),
             traverse: QueryRef::new(c.clone()),
+            extended: QueryRef::new(c.clone()),
+            post_statuses: QueryRef::new(c.clone()),
+            page_statuses: QueryRef::new(c.clone()),
+            privacy_statuses: QueryRef::new(c.clone()),
+            post_mime_types: QueryRef::new(c.clone()),
+            revision: QueryRef::new(c.clone()),
+            author_sql: QueryRef::new(c.clone()),
+            private_sql: QueryRef::new(c.clone()),
+            magic_isset: QueryRef::new(c.clone()),
+            magic_get: QueryRef::new(c.clone()),
+            to_array: QueryRef::new(c.clone()),
         }
     }
 }
@@ -147,6 +172,10 @@ pub(crate) struct Reading {
     handlers: Handlers,
     /// The global `$post`, and the object a native function hands over in its place.
     current: Rc<PhpCurrentPost>,
+    /// `cache_users()`, for `update_post_author_caches()`.
+    warmer: crate::adapters::ContainerUserCacheWarmer,
+    /// `check_admin_referer()`, for `use_block_editor_for_post()`.
+    pub(crate) referer: crate::adapters::ContainerAdminRefererCheck,
 }
 
 impl Reading {
@@ -154,6 +183,8 @@ impl Reading {
         Reading {
             handlers: Handlers::new(container),
             current,
+            warmer: crate::adapters::ContainerUserCacheWarmer::new(container),
+            referer: crate::adapters::ContainerAdminRefererCheck::new(container),
         }
     }
 }
@@ -164,7 +195,7 @@ thread_local! {
     static GIVE_NEXT: std::cell::RefCell<Option<PhpValue>> = const { std::cell::RefCell::new(None) };
 }
 
-fn reading() -> Result<Rc<Reading>, NativeError> {
+pub(crate) fn reading() -> Result<Rc<Reading>, NativeError> {
     READING
         .with(|r| r.borrow().clone())
         .ok_or_else(|| NativeError::throw("Error", "the posts API is not available"))
@@ -368,10 +399,72 @@ fn instance(id: i64) -> Result<Option<Instance>, NativeError> {
     }
 }
 
-/// `WP_Post::get_instance( $post_id )`'s body in the prepared release (`release::GET_INSTANCE_BODY`), after its int
-/// checks: the post read by id through the use case, or `false`.
+/// `WP_Post::get_instance( $post_id )`'s body (post-class.php), after its int checks: the post read by id through
+/// the use case, or `false`.
 fn post_instance(x: &[Value]) -> R {
     Ok(Instance::post(instance(int(&a(x, 0))?)?).unwrap_or(Value::Bool(false)))
+}
+
+/// The properties of `$this`, a `WP_Post`, as PHP holds them now.
+fn this_properties(this: &Value) -> Result<Vec<(PhpKey, PhpValue)>, NativeError> {
+    Ok(match copy(this)? {
+        PhpValue::Object { properties, .. } => properties,
+        _ => Vec::new(),
+    })
+}
+
+/// `WP_Post::__construct( $post )` (class-wp-post.php 241-247): each of `get_object_vars( $post )` set on `$this`.
+fn post_construct(x: &[Value]) -> R {
+    let vars = php("get_object_vars", &[a(x, 1)]).map_err(thrown)?;
+    helper("assign", &[a(x, 0), vars]).map_err(thrown)?;
+    Ok(Value::Null)
+}
+
+/// `WP_Post::__isset( $key )`.
+fn post_isset(x: &[Value]) -> R {
+    let m = WpPostIsset {
+        properties: this_properties(&a(x, 0))?,
+        key: to_php_string(&copy(&a(x, 1))?),
+    };
+    Ok(Value::Bool(ask(|h| &h.magic_isset, m)?))
+}
+
+/// `WP_Post::__get( $key )`.
+fn post_get(x: &[Value]) -> R {
+    let m = WpPostGet {
+        properties: this_properties(&a(x, 0))?,
+        key: to_php_string(&copy(&a(x, 1))?),
+    };
+    php_out(&ask(|h| &h.magic_get, m)?)
+}
+
+/// `WP_Post::filter( $filter )` (class-wp-post.php 339-349): `$this` for its own filter, the post read again for
+/// `raw`, else `sanitize_post( $this, $filter )`.
+fn post_filter(x: &[Value]) -> R {
+    let (this, filter) = (a(x, 0), a(x, 1));
+    let vars = crate::codec::object_vars(&this).map_err(thrown)?;
+    let current = crate::codec::property(&vars, "filter")
+        .cloned()
+        .unwrap_or(Value::Null);
+    let wanted = copy(&filter)?;
+    if copy(&current)? == wanted {
+        return Ok(this);
+    }
+    if matches!(&wanted, PhpValue::Str(f) if f.as_slice() == b"raw") {
+        let id = crate::codec::property(&vars, "ID")
+            .cloned()
+            .unwrap_or(Value::Null);
+        return post_instance(&[id]);
+    }
+    php("sanitize_post", &[this, filter]).map_err(thrown)
+}
+
+/// `WP_Post::to_array()`.
+fn post_to_array(x: &[Value]) -> R {
+    let m = WpPostToArray {
+        properties: this_properties(&a(x, 0))?,
+    };
+    php_out(&PhpValue::Array(ask(|h| &h.to_array, m)?))
 }
 
 /// A `WP_Post` [`instance`] built, and whether its `filter` is the string `raw`.
@@ -1002,10 +1095,238 @@ fn is_sticky(x: &[Value]) -> R {
     php_out(&ask(|h| &h.sticky, m)?)
 }
 
+fn get_extended(x: &[Value]) -> R {
+    let m = GetExtended {
+        post: php_in(&a(x, 0))?,
+    };
+    php_out(&ask(|h| &h.extended, m)?)
+}
+
+fn get_post_statuses(_: &[Value]) -> R {
+    php_out(&ask(|h| &h.post_statuses, GetPostStatuses {})?)
+}
+
+fn get_page_statuses(_: &[Value]) -> R {
+    php_out(&ask(|h| &h.page_statuses, GetPageStatuses {})?)
+}
+
+fn privacy_statuses(_: &[Value]) -> R {
+    php_out(&ask(|h| &h.privacy_statuses, WpPrivacyStatuses {})?)
+}
+
+fn get_post_mime_types(_: &[Value]) -> R {
+    php_out(&ask(|h| &h.post_mime_types, GetPostMimeTypes {})?)
+}
+
+/// `$post_id` as the meta wrappers hand it to the meta area: the parent when `wp_is_post_revision( $post_id )` names
+/// one, else the argument as given (the meta area runs `is_numeric()` and `absint()` on it, as WordPress does).
+fn meta_target(post_id: &Value) -> Result<Value, NativeError> {
+    let parent = with_post(post_id, |post| {
+        ask(|h| &h.revision, WpIsPostRevision { post })
+    })?
+    .flatten();
+    Ok(match parent {
+        Some(PostId(id)) if id > 0 => Value::Int(i64::try_from(id).unwrap_or(i64::MAX)),
+        _ => post_id.clone(),
+    })
+}
+
+/// Calls the meta area's function for the `post` meta type.
+fn metadata(function: &str, args: Vec<Value>) -> R {
+    let mut call = vec![Value::Str("post".into())];
+    call.extend(args);
+    php(function, &call).map_err(thrown)
+}
+
+/// An optional argument, or its default.
+fn or(x: &[Value], i: usize, default: Value) -> Value {
+    x.get(i).cloned().unwrap_or(default)
+}
+
+fn empty() -> Value {
+    Value::Str(String::new())
+}
+
+fn add_post_meta(x: &[Value]) -> R {
+    let target = meta_target(&a(x, 0))?;
+    metadata(
+        "add_metadata",
+        vec![target, a(x, 1), a(x, 2), or(x, 3, Value::Bool(false))],
+    )
+}
+
+fn delete_post_meta(x: &[Value]) -> R {
+    let target = meta_target(&a(x, 0))?;
+    metadata("delete_metadata", vec![target, a(x, 1), or(x, 2, empty())])
+}
+
+fn update_post_meta(x: &[Value]) -> R {
+    let target = meta_target(&a(x, 0))?;
+    metadata(
+        "update_metadata",
+        vec![target, a(x, 1), a(x, 2), or(x, 3, empty())],
+    )
+}
+
+fn get_post_meta(x: &[Value]) -> R {
+    metadata(
+        "get_metadata",
+        vec![a(x, 0), or(x, 1, empty()), or(x, 2, Value::Bool(false))],
+    )
+}
+
+fn delete_post_meta_by_key(x: &[Value]) -> R {
+    metadata(
+        "delete_metadata",
+        vec![Value::Int(0), a(x, 0), empty(), Value::Bool(true)],
+    )
+}
+
+/// `register_post_meta( $post_type, $meta_key, array $args )`: `$args['object_subtype']` is the post type.
+fn register_post_meta(x: &[Value]) -> R {
+    let mut args = match php_in(&a(x, 2))? {
+        PhpValue::Array(items) => items,
+        _ => Vec::new(),
+    };
+    let subtype = php_in(&a(x, 0))?;
+    let key = PhpKey::Str(b"object_subtype".to_vec());
+    match args.iter_mut().find(|(k, _)| *k == key) {
+        Some((_, v)) => *v = subtype,
+        None => args.push((key, subtype)),
+    }
+    metadata(
+        "register_meta",
+        vec![a(x, 1), php_out(&PhpValue::Array(args))?],
+    )
+}
+
+fn unregister_post_meta(x: &[Value]) -> R {
+    metadata("unregister_meta_key", vec![a(x, 1), a(x, 0)])
+}
+
+/// `get_post_custom( $post_id )`: `absint()`, then the loop's post through `get_the_ID()` (post-template.php), then
+/// every key's values.
+fn post_custom(post_id: &Value) -> R {
+    let id = php("absint", std::slice::from_ref(post_id)).map_err(thrown)?;
+    let id = if truthy(&id) {
+        id
+    } else {
+        let current = php("get_the_ID", &[]).map_err(thrown)?;
+        if matches!(&*current.read(), Value::Bool(false)) {
+            return Ok(Value::Bool(false));
+        }
+        current
+    };
+    metadata("get_metadata", vec![id, empty(), Value::Bool(false)])
+}
+
+fn get_post_custom(x: &[Value]) -> R {
+    post_custom(&or(x, 0, Value::Int(0)))
+}
+
+fn get_post_custom_keys(x: &[Value]) -> R {
+    let custom = post_custom(&or(x, 0, Value::Int(0)))?;
+    let PhpValue::Array(items) = php_in(&custom)? else {
+        return Ok(Value::Null);
+    };
+    if items.is_empty() {
+        return Ok(Value::Null);
+    }
+    let keys = items
+        .into_iter()
+        .enumerate()
+        .map(|(i, (k, _))| {
+            let key = match k {
+                PhpKey::Int(n) => PhpValue::Int(n),
+                PhpKey::Str(s) => PhpValue::Str(s),
+            };
+            (PhpKey::Int(i as i64), key)
+        })
+        .collect();
+    php_out(&PhpValue::Array(keys))
+}
+
+/// `get_post_custom_values( $key, $post_id )`: `$custom[ $key ] ?? null`; PHP reads a key that is no array key
+/// (an array or an object), as it throws for one.
+fn get_post_custom_values(x: &[Value]) -> R {
+    let key = or(x, 0, empty());
+    if !truthy(&key) {
+        return Ok(Value::Null);
+    }
+    let custom = post_custom(&or(x, 1, Value::Int(0)))?;
+    let php_key = php_in(&key)?;
+    let Some(offset) = speedyspec_php_serialize::semantics::to_array_key(&php_key) else {
+        return helper("custom_value", &[custom, key]).map_err(thrown);
+    };
+    let PhpValue::Array(items) = php_in(&custom)? else {
+        return Ok(Value::Null);
+    };
+    match items.into_iter().find(|(k, _)| *k == offset) {
+        Some((_, value)) => php_out(&value),
+        None => Ok(Value::Null),
+    }
+}
+
+fn get_private_posts_cap_sql(x: &[Value]) -> R {
+    let m = GetPrivatePostsCapSql {
+        post_type: php_in(&a(x, 0))?,
+    };
+    php_out(&PhpValue::Str(ask(|h| &h.private_sql, m)?))
+}
+
+/// `get_posts_by_author_sql( $post_type, $full = true, $post_author = null, $public_only = false )`.
+fn get_posts_by_author_sql(x: &[Value]) -> R {
+    let post_author = match x.get(2) {
+        Some(v) if !matches!(&*v.read(), Value::Null) => Some(php_in(v)?),
+        _ => None,
+    };
+    let m = GetPostsByAuthorSql {
+        post_type: php_in(&a(x, 0))?,
+        full: x.get(1).is_none_or(truthy),
+        post_author,
+        public_only: x
+            .get(3)
+            .is_some_and(|v| !matches!(&*v.read(), Value::Bool(false))),
+    };
+    php_out(&PhpValue::Str(ask(|h| &h.author_sql, m)?))
+}
+
+/// `update_post_author_caches( $posts )`: nothing before pluggable.php declares `cache_users()`; then every
+/// `post_author` `wp_list_pluck()` finds (functions.php), through `absint()`, `array_filter()` and
+/// `array_unique()`, warmed in one call.
+fn update_post_author_caches(x: &[Value]) -> R {
+    if !crate::adapters::exists("cache_users") {
+        return Ok(Value::Null);
+    }
+    let plucked = php(
+        "wp_list_pluck",
+        &[a(x, 0), Value::Str("post_author".into())],
+    )
+    .map_err(thrown)?;
+    let mut ids: Vec<(PhpKey, PhpValue)> = Vec::new();
+    if let PhpValue::Array(items) = php_in(&plucked)? {
+        for (key, value) in items {
+            let id = to_php_int(&value).unsigned_abs();
+            let id = PhpValue::Int(i64::try_from(id).unwrap_or(i64::MAX));
+            if !matches!(id, PhpValue::Int(0)) && !ids.iter().any(|(_, v)| *v == id) {
+                ids.push((key, id));
+            }
+        }
+    }
+    let r = reading()?;
+    r.warmer.cache_users(&PhpValue::Array(ids))?;
+    Ok(Value::Null)
+}
+
 /// The functions the facade calls, with WordPress's names.
 pub(crate) const ENTRIES: &[(&str, Native)] = &[
     ("get_post", get_post),
     ("post_instance", post_instance),
+    ("post_construct", post_construct),
+    ("post_isset", post_isset),
+    ("post_get", post_get),
+    ("post_filter", post_filter),
+    ("post_to_array", post_to_array),
     ("get_post_field", get_post_field),
     ("get_post_mime_type", get_post_mime_type),
     ("get_post_status", get_post_status),
@@ -1046,6 +1367,24 @@ pub(crate) const ENTRIES: &[(&str, Native)] = &[
     ("get_to_ping", get_to_ping),
     ("get_enclosed", get_enclosed),
     ("is_sticky", is_sticky),
+    ("get_extended", get_extended),
+    ("get_post_statuses", get_post_statuses),
+    ("get_page_statuses", get_page_statuses),
+    ("_wp_privacy_statuses", privacy_statuses),
+    ("get_post_mime_types", get_post_mime_types),
+    ("add_post_meta", add_post_meta),
+    ("delete_post_meta", delete_post_meta),
+    ("get_post_meta", get_post_meta),
+    ("update_post_meta", update_post_meta),
+    ("delete_post_meta_by_key", delete_post_meta_by_key),
+    ("register_post_meta", register_post_meta),
+    ("unregister_post_meta", unregister_post_meta),
+    ("get_post_custom", get_post_custom),
+    ("get_post_custom_keys", get_post_custom_keys),
+    ("get_post_custom_values", get_post_custom_values),
+    ("get_private_posts_cap_sql", get_private_posts_cap_sql),
+    ("get_posts_by_author_sql", get_posts_by_author_sql),
+    ("update_post_author_caches", update_post_author_caches),
 ];
 
 fn clean_post_cache(x: &[Value]) -> R {

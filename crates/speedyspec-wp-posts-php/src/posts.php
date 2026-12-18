@@ -4,8 +4,9 @@ namespace
 {
     use SpeedySpec\WpPosts\Native as N;
 
-    // post.php (WordPress 7.2-RC2): reading posts and the post caches, native. The meta wrappers, the WP_Query
-    // callers, update_post_author_caches() and the attachment readers stay WordPress's own.
+    // post.php (WordPress 7.2-RC2): reading posts and the post caches, native, with get_extended(), the status
+    // tables and get_post_mime_types(). The WP_Query callers and the
+    // attachment readers stay WordPress's own.
 
     function is_sticky($post_id = 0)
     {
@@ -181,6 +182,46 @@ namespace
     {
         return N\get_available_post_mime_types($type);
     }
+
+    function get_extended($post)
+    {
+        return N\get_extended($post);
+    }
+
+    function get_post_statuses()
+    {
+        return N\get_post_statuses();
+    }
+
+    function get_page_statuses()
+    {
+        return N\get_page_statuses();
+    }
+
+    function _wp_privacy_statuses()
+    {
+        return N\_wp_privacy_statuses();
+    }
+
+    function get_post_mime_types()
+    {
+        return N\get_post_mime_types();
+    }
+
+    function get_private_posts_cap_sql($post_type)
+    {
+        return N\get_private_posts_cap_sql($post_type);
+    }
+
+    function get_posts_by_author_sql($post_type, $full = true, $post_author = null, $public_only = false)
+    {
+        return N\get_posts_by_author_sql($post_type, $full, $post_author, $public_only);
+    }
+
+    function update_post_author_caches($posts)
+    {
+        N\update_post_author_caches($posts);
+    }
 }
 
 /**
@@ -198,6 +239,14 @@ namespace SpeedySpec\WpPosts\Php
     }
 
     /**
+     * `isset( $_GET['meta-box-loader'] )`, for use_block_editor_for_post().
+     */
+    function meta_box_loader()
+    {
+        return isset($_GET['meta-box-loader']);
+    }
+
+    /**
      * The array as PHP holds it, for Rust to keep and pass back by reference.
      */
     function values(array $v)
@@ -207,11 +256,15 @@ namespace SpeedySpec\WpPosts\Php
 
     /**
      * `new WP_Post( $entry )` for an entry with exactly `WP_Post`'s declared properties, given as their values in
-     * class order: the constructor assigns each property by name, and so does this.
+     * class order: the constructor assigns each property by name, and so does this. The object is a clone of one
+     * made without the constructor (which, given an empty object, assigns nothing), so the hot path pays no native
+     * constructor call.
      */
     function post_declared(array $v)
     {
-        $post = new \WP_Post(new \stdClass());
+        static $prototype = null;
+        $prototype ??= (new \ReflectionClass(\WP_Post::class))->newInstanceWithoutConstructor();
+        $post = clone $prototype;
         [
             $post->ID, $post->post_author, $post->post_date, $post->post_date_gmt, $post->post_content,
             $post->post_title, $post->post_excerpt, $post->post_status, $post->comment_status, $post->ping_status,
@@ -220,6 +273,31 @@ namespace SpeedySpec\WpPosts\Php
             $post->menu_order, $post->post_type, $post->post_mime_type, $post->comment_count, $post->filter,
         ] = $v;
         return $post;
+    }
+
+    /**
+     * `apply_filters_deprecated( 'pub_priv_sql_capability', array( '' ), '3.2.0' )`.
+     */
+    function author_capability()
+    {
+        return apply_filters_deprecated('pub_priv_sql_capability', array(''), '3.2.0');
+    }
+
+    /**
+     * `$wpdb->prepare( ' AND post_author = %d', $post_author )`.
+     */
+    function prepare_author($post_author)
+    {
+        global $wpdb;
+        return $wpdb->prepare(' AND post_author = %d', $post_author);
+    }
+
+    /**
+     * `$custom[ $key ] ?? null` for a key that is no array key, so PHP raises its own error.
+     */
+    function custom_value($custom, $key)
+    {
+        return $custom[$key] ?? null;
     }
 
     /**

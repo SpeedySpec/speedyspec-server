@@ -1,6 +1,6 @@
 [package]
 name = "speedyspec-admin-posts"
-version = "0.2.1"
+version = "0.3.0"
 publish = false
 description = "The admin's posts routes over ss-admin-api/v1 (Quick Edit, bulk actions, Trash, Restore, Delete, the lock indicator, Find Posts), as plain Rust over the admin, posts and list-tables contracts."
 edition.workspace = true

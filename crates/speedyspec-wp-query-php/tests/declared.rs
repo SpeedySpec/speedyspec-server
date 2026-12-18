@@ -119,7 +119,7 @@ fn without_open_tag(source: &str) -> &str {
     source.strip_prefix("<?php").unwrap_or(source)
 }
 
-/// The four `get_posts()`-family functions of RC2's `post.php`, each from its `function` line to its closing `}`.
+/// The `get_posts()` family and the two MIME helpers of RC2's `post.php`, each from its `function` line to its closing `}`.
 fn family_source(post: &str) -> String {
     let lines: Vec<&str> = post.split_inclusive('\n').collect();
     let mut out = String::new();
@@ -232,7 +232,7 @@ fn main() {
         ),
     );
 
-    // The functions: query.php's 62 and post.php's four, RC2's own text with each name prefixed.
+    // The functions: query.php's 62 and post.php's six (the get_posts() family and the MIME helpers), RC2's own text with each name prefixed.
     let query = std::fs::read_to_string(release.join(QUERY_FUNCTIONS_FILE)).expect("query.php");
     let post = std::fs::read_to_string(release.join(POST_FILE)).expect("post.php");
     let family = family_source(&post);
@@ -246,9 +246,9 @@ fn main() {
     names.extend(declared_names(&family));
     check_count(
         &mut failures,
-        "with the get_posts() family, 66",
+        "with post.php's get_posts() family and MIME helpers, 68",
         names.len(),
-        66,
+        68,
     );
     yes(
         php,
