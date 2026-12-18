@@ -6072,6 +6072,8 @@ dependencies = [
 [[package]]
 name = "speedyspec-hooks"
 version = "0.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "377df723fb74679feb5ade5233b9b6db8c93c782a6f3bc4e75de063d3fc704b3"
 dependencies = [
  "serde",
 ]
@@ -6088,6 +6090,8 @@ dependencies = [
 [[package]]
 name = "speedyspec-http"
 version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7862ce87c58507951f03e63eab2963de218c60be347077a64160e5374fbd762c"
 
 [[package]]
 name = "speedyspec-http-fastcgi"
@@ -6514,6 +6518,8 @@ dependencies = [
 [[package]]
 name = "speedyspec-routing"
 version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fb8f1c67b9f050bf3b15ebe45e3130e52e0226eb7e9ff3e4ddd6f29cb1ddfd8f"
 dependencies = [
  "speedyspec-http",
 ]
@@ -7147,6 +7153,8 @@ dependencies = [
 [[package]]
 name = "speedyspec-wp-hooks-contracts"
 version = "0.2.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c0209f21d2a521bcb0f8bc3c0c80d2a57f2d682c5a95cb06275ebc200857bf59"
 dependencies = [
  "speedyspec-hooks",
 ]
@@ -8131,6 +8139,8 @@ dependencies = [
 [[package]]
 name = "speedyspec-wp-rewrite-contracts"
 version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bab28f4341e3d50a77187c8088f296dd12b9024d0ebe9c6846fb56e4caec5899"
 dependencies = [
  "speedyspec-routing",
  "speedyspec-wp-hooks-contracts",
