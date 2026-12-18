@@ -1,4 +1,5 @@
 <?php
+// Copied verbatim from WordPress/wordpress-develop at 7.2-RC2 (commit 1ccce2133e92fad7cea0837fb5da432ea6ba980f): tests/phpunit/tests/l10n/wpTranslationController.php
 
 /**
  * @group l10n

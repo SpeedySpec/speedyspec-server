@@ -1,0 +1,2259 @@
+{
+ "area": "i18n-loading",
+ "scenarios": [
+  {
+   "name": "load_prefers_php_file",
+   "steps": [
+    {
+     "call": "compat_i18n",
+     "args": [
+      "is_textdomain_loaded",
+      [
+       "wp-tests-domain"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "load_textdomain",
+      [
+       "wp-tests-domain",
+       "{data}/pomo/simple.mo",
+       "de_DE"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "is_textdomain_loaded",
+      [
+       "wp-tests-domain"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "controller->unload_file",
+      [
+       "{data}/pomo/simple.mo",
+       "wp-tests-domain",
+       "de_DE"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "controller->unload_file",
+      [
+       "{data}/pomo/simple.l10n.php",
+       "wp-tests-domain",
+       "de_DE"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "load_textdomain",
+      [
+       "wp-tests-domain",
+       "{data}/pomo/simple.mo",
+       "de_DE"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "has_translation",
+      [
+       "baba",
+       "wp-tests-domain",
+       "de_DE"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "has_translation",
+      [
+       "baba",
+       "wp-tests-domain",
+       "fr_FR"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "has_translation",
+      [
+       "missing",
+       "wp-tests-domain"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "__",
+      [
+       "baba",
+       "wp-tests-domain"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "controller->get_headers",
+      [
+       "wp-tests-domain"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "load_falls_back_to_mo_file",
+   "steps": [
+    {
+     "call": "compat_i18n",
+     "args": [
+      "load_textdomain",
+      [
+       "wp-tests-domain",
+       "{data}/pomo/context.mo"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "controller->unload_file",
+      [
+       "{data}/pomo/context.mo",
+       "wp-tests-domain"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "load_textdomain",
+      [
+       "wp-tests-domain",
+       "{data}/pomo/context.mo",
+       "de_DE"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "_x",
+      [
+       "one dragon",
+       "not so dragon",
+       "wp-tests-domain"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "load_textdomain",
+      [
+       "wp-tests-domain",
+       "{data}/pomo/missing.mo",
+       "de_DE"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "load_textdomain",
+      [
+       "other",
+       "{data}/non-existent-file"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "is_textdomain_loaded",
+      [
+       "other"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "get_translations_for_domain",
+      [
+       "other"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "load_format_filtered_to_mo",
+   "steps": [
+    {
+     "call": "add_filter",
+     "args": [
+      "translation_file_format",
+      "compat_i18n_mo",
+      10,
+      1
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "load_textdomain",
+      [
+       "wp-tests-domain",
+       "{data}/pomo/simple.mo",
+       "de_DE"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "controller->unload_file",
+      [
+       "{data}/pomo/simple.mo",
+       "wp-tests-domain",
+       "de_DE"
+      ]
+     ]
+    },
+    {
+     "call": "remove_filter",
+     "args": [
+      "translation_file_format",
+      "compat_i18n_mo",
+      10
+     ]
+    },
+    {
+     "call": "add_filter",
+     "args": [
+      "translation_file_format",
+      "compat_i18n_unknown_format",
+      10,
+      1
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "load_textdomain",
+      [
+       "second",
+       "{data}/pomo/simple.mo",
+       "de_DE"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "controller->unload_file",
+      [
+       "{data}/pomo/simple.l10n.php",
+       "second",
+       "de_DE"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "load_file_filters",
+   "steps": [
+    {
+     "call": "add_filter",
+     "args": [
+      "load_textdomain_mofile",
+      "compat_i18n_context_mo",
+      10,
+      1
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "load_textdomain",
+      [
+       "wp-tests-domain",
+       "{data}/pomo/simple.mo",
+       "de_DE"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "_x",
+      [
+       "one dragon",
+       "not so dragon",
+       "wp-tests-domain"
+      ]
+     ]
+    },
+    {
+     "call": "remove_filter",
+     "args": [
+      "load_textdomain_mofile",
+      "compat_i18n_context_mo",
+      10
+     ]
+    },
+    {
+     "call": "add_filter",
+     "args": [
+      "load_translation_file",
+      "compat_i18n_missing_file",
+      10,
+      1
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "load_textdomain",
+      [
+       "second",
+       "{data}/pomo/simple.mo",
+       "de_DE"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "load_textdomain",
+      [
+       "third",
+       "{data}/pomo/missing.mo",
+       "de_DE"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "load_keeps_an_existing_mo_entry",
+   "steps": [
+    {
+     "call": "compat_i18n_mo_entry",
+     "args": [
+      "wp-tests-domain",
+      "{data}/pomo/simple.mo"
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "load_textdomain",
+      [
+       "wp-tests-domain",
+       "{data}/pomo/context.mo",
+       "de_DE"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "__",
+      [
+       "baba",
+       "wp-tests-domain"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "_x",
+      [
+       "one dragon",
+       "not so dragon",
+       "wp-tests-domain"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "load_without_locale_uses_determine_locale",
+   "steps": [
+    {
+     "call": "compat_i18n",
+     "args": [
+      "load_textdomain",
+      [
+       "wp-tests-domain",
+       "{data}/pomo/simple.mo"
+      ]
+     ]
+    },
+    {
+     "call": "add_filter",
+     "args": [
+      "pre_determine_locale",
+      "compat_i18n_es_ES",
+      10,
+      1
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "load_textdomain",
+      [
+       "second",
+       "{data}/pomo/simple.mo"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "load_textdomain",
+      [
+       "third",
+       "{data}/pomo/simple.mo",
+       ""
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "load_textdomain",
+      [
+       "fourth",
+       "{data}/pomo/simple.mo",
+       "ja_JP"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "pre_load_textdomain_short_circuits",
+   "steps": [
+    {
+     "call": "compat_i18n",
+     "args": [
+      "load_textdomain",
+      [
+       "wp-tests-domain",
+       "{data}/pomo/simple.mo",
+       "de_DE"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "unload_textdomain",
+      [
+       "wp-tests-domain"
+      ]
+     ]
+    },
+    {
+     "call": "add_filter",
+     "args": [
+      "pre_load_textdomain",
+      "compat_i18n_false",
+      10,
+      1
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "load_textdomain",
+      [
+       "wp-tests-domain",
+       "{data}/pomo/simple.mo",
+       "de_DE"
+      ]
+     ]
+    },
+    {
+     "call": "remove_filter",
+     "args": [
+      "pre_load_textdomain",
+      "compat_i18n_false",
+      10
+     ]
+    },
+    {
+     "call": "add_filter",
+     "args": [
+      "pre_load_textdomain",
+      "compat_i18n_string",
+      10,
+      1
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "load_textdomain",
+      [
+       "wp-tests-domain",
+       "{data}/pomo/simple.mo",
+       "de_DE"
+      ]
+     ]
+    },
+    {
+     "call": "remove_filter",
+     "args": [
+      "pre_load_textdomain",
+      "compat_i18n_string",
+      10
+     ]
+    },
+    {
+     "call": "add_filter",
+     "args": [
+      "pre_load_textdomain",
+      "compat_i18n_true",
+      10,
+      1
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "load_textdomain",
+      [
+       "wp-tests-domain",
+       "{data}/pomo/simple.mo",
+       "de_DE"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "is_textdomain_loaded",
+      [
+       "wp-tests-domain"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "load_plugin_textdomain",
+      [
+       "wp-tests-domain"
+      ]
+     ]
+    },
+    {
+     "call": "remove_filter",
+     "args": [
+      "pre_load_textdomain",
+      "compat_i18n_true",
+      10
+     ]
+    }
+   ]
+  },
+  {
+   "name": "override_load_textdomain_short_circuits",
+   "steps": [
+    {
+     "call": "compat_i18n",
+     "args": [
+      "load_textdomain",
+      [
+       "wp-tests-domain",
+       "{data}/pomo/simple.mo",
+       "de_DE"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "unload_textdomain",
+      [
+       "wp-tests-domain"
+      ]
+     ]
+    },
+    {
+     "call": "add_filter",
+     "args": [
+      "override_load_textdomain",
+      "compat_i18n_string",
+      10,
+      1
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "load_textdomain",
+      [
+       "wp-tests-domain",
+       "{data}/non-existent-file",
+       "de_DE"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "is_textdomain_loaded",
+      [
+       "wp-tests-domain"
+      ]
+     ]
+    },
+    {
+     "call": "remove_filter",
+     "args": [
+      "override_load_textdomain",
+      "compat_i18n_string",
+      10
+     ]
+    },
+    {
+     "call": "add_filter",
+     "args": [
+      "override_load_textdomain",
+      "compat_i18n_false",
+      10,
+      1
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "load_textdomain",
+      [
+       "second",
+       "{data}/pomo/simple.mo",
+       "de_DE"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "override_unload_textdomain_short_circuits",
+   "steps": [
+    {
+     "call": "compat_i18n",
+     "args": [
+      "load_textdomain",
+      [
+       "wp-tests-domain",
+       "{data}/pomo/simple.mo",
+       "de_DE"
+      ]
+     ]
+    },
+    {
+     "call": "add_filter",
+     "args": [
+      "override_unload_textdomain",
+      "compat_i18n_true",
+      10,
+      1
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "unload_textdomain",
+      [
+       "wp-tests-domain",
+       true
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "unload_textdomain",
+      [
+       "wp-tests-domain"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "is_textdomain_loaded",
+      [
+       "wp-tests-domain"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "controller->is_textdomain_loaded",
+      [
+       "wp-tests-domain",
+       "de_DE"
+      ]
+     ]
+    },
+    {
+     "call": "remove_filter",
+     "args": [
+      "override_unload_textdomain",
+      "compat_i18n_true",
+      10
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "unload_textdomain",
+      [
+       "wp-tests-domain"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "controller->is_textdomain_loaded",
+      [
+       "wp-tests-domain",
+       "de_DE"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "unload_not_reloadable",
+   "steps": [
+    {
+     "call": "compat_i18n",
+     "args": [
+      "unload_textdomain",
+      [
+       "wp-tests-domain"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "load_textdomain",
+      [
+       "wp-tests-domain",
+       "{data}/pomo/simple.mo",
+       "de_DE"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "unload_textdomain",
+      [
+       "wp-tests-domain"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "is_textdomain_loaded",
+      [
+       "wp-tests-domain"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "controller->is_textdomain_loaded",
+      [
+       "wp-tests-domain",
+       "de_DE"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "unload_textdomain",
+      [
+       "wp-tests-domain"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "_load_textdomain_just_in_time",
+      [
+       "wp-tests-domain"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "load_textdomain",
+      [
+       "wp-tests-domain",
+       "{data}/pomo/simple.mo",
+       "de_DE"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "is_textdomain_loaded",
+      [
+       "wp-tests-domain"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "unload_reloadable",
+   "steps": [
+    {
+     "call": "compat_i18n",
+     "args": [
+      "load_textdomain",
+      [
+       "wp-tests-domain",
+       "{data}/pomo/simple.mo",
+       "de_DE"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "unload_textdomain",
+      [
+       "wp-tests-domain",
+       true
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "is_textdomain_loaded",
+      [
+       "wp-tests-domain"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "controller->is_textdomain_loaded",
+      [
+       "wp-tests-domain",
+       "de_DE"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "unload_textdomain",
+      [
+       "wp-tests-domain",
+       true
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "unload_textdomain",
+      [
+       "wp-tests-domain",
+       1
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "unload_noop_entry",
+   "steps": [
+    {
+     "call": "compat_i18n",
+     "args": [
+      "get_translations_for_domain",
+      [
+       "none"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "get_translations_for_domain",
+      [
+       "other"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n_same_entry",
+     "args": [
+      "none",
+      "other"
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "unload_textdomain",
+      [
+       "none"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "unload_textdomain",
+      [
+       "other",
+       true
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "unload_textdomain",
+      [
+       5
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "unload_textdomain",
+      [
+       "default",
+       true
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "jit_from_lang_dir_plugins",
+   "steps": [
+    {
+     "call": "do_action",
+     "args": [
+      "after_setup_theme"
+     ]
+    },
+    {
+     "call": "global:replace",
+     "args": [
+      "locale",
+      "de_DE"
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "is_textdomain_loaded",
+      [
+       "internationalized-plugin"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "get_translations_for_domain",
+      [
+       "internationalized-plugin"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "is_textdomain_loaded",
+      [
+       "internationalized-plugin"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "__",
+      [
+       "This is a dummy plugin",
+       "internationalized-plugin"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "get_translations_for_domain",
+      [
+       "internationalized-plugin"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "_load_textdomain_just_in_time",
+      [
+       "internationalized-plugin-2"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "__",
+      [
+       "This is a dummy plugin",
+       "internationalized-plugin-2"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "_load_textdomain_just_in_time",
+      [
+       "internationalized"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "_load_textdomain_just_in_time",
+      [
+       "default"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "_load_textdomain_just_in_time",
+      [
+       "unknown-plugin"
+      ]
+     ]
+    },
+    {
+     "call": "global:replace",
+     "args": [
+      "locale",
+      "fr_FR"
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "_load_textdomain_just_in_time",
+      [
+       "unknown-plugin"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "jit_too_early",
+   "steps": [
+    {
+     "call": "global:replace",
+     "args": [
+      "locale",
+      "de_DE"
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "_load_textdomain_just_in_time",
+      [
+       "internationalized-plugin"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "__",
+      [
+       "This is a dummy plugin",
+       "internationalized-plugin"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "jit_locale_asked_once",
+   "steps": [
+    {
+     "call": "do_action",
+     "args": [
+      "after_setup_theme"
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "get_translations_for_domain",
+      [
+       "foo-bar-baz"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "get_translations_for_domain",
+      [
+       "foo-bar-baz"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "__",
+      [
+       "Foo",
+       "foo-bar-baz"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "is_textdomain_loaded",
+      [
+       "foo-bar-baz"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "jit_from_theme_dir",
+   "steps": [
+    {
+     "call": "do_action",
+     "args": [
+      "after_setup_theme"
+     ]
+    },
+    {
+     "call": "global:replace",
+     "args": [
+      "locale",
+      "de_DE"
+     ]
+    },
+    {
+     "call": "compat_i18n_theme",
+     "args": [
+      "custom-internationalized-theme"
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "load_theme_textdomain",
+      [
+       "custom-internationalized-theme",
+       "{data}/themedir1/custom-internationalized-theme/languages"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "get_translations_for_domain",
+      [
+       "custom-internationalized-theme"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "__",
+      [
+       "This is a dummy theme",
+       "custom-internationalized-theme"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "load_theme_textdomain",
+      [
+       "theme-without-path"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "_load_textdomain_just_in_time",
+      [
+       "theme-without-path"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n_theme",
+     "args": [
+      "default",
+      "custom-internationalized-theme"
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "load_child_theme_textdomain",
+      [
+       "child-domain"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "load_child_theme_textdomain",
+      [
+       "child-domain-2",
+       "{data}/themedir1/custom-internationalized-theme/languages/"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "_load_textdomain_just_in_time",
+      [
+       "child-domain-2"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "_load_textdomain_just_in_time",
+      [
+       "internationalized-theme"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "jit_custom_path_after_failure",
+   "steps": [
+    {
+     "call": "do_action",
+     "args": [
+      "after_setup_theme"
+     ]
+    },
+    {
+     "call": "global:replace",
+     "args": [
+      "locale",
+      "de_DE"
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "get_translations_for_domain",
+      [
+       "custom-internationalized-plugin"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "is_textdomain_loaded",
+      [
+       "custom-internationalized-plugin"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "load_plugin_textdomain",
+      [
+       "custom-internationalized-plugin",
+       false,
+       "custom-internationalized-plugin/languages"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "is_textdomain_loaded",
+      [
+       "custom-internationalized-plugin"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "get_translations_for_domain",
+      [
+       "custom-internationalized-plugin"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "__",
+      [
+       "This is a dummy plugin",
+       "custom-internationalized-plugin"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "is_textdomain_loaded",
+      [
+       "custom-internationalized-plugin"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "jit_survives_a_late_custom_path",
+   "steps": [
+    {
+     "call": "do_action",
+     "args": [
+      "after_setup_theme"
+     ]
+    },
+    {
+     "call": "global:replace",
+     "args": [
+      "locale",
+      "de_DE"
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "_load_textdomain_just_in_time",
+      [
+       "internationalized-plugin"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "unload_textdomain",
+      [
+       "internationalized-plugin",
+       true
+      ]
+     ]
+    },
+    {
+     "call": "global:replace",
+     "args": [
+      "locale",
+      "ja_JP"
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "_load_textdomain_just_in_time",
+      [
+       "internationalized-plugin"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "load_plugin_textdomain",
+      [
+       "internationalized-plugin",
+       false,
+       "internationalized-plugin/languages"
+      ]
+     ]
+    },
+    {
+     "call": "global:replace",
+     "args": [
+      "locale",
+      "de_DE"
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "_load_textdomain_just_in_time",
+      [
+       "internationalized-plugin"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "is_textdomain_loaded",
+      [
+       "internationalized-plugin"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "plugin_and_muplugin_paths",
+   "steps": [
+    {
+     "call": "compat_i18n",
+     "args": [
+      "load_plugin_textdomain",
+      [
+       "plain"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "load_plugin_textdomain",
+      [
+       "deprecated",
+       "wp-content/languages/"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "load_plugin_textdomain",
+      [
+       "relative",
+       false,
+       "/some/dir/"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "load_plugin_textdomain",
+      [
+       "both",
+       "ignored",
+       "used/"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "load_muplugin_textdomain",
+      [
+       "mu"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "load_muplugin_textdomain",
+      [
+       "mu-rel",
+       "/sub/dir/"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "load_plugin_textdomain",
+      [
+       null
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "load_muplugin_textdomain",
+      [
+       5
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "load_theme_textdomain",
+      [
+       []
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "load_textdomain",
+      [
+       null,
+       "{data}/pomo/thisfiledoesnotexist.mo"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "get_translations_resets_after_registration",
+   "steps": [
+    {
+     "call": "do_action",
+     "args": [
+      "after_setup_theme"
+     ]
+    },
+    {
+     "call": "global:replace",
+     "args": [
+      "locale",
+      "de_DE"
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "get_translations_for_domain",
+      [
+       "custom-internationalized-plugin"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "load_muplugin_textdomain",
+      [
+       "custom-internationalized-plugin",
+       "../plugins/custom-internationalized-plugin/languages"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "is_textdomain_loaded",
+      [
+       "custom-internationalized-plugin"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "get_translations_for_domain",
+      [
+       "custom-internationalized-plugin"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "default_textdomain_single_site",
+   "steps": [
+    {
+     "call": "compat_i18n",
+     "args": [
+      "load_default_textdomain",
+      []
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "load_default_textdomain",
+      [
+       "es_ES"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "__",
+      [
+       "Invalid parameter."
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "load_default_textdomain",
+      [
+       "de_DE"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "load_default_textdomain",
+      [
+       "fr_FR"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "default_textdomain_admin",
+   "steps": [
+    {
+     "call": "compat_i18n_screen",
+     "args": [
+      "dashboard"
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "load_default_textdomain",
+      [
+       "es_ES"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "load_default_textdomain",
+      [
+       "en_GB"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n_screen",
+     "args": [
+      "dashboard-network"
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "load_default_textdomain",
+      [
+       "es_ES"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "default_textdomain_repairing",
+   "steps": [
+    {
+     "call": "compat_i18n_define",
+     "args": [
+      "WP_REPAIRING",
+      true
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "load_default_textdomain",
+      [
+       "es_ES"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "default_textdomain_installing_network",
+   "steps": [
+    {
+     "call": "compat_i18n_define",
+     "args": [
+      "WP_INSTALLING_NETWORK",
+      true
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "load_default_textdomain",
+      [
+       "es_ES"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "load_default_textdomain",
+      [
+       "de_DE"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "default_textdomain_multisite",
+   "steps": [
+    {
+     "call": "compat_i18n_define",
+     "args": [
+      "MULTISITE",
+      true
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "load_default_textdomain",
+      [
+       "de_DE"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "load_default_textdomain",
+      [
+       "es_ES"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n_screen",
+     "args": [
+      "dashboard"
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "load_default_textdomain",
+      [
+       "es_ES"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "load_default_textdomain",
+      []
+     ]
+    }
+   ]
+  },
+  {
+   "name": "available_languages",
+   "steps": [
+    {
+     "call": "compat_i18n",
+     "args": [
+      "get_available_languages",
+      []
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "get_available_languages",
+      [
+       "{data}/languages/"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "get_available_languages",
+      [
+       "{data}/languages/plugins"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "get_available_languages",
+      [
+       "."
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "get_available_languages",
+      [
+       "{data}/nowhere"
+      ]
+     ]
+    },
+    {
+     "call": "add_filter",
+     "args": [
+      "pre_get_language_files_from_path",
+      "compat_i18n_files",
+      10,
+      2
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "get_available_languages",
+      [
+       "{data}/pomo"
+      ]
+     ]
+    },
+    {
+     "call": "remove_filter",
+     "args": [
+      "pre_get_language_files_from_path",
+      "compat_i18n_files",
+      10
+     ]
+    },
+    {
+     "call": "add_filter",
+     "args": [
+      "pre_get_language_files_from_path",
+      "compat_i18n_empty_array",
+      10,
+      2
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "get_available_languages",
+      [
+       "{data}/languages/themes"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "installed_translations",
+   "steps": [
+    {
+     "call": "compat_i18n",
+     "args": [
+      "wp_get_installed_translations",
+      [
+       "core"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "wp_get_installed_translations",
+      [
+       "plugins"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "wp_get_installed_translations",
+      [
+       "themes"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "wp_get_installed_translations",
+      [
+       "mu-plugins"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "wp_get_installed_translations",
+      [
+       ""
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "file_data",
+   "steps": [
+    {
+     "call": "compat_i18n",
+     "args": [
+      "wp_get_pomo_file_data",
+      [
+       "{data}/pomo/empty.po"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "wp_get_pomo_file_data",
+      [
+       "{data}/pomo/mo.pot"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "wp_get_pomo_file_data",
+      [
+       "{data}/languages/es_ES.po"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "wp_get_l10n_php_file_data",
+      [
+       "{data}/languages/de_CH.l10n.php"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "wp_get_l10n_php_file_data",
+      [
+       "{data}/languages/plugins/internationalized-plugin-2-de_DE.l10n.php"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "wp_get_l10n_php_file_data",
+      [
+       "{data}/pomo/simple.l10n.php"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "registry_methods",
+   "steps": [
+    {
+     "call": "compat_i18n",
+     "args": [
+      "registry->has",
+      [
+       "unknown-plugin"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "registry->get",
+      [
+       "unknown-plugin",
+       "de_DE"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "registry->has",
+      [
+       "unknown-plugin"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "registry->get",
+      [
+       "internationalized-plugin",
+       "de_DE"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "registry->get",
+      [
+       "internationalized-plugin",
+       "fr_FR"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "registry->get",
+      [
+       "internationalized",
+       "de_DE"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "registry->set_custom_path",
+      [
+       "internationalized-plugin",
+       "{data}/plugins/custom-internationalized-plugin/languages"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "registry->has",
+      [
+       "internationalized-plugin"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "registry->get",
+      [
+       "internationalized-plugin",
+       "de_DE"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "registry->get",
+      [
+       "internationalized-plugin",
+       "es_ES"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "registry->set",
+      [
+       "foo-plugin",
+       "de_DE",
+       "/foo/bar"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "registry->get",
+      [
+       "foo-plugin",
+       "de_DE"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "registry->set",
+      [
+       "foo-plugin",
+       "de_DE",
+       false
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "registry->get",
+      [
+       "foo-plugin",
+       "de_DE"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "registry->get_language_files_from_path",
+      [
+       "{data}/languages/plugins/"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "registry->invalidate_mo_files_cache",
+      [
+       null,
+       {
+        "type": "translation",
+        "translations": []
+       }
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "registry->get_language_files_from_path",
+      [
+       "{data}/languages/themes"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "registry_lang_dir_filter",
+   "steps": [
+    {
+     "call": "add_filter",
+     "args": [
+      "lang_dir_for_domain",
+      "compat_i18n_lang_dir",
+      10,
+      3
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "registry->get",
+      [
+       "custom-internationalized-plugin",
+       "de_DE"
+      ]
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "registry->get",
+      [
+       "custom-internationalized-plugin",
+       "de_DE"
+      ]
+     ]
+    },
+    {
+     "call": "do_action",
+     "args": [
+      "after_setup_theme"
+     ]
+    },
+    {
+     "call": "global:replace",
+     "args": [
+      "locale",
+      "de_DE"
+     ]
+    },
+    {
+     "call": "compat_i18n",
+     "args": [
+      "get_translations_for_domain",
+      [
+       "custom-internationalized-plugin"
+      ]
+     ]
+    }
+   ]
+  }
+ ]
+}

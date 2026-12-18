@@ -1,5 +1,7 @@
-//! PHP adapters for the domain's locale ports: switching effects run WordPress's loaders and fire WordPress's
-//! actions; errors keep the PHP exception they came from, so the native function rethrows it unchanged.
+//! PHP adapters for the domain's ports: switching effects run WordPress's loaders and fire WordPress's actions;
+//! [`PhpTextDomainRegistry`] and [`PhpTextDomainDirectories`] call `$wp_textdomain_registry`'s methods by dispatch,
+//! so a plugin's subclass answers; script sources ask WordPress's URL functions. Errors keep the PHP exception they
+//! came from, so the native function rethrows it unchanged.
 
 use std::fmt;
 use std::rc::Rc;
@@ -7,7 +9,9 @@ use std::rc::Rc;
 use speedyspec_hooks::Value;
 use speedyspec_php::native::NativeError;
 use speedyspec_wp_i18n::{I18nApi, I18nError};
-use speedyspec_wp_i18n_contracts::{PhpValue, PortError, SwitchEffects, TextDomainDirectories};
+use speedyspec_wp_i18n_contracts::{
+    PhpValue, PortError, SwitchEffects, TextDomainDirectories, TextDomainRegistry,
+};
 
 /// A PHP call that failed, with the exception object PHP threw (when it threw one).
 #[derive(Debug)]
@@ -130,20 +134,89 @@ pub(crate) fn php_string(v: &Value) -> String {
     }
 }
 
-/// `$wp_textdomain_registry` in a PHP request: `WP_Textdomain_Registry::get()`, its `lang_dir_for_domain` filter
-/// included.
+/// Calls `$object->$method( ...$args )` through PHP dispatch, so a subclass's override runs.
+pub(crate) fn call_method(
+    object: &Value,
+    method: &str,
+    args: &[Value],
+) -> Result<Value, PortError> {
+    speedyspec_php::call_catching(&crate::registry::method_callable(object, method), args).map_err(
+        |f| {
+            PortError(Box::new(PhpFailure {
+                message: f.error.to_string(),
+                exception: f.exception,
+            }))
+        },
+    )
+}
+
+/// `$wp_textdomain_registry->$method( ...$args )`, as WordPress code calls it.
+fn registry_call(method: &str, args: &[Value]) -> Result<Value, PortError> {
+    let registry = speedyspec_php::global("wp_textdomain_registry").unwrap_or(Value::Null);
+    call_method(&registry, method, args)
+}
+
+/// A directory as `get()` answers it: `false` (or null) is none.
+fn directory_of(v: Value) -> Option<String> {
+    match v {
+        Value::Bool(false) | Value::Null => None,
+        other => Some(php_string(&other)),
+    }
+}
+
+/// `$wp_textdomain_registry` in a PHP request, for Rust callers: each call is the object's own method, by dispatch.
+pub struct PhpTextDomainRegistry;
+
+impl TextDomainRegistry for PhpTextDomainRegistry {
+    fn get(&self, domain: &str, locale: &str) -> Result<Option<String>, PortError> {
+        registry_call(
+            "get",
+            &[Value::Str(domain.to_owned()), Value::Str(locale.to_owned())],
+        )
+        .map(directory_of)
+    }
+
+    fn has(&self, domain: &str) -> Result<bool, PortError> {
+        let v = registry_call("has", &[Value::Str(domain.to_owned())])?;
+        Ok(crate::adapters::truthy(&v))
+    }
+
+    fn set(&self, domain: &str, locale: &str, path: Option<&str>) -> Result<(), PortError> {
+        let path = path.map_or(Value::Bool(false), |p| Value::Str(p.to_owned()));
+        registry_call(
+            "set",
+            &[
+                Value::Str(domain.to_owned()),
+                Value::Str(locale.to_owned()),
+                path,
+            ],
+        )
+        .map(|_| ())
+    }
+
+    fn set_custom_path(&self, domain: &str, path: &str) -> Result<(), PortError> {
+        registry_call(
+            "set_custom_path",
+            &[Value::Str(domain.to_owned()), Value::Str(path.to_owned())],
+        )
+        .map(|_| ())
+    }
+
+    fn language_files_from_path(&self, path: &str) -> Result<Vec<String>, PortError> {
+        registry_call(
+            "get_language_files_from_path",
+            &[Value::Str(path.to_owned())],
+        )
+        .map(|files| crate::registry::strings(&files))
+    }
+}
+
+/// `$wp_textdomain_registry->get()` in a PHP request (its `lang_dir_for_domain` filter included), by dispatch.
 pub struct PhpTextDomainDirectories;
 
 impl TextDomainDirectories for PhpTextDomainDirectories {
     fn directory(&self, domain: &str, locale: &str) -> Result<Option<String>, PortError> {
-        let v = call(
-            "SpeedySpec\\WpI18n\\registry_get",
-            &[Value::Str(domain.to_owned()), Value::Str(locale.to_owned())],
-        )?;
-        Ok(match v {
-            Value::Bool(false) | Value::Null => None,
-            other => Some(php_string(&other)),
-        })
+        PhpTextDomainRegistry.get(domain, locale)
     }
 }
 
@@ -198,8 +271,6 @@ impl speedyspec_wp_i18n_contracts::ScriptSources for PhpScriptSources {
     }
 
     fn lang_dir(&self) -> String {
-        call("constant", &[Value::Str("WP_LANG_DIR".into())])
-            .map(|v| php_string(&v))
-            .unwrap_or_default()
+        crate::adapters::lang_dir().unwrap_or_default()
     }
 }

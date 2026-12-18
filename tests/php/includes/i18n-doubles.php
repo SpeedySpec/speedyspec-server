@@ -274,6 +274,22 @@ function switch_theme($stylesheet)
     $state['stylesheet'] = (string) $stylesheet;
 }
 
+// WordPress's default theme and its theme root (`WP_CONTENT_DIR . '/themes'`; the content directory is the test data),
+// as default-constants.php and the test install set them: the just-in-time loading tests save, replace and restore the
+// roots, and switch back to the default theme.
+define('WP_DEFAULT_THEME', 'default');
+$GLOBALS['wp_theme_directories'] = array(DIR_TESTDATA . '/themes');
+
+/**
+ * Clears the theme caches, as WordPress's `wp_clean_themes_cache()` does; the stand-ins cache nothing.
+ *
+ * @param bool $clear_update_cache
+ *     Unused.
+ */
+function wp_clean_themes_cache($clear_update_cache = true)
+{
+}
+
 /**
  * @return string
  *     The active theme's directory.

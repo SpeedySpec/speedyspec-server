@@ -1,6 +1,8 @@
 //! A WordPress release prepared for the native translation functions, on top of the UTF-8 port's preparation:
 //! `l10n.php` without the functions declared natively, and the translation controller, file, `WP_Translations`,
-//! `WP_Locale`, `WP_Locale_Switcher` and `Plural_Forms` classes replaced by stubs (the facade declares them). `wp-settings.php` still `require`s them.
+//! `WP_Locale`, `WP_Locale_Switcher`, `WP_Textdomain_Registry` and `Plural_Forms` classes replaced by stubs (the facade
+//! declares them, and `wordpress-l10n.php` declares `WP_Textdomain_Registry`). `wp-settings.php` still `require`s
+//! them.
 
 use std::path::{Path, PathBuf};
 
@@ -17,6 +19,21 @@ pub const PORTED_FUNCTIONS: &[&str] = &[
     "_load_script_textdomain_from_src",
     "load_script_translations",
     "translate_settings_using_i18n_schema",
+    "load_textdomain",
+    "unload_textdomain",
+    "load_default_textdomain",
+    "load_plugin_textdomain",
+    "load_muplugin_textdomain",
+    "load_theme_textdomain",
+    "load_child_theme_textdomain",
+    "_load_textdomain_just_in_time",
+    "get_translations_for_domain",
+    "is_textdomain_loaded",
+    "has_translation",
+    "get_available_languages",
+    "wp_get_installed_translations",
+    "wp_get_pomo_file_data",
+    "wp_get_l10n_php_file_data",
 ];
 
 const STUBBED: &[&str] = &[
@@ -31,7 +48,11 @@ const STUBBED: &[&str] = &[
 const STUBBED_POMO: &[&str] = &["plural-forms.php"];
 
 /// Files in `wp-includes/` itself that the facade declares.
-const STUBBED_INCLUDES: &[&str] = &["class-wp-locale.php", "class-wp-locale-switcher.php"];
+const STUBBED_INCLUDES: &[&str] = &[
+    "class-wp-locale.php",
+    "class-wp-locale-switcher.php",
+    "class-wp-textdomain-registry.php",
+];
 
 const STUB: &str = "<?php\n// Provided by speedyspec-wp-i18n-php.\n";
 

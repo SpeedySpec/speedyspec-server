@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use speedyspec_hooks::{Key, Value};
 use speedyspec_php::ext_php_rs::builders::FunctionBuilder;
-use speedyspec_php::native::{self, NativeError};
+use speedyspec_php::native::{self, NativeError, Param};
 use speedyspec_wp_i18n::{
     FileRef, LOCALE_STRINGS, LocaleSwitcher, PhpKey, PluralError, PluralRule, PluralToken,
     TEXT_DIRECTION, Translated, TranslationController, bytes_value,
@@ -608,9 +608,24 @@ fn po_parse(a: &[Value]) -> R {
 /// The natives declared under WordPress's own names.
 pub(crate) fn wordpress_functions() -> Vec<FunctionBuilder<'static>> {
     vec![
-        native::function("load_script_translations", load_script_translations),
-        native::function(
+        native::function_with_params(
+            "load_script_translations",
+            &[
+                Param::required("file"),
+                Param::required("handle"),
+                Param::required("domain"),
+            ],
+            load_script_translations,
+        ),
+        native::function_with_params(
             "_load_script_textdomain_from_src",
+            &[
+                Param::required("handle"),
+                Param::required("src"),
+                Param::required("domain"),
+                Param::required("path"),
+                Param::required("is_module"),
+            ],
             load_script_textdomain_from_src,
         ),
     ]

@@ -11,6 +11,7 @@
     <testsuites>
         <testsuite name="wordpress-i18n">
             <directory suffix=".php">wordpress/l10n</directory>
+            <file>wordpress/Tests_L10n.php</file>
         </testsuite>
     </testsuites>
     <groups>
