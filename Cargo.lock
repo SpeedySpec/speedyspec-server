@@ -5766,9 +5766,9 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-compat"
-version = "0.14.1"
+version = "0.14.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "87e48fd48ae6c233f76a26aa6f43b791126616b634a23d64b49c9a717883e6f5"
+checksum = "f8d53598c0e3c34978b10a91e11547e3d228580ff2cd2f8e377fe0a094944bda"
 dependencies = [
  "flate2",
  "serde",
@@ -5793,9 +5793,9 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-container-php"
-version = "0.3.0"
+version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6d95a610eed4b93d903b41ecd27b61d5fb7f69541e9cac5a583fab16c183db8f"
+checksum = "da7b121187c732e8e99bba91ee3fa4fe2ef3a51cd43995ce2196697680090d20"
 dependencies = [
  "speedyspec-container",
  "speedyspec-php",
@@ -6210,9 +6210,9 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-php"
-version = "0.10.1"
+version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1bcc41b20b2f09222d14b56ce01a619cb612b90adf6c70b813f12b522ba9c2e8"
+checksum = "e1310eed493285059275467fb05b6fc081f9333acf5140cdbe785f5a906b1ade"
 dependencies = [
  "ext-php-rs",
  "speedyspec-hooks",
@@ -6220,9 +6220,9 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-php-ext"
-version = "0.3.1"
+version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ceec4ab9b061d30733d41e4c8ed3f96eec4656dac200efa9eba7ea5b793ec633"
+checksum = "15edf4434b4dbb0bb833079720e363dfe672b0d6ea1284058e0a73b620e3ff6f"
 dependencies = [
  "inventory",
  "speedyspec-hooks",
@@ -7172,9 +7172,9 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-wp-hooks-php"
-version = "0.3.1"
+version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7b27c7d7fa67cc747b9ab77bc13ad2032e44f70393a6cb90ee6ed42bfd0c39a7"
+checksum = "ad8d43a536a1577d2ec03390052f667f4d5dbae78f9a8e54818a1357e2dd8d5a"
 dependencies = [
  "speedyspec-container",
  "speedyspec-cqrs",
@@ -7221,9 +7221,9 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-wp-i18n-contracts"
-version = "0.4.0"
+version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f1988dd1d74799934d1542462481fb4bf321f1dbe170308a5dce4cc8ac8ba9e5"
+checksum = "13961cd2231f2bd993aeb7a380ac85a563228fa9d73236256fb3c587fc161378"
 dependencies = [
  "speedyspec-hooks",
 ]
