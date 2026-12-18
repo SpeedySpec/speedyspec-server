@@ -114,9 +114,31 @@ fn main() {
     let half = original.replacen("\nfunction get_pages(", "\nfunction speedyspec_gone(", 1);
     check(
         &mut failures,
-        "a post.php with some of the four is refused",
+        "a post.php with some of the get_posts() family is refused",
         strip_post_query_functions(&half).is_err(),
         "",
+    );
+    // A copy the previous release prepared (the get_posts() family gone, the MIME helpers declared) loses the
+    // helpers too, as an upgraded worker finds it.
+    let mime_helpers = |text: &str| {
+        ["wp_match_mime_types", "wp_post_mime_type_where"]
+            .iter()
+            .any(|name| text.contains(&format!("\nfunction {name}(")))
+    };
+    let mut earlier = original.clone();
+    for name in &POST_QUERY_FUNCTIONS[..4] {
+        earlier = earlier.replacen(
+            &format!("\nfunction {name}("),
+            &format!("\nfunction speedyspec_{name}("),
+            1,
+        );
+    }
+    let upgraded = strip_post_query_functions(&earlier);
+    check(
+        &mut failures,
+        "a copy the previous release prepared loses the MIME helpers",
+        mime_helpers(&earlier) && upgraded.as_deref().is_ok_and(|text| !mime_helpers(text)),
+        upgraded.as_ref().err(),
     );
     // The post.php stripped is the copy's: a function another area stripped stays stripped.
     let mirror_post = post.replacen(

@@ -540,18 +540,9 @@ impl<'a> Insert<'a> {
         Ok(())
     }
 
-    /// `wp_resolve_post_date( $post_date, $post_date_gmt )` with its `wp_checkdate` filter (post.php 5761-5784).
+    /// `wp_resolve_post_date( $post_date, $post_date_gmt )`: [`PostWritesApi::wp_resolve_post_date`].
     fn resolve_date(&self, date: &[u8], date_gmt: &[u8]) -> Result<Option<Vec<u8>>, PostError> {
-        match resolve_post_date(date, date_gmt, &*self.api.d.clock)? {
-            ResolvedPostDate::NoDate => Ok(None),
-            ResolvedPostDate::Checked { date, valid } => {
-                let source = s(&date);
-                let valid = self
-                    .api
-                    .filter("wp_checkdate", PhpValue::Bool(valid), || vec![hv(&source)])?;
-                Ok((!is_empty(&valid)).then_some(date))
-            }
-        }
+        self.api.wp_resolve_post_date(date, date_gmt)
     }
 
     /// `$new_postarr` (post.php 5106-5111): `ID`, then `compact()` of the defaults' keys but `context` and `filter`.
@@ -1094,6 +1085,24 @@ fn urlencode(bytes: &[u8]) -> Vec<u8> {
 }
 
 impl PostWritesApi {
+    /// `wp_resolve_post_date( $post_date, $post_date_gmt )` with its `wp_checkdate` filter (post.php 5761-5784):
+    /// the date, now when both are empty, or `None` where WordPress returns `false`.
+    pub fn wp_resolve_post_date(
+        &self,
+        date: &[u8],
+        date_gmt: &[u8],
+    ) -> Result<Option<Vec<u8>>, PostError> {
+        match resolve_post_date(date, date_gmt, &*self.d.clock)? {
+            ResolvedPostDate::NoDate => Ok(None),
+            ResolvedPostDate::Checked { date, valid } => {
+                let source = s(&date);
+                let valid =
+                    self.filter("wp_checkdate", PhpValue::Bool(valid), || vec![hv(&source)])?;
+                Ok((!is_empty(&valid)).then_some(date))
+            }
+        }
+    }
+
     /// `wp_insert_post( $postarr, $wp_error, $fire_after_hooks )` (Template Method), its steps in WordPress's order:
     /// the defaults and `sanitize_post( 'db' )`; `wp_insert_post_empty_content`; status, categories, slug, dates,
     /// comment and ping status and the rest; `wp_insert_post_parent`, whose default callback breaks a loop through
@@ -1123,7 +1132,7 @@ impl PostWritesApi {
 
     /// `wp_unique_post_slug( $slug, $post_id, $post_status, $post_type, $post_parent )`, its filters included, with
     /// the bad-slug filters through the Hook API and `get_post( 0 )` falling back to the global `$post`.
-    pub(crate) fn unique_post_slug(
+    pub fn unique_post_slug(
         &self,
         slug: &[u8],
         id: PostId,
@@ -1156,7 +1165,7 @@ impl PostWritesApi {
 
     /// `wp_add_trashed_suffix_to_post_name_for_trashed_posts( $post_name, $post_id )` (post.php 8821-8838): every
     /// trashed post `get_posts()` finds with the slug takes the `__trashed` suffix.
-    pub(crate) fn add_trashed_suffix_to_trashed_posts(
+    pub fn add_trashed_suffix_to_trashed_posts(
         &self,
         name: &PhpValue,
         id: PostId,
@@ -1183,7 +1192,7 @@ impl PostWritesApi {
     /// `wp_add_trashed_suffix_to_post_name_for_post( $post )` (post.php 8855-8868): the slug as it is when it already
     /// ends in `__trashed`; otherwise `_wp_desired_post_slug` keeps it, and the post takes it cut to 191 bytes plus
     /// `__trashed`. Answers the slug.
-    pub(crate) fn add_trashed_suffix_to_post(&self, post: PhpValue) -> Result<PhpValue, PostError> {
+    pub fn add_trashed_suffix_to_post(&self, post: PhpValue) -> Result<PhpValue, PostError> {
         let loaded = match &post {
             PhpValue::Int(id) => self.d.posts.instance(*id)?,
             _ => self.d.posts.resolve_value(post)?,

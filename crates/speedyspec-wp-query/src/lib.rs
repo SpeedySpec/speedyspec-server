@@ -122,6 +122,7 @@ mod family;
 pub mod fields;
 mod hooks;
 mod meta;
+mod mime;
 mod parse;
 mod php;
 mod random;
@@ -133,6 +134,7 @@ pub use cursor::QueryLoopApi;
 pub use date::{DateQueryApi, DateQueryThis, NativeDate, wp_timezone_string};
 pub use family::PostFamilyApi;
 pub use meta::{Exposure, MetaQueryApi, MetaQueryThis, NativeMeta, WpdbMetaTables};
+pub use mime::{match_mime_types, post_mime_type_where};
 pub use parse::neutral::{
     NoPostObjects, NoRequest, NoTaxonomies, NoTerms, NoTranslations, NobodyLoggedIn,
     PlainFormatting, PlainObjects, sanitize_title_for_query_neutral,

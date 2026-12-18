@@ -102,6 +102,74 @@ namespace
     {
         return N\wp_check_post_hierarchy_for_loops($post_parent, $post_id);
     }
+
+    // post.php's post callbacks and rules, native: the steps wp_insert_post() runs, called on their own, and the
+    // callbacks WordPress registers by name.
+
+    function wp_after_insert_post($post, $update, $post_before)
+    {
+        N\wp_after_insert_post($post, $update, $post_before);
+    }
+
+    function wp_resolve_post_date($post_date = '', $post_date_gmt = '')
+    {
+        return N\wp_resolve_post_date($post_date, $post_date_gmt);
+    }
+
+    function wp_unique_post_slug($slug, $post_id, $post_status, $post_type, $post_parent)
+    {
+        return N\wp_unique_post_slug($slug, $post_id, $post_status, $post_type, $post_parent);
+    }
+
+    function wp_add_trashed_suffix_to_post_name_for_trashed_posts($post_name, $post_id = 0)
+    {
+        N\wp_add_trashed_suffix_to_post_name_for_trashed_posts($post_name, $post_id);
+    }
+
+    function wp_add_trashed_suffix_to_post_name_for_post($post)
+    {
+        return N\wp_add_trashed_suffix_to_post_name_for_post($post);
+    }
+
+    function is_post_publicly_viewable($post = null)
+    {
+        return N\is_post_publicly_viewable($post);
+    }
+
+    function is_post_embeddable($post = null)
+    {
+        return N\is_post_embeddable($post);
+    }
+
+    function use_block_editor_for_post($post)
+    {
+        return N\use_block_editor_for_post($post);
+    }
+
+    function use_block_editor_for_post_type($post_type)
+    {
+        return N\use_block_editor_for_post_type($post_type);
+    }
+
+    function wp_check_for_changed_slugs($post_id, $post, $post_before)
+    {
+        N\wp_check_for_changed_slugs($post_id, $post, $post_before);
+    }
+
+    function wp_check_for_changed_dates($post_id, $post, $post_before)
+    {
+        N\wp_check_for_changed_dates($post_id, $post, $post_before);
+    }
+
+    function wp_create_initial_post_meta()
+    {
+        N\wp_create_initial_post_meta();
+    }
+
+    function wp_untrash_post_set_previous_status($new_status, $post_id, $previous_status)
+    {
+        return N\wp_untrash_post_set_previous_status($new_status, $post_id, $previous_status);
+    }
 }
 
 /**

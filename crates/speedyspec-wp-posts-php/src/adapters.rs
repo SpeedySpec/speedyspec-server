@@ -310,3 +310,141 @@ impl TitleSanitizer for PhpTitleSanitizer {
         }
     }
 }
+
+/// `cache_users()` as the posts area calls it (Adapter): the warmer bound at `USER_CACHE_WARMER` (the users area's
+/// native one), else WordPress's `cache_users()` when it is declared, else nothing.
+pub struct ContainerUserCacheWarmer {
+    container: std::rc::Weak<speedyspec_container::Container>,
+}
+
+impl ContainerUserCacheWarmer {
+    pub fn new(
+        container: &std::rc::Rc<speedyspec_container::Container>,
+    ) -> ContainerUserCacheWarmer {
+        ContainerUserCacheWarmer {
+            container: std::rc::Rc::downgrade(container),
+        }
+    }
+
+    /// `cache_users( $ids )`.
+    pub(crate) fn cache_users(
+        &self,
+        ids: &PhpValue,
+    ) -> Result<(), speedyspec_php::native::NativeError> {
+        use speedyspec_wp_users_contracts::{USER_CACHE_WARMER, UserCacheWarmer};
+        let bound = self
+            .container
+            .upgrade()
+            .and_then(|c| c.make_port::<dyn UserCacheWarmer>(USER_CACHE_WARMER).ok());
+        if let Some(warmer) = bound {
+            return warmer
+                .cache_users(&speedyspec_php_serialize::to_hook_value(ids))
+                .map_err(user_error);
+        }
+        if !exists("cache_users") {
+            return Ok(());
+        }
+        let ids = crate::codec::to_php(ids).map_err(crate::registry::thrown)?;
+        php("cache_users", &[ids]).map_err(crate::registry::thrown)?;
+        Ok(())
+    }
+}
+
+/// A users port's failure as PHP sees it, as the users area's own natives rethrow it: the class WordPress's code
+/// threw (a `wp_die()` handler's `WPDieException`, a callback's own exception), `TypeError` for PHP's type errors,
+/// else `Error`. The port hands back the class and message, not the exception object.
+fn user_error(
+    error: speedyspec_wp_users_contracts::UserError,
+) -> speedyspec_php::native::NativeError {
+    use speedyspec_php::native::NativeError;
+    use speedyspec_wp_users_contracts::UserError;
+    match error {
+        UserError::Type(message) => NativeError::throw("TypeError", message),
+        UserError::Thrown { class, message } => NativeError::throw(&class, message),
+        other => NativeError::throw("Error", other.to_string()),
+    }
+}
+
+/// `check_admin_referer( $action, $query_arg )` for `use_block_editor_for_post()`'s meta box loader (Adapter): the
+/// users area's `AdminRefererCheck` when the container binds one, else WordPress's function.
+pub struct ContainerAdminRefererCheck {
+    container: std::rc::Weak<speedyspec_container::Container>,
+}
+
+impl ContainerAdminRefererCheck {
+    pub fn new(
+        container: &std::rc::Rc<speedyspec_container::Container>,
+    ) -> ContainerAdminRefererCheck {
+        ContainerAdminRefererCheck {
+            container: std::rc::Rc::downgrade(container),
+        }
+    }
+
+    /// `check_admin_referer( $action, $query_arg )`; its answer is not used.
+    pub(crate) fn check(
+        &self,
+        action: &str,
+        query_arg: &str,
+    ) -> Result<(), speedyspec_php::native::NativeError> {
+        use speedyspec_wp_users_contracts::{ADMIN_REFERER_CHECK, AdminRefererCheck};
+        let bound = self.container.upgrade().and_then(|c| {
+            c.make_port::<dyn AdminRefererCheck>(ADMIN_REFERER_CHECK)
+                .ok()
+        });
+        if let Some(check) = bound {
+            let text = |t: &str| PhpValue::Str(t.as_bytes().to_vec());
+            return check
+                .check_admin_referer(
+                    &speedyspec_php_serialize::to_hook_value(&text(action)),
+                    &speedyspec_php_serialize::to_hook_value(&text(query_arg)),
+                )
+                .map(|_| ())
+                .map_err(user_error);
+        }
+        php(
+            "check_admin_referer",
+            &[Value::Str(action.into()), Value::Str(query_arg.into())],
+        )
+        .map_err(crate::registry::thrown)?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::user_error;
+    use speedyspec_php::native::NativeError;
+    use speedyspec_wp_users_contracts::UserError;
+
+    fn thrown(e: NativeError) -> (String, String) {
+        match e {
+            NativeError::Throw { class, message } => (class, message),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    /// A users port's failure keeps the class WordPress's code threw (a `wp_die()` handler's `WPDieException`),
+    /// as the users area's own natives rethrow it.
+    #[test]
+    fn user_errors_keep_their_class() {
+        let die = UserError::Thrown {
+            class: "WPDieException".into(),
+            message: "The link you followed has expired.".into(),
+        };
+        assert_eq!(
+            thrown(user_error(die)),
+            (
+                "WPDieException".into(),
+                "The link you followed has expired.".into()
+            )
+        );
+        assert_eq!(
+            thrown(user_error(UserError::Type("bad".into()))),
+            ("TypeError".into(), "bad".into())
+        );
+        assert_eq!(
+            thrown(user_error(UserError::Cache("down".into()))).0,
+            "Error"
+        );
+    }
+}

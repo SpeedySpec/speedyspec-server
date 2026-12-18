@@ -1,12 +1,12 @@
-//! The release copy the native post functions run beside: `post.php` loses the 74 ported functions (the registries,
-//! the readers, and the writers with their default callbacks) and keeps the rest (the meta wrappers, the `WP_Query`
-//! callers, `update_post_author_caches()`, the attachment functions, `wp_untrash_post_set_previous_status()`), and it
-//! still parses.
+//! The release copy the native post functions run beside: `post.php` loses the 106 ported functions (the registries,
+//! the readers, the text and status tables, the meta wrappers, the author SQL, the writers with their default
+//! callbacks, and the post callbacks and rules) and keeps the rest (the `WP_Query` callers and the attachment
+//! functions), and it still parses; `class-wp-post.php` and `class-wp-post-type.php` are stubs.
 //! The mirror strips every ported function, the writers included.
 
 use speedyspec_wp_posts_php::{
-    CLASS_FILE, GET_INSTANCE_BODY, PORTED_FUNCTIONS, prepare_release, strip_ported,
-    swap_get_instance,
+    CLASS_FILE, CLASS_STUB, PORTED_FUNCTIONS, POST_TYPE_CLASS_FILE, POST_TYPE_CLASS_STUB,
+    prepare_release, strip_ported,
 };
 
 fn release() -> std::path::PathBuf {
@@ -15,26 +15,33 @@ fn release() -> std::path::PathBuf {
 }
 
 /// Functions of `post.php` that stay WordPress's own.
+/// The post callbacks and rules that are native (Task 4 of the query seam's phase 2).
+const CALLBACKS: &[&str] = &[
+    "is_post_publicly_viewable",
+    "is_post_embeddable",
+    "use_block_editor_for_post",
+    "use_block_editor_for_post_type",
+    "wp_check_for_changed_slugs",
+    "wp_check_for_changed_dates",
+    "wp_create_initial_post_meta",
+    "wp_untrash_post_set_previous_status",
+    "wp_after_insert_post",
+    "wp_resolve_post_date",
+    "wp_unique_post_slug",
+    "wp_add_trashed_suffix_to_post_name_for_trashed_posts",
+    "wp_add_trashed_suffix_to_post_name_for_post",
+];
+
 const KEPT: &[&str] = &[
     "get_posts",
     "get_children",
     "get_pages",
     "wp_get_recent_posts",
     "wp_get_post_terms",
-    "get_post_meta",
-    "add_post_meta",
-    "update_post_meta",
-    "delete_post_meta",
-    "get_post_custom",
-    "update_post_author_caches",
     "wp_get_attachment_metadata",
-    "get_extended",
-    "wp_unique_post_slug",
     "wp_set_post_categories",
-    "wp_add_trashed_suffix_to_post_name_for_trashed_posts",
     "wp_insert_attachment",
     "wp_delete_attachment",
-    "wp_untrash_post_set_previous_status",
 ];
 
 /// The writers and their default callbacks, which the release copy must not declare.
@@ -65,8 +72,8 @@ fn strips_exactly_the_ported_functions() {
     let release = release();
     let source = std::fs::read_to_string(release.join("wp-includes/post.php")).unwrap();
     let stripped = strip_ported(&source).unwrap();
-    assert_eq!(PORTED_FUNCTIONS.len(), 74);
-    for name in WRITERS {
+    assert_eq!(PORTED_FUNCTIONS.len(), 106);
+    for name in WRITERS.iter().chain(CALLBACKS) {
         assert!(PORTED_FUNCTIONS.contains(name), "{name} is not ported");
     }
     for name in PORTED_FUNCTIONS {
@@ -152,6 +159,7 @@ fn facades_declare_every_ported_function() {
         include_str!("../src/post-types.php"),
         include_str!("../src/posts.php"),
         include_str!("../src/post-writes.php"),
+        include_str!("../src/post-meta.php"),
     ]
     .concat();
     let source = std::fs::read_to_string(release().join("wp-includes/post.php")).unwrap();
@@ -173,39 +181,36 @@ fn facades_declare_every_ported_function() {
     }
 }
 
-/// The prepared release swaps `WP_Post::get_instance()`'s body for the native raw read and keeps the rest of the
-/// class: the signature, the docblock, the other methods. The copy parses.
+/// The prepared release stubs `class-wp-post-type.php` (the area declares `WP_Post_Type`, post-type-class.php).
 #[test]
-fn get_instance_body_is_swapped() {
+fn post_type_class_file_is_stubbed() {
     let release = release();
-    let source = std::fs::read_to_string(release.join(CLASS_FILE)).unwrap();
-    let swapped = swap_get_instance(&source).unwrap();
+    let source = std::fs::read_to_string(release.join(POST_TYPE_CLASS_FILE)).unwrap();
     assert!(
-        source.contains("$wpdb->get_row("),
-        "the release reads wpdb itself"
-    );
-    assert!(
-        !swapped.contains("$wpdb->get_row("),
-        "the swapped class still reads wpdb"
-    );
-    assert!(swapped.contains(GET_INSTANCE_BODY));
-    assert!(swapped.contains("\tpublic static function get_instance( $post_id ) {\n"));
-    for method in ["__construct", "__isset", "__get", "filter", "to_array"] {
-        assert!(
-            swapped.contains(&format!("public function {method}(")),
-            "{method} was removed"
-        );
-    }
-    assert_eq!(
-        source.matches("function ").count(),
-        swapped.matches("function ").count()
+        source.contains("final class WP_Post_Type {"),
+        "the release declares WP_Post_Type"
     );
     let out = tempfile::tempdir().unwrap();
     let root = prepare_release(&release, &out.path().join("wordpress")).unwrap();
-    assert_eq!(
-        std::fs::read_to_string(root.join(CLASS_FILE)).unwrap(),
-        swapped
+    let stub = std::fs::read_to_string(root.join(POST_TYPE_CLASS_FILE)).unwrap();
+    assert_eq!(stub, POST_TYPE_CLASS_STUB);
+}
+
+/// The prepared release stubs `class-wp-post.php` (the area declares `WP_Post`, post-class.php): the copy declares
+/// no class, and it parses.
+#[test]
+fn class_file_is_stubbed() {
+    let release = release();
+    let source = std::fs::read_to_string(release.join(CLASS_FILE)).unwrap();
+    assert!(
+        source.contains("final class WP_Post {"),
+        "the release declares WP_Post"
     );
+    let out = tempfile::tempdir().unwrap();
+    let root = prepare_release(&release, &out.path().join("wordpress")).unwrap();
+    let stub = std::fs::read_to_string(root.join(CLASS_FILE)).unwrap();
+    assert_eq!(stub, CLASS_STUB);
+    assert!(!stub.contains("class "), "the stub declares a class");
     let php = std::env::var("PHP").unwrap_or_else(|_| "php".into());
     let lint = std::process::Command::new(&php)
         .arg("-l")

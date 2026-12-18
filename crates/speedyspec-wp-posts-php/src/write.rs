@@ -32,15 +32,16 @@ use speedyspec_php_ext::Value;
 use speedyspec_php_serialize::semantics::{get, to_php_int, to_php_string};
 use speedyspec_php_serialize::{PhpKey, PhpValue};
 use speedyspec_wp_posts::{
-    AddPing, CheckAndPublishFuturePost, CheckPostHierarchyForLoops, FuturePostHook, PostEntry,
-    PostObjects, PublishPostHook, ResetFrontPageSettingsForPost, ResetPrivacyPolicyPageForPost,
-    SetPostType, StickPost, TransitionPostStatusDefault, UnstickPost, WpDeleteAutoDrafts,
-    WpDeletePost, WpInsertPost, WpPublishPost, WpTransitionPostStatus, WpTrashPost, WpUntrashPost,
-    WpUpdatePost,
+    AddPing, AddTrashedSuffixToPost, AddTrashedSuffixToTrashedPosts, CheckAndPublishFuturePost,
+    CheckPostHierarchyForLoops, FuturePostHook, PostEntry, PostObjects, PublishPostHook,
+    ResetFrontPageSettingsForPost, ResetPrivacyPolicyPageForPost, SetPostType, StickPost,
+    TransitionPostStatusDefault, UnstickPost, WpAfterInsertPost, WpDeleteAutoDrafts, WpDeletePost,
+    WpInsertPost, WpPublishPost, WpResolvePostDate, WpTransitionPostStatus, WpTrashPost,
+    WpUniquePostSlug, WpUntrashPost, WpUpdatePost,
 };
 use speedyspec_wp_posts_contracts::{
-    PostArg, PostError, PostId, PostObject, PostReturn, PostStatusName, PostWriteError, Translator,
-    WriteResult,
+    PostArg, PostError, PostId, PostObject, PostParent, PostReturn, PostStatusName, PostWriteError,
+    Translator, WriteResult,
 };
 
 use crate::adapters::{PhpTranslator, truthy};
@@ -70,6 +71,11 @@ pub(crate) struct Writing {
     auto_drafts: HandlerRef<WpDeleteAutoDrafts>,
     front_page: HandlerRef<ResetFrontPageSettingsForPost>,
     privacy_page: HandlerRef<ResetPrivacyPolicyPageForPost>,
+    after_insert: HandlerRef<WpAfterInsertPost>,
+    resolve_date: HandlerRef<WpResolvePostDate>,
+    unique_slug: HandlerRef<WpUniquePostSlug>,
+    trashed_posts: HandlerRef<AddTrashedSuffixToTrashedPosts>,
+    trashed_post: HandlerRef<AddTrashedSuffixToPost>,
 }
 
 impl Writing {
@@ -94,6 +100,11 @@ impl Writing {
             auto_drafts: HandlerRef::new(c.clone()),
             front_page: HandlerRef::new(c.clone()),
             privacy_page: HandlerRef::new(c.clone()),
+            after_insert: HandlerRef::new(c.clone()),
+            resolve_date: HandlerRef::new(c.clone()),
+            unique_slug: HandlerRef::new(c.clone()),
+            trashed_posts: HandlerRef::new(c.clone()),
+            trashed_post: HandlerRef::new(c.clone()),
         }
     }
 }
@@ -274,6 +285,66 @@ fn check_post_hierarchy_for_loops(x: &[Value]) -> R {
     to_php(&send(|w| &w.loops, m)?).map_err(thrown)
 }
 
+/// `wp_after_insert_post( $post, $update, $post_before )` (post.php 5594-5613): an object goes to the use case as it
+/// is (it re-reads one that is not raw); anything else is `get_post()` first, and nothing runs without a post.
+fn wp_after_insert_post(x: &[Value]) -> R {
+    let mut post = a(x, 0);
+    if !crate::codec::is_object(&post) {
+        post = php("get_post", &[post]).map_err(thrown)?;
+        if !crate::codec::is_object(&post) {
+            return Ok(Value::Null);
+        }
+    }
+    let m = WpAfterInsertPost {
+        post,
+        update: truthy(&a(x, 1)),
+        before: a(x, 2),
+    };
+    send(|w| &w.after_insert, m)?;
+    Ok(Value::Null)
+}
+
+/// `wp_resolve_post_date( $post_date = '', $post_date_gmt = '' )` (post.php 5761-5784): the date, or `false`.
+fn wp_resolve_post_date(x: &[Value]) -> R {
+    let m = WpResolvePostDate {
+        date: to_php_string(&copy(&a(x, 0))?),
+        date_gmt: to_php_string(&copy(&a(x, 1))?),
+    };
+    Ok(match send(|w| &w.resolve_date, m)? {
+        Some(date) => Value::Str(String::from_utf8_lossy(&date).into_owned()),
+        None => Value::Bool(false),
+    })
+}
+
+/// `wp_unique_post_slug( $slug, $post_id, $post_status, $post_type, $post_parent )` (post.php 5796-5963).
+fn wp_unique_post_slug(x: &[Value]) -> R {
+    let id = |i| int_arg(x, i).map(|v| PostId(u64::try_from(v).unwrap_or(0)));
+    let m = WpUniquePostSlug {
+        slug: to_php_string(&copy(&a(x, 0))?),
+        post_id: id(1)?,
+        status: text(&a(x, 2))?,
+        post_type: text(&a(x, 3))?,
+        parent: PostParent::from(id(4)?),
+    };
+    to_php(&send(|w| &w.unique_slug, m)?).map_err(thrown)
+}
+
+/// `wp_add_trashed_suffix_to_post_name_for_trashed_posts( $post_name, $post_id = 0 )` (post.php 8821-8838).
+fn add_trashed_suffix_to_trashed_posts(x: &[Value]) -> R {
+    let m = AddTrashedSuffixToTrashedPosts {
+        name: copy(&a(x, 0))?,
+        post_id: PostId(u64::try_from(int_arg(x, 1)?).unwrap_or(0)),
+    };
+    send(|w| &w.trashed_posts, m)?;
+    Ok(Value::Null)
+}
+
+/// `wp_add_trashed_suffix_to_post_name_for_post( $post )` (post.php 8855-8868): the slug.
+fn add_trashed_suffix_to_post(x: &[Value]) -> R {
+    let post = copy(&a(x, 0))?;
+    to_php(&send(|w| &w.trashed_post, AddTrashedSuffixToPost { post })?).map_err(thrown)
+}
+
 /// `(int) $value`, 0 for an argument not passed.
 fn int_arg(x: &[Value], i: usize) -> Result<i64, NativeError> {
     match x.get(i) {
@@ -450,5 +521,16 @@ pub(crate) const ENTRIES: &[(&str, Native)] = &[
     (
         "wp_check_post_hierarchy_for_loops",
         check_post_hierarchy_for_loops,
+    ),
+    ("wp_after_insert_post", wp_after_insert_post),
+    ("wp_resolve_post_date", wp_resolve_post_date),
+    ("wp_unique_post_slug", wp_unique_post_slug),
+    (
+        "wp_add_trashed_suffix_to_post_name_for_trashed_posts",
+        add_trashed_suffix_to_trashed_posts,
+    ),
+    (
+        "wp_add_trashed_suffix_to_post_name_for_post",
+        add_trashed_suffix_to_post,
     ),
 ];
