@@ -7,7 +7,7 @@ use speedyspec_container::Container;
 use speedyspec_cqrs::{
     Command, CommandHandler, Query, QueryHandler, bind_command_handler, bind_query_handler,
 };
-use speedyspec_php_serialize::PhpValue;
+use speedyspec_php_serialize::{PhpKey, PhpValue};
 use speedyspec_wp_posts_contracts::{
     LastPostField, MimeFilter, MimeType, Post, PostError, PostId, PostRef, PostTypeArg,
     PostTypeName, Slug,
@@ -61,6 +61,12 @@ type R<T> = Result<T, PostError>;
 
 message!(query GetPost { post: PostRef } -> R<Option<Post>>, |a, m| a.get_post(m.post));
 message!(query GetPostObject { post: PostRef } -> R<Option<PostObject>>, |a, m| a.post_object(m.post));
+message!(query WpPostIsset { properties: Vec<(PhpKey, PhpValue)>, key: Vec<u8> } -> R<bool>,
+    |a, m| a.wp_post_isset(m.properties, &m.key));
+message!(query WpPostGet { properties: Vec<(PhpKey, PhpValue)>, key: Vec<u8> } -> R<PhpValue>,
+    |a, m| a.wp_post_get(m.properties, &m.key));
+message!(query WpPostToArray { properties: Vec<(PhpKey, PhpValue)> } -> R<Vec<(PhpKey, PhpValue)>>,
+    |a, m| a.wp_post_to_array(m.properties));
 message!(query GetPostAncestors { post: PostRef } -> R<Vec<PostId>>, |a, m| a.get_post_ancestors(m.post));
 message!(query GetPostField { field: Vec<u8>, post: PostRef, context: String } -> R<PhpValue>,
     |a, m| a.get_post_field(&m.field, m.post, &m.context));
@@ -119,6 +125,16 @@ message!(query PageTraverseName { page_id: PhpValue, children: PhpValue, result:
 message!(query GetAvailablePostMimeTypes { post_type: String } -> R<Vec<PhpValue>>,
     |a, m| a.get_available_post_mime_types(&m.post_type));
 
+message!(query GetExtended { post: PhpValue } -> R<PhpValue>, |a, m| a.get_extended(&m.post));
+message!(query GetPostStatuses {} -> R<PhpValue>, |a, m| a.get_post_statuses());
+message!(query GetPageStatuses {} -> R<PhpValue>, |a, m| a.get_page_statuses());
+message!(query WpPrivacyStatuses {} -> R<PhpValue>, |a, m| a.privacy_statuses());
+message!(query GetPostMimeTypes {} -> R<PhpValue>, |a, m| a.get_post_mime_types());
+message!(query GetPostsByAuthorSql { post_type: PhpValue, full: bool, post_author: Option<PhpValue>, public_only: bool } -> R<Vec<u8>>,
+    |a, m| a.get_posts_by_author_sql(&m.post_type, m.full, m.post_author.as_ref(), m.public_only));
+message!(query GetPrivatePostsCapSql { post_type: PhpValue } -> R<Vec<u8>>, |a, m| a.get_private_posts_cap_sql(&m.post_type));
+message!(query WpIsPostRevision { post: PostRef } -> R<Option<PostId>>, |a, m| a.wp_is_post_revision(m.post));
+
 macro_rules! bind_all {
     ($container:expr, $api:expr; commands: $($c:ty),*; queries: $($q:ty),*) => {
         $( { let a = $api.clone(); bind_command_handler::<$c>($container, move |_, _| Ok(a.clone())); } )*
@@ -137,5 +153,7 @@ pub fn register_posts_handlers(container: &Container, api: Rc<PostsApi>) {
             SanitizePost, SanitizePostField, CountPostsCacheKey, WpCountPosts, WpCountAttachments, GetAllPageIds,
             GetPageByPath, GetPageChildren, GetPageHierarchy, GetPageUri, GetLastPostDate, GetLastPostModified,
             GetLastPostTime, WpGetPostParentId, GetAvailablePostMimeTypes, GetPung, GetToPing, GetEnclosed,
-            IsSticky, PageTraverseName);
+            IsSticky, PageTraverseName, GetExtended, GetPostStatuses, GetPageStatuses, WpPrivacyStatuses,
+            GetPostMimeTypes, WpIsPostRevision, GetPostsByAuthorSql, GetPrivatePostsCapSql, WpPostIsset, WpPostGet,
+            WpPostToArray);
 }

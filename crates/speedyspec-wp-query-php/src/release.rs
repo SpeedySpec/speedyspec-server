@@ -42,18 +42,25 @@ pub const QUERY_FUNCTIONS_STUB: &str = "<?php\n\
 // query.php's functions are declared by SpeedySpec's native query area (speedyspec-wp-query-php's\n\
 // query-functions.php) at the start of every request, so this file declares nothing.\n";
 
-/// The `post.php` functions the area declares (post-query-functions.php), in the release's order.
-pub const POST_QUERY_FUNCTIONS: [&str; 4] = [
+/// The `post.php` functions the area declares (post-query-functions.php): the `get_posts()` family in the release's
+/// order, then the two MIME type helpers.
+pub const POST_QUERY_FUNCTIONS: [&str; 6] = [
     "get_children",
     "get_posts",
     "wp_get_recent_posts",
     "get_pages",
+    "wp_match_mime_types",
+    "wp_post_mime_type_where",
 ];
+
+/// How many of [`POST_QUERY_FUNCTIONS`] are the `get_posts()` family, the functions the first release stripped.
+const GET_POSTS_FAMILY: usize = 4;
 
 /// `post.php`'s text without [`POST_QUERY_FUNCTIONS`], each with its docblock. A function is a line
 /// `function <name>(` at the start of a line through the next line that is `}` alone, as WordPress formats them.
-/// A text that declares none of them is answered as it is (a copy prepared before); one that declares some of them
-/// only is refused.
+/// A text that declares none of them is answered as it is (a copy prepared before), and one an earlier release
+/// prepared (none of the `get_posts()` family, the MIME helpers still declared) loses the helpers; any other that
+/// declares some of them only is refused.
 pub fn strip_post_query_functions(source: &str) -> Result<String, String> {
     let lines: Vec<&str> = source.split_inclusive('\n').collect();
     let starts: Vec<Option<usize>> = POST_QUERY_FUNCTIONS
@@ -67,8 +74,13 @@ pub fn strip_post_query_functions(source: &str) -> Result<String, String> {
     if starts.iter().all(Option::is_none) {
         return Ok(source.to_owned());
     }
+    // A copy an earlier release prepared declares none of the get_posts() family: the names it kept go now.
+    let earlier = starts[..GET_POSTS_FAMILY].iter().all(Option::is_none);
     let mut keep = vec![true; lines.len()];
-    for (name, start) in POST_QUERY_FUNCTIONS.iter().zip(starts) {
+    for (i, (name, start)) in POST_QUERY_FUNCTIONS.iter().zip(starts).enumerate() {
+        if earlier && i < GET_POSTS_FAMILY {
+            continue;
+        }
         let start = start.ok_or_else(|| format!("post.php has no function {name}()"))?;
         let end = (start..lines.len())
             .find(|&i| lines[i].trim_end() == "}")

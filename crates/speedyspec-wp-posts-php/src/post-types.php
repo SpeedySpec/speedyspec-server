@@ -56,6 +56,11 @@ namespace
         return N\unregister_post_type($post_type);
     }
 
+    function _post_type_meta_capabilities($capabilities = array()): void
+    {
+        N\_post_type_meta_capabilities($capabilities);
+    }
+
     function get_post_type_capabilities($args)
     {
         return N\get_post_type_capabilities($args);
@@ -154,27 +159,86 @@ namespace SpeedySpec\WpPosts\Php
     }
 
     /**
-     * Makes a `WP_Post_Type` with the resolved properties, without its constructor (the native side ran set_props()'
-     * rules): a declared property the resolution left out (`supports`, after add_supports()) is unset.
-     *
-     * @param array<string, mixed> $properties
-     *   The properties, in `get_object_vars()` order.
+     * `new WP_Post_Type( $post_type, $args )`, for register_post_type().
      */
-    function post_type_object(array $properties)
+    function new_post_type($post_type, $args)
     {
-        $object = (new \ReflectionClass('WP_Post_Type'))->newInstanceWithoutConstructor();
-        foreach (\array_keys(\get_object_vars($object)) as $name)
+        return new \WP_Post_Type($post_type, $args);
+    }
+
+    /**
+     * `new $class( $argument )`, for a REST controller.
+     */
+    function new_instance($class, $argument)
+    {
+        return new $class($argument);
+    }
+
+    /**
+     * `unset( $object->$name )`.
+     */
+    function unset_property($object, $name)
+    {
+        unset($object->$name);
+    }
+
+    /**
+     * Whether the global `$wp` is set, as WP_Post_Type::add_rewrite_rules() and remove_rewrite_rules() test it.
+     */
+    function wp_is_set()
+    {
+        global $wp;
+        return (bool) $wp;
+    }
+
+    /**
+     * What WP_Post_Type::add_rewrite_rules() reads after its query var step:
+     * `is_admin() || get_option( 'permalink_structure' )` (asked only for a type with rewrites, as WordPress's `&&`
+     * asks it), and `$wp_rewrite`'s front, root, feeds and pagination base.
+     */
+    function rewrite_context($has_rewrites)
+    {
+        global $wp_rewrite;
+        return array(
+            'rewrites' => $has_rewrites && (\is_admin() || \get_option('permalink_structure')),
+            'front' => $wp_rewrite->front ?? '',
+            'root' => $wp_rewrite->root ?? '',
+            'feeds' => $wp_rewrite->feeds ?? array(),
+            'pagination_base' => $wp_rewrite->pagination_base ?? '',
+        );
+    }
+
+    /**
+     * `$wp->add_query_var( $query_var )`.
+     */
+    function wp_add_query_var($query_var)
+    {
+        global $wp;
+        $wp->add_query_var($query_var);
+    }
+
+    /**
+     * `$wp->remove_query_var( $query_var )`.
+     */
+    function wp_remove_query_var($query_var)
+    {
+        global $wp;
+        $wp->remove_query_var($query_var);
+    }
+
+    /**
+     * Unsets every `$wp_rewrite->extra_rules_top` rule whose query contains `$needle`.
+     */
+    function remove_top_rules($needle)
+    {
+        global $wp_rewrite;
+        foreach ($wp_rewrite->extra_rules_top as $regex => $query)
         {
-            if (!\array_key_exists($name, $properties))
+            if (\str_contains($query, $needle))
             {
-                unset($object->$name);
+                unset($wp_rewrite->extra_rules_top[$regex]);
             }
         }
-        foreach ($properties as $name => $value)
-        {
-            $object->$name = $value;
-        }
-        return $object;
     }
 
     /**

@@ -167,6 +167,7 @@ mod guarded;
 mod hooks;
 mod loop_adapters;
 mod loop_native;
+mod mime_native;
 mod native;
 mod query_adapters;
 mod query_native;
