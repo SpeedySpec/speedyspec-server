@@ -1803,6 +1803,18 @@ if ( ! function_exists( 'date_i18n' ) ) {{ function date_i18n( $format, $timesta
 if ( ! function_exists( 'wp_date' ) ) {{ function wp_date( $format, $timestamp = null ) {{ return gmdate( $format, $timestamp ?? time() ); }} }}
 if ( ! function_exists( 'wp_get_timezone_choices' ) ) {{ function wp_get_timezone_choices( $locale = null ) {{ return [ [ 'group' => 'UTC', 'options' => [ [ 'value' => 'UTC', 'label' => 'UTC' ] ] ] ]; }} }}
 if ( ! function_exists( 'get_editable_roles' ) ) {{ function get_editable_roles() {{ return [ 'subscriber' => [ 'name' => 'Subscriber' ] ]; }} }}
+// get_translations_for_domain() is now the runtime's native, WordPress's own: a domain with nothing loaded asks
+// $wp_textdomain_registry for a just-in-time path, then answers with WordPress's NOOP_Translations. The stand-in
+// declares and sets both as wp-settings.php does, with no translations.
+if ( ! class_exists( 'NOOP_Translations' ) ) {{
+    class NOOP_Translations {{
+        public function translate( $singular, $context = null ) {{ return $singular; }}
+        public function translate_plural( $singular, $plural, $count, $context = null ) {{ return 1 === (int) $count ? $singular : $plural; }}
+    }}
+}}
+if ( class_exists( 'WP_Textdomain_Registry' ) && ! isset( $GLOBALS['wp_textdomain_registry'] ) ) {{
+    $GLOBALS['wp_textdomain_registry'] = new WP_Textdomain_Registry();
+}}
 // The worker's native `_x()` reads the domain's translations from WordPress's `get_translations_for_domain()`.
 class Probe_Translations {{ public function translate( $text, $context = null ) {{ return $text; }} public function translate_plural( $single, $plural, $number, $context = null ) {{ return 1 == $number ? $single : $plural; }} }}
 if ( ! function_exists( 'get_translations_for_domain' ) ) {{ function get_translations_for_domain( $domain ) {{ return new Probe_Translations(); }} }}
