@@ -1,0 +1,44 @@
+[package]
+name = "speedyspec-wp-html-php"
+version = "0.1.0"
+publish = false
+description = "WordPress's HTML API declared natively in PHP over speedyspec-wp-html: the value classes, WP_HTML_Decoder and WP_HTML_Doctype_Info, so far."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[package.metadata.speedyspec]
+seam = "html"
+role = "php"
+
+[dependencies]
+# The native classes: the version speedyspec-php links.
+ext-php-rs = "=0.17.0"
+speedyspec-compat.workspace = true
+speedyspec-php.workspace = true
+speedyspec-wp-html = { path = "../speedyspec-wp-html" }
+speedyspec-wp-html-contracts.workspace = true
+
+[dev-dependencies]
+criterion = { version = "0.8", default-features = false }
+speedyspec-container.workspace = true
+speedyspec-hooks.workspace = true
+speedyspec-hooks-memory.workspace = true
+speedyspec-php-ext.workspace = true
+speedyspec-wp-hooks-memory.workspace = true
+speedyspec-wp-hooks-php.workspace = true
+serde_json = "1"
+sha2 = "0.11"
+ureq.workspace = true
+
+[[test]]
+name = "classes"
+harness = false
+
+[[test]]
+name = "wordpress"
+harness = false
+
+[[bench]]
+name = "seam_symbols"
+harness = false
