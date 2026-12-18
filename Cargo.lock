@@ -7198,6 +7198,8 @@ dependencies = [
 [[package]]
 name = "speedyspec-wp-html-contracts"
 version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4c7f9360bd5014bfb4f185ee13d784b00bb381bbac7bda018bcbee0ce7be58ed"
 dependencies = [
  "speedyspec-wp-html-syntax 0.7.0",
 ]
@@ -7245,6 +7247,8 @@ dependencies = [
 [[package]]
 name = "speedyspec-wp-html-syntax"
 version = "0.7.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "76c1bf6059d4112250b70cc2a193b664f11382dcfeae124e4691c97d3868403f"
 dependencies = [
  "memchr",
  "speedyspec-wp-token-map",
@@ -8607,6 +8611,8 @@ dependencies = [
 [[package]]
 name = "speedyspec-wp-token-map"
 version = "0.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5e0676db1d89024fd95a48e4e35d81c410eab8b9b9978c0bba66dc7d89919942"
 dependencies = [
  "memchr",
 ]

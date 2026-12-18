@@ -97,8 +97,4 @@ codegen-units = 1
 # renamed so it links into the same binary as PHP's copy. See vendor/pcre2-sys/README.md.
 [patch.crates-io]
 pcre2-sys = { path = "vendor/pcre2-sys" }
-# LOCAL ONLY until speedyspec-wp-html-contracts 0.1.0 and speedyspec-wp-html-syntax 0.7.0 are on crates.io.
-speedyspec-wp-html-contracts = { path = "/Volumes/Extreme SSD AI/worktrees/speedyspec-platform-html/crates/speedyspec-wp-html-contracts" }
-speedyspec-wp-html-syntax = { path = "/Volumes/Extreme SSD AI/worktrees/speedyspec-platform-html/crates/speedyspec-wp-html-syntax" }
-speedyspec-wp-token-map = { path = "/Volumes/Extreme SSD AI/worktrees/speedyspec-platform-html/crates/speedyspec-wp-token-map" }
 
