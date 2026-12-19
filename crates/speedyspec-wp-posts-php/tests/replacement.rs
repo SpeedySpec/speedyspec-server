@@ -258,6 +258,7 @@ fn write_ports(php: &speedyspec_php::Php, setup: &str) -> bool {
             public function attachment_is($kind, $post_id) { return false; }
             public function set_post_thumbnail($post_id, $thumbnail_id) {}
             public function delete_post_thumbnail($post_id) {}
+            public function upload_dir() { return ['basedir' => '/kept', 'baseurl' => 'http://kept', 'error' => false]; }
         }
         $c = SpeedySpec\Container\Container::getInstance();
         $c->bind('SpeedySpec\WpPosts\Revisions', fn () => new KeptRevisions(), true);
@@ -293,6 +294,7 @@ fn write_ports(php: &speedyspec_php::Php, setup: &str) -> bool {
             public function attachment_is($kind, $post_id) { return false; }
             public function set_post_thumbnail($post_id, $thumbnail_id) {}
             public function delete_post_thumbnail($post_id) {}
+            public function upload_dir() { return ['basedir' => '/kept', 'baseurl' => 'http://kept', 'error' => false]; }
         }
         BrokenRevisions::$thrown = new LogicException('from the bound revisions');
         BrokenUploads::$thrown = new RuntimeException('from the bound uploads');
@@ -305,6 +307,28 @@ fn write_ports(php: &speedyspec_php::Php, setup: &str) -> bool {
         $rows = $wpdb->get_var("SELECT COUNT(*) FROM $wpdb->posts WHERE ID IN (1, 4, 5)");
         return $revision === BrokenRevisions::$thrown && $upload === BrokenUploads::$thrown && '3' === $rows
             ? true : [$revision, $upload, $rows];"#,
+    );
+    // A bound uploads port answers wp_get_upload_dir() for the attachment file functions: a relative
+    // `_wp_attached_file` joins its basedir, and update_attached_file() stores a path under it relative.
+    ok &= yes(
+        php,
+        setup,
+        "bound_uploads_answer_the_upload_dir",
+        r#"final class TwinUploads implements SpeedySpec\WpPosts\Uploads
+        {
+            public function insert_attachment($postarr, $wp_error) { return 0; }
+            public function delete_attachment($post_id, $force) { return null; }
+            public function update_attached_file($post_id, $file) {}
+            public function attachment_is($kind, $post_id) { return false; }
+            public function set_post_thumbnail($post_id, $thumbnail_id) {}
+            public function delete_post_thumbnail($post_id) {}
+            public function upload_dir() { return ['basedir' => '/twin', 'baseurl' => 'http://twin', 'error' => false]; }
+        }
+        SpeedySpec\Container\Container::getInstance()->bind('SpeedySpec\WpPosts\Uploads', fn () => new TwinUploads(), true);
+        update_attached_file(5, '/twin/2026/a.jpg');
+        $stored = get_post_meta(5, '_wp_attached_file', true);
+        $file = get_attached_file(5);
+        return '2026/a.jpg' === $stored && '/twin/2026/a.jpg' === $file ? true : [$stored, $file];"#,
     );
     // A bound port's exception reaches the caller as the same object; the row written before it stays.
     ok &= yes(

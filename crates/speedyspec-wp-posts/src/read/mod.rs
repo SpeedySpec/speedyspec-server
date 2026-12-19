@@ -13,10 +13,10 @@ mod ports;
 mod text;
 
 pub use api::{PostRead, PostsApi, PostsDeps, read_hooks};
-pub(crate) use api::{meta_error, options_error};
+pub(crate) use api::{int, meta_error, options_error};
 pub use entry::PostEntry;
 pub use get::PostObject;
-pub(crate) use get::{Loaded, Reader};
+pub(crate) use get::{Loaded, Reader, is_numeric};
 pub use messages::*;
 pub use ports::{
     AuthorSqlSupport, CacheInvalidation, Microtime, MimeLists, NoMimeLists, PlainAuthorSql,

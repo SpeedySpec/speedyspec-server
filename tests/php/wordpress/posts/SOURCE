@@ -12,3 +12,4 @@ post/meta.php and post/postCustom.php as Tests_Post_Meta.php and Tests_Post_Post
 post/getPostsByAuthorSql.php and post/updatePostAuthorCaches.php as Tests_Post_GetPostsByAuthorSql.php and Tests_Post_UpdatePostAuthorCaches.php (query seam phase 2).
 post/isPostPubliclyViewable.php as Tests_Post_IsPostPubliclyViewable.php (query seam phase 2).
 post/getPostTypeCapabilities.php and post/getPostTypeLabels.php as Tests_Post_GetPostTypeCapabilities.php and Tests_Post_GetPostTypeLabels.php (query seam phase 2).
+post/wpGetAttachmentMetadata.php as Tests_Post_WpGetAttachmentMetadata.php (query seam phase 3).

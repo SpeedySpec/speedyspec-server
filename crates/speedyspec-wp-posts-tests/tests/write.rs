@@ -495,6 +495,9 @@ impl Uploads for NoUploads {
     fn delete_post_thumbnail(&self, _: PostId) -> Result<(), PostError> {
         Ok(())
     }
+    fn upload_dir(&self) -> Result<speedyspec_wp_posts_contracts::UploadDir, PostError> {
+        Ok(speedyspec_wp_posts_contracts::UploadDir { error: true, ..Default::default() })
+    }
 }
 
 /// No theme installed; `theme_page_templates` offers `tpl-wide.php`.
@@ -1087,6 +1090,7 @@ fn fixture_with(wrap: impl FnOnce(Rc<MemoryPostRepository>) -> Rc<dyn PostReposi
         translator: Rc::new(speedyspec_wp_posts::Untranslated),
         mime_lists: Rc::new(speedyspec_wp_posts::NoMimeLists),
         author_sql: Rc::new(speedyspec_wp_posts::PlainAuthorSql),
+        uploads: Rc::new(NoUploads),
     });
     let cron: Rc<Cron> = Rc::default();
     let rewriting: Rc<Rewriting> = Rc::default();

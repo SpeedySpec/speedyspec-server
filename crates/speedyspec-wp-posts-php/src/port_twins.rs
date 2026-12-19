@@ -99,7 +99,7 @@ pub trait RewriteTwin {
     fn permalink(&self, post_id: Value) -> Result<Value, PortError>;
 }
 
-/// The uploads port's twin.
+/// The uploads port's twin: `upload_dir()` answers as `wp_get_upload_dir()` does.
 #[php_port(name = "SpeedySpec\\WpPosts\\Uploads")]
 pub trait UploadsTwin {
     fn insert_attachment(&self, postarr: Value, wp_error: Value) -> Result<Value, PortError>;
@@ -108,6 +108,7 @@ pub trait UploadsTwin {
     fn attachment_is(&self, kind: Value, post_id: Value) -> Result<Value, PortError>;
     fn set_post_thumbnail(&self, post_id: Value, thumbnail_id: Value) -> Result<Value, PortError>;
     fn delete_post_thumbnail(&self, post_id: Value) -> Result<Value, PortError>;
+    fn upload_dir(&self) -> Result<Value, PortError>;
 }
 
 /// The revisions port's twin: `wp_save_post_revision()` and `wp_delete_post_revision()`, each given the id.
@@ -431,6 +432,11 @@ impl Uploads for PhpBound {
     fn delete_post_thumbnail(&self, post: PostId) -> Result<(), PostError> {
         self.call("delete_post_thumbnail", vec![id(post)])?;
         Ok(())
+    }
+
+    /// The object answers as `wp_get_upload_dir()` does: an array with `basedir`, `baseurl` and `error`.
+    fn upload_dir(&self) -> Result<c::UploadDir, PostError> {
+        Ok(crate::write_ports::upload_dir_from(&self.call("upload_dir", Vec::new())?))
     }
 }
 

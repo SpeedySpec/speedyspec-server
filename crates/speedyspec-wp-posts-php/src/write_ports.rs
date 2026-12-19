@@ -304,6 +304,10 @@ impl Uploads for Resolved<dyn Uploads> {
     fn delete_post_thumbnail(&self, post: PostId) -> Result<(), PostError> {
         self.get()?.delete_post_thumbnail(post)
     }
+
+    fn upload_dir(&self) -> Result<c::UploadDir, PostError> {
+        self.get()?.upload_dir()
+    }
 }
 
 impl PostQuery for Resolved<dyn PostQuery> {
@@ -587,6 +591,35 @@ impl Uploads for PhpUploads {
     fn delete_post_thumbnail(&self, post: PostId) -> Result<(), PostError> {
         call("delete_post_thumbnail", &[int(post)])?;
         Ok(())
+    }
+
+    /// `wp_get_upload_dir()`; with it undeclared (a bare worker), an uploads directory in error, so no path is
+    /// joined to it.
+    fn upload_dir(&self) -> Result<c::UploadDir, PostError> {
+        if !exists("wp_get_upload_dir") {
+            return Ok(c::UploadDir { error: true, ..c::UploadDir::default() });
+        }
+        Ok(upload_dir_from(&from_answer(&call("wp_get_upload_dir", &[])?)?))
+    }
+}
+
+/// The fields of a `wp_get_upload_dir()` answer the attachment functions read: `error` is anything but `false`.
+pub(crate) fn upload_dir_from(answer: &PhpValue) -> c::UploadDir {
+    let PhpValue::Array(items) = answer else {
+        return c::UploadDir { error: true, ..c::UploadDir::default() };
+    };
+    let field = |name: &str| {
+        speedyspec_php_serialize::semantics::get(items, name)
+            .map(to_php_string)
+            .unwrap_or_default()
+    };
+    c::UploadDir {
+        basedir: field("basedir"),
+        baseurl: field("baseurl"),
+        error: !matches!(
+            speedyspec_php_serialize::semantics::get(items, "error"),
+            Some(PhpValue::Bool(false))
+        ),
     }
 }
 

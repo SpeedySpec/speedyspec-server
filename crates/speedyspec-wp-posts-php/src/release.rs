@@ -126,6 +126,14 @@ pub const PORTED_FUNCTIONS: &[&str] = &[
     "wp_unique_post_slug",
     "wp_add_trashed_suffix_to_post_name_for_trashed_posts",
     "wp_add_trashed_suffix_to_post_name_for_post",
+    "get_attached_file",
+    "update_attached_file",
+    "_wp_relative_upload_path",
+    "wp_get_attachment_metadata",
+    "wp_update_attachment_metadata",
+    "wp_get_attachment_caption",
+    "wp_get_edit_root_attachment_id",
+    "_wp_delete_edit_root_attachment_id",
 ];
 
 /// `post.php`'s text without the ported functions, each with its docblock. A function is a line

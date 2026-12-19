@@ -56,6 +56,11 @@ use speedyspec_wp_posts::{
     UpdatePostmetaCache, WpCacheSetPostsLastChanged, WpCountAttachments, WpCountPosts,
     WpGetPostParentId, WpIsPostRevision, WpPostGet, WpPostIsset, WpPostToArray, WpPrivacyStatuses,
 };
+use speedyspec_wp_posts::{
+    GetAttachedFile, UpdateAttachedFile, WpDeleteEditRootAttachmentId, WpGetAttachmentCaption,
+    WpGetAttachmentMetadata, WpGetEditRootAttachmentId, WpRelativeUploadPath,
+    WpUpdateAttachmentMetadata,
+};
 use speedyspec_wp_posts_contracts::{
     LastPostField, MimeFilter, Post, PostError, PostId, PostParent, PostRef, PostTypeArg,
     PostTypeName,
@@ -113,6 +118,14 @@ pub(crate) struct Handlers {
     magic_isset: QueryRef<WpPostIsset>,
     magic_get: QueryRef<WpPostGet>,
     to_array: QueryRef<WpPostToArray>,
+    attached_file: QueryRef<GetAttachedFile>,
+    update_attached: HandlerRef<UpdateAttachedFile>,
+    relative_path: QueryRef<WpRelativeUploadPath>,
+    attachment_metadata: QueryRef<WpGetAttachmentMetadata>,
+    update_metadata: HandlerRef<WpUpdateAttachmentMetadata>,
+    caption: QueryRef<WpGetAttachmentCaption>,
+    edit_root: QueryRef<WpGetEditRootAttachmentId>,
+    delete_edit_root: HandlerRef<WpDeleteEditRootAttachmentId>,
 }
 
 impl Handlers {
@@ -163,6 +176,14 @@ impl Handlers {
             magic_isset: QueryRef::new(c.clone()),
             magic_get: QueryRef::new(c.clone()),
             to_array: QueryRef::new(c.clone()),
+            attached_file: QueryRef::new(c.clone()),
+            update_attached: HandlerRef::new(c.clone()),
+            relative_path: QueryRef::new(c.clone()),
+            attachment_metadata: QueryRef::new(c.clone()),
+            update_metadata: HandlerRef::new(c.clone()),
+            caption: QueryRef::new(c.clone()),
+            edit_root: QueryRef::new(c.clone()),
+            delete_edit_root: HandlerRef::new(c.clone()),
         }
     }
 }
@@ -1318,8 +1339,77 @@ fn update_post_author_caches(x: &[Value]) -> R {
     Ok(Value::Null)
 }
 
+/// `get_attached_file( $attachment_id, $unfiltered = false )`.
+fn get_attached_file(x: &[Value]) -> R {
+    let m = GetAttachedFile {
+        attachment_id: php_in(&a(x, 0))?,
+        unfiltered: truthy(&or(x, 1, Value::Bool(false))),
+    };
+    php_out(&ask(|h| &h.attached_file, m)?)
+}
+
+/// `update_attached_file( $attachment_id, $file )`: `get_post( $attachment_id )` reads the argument as
+/// `get_post()` does.
+fn update_attached_file(x: &[Value]) -> R {
+    let attachment_id = php_in(&a(x, 0))?;
+    let file = php_in(&a(x, 1))?;
+    let answer = with_post(&a(x, 0), |post| {
+        send(|h| &h.update_attached, UpdateAttachedFile {
+            post: Some(post),
+            attachment_id: attachment_id.clone(),
+            file: file.clone(),
+        })
+    })?;
+    php_out(&answer.unwrap_or(PhpValue::Bool(false)))
+}
+
+fn wp_relative_upload_path(x: &[Value]) -> R {
+    let m = WpRelativeUploadPath { path: php_in(&a(x, 0))? };
+    php_out(&ask(|h| &h.relative_path, m)?)
+}
+
+fn wp_get_attachment_metadata(x: &[Value]) -> R {
+    let m = WpGetAttachmentMetadata {
+        attachment_id: php_in(&or(x, 0, Value::Int(0)))?,
+        unfiltered: truthy(&or(x, 1, Value::Bool(false))),
+    };
+    php_out(&ask(|h| &h.attachment_metadata, m)?)
+}
+
+fn wp_update_attachment_metadata(x: &[Value]) -> R {
+    let m = WpUpdateAttachmentMetadata {
+        attachment_id: php_in(&a(x, 0))?,
+        data: php_in(&a(x, 1))?,
+    };
+    php_out(&send(|h| &h.update_metadata, m)?)
+}
+
+fn wp_get_attachment_caption(x: &[Value]) -> R {
+    let m = WpGetAttachmentCaption { post_id: php_in(&or(x, 0, Value::Int(0)))? };
+    php_out(&ask(|h| &h.caption, m)?)
+}
+
+fn wp_get_edit_root_attachment_id(x: &[Value]) -> R {
+    let m = WpGetEditRootAttachmentId { attachment_id: php_in(&a(x, 0))? };
+    Ok(Value::Int(ask(|h| &h.edit_root, m)?))
+}
+
+fn wp_delete_edit_root_attachment_id(x: &[Value]) -> R {
+    let m = WpDeleteEditRootAttachmentId { post_id: php_in(&a(x, 0))? };
+    send(|h| &h.delete_edit_root, m)?;
+    Ok(Value::Null)
+}
+
 /// The functions the facade calls, with WordPress's names.
 pub(crate) const ENTRIES: &[(&str, Native)] = &[
+    ("get_attached_file", get_attached_file),
+    ("update_attached_file", update_attached_file),
+    ("_wp_relative_upload_path", wp_relative_upload_path),
+    ("wp_get_attachment_metadata", wp_get_attachment_metadata),
+    ("wp_update_attachment_metadata", wp_update_attachment_metadata),
+    ("wp_get_attachment_caption", wp_get_attachment_caption),
+    ("wp_get_edit_root_attachment_id", wp_get_edit_root_attachment_id),
+    ("_wp_delete_edit_root_attachment_id", wp_delete_edit_root_attachment_id),
     ("get_post", get_post),
     ("post_instance", post_instance),
     ("post_construct", post_construct),

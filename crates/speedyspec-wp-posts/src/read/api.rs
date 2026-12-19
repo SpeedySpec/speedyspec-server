@@ -16,7 +16,7 @@ use speedyspec_wp_object_cache_contracts::{ObjectCache, get_with};
 use speedyspec_wp_options_contracts::{Options, OptionsError};
 use speedyspec_wp_posts_contracts::{
     CurrentPost, Filter, MimeFilter, MimeType, Post, PostError, PostId, PostRef, PostRepository,
-    PostStatusName, PostStatuses, PostTypeArg, PostTypeName, PostTypes, Posts, Translator,
+    PostStatusName, PostStatuses, PostTypeArg, PostTypeName, PostTypes, Posts, Translator, Uploads,
 };
 
 use crate::hook::{filter, hv, pv};
@@ -98,6 +98,8 @@ pub struct PostsDeps {
     pub mime_lists: Rc<dyn MimeLists>,
     /// The deprecated `pub_priv_sql_capability` filter and `$wpdb->prepare()`, for `get_posts_by_author_sql()`.
     pub author_sql: Rc<dyn AuthorSqlSupport>,
+    /// `wp_get_upload_dir()` and the media functions the attachment functions call.
+    pub uploads: Rc<dyn Uploads>,
 }
 
 /// WordPress's post reading (`post.php` and `WP_Post::get_instance()`), one method per function. It implements the

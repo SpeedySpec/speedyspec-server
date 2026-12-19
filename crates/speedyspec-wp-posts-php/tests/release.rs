@@ -38,7 +38,6 @@ const KEPT: &[&str] = &[
     "get_pages",
     "wp_get_recent_posts",
     "wp_get_post_terms",
-    "wp_get_attachment_metadata",
     "wp_set_post_categories",
     "wp_insert_attachment",
     "wp_delete_attachment",
@@ -72,7 +71,7 @@ fn strips_exactly_the_ported_functions() {
     let release = release();
     let source = std::fs::read_to_string(release.join("wp-includes/post.php")).unwrap();
     let stripped = strip_ported(&source).unwrap();
-    assert_eq!(PORTED_FUNCTIONS.len(), 106);
+    assert_eq!(PORTED_FUNCTIONS.len(), 114);
     for name in WRITERS.iter().chain(CALLBACKS) {
         assert!(PORTED_FUNCTIONS.contains(name), "{name} is not ported");
     }
@@ -160,6 +159,7 @@ fn facades_declare_every_ported_function() {
         include_str!("../src/posts.php"),
         include_str!("../src/post-writes.php"),
         include_str!("../src/post-meta.php"),
+        include_str!("../src/post-attachments.php"),
     ]
     .concat();
     let source = std::fs::read_to_string(release().join("wp-includes/post.php")).unwrap();

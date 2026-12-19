@@ -109,6 +109,7 @@ const CLASS: &str = include_str!("post-class.php");
 const READING: &str = include_str!("posts.php");
 const WRITING: &str = include_str!("post-writes.php");
 const META: &str = include_str!("post-meta.php");
+const ATTACHMENTS: &str = include_str!("post-attachments.php");
 
 thread_local! {
     /// The Hook API the native functions use, for the life of the worker.
@@ -145,6 +146,8 @@ impl PostsArea {
         let users: Rc<Resolved<dyn c::Users>> =
             Rc::new(Resolved::bind(&container, USERS, Rc::new(PhpUsers)));
         let current = Rc::new(PhpCurrentPost::new());
+        let uploads: Rc<Resolved<dyn Uploads>> =
+            Rc::new(Resolved::bind(&container, UPLOADS, Rc::new(PhpUploads)));
         let api = PostsApi::new(PostsDeps {
             hooks: Rc::new(PhpValueHooks::new(hooks.clone())),
             cache: Rc::new(PhpValueCache::new(cache)),
@@ -162,6 +165,7 @@ impl PostsArea {
             translator: Rc::new(PhpTranslator),
             mime_lists: Rc::new(crate::ports::PhpMimeLists),
             author_sql: Rc::new(crate::ports::PhpAuthorSql),
+            uploads: uploads.clone(),
         });
         register_posts_handlers(&container, api.clone());
         let writes = PostWritesApi::new(WriteDeps {
@@ -180,11 +184,7 @@ impl PostsArea {
                 REWRITE,
                 Rc::new(PhpRewrite),
             )),
-            uploads: Rc::new(Resolved::<dyn Uploads>::bind(
-                &container,
-                UPLOADS,
-                Rc::new(PhpUploads),
-            )),
+            uploads,
             theme: Rc::new(Resolved::<dyn Theme>::bind(
                 &container,
                 THEME,
@@ -272,6 +272,7 @@ impl NativeArea for PostsArea {
             ("speedyspec://wp-posts", READING),
             ("speedyspec://wp-post-writes", WRITING),
             ("speedyspec://wp-post-meta", META),
+            ("speedyspec://wp-post-attachments", ATTACHMENTS),
         ] {
             if let Err(err) = speedyspec_php::eval(label, source) {
                 eprintln!("speedyspec_wordpress: installing the post functions failed: {err}");

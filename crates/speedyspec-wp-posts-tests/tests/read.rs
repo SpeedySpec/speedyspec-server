@@ -340,6 +340,7 @@ struct Fixture {
     users: Rc<Reader>,
     terms: Rc<Terms>,
     suspend: Rc<Suspend>,
+    uploads: Rc<FakeUploads>,
     log: Log,
 }
 
@@ -411,6 +412,7 @@ fn fixture_with(posts: Vec<Post>) -> Fixture {
     let users: Rc<Reader> = Rc::default();
     let terms: Rc<Terms> = Rc::default();
     let suspend: Rc<Suspend> = Rc::default();
+    let uploads: Rc<FakeUploads> = Rc::default();
     let api = PostsApi::new(PostsDeps {
         hooks: hooks.clone(),
         cache: cache.clone(),
@@ -431,6 +433,7 @@ fn fixture_with(posts: Vec<Post>) -> Fixture {
         translator: Rc::new(speedyspec_wp_posts::Untranslated),
         mime_lists: Rc::new(speedyspec_wp_posts::NoMimeLists),
         author_sql: Rc::new(speedyspec_wp_posts::PlainAuthorSql),
+        uploads: uploads.clone(),
     });
     Fixture {
         api,
@@ -442,6 +445,7 @@ fn fixture_with(posts: Vec<Post>) -> Fixture {
         users,
         terms,
         suspend,
+        uploads,
         log: Rc::default(),
     }
 }
@@ -1869,4 +1873,168 @@ fn warm_read_lends_the_cached_entry() {
         f.api.post_object(PostRef::Id(PostId(1))).unwrap().unwrap(),
         PostObject::Object(_)
     ));
+}
+
+/// The uploads directory `wp_get_upload_dir()` reports: in error until a test sets one.
+struct FakeUploads(RefCell<speedyspec_wp_posts_contracts::UploadDir>);
+impl Default for FakeUploads {
+    fn default() -> Self {
+        FakeUploads(RefCell::new(speedyspec_wp_posts_contracts::UploadDir {
+            error: true,
+            ..Default::default()
+        }))
+    }
+}
+impl FakeUploads {
+    fn at(&self, basedir: &str) {
+        *self.0.borrow_mut() = speedyspec_wp_posts_contracts::UploadDir {
+            basedir: basedir.as_bytes().to_vec(),
+            baseurl: b"http://example.org/wp-content/uploads".to_vec(),
+            error: false,
+        };
+    }
+}
+impl speedyspec_wp_posts_contracts::Uploads for FakeUploads {
+    fn insert_attachment(&self, _: PhpValue, _: bool) -> Result<PhpValue, PostError> {
+        panic!("no attachment is updated here")
+    }
+    fn delete_attachment(&self, _: PostId, _: bool) -> Result<PhpValue, PostError> {
+        panic!("no attachment is deleted here")
+    }
+    fn update_attached_file(&self, _: PostId, _: &PhpValue) -> Result<(), PostError> {
+        Ok(())
+    }
+    fn attachment_is(&self, _: &str, _: PostId) -> Result<bool, PostError> {
+        Ok(false)
+    }
+    fn set_post_thumbnail(&self, _: PostId, _: i64) -> Result<(), PostError> {
+        Ok(())
+    }
+    fn delete_post_thumbnail(&self, _: PostId) -> Result<(), PostError> {
+        Ok(())
+    }
+    fn upload_dir(&self) -> Result<speedyspec_wp_posts_contracts::UploadDir, PostError> {
+        Ok(self.0.borrow().clone())
+    }
+}
+
+fn attachment_fixture() -> Fixture {
+    let mut pic = post(10, "attachment", "pic", 1, "inherit", 1);
+    pic.excerpt = b"A caption".to_vec();
+    fixture_with(vec![post(1, "post", "hello-world", 0, "publish", 1), pic])
+}
+
+fn set_meta(f: &Fixture, id: u64, key: &str, value: PhpValue) {
+    f.metadata
+        .add(&MetaType::new("post").unwrap(), ObjectId(id), &MetaKey::new(key.as_bytes().to_vec()), value, false)
+        .unwrap();
+}
+
+fn meta_of(f: &Fixture, id: u64, key: &str) -> PhpValue {
+    f.metadata
+        .get(&MetaType::new("post").unwrap(), ObjectId(id), Some(&MetaKey::new(key.as_bytes().to_vec())), true)
+        .unwrap()
+}
+
+#[test]
+fn attached_file_missing_meta_is_an_empty_string() {
+    let f = attachment_fixture();
+    assert_eq!(f.api.get_attached_file(&PhpValue::Int(10), false).unwrap(), s(""));
+}
+
+#[test]
+fn attached_file_absolute_kept() {
+    let f = attachment_fixture();
+    f.uploads.at("/u");
+    set_meta(&f, 10, "_wp_attached_file", s("/abs/a.jpg"));
+    assert_eq!(f.api.get_attached_file(&PhpValue::Int(10), false).unwrap(), s("/abs/a.jpg"));
+}
+
+#[test]
+fn attached_file_joins_basedir_without_error() {
+    let f = attachment_fixture();
+    f.uploads.at("/u");
+    set_meta(&f, 10, "_wp_attached_file", s("2026/12/a.jpg"));
+    assert_eq!(f.api.get_attached_file(&PhpValue::Int(10), false).unwrap(), s("/u/2026/12/a.jpg"));
+}
+
+#[test]
+fn attached_file_upload_dir_error_keeps_relative() {
+    let f = attachment_fixture();
+    set_meta(&f, 10, "_wp_attached_file", s("2026/12/a.jpg"));
+    assert_eq!(f.api.get_attached_file(&PhpValue::Int(10), true).unwrap(), s("2026/12/a.jpg"));
+}
+
+#[test]
+fn attached_file_non_numeric_id_is_false() {
+    let f = attachment_fixture();
+    assert_eq!(f.api.get_attached_file(&s("pic"), true).unwrap(), PhpValue::Bool(false));
+}
+
+#[test]
+fn update_attached_file_stores_the_relative_path() {
+    let f = attachment_fixture();
+    f.uploads.at("/u");
+    let id = PhpValue::Int(10);
+    let stored = f
+        .api
+        .update_attached_file(Some(PostRef::Id(PostId(10))), &id, s("/u/2026/a.jpg"))
+        .unwrap();
+    assert!(matches!(stored, PhpValue::Int(_)), "the new meta id, got {stored:?}");
+    assert_eq!(meta_of(&f, 10, "_wp_attached_file"), s("2026/a.jpg"));
+    // An empty path deletes the meta.
+    let deleted = f.api.update_attached_file(Some(PostRef::Id(PostId(10))), &id, s("")).unwrap();
+    assert_eq!(deleted, PhpValue::Bool(true));
+    assert_eq!(meta_of(&f, 10, "_wp_attached_file"), s(""));
+    // No post: false.
+    assert_eq!(
+        f.api.update_attached_file(Some(PostRef::Id(PostId(99))), &PhpValue::Int(99), s("x")).unwrap(),
+        PhpValue::Bool(false)
+    );
+}
+
+#[test]
+fn metadata_non_array_is_false_unless_unfiltered() {
+    let f = attachment_fixture();
+    set_meta(&f, 10, "_wp_attachment_metadata", s("x"));
+    let id = PhpValue::Int(10);
+    assert_eq!(f.api.wp_get_attachment_metadata(&id, false).unwrap(), PhpValue::Bool(false));
+    assert_eq!(f.api.wp_get_attachment_metadata(&id, true).unwrap(), PhpValue::Bool(false));
+}
+
+#[test]
+fn metadata_sizes_not_an_array_is_emptied_after_the_filter() {
+    let f = attachment_fixture();
+    let data = PhpValue::Array(vec![
+        (PhpKey::Str(b"width".to_vec()), PhpValue::Int(5)),
+        (PhpKey::Str(b"sizes".to_vec()), s("x")),
+    ]);
+    set_meta(&f, 10, "_wp_attachment_metadata", data.clone());
+    let id = PhpValue::Int(10);
+    assert_eq!(f.api.wp_get_attachment_metadata(&id, true).unwrap(), data);
+    assert_eq!(
+        f.api.wp_get_attachment_metadata(&id, false).unwrap(),
+        PhpValue::Array(vec![
+            (PhpKey::Str(b"width".to_vec()), PhpValue::Int(5)),
+            (PhpKey::Str(b"sizes".to_vec()), PhpValue::Array(Vec::new())),
+        ])
+    );
+}
+
+#[test]
+fn caption_only_for_attachments() {
+    let f = attachment_fixture();
+    assert_eq!(f.api.wp_get_attachment_caption(&PhpValue::Int(10)).unwrap(), s("A caption"));
+    assert_eq!(f.api.wp_get_attachment_caption(&PhpValue::Int(1)).unwrap(), PhpValue::Bool(false));
+    assert_eq!(f.api.wp_get_attachment_caption(&PhpValue::Int(99)).unwrap(), PhpValue::Bool(false));
+}
+
+#[test]
+fn edit_root_follows_meta_and_is_deleted_everywhere() {
+    let f = attachment_fixture();
+    set_meta(&f, 10, "_wp_attachment_edit_root_id", s("1"));
+    assert_eq!(f.api.wp_get_edit_root_attachment_id(&PhpValue::Int(10)).unwrap(), 1);
+    assert_eq!(f.api.wp_get_edit_root_attachment_id(&PhpValue::Int(1)).unwrap(), 0);
+    f.api.wp_delete_edit_root_attachment_id(&PhpValue::Int(1)).unwrap();
+    assert_eq!(f.api.wp_get_edit_root_attachment_id(&PhpValue::Int(10)).unwrap(), 0);
 }
