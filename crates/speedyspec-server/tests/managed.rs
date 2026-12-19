@@ -154,7 +154,7 @@ fn bad_signature_is_refused_and_logged() {
     let dir = tempfile::tempdir().unwrap();
     let host = ReleaseHost::start();
     host.publish_static("admin", "1.0.0");
-    let other = minisign::KeyPair::generate_unencrypted_keypair().unwrap();
+    let other = minisign::KeyPair::generate_unencrypted_keypair(minisign::KeyAlgorithm::Ed25519).unwrap();
     let mut server = start(&config(
         dir.path(),
         &host,
