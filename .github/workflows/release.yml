@@ -122,11 +122,14 @@ jobs:
 
   release-please:
     needs: [pending, build-server, build-runtime]
-    # On a push, unless a pending release failed to build.
+    # On a push, unless a pending release did not build. A build counts only when it succeeded or was skipped (nothing
+    # pending): a matrix row that fails cancels its siblings, and the called workflow can then end `cancelled`, not
+    # `failure`. Testing `!= 'failure'` let the 2.1.1 run tag a release whose x86_64 build had run out of disk.
     if: >-
       always() && !cancelled() && github.event_name == 'push' &&
       needs.pending.result == 'success' &&
-      needs.build-server.result != 'failure' && needs.build-runtime.result != 'failure'
+      (needs.build-server.result == 'success' || needs.build-server.result == 'skipped') &&
+      (needs.build-runtime.result == 'success' || needs.build-runtime.result == 'skipped')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -167,7 +170,8 @@ jobs:
     needs: [pending, build-server, build-runtime, release-please]
     if: >-
       always() && !cancelled() && needs.pending.outputs.releases != '[]' &&
-      needs.build-server.result != 'failure' && needs.build-runtime.result != 'failure' &&
+      (needs.build-server.result == 'success' || needs.build-server.result == 'skipped') &&
+      (needs.build-runtime.result == 'success' || needs.build-runtime.result == 'skipped') &&
       (needs.release-please.result == 'success' || github.event_name == 'workflow_dispatch')
     strategy:
       fail-fast: false
