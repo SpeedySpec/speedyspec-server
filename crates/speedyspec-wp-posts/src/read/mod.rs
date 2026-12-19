@@ -19,6 +19,6 @@ pub use get::PostObject;
 pub(crate) use get::{Loaded, Reader, is_numeric};
 pub use messages::*;
 pub use ports::{
-    AuthorSqlSupport, CacheInvalidation, Microtime, MimeLists, NoMimeLists, PlainAuthorSql,
-    Taxonomy, Users,
+    AuthorSqlSupport, CacheInvalidation, MediaIcons, Microtime, MimeLists, NoMediaIcons,
+    NoMimeLists, PlainAuthorSql, Taxonomy, Users,
 };

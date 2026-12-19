@@ -57,9 +57,10 @@ use speedyspec_wp_posts::{
     WpGetPostParentId, WpIsPostRevision, WpPostGet, WpPostIsset, WpPostToArray, WpPrivacyStatuses,
 };
 use speedyspec_wp_posts::{
-    GetAttachedFile, UpdateAttachedFile, WpDeleteEditRootAttachmentId, WpGetAttachmentCaption,
-    WpGetAttachmentMetadata, WpGetEditRootAttachmentId, WpRelativeUploadPath,
-    WpUpdateAttachmentMetadata,
+    GetAttachedFile, IsLocalAttachment, UpdateAttachedFile, WpAttachmentIs,
+    WpDeleteEditRootAttachmentId, WpGetAttachmentCaption, WpGetAttachmentMetadata,
+    WpGetAttachmentThumbUrl, WpGetAttachmentUrl, WpGetEditRootAttachmentId, WpGetOriginalImagePath,
+    WpGetOriginalImageUrl, WpMimeTypeIcon, WpRelativeUploadPath, WpUpdateAttachmentMetadata,
 };
 use speedyspec_wp_posts_contracts::{
     LastPostField, MimeFilter, Post, PostError, PostId, PostParent, PostRef, PostTypeArg,
@@ -119,6 +120,13 @@ pub(crate) struct Handlers {
     magic_get: QueryRef<WpPostGet>,
     to_array: QueryRef<WpPostToArray>,
     attached_file: QueryRef<GetAttachedFile>,
+    attachment_url: QueryRef<WpGetAttachmentUrl>,
+    thumb_url: QueryRef<WpGetAttachmentThumbUrl>,
+    attachment_is: QueryRef<WpAttachmentIs>,
+    original_path: QueryRef<WpGetOriginalImagePath>,
+    original_url: QueryRef<WpGetOriginalImageUrl>,
+    local_attachment: QueryRef<IsLocalAttachment>,
+    mime_icon: QueryRef<WpMimeTypeIcon>,
     update_attached: HandlerRef<UpdateAttachedFile>,
     relative_path: QueryRef<WpRelativeUploadPath>,
     attachment_metadata: QueryRef<WpGetAttachmentMetadata>,
@@ -177,6 +185,13 @@ impl Handlers {
             magic_get: QueryRef::new(c.clone()),
             to_array: QueryRef::new(c.clone()),
             attached_file: QueryRef::new(c.clone()),
+            attachment_url: QueryRef::new(c.clone()),
+            thumb_url: QueryRef::new(c.clone()),
+            attachment_is: QueryRef::new(c.clone()),
+            original_path: QueryRef::new(c.clone()),
+            original_url: QueryRef::new(c.clone()),
+            local_attachment: QueryRef::new(c.clone()),
+            mime_icon: QueryRef::new(c.clone()),
             update_attached: HandlerRef::new(c.clone()),
             relative_path: QueryRef::new(c.clone()),
             attachment_metadata: QueryRef::new(c.clone()),
@@ -1354,17 +1369,22 @@ fn update_attached_file(x: &[Value]) -> R {
     let attachment_id = php_in(&a(x, 0))?;
     let file = php_in(&a(x, 1))?;
     let answer = with_post(&a(x, 0), |post| {
-        send(|h| &h.update_attached, UpdateAttachedFile {
-            post: Some(post),
-            attachment_id: attachment_id.clone(),
-            file: file.clone(),
-        })
+        send(
+            |h| &h.update_attached,
+            UpdateAttachedFile {
+                post: Some(post),
+                attachment_id: attachment_id.clone(),
+                file: file.clone(),
+            },
+        )
     })?;
     php_out(&answer.unwrap_or(PhpValue::Bool(false)))
 }
 
 fn wp_relative_upload_path(x: &[Value]) -> R {
-    let m = WpRelativeUploadPath { path: php_in(&a(x, 0))? };
+    let m = WpRelativeUploadPath {
+        path: php_in(&a(x, 0))?,
+    };
     php_out(&ask(|h| &h.relative_path, m)?)
 }
 
@@ -1385,31 +1405,152 @@ fn wp_update_attachment_metadata(x: &[Value]) -> R {
 }
 
 fn wp_get_attachment_caption(x: &[Value]) -> R {
-    let m = WpGetAttachmentCaption { post_id: php_in(&or(x, 0, Value::Int(0)))? };
+    let m = WpGetAttachmentCaption {
+        post_id: php_in(&or(x, 0, Value::Int(0)))?,
+    };
     php_out(&ask(|h| &h.caption, m)?)
 }
 
 fn wp_get_edit_root_attachment_id(x: &[Value]) -> R {
-    let m = WpGetEditRootAttachmentId { attachment_id: php_in(&a(x, 0))? };
+    let m = WpGetEditRootAttachmentId {
+        attachment_id: php_in(&a(x, 0))?,
+    };
     Ok(Value::Int(ask(|h| &h.edit_root, m)?))
 }
 
 fn wp_delete_edit_root_attachment_id(x: &[Value]) -> R {
-    let m = WpDeleteEditRootAttachmentId { post_id: php_in(&a(x, 0))? };
+    let m = WpDeleteEditRootAttachmentId {
+        post_id: php_in(&a(x, 0))?,
+    };
     send(|h| &h.delete_edit_root, m)?;
     Ok(Value::Null)
+}
+
+/// `wp_get_attachment_url( $attachment_id = 0 )`.
+fn wp_get_attachment_url(x: &[Value]) -> R {
+    let m = WpGetAttachmentUrl {
+        attachment_id: php_in(&or(x, 0, Value::Int(0)))?,
+    };
+    php_out(&ask(|h| &h.attachment_url, m)?)
+}
+
+/// `wp_get_attachment_thumb_url( $post_id = 0 )`.
+fn wp_get_attachment_thumb_url(x: &[Value]) -> R {
+    let m = WpGetAttachmentThumbUrl {
+        post_id: php_in(&or(x, 0, Value::Int(0)))?,
+    };
+    php_out(&ask(|h| &h.thumb_url, m)?)
+}
+
+/// `wp_attachment_is( $type, $post )` with `$post` read as `get_post()` reads it.
+fn attachment_is(kind: PhpValue, post: &Value) -> Result<bool, NativeError> {
+    let answer = with_post(post, |post| {
+        ask(
+            |h| &h.attachment_is,
+            WpAttachmentIs {
+                kind: kind.clone(),
+                post: Some(post),
+            },
+        )
+    })?;
+    Ok(answer.unwrap_or(false))
+}
+
+/// `wp_attachment_is( $type, $post = null )`.
+fn wp_attachment_is(x: &[Value]) -> R {
+    Ok(Value::Bool(attachment_is(
+        php_in(&a(x, 0))?,
+        &or(x, 1, Value::Null),
+    )?))
+}
+
+/// `wp_attachment_is_image( $post = null )`.
+fn wp_attachment_is_image(x: &[Value]) -> R {
+    Ok(Value::Bool(attachment_is(
+        PhpValue::Str(b"image".to_vec()),
+        &or(x, 0, Value::Null),
+    )?))
+}
+
+/// `wp_get_original_image_path( $attachment_id, $unfiltered = false )`: `wp_attachment_is( 'image',
+/// $attachment_id )` reads the id as `get_post()` does.
+fn wp_get_original_image_path(x: &[Value]) -> R {
+    let attachment_id = php_in(&a(x, 0))?;
+    let unfiltered = truthy(&or(x, 1, Value::Bool(false)));
+    let answer = with_post(&a(x, 0), |post| {
+        ask(
+            |h| &h.original_path,
+            WpGetOriginalImagePath {
+                post: Some(post),
+                attachment_id: attachment_id.clone(),
+                unfiltered,
+            },
+        )
+    })?;
+    php_out(&answer.unwrap_or(PhpValue::Bool(false)))
+}
+
+/// `wp_get_original_image_url( $attachment_id )`.
+fn wp_get_original_image_url(x: &[Value]) -> R {
+    let attachment_id = php_in(&a(x, 0))?;
+    let answer = with_post(&a(x, 0), |post| {
+        ask(
+            |h| &h.original_url,
+            WpGetOriginalImageUrl {
+                post: Some(post),
+                attachment_id: attachment_id.clone(),
+            },
+        )
+    })?;
+    php_out(&answer.unwrap_or(PhpValue::Bool(false)))
+}
+
+/// `is_local_attachment( $url )`.
+fn is_local_attachment(x: &[Value]) -> R {
+    Ok(Value::Bool(ask(
+        |h| &h.local_attachment,
+        IsLocalAttachment {
+            url: php_in(&a(x, 0))?,
+        },
+    )?))
+}
+
+/// `wp_mime_type_icon( $mime = 0, $preferred_ext = '.png' )`.
+fn wp_mime_type_icon(x: &[Value]) -> R {
+    let m = WpMimeTypeIcon {
+        mime: php_in(&or(x, 0, Value::Int(0)))?,
+        preferred_ext: php_in(&or(x, 1, Value::Str(".png".into())))?,
+    };
+    php_out(&ask(|h| &h.mime_icon, m)?)
 }
 
 /// The functions the facade calls, with WordPress's names.
 pub(crate) const ENTRIES: &[(&str, Native)] = &[
     ("get_attached_file", get_attached_file),
+    ("wp_get_attachment_url", wp_get_attachment_url),
+    ("wp_get_attachment_thumb_url", wp_get_attachment_thumb_url),
+    ("wp_attachment_is", wp_attachment_is),
+    ("wp_attachment_is_image", wp_attachment_is_image),
+    ("wp_get_original_image_path", wp_get_original_image_path),
+    ("wp_get_original_image_url", wp_get_original_image_url),
+    ("is_local_attachment", is_local_attachment),
+    ("wp_mime_type_icon", wp_mime_type_icon),
     ("update_attached_file", update_attached_file),
     ("_wp_relative_upload_path", wp_relative_upload_path),
     ("wp_get_attachment_metadata", wp_get_attachment_metadata),
-    ("wp_update_attachment_metadata", wp_update_attachment_metadata),
+    (
+        "wp_update_attachment_metadata",
+        wp_update_attachment_metadata,
+    ),
     ("wp_get_attachment_caption", wp_get_attachment_caption),
-    ("wp_get_edit_root_attachment_id", wp_get_edit_root_attachment_id),
-    ("_wp_delete_edit_root_attachment_id", wp_delete_edit_root_attachment_id),
+    (
+        "wp_get_edit_root_attachment_id",
+        wp_get_edit_root_attachment_id,
+    ),
+    (
+        "_wp_delete_edit_root_attachment_id",
+        wp_delete_edit_root_attachment_id,
+    ),
     ("get_post", get_post),
     ("post_instance", post_instance),
     ("post_construct", post_construct),

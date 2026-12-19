@@ -99,8 +99,8 @@ pub use twins::{PhpPostRepository, PostRepositoryTwin};
 pub use write_ports::{
     CHARSET, COMMENTS, META_REPOSITORIES, NoMetaTables, POST_QUERY, PhpCharset, PhpClock,
     PhpComments, PhpPostObjects, PhpPostQuery, PhpRevisions, PhpRewrite, PhpRuntime, PhpScheduling,
-    PhpSlugSettings, PhpSlugTruncation, PhpTheme, PhpUploads, PhpWriteFormatting, REVISIONS,
-    REWRITE, Resolved, SCHEDULING, TAXONOMY, THEME, UPLOADS, USERS,
+    PhpSiteUrls, PhpSlugSettings, PhpSlugTruncation, PhpTheme, PhpUploads, PhpWriteFormatting,
+    REVISIONS, REWRITE, Resolved, SCHEDULING, SITE_URLS, TAXONOMY, THEME, UPLOADS, USERS,
 };
 
 const POST_TYPE_CLASS: &str = include_str!("post-type-class.php");
@@ -148,6 +148,8 @@ impl PostsArea {
         let current = Rc::new(PhpCurrentPost::new());
         let uploads: Rc<Resolved<dyn Uploads>> =
             Rc::new(Resolved::bind(&container, UPLOADS, Rc::new(PhpUploads)));
+        let site: Rc<Resolved<dyn c::SiteUrls>> =
+            Rc::new(Resolved::bind(&container, SITE_URLS, Rc::new(PhpSiteUrls)));
         let api = PostsApi::new(PostsDeps {
             hooks: Rc::new(PhpValueHooks::new(hooks.clone())),
             cache: Rc::new(PhpValueCache::new(cache)),
@@ -166,6 +168,8 @@ impl PostsArea {
             mime_lists: Rc::new(crate::ports::PhpMimeLists),
             author_sql: Rc::new(crate::ports::PhpAuthorSql),
             uploads: uploads.clone(),
+            site,
+            media_icons: Rc::new(crate::ports::PhpMediaIcons),
         });
         register_posts_handlers(&container, api.clone());
         let writes = PostWritesApi::new(WriteDeps {
@@ -249,6 +253,7 @@ impl PostsArea {
             .port::<dyn Comments>(COMMENTS, port_twins::comments)
             .port::<dyn Rewrite>(REWRITE, port_twins::rewrite)
             .port::<dyn Uploads>(UPLOADS, port_twins::uploads)
+            .port::<dyn c::SiteUrls>(SITE_URLS, port_twins::site_urls)
             .port::<dyn PostQuery>(POST_QUERY, port_twins::post_query)
             .port::<dyn Theme>(THEME, port_twins::theme)
             .port::<dyn Charset>(CHARSET, port_twins::charset)

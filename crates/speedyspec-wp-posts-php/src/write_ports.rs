@@ -50,6 +50,8 @@ pub const COMMENTS: &str = "SpeedySpec\\WpPosts\\Comments";
 pub const REWRITE: &str = "SpeedySpec\\WpPosts\\Rewrite";
 /// The container key of the uploads port (`SpeedySpec\WpPosts\Uploads`).
 pub const UPLOADS: &str = "SpeedySpec\\WpPosts\\Uploads";
+/// The container key of the site URLs port (`SpeedySpec\WpPosts\SiteUrls`).
+pub const SITE_URLS: &str = "SpeedySpec\\WpPosts\\SiteUrls";
 /// The container key of the `WP_Query` port (`SpeedySpec\WpPosts\PostQuery`).
 pub const POST_QUERY: &str = "SpeedySpec\\WpPosts\\PostQuery";
 /// The container key of the theme port (`SpeedySpec\WpPosts\Theme`).
@@ -307,6 +309,64 @@ impl Uploads for Resolved<dyn Uploads> {
 
     fn upload_dir(&self) -> Result<c::UploadDir, PostError> {
         self.get()?.upload_dir()
+    }
+
+    fn path_join(&self, base: &[u8], path: &[u8]) -> Result<Vec<u8>, PostError> {
+        self.get()?.path_join(base, path)
+    }
+
+    fn file_extension(&self, file: &[u8]) -> Result<Option<Vec<u8>>, PostError> {
+        self.get()?.file_extension(file)
+    }
+
+    fn audio_extensions(&self) -> Result<PhpValue, PostError> {
+        self.get()?.audio_extensions()
+    }
+
+    fn video_extensions(&self) -> Result<PhpValue, PostError> {
+        self.get()?.video_extensions()
+    }
+
+    fn attachment_image_url(
+        &self,
+        attachment: i64,
+        size: &PhpValue,
+    ) -> Result<PhpValue, PostError> {
+        self.get()?.attachment_image_url(attachment, size)
+    }
+}
+
+impl c::SiteUrls for Resolved<dyn c::SiteUrls> {
+    fn is_ssl(&self) -> Result<bool, PostError> {
+        self.get()?.is_ssl()
+    }
+
+    fn is_admin(&self) -> Result<bool, PostError> {
+        self.get()?.is_admin()
+    }
+
+    fn pagenow(&self) -> Result<Option<Vec<u8>>, PostError> {
+        self.get()?.pagenow()
+    }
+
+    fn set_url_scheme(&self, url: &PhpValue) -> Result<PhpValue, PostError> {
+        self.get()?.set_url_scheme(url)
+    }
+
+    fn home_url(&self, path: &[u8]) -> Result<Vec<u8>, PostError> {
+        self.get()?.home_url(path)
+    }
+
+    fn includes_url(&self, path: &[u8]) -> Result<Vec<u8>, PostError> {
+        self.get()?.includes_url(path)
+    }
+
+    fn url_to_postid(&self, url: &[u8]) -> Result<u64, PostError> {
+        self.get()?.url_to_postid(url)
+    }
+
+    fn the_guid(&self, post: PostId) -> Result<PhpValue, PostError> {
+        self.get()?.the_guid(post)
     }
 }
 
@@ -597,16 +657,157 @@ impl Uploads for PhpUploads {
     /// joined to it.
     fn upload_dir(&self) -> Result<c::UploadDir, PostError> {
         if !exists("wp_get_upload_dir") {
-            return Ok(c::UploadDir { error: true, ..c::UploadDir::default() });
+            return Ok(c::UploadDir {
+                error: true,
+                ..c::UploadDir::default()
+            });
         }
-        Ok(upload_dir_from(&from_answer(&call("wp_get_upload_dir", &[])?)?))
+        Ok(upload_dir_from(&from_answer(&call(
+            "wp_get_upload_dir",
+            &[],
+        )?)?))
+    }
+
+    /// `path_join()`; undeclared, `$base/$path` unless `$path` is absolute.
+    fn path_join(&self, base: &[u8], path: &[u8]) -> Result<Vec<u8>, PostError> {
+        if !exists("path_join") {
+            return Ok(if path.starts_with(b"/") {
+                path.to_vec()
+            } else {
+                [base, b"/", path].concat()
+            });
+        }
+        Ok(to_php_string(&from_answer(&call(
+            "path_join",
+            &[string(base), string(path)],
+        )?)?))
+    }
+
+    /// `wp_check_filetype( $file )['ext']`; undeclared, no extension.
+    fn file_extension(&self, file: &[u8]) -> Result<Option<Vec<u8>>, PostError> {
+        if !exists("wp_check_filetype") {
+            return Ok(None);
+        }
+        let PhpValue::Array(items) = from_answer(&call("wp_check_filetype", &[string(file)])?)?
+        else {
+            return Ok(None);
+        };
+        Ok(
+            match speedyspec_php_serialize::semantics::get(&items, "ext") {
+                None | Some(PhpValue::Bool(false)) => None,
+                Some(ext) => Some(to_php_string(ext)),
+            },
+        )
+    }
+
+    fn audio_extensions(&self) -> Result<PhpValue, PostError> {
+        extensions("wp_get_audio_extensions")
+    }
+
+    fn video_extensions(&self) -> Result<PhpValue, PostError> {
+        extensions("wp_get_video_extensions")
+    }
+
+    /// `wp_get_attachment_image_url()`; undeclared, `false`.
+    fn attachment_image_url(
+        &self,
+        attachment: i64,
+        size: &PhpValue,
+    ) -> Result<PhpValue, PostError> {
+        if !exists("wp_get_attachment_image_url") {
+            return Ok(PhpValue::Bool(false));
+        }
+        from_answer(&call(
+            "wp_get_attachment_image_url",
+            &[Value::Int(attachment), into_php(size)?],
+        )?)
+    }
+}
+
+/// A media.php extension list; undeclared, none.
+fn extensions(name: &str) -> Result<PhpValue, PostError> {
+    if !exists(name) {
+        return Ok(PhpValue::Array(Vec::new()));
+    }
+    from_answer(&call(name, &[])?)
+}
+
+/// The site and request functions the attachment functions call (load.php, link-template.php, rewrite.php,
+/// post-template.php); each undeclared one (a bare worker) answers neutrally: no SSL, not the admin, no URL, post 0.
+pub struct PhpSiteUrls;
+
+impl c::SiteUrls for PhpSiteUrls {
+    fn is_ssl(&self) -> Result<bool, PostError> {
+        Ok(exists("is_ssl") && truthy(&call("is_ssl", &[])?))
+    }
+
+    fn is_admin(&self) -> Result<bool, PostError> {
+        Ok(exists("is_admin") && truthy(&call("is_admin", &[])?))
+    }
+
+    /// `$GLOBALS['pagenow']`.
+    fn pagenow(&self) -> Result<Option<Vec<u8>>, PostError> {
+        Ok(
+            match speedyspec_php::global("pagenow").map(|v| v.read().into_owned()) {
+                None | Some(Value::Null) => None,
+                Some(value) => Some(to_php_string(&from_php(&value).map_err(thrown_error)?)),
+            },
+        )
+    }
+
+    fn set_url_scheme(&self, url: &PhpValue) -> Result<PhpValue, PostError> {
+        if !exists("set_url_scheme") {
+            return Ok(url.clone());
+        }
+        from_answer(&call("set_url_scheme", &[into_php(url)?])?)
+    }
+
+    fn home_url(&self, path: &[u8]) -> Result<Vec<u8>, PostError> {
+        if !exists("home_url") {
+            return Ok(Vec::new());
+        }
+        Ok(to_php_string(&from_answer(&call(
+            "home_url",
+            &[string(path)],
+        )?)?))
+    }
+
+    fn includes_url(&self, path: &[u8]) -> Result<Vec<u8>, PostError> {
+        if !exists("includes_url") {
+            return Ok(Vec::new());
+        }
+        Ok(to_php_string(&from_answer(&call(
+            "includes_url",
+            &[string(path)],
+        )?)?))
+    }
+
+    fn url_to_postid(&self, url: &[u8]) -> Result<u64, PostError> {
+        if !exists("url_to_postid") {
+            return Ok(0);
+        }
+        let id = speedyspec_php_serialize::semantics::to_php_int(&from_answer(&call(
+            "url_to_postid",
+            &[string(url)],
+        )?)?);
+        Ok(u64::try_from(id).unwrap_or(0))
+    }
+
+    fn the_guid(&self, post: PostId) -> Result<PhpValue, PostError> {
+        if !exists("get_the_guid") {
+            return Ok(PhpValue::Str(Vec::new()));
+        }
+        from_answer(&call("get_the_guid", &[int(post)])?)
     }
 }
 
 /// The fields of a `wp_get_upload_dir()` answer the attachment functions read: `error` is anything but `false`.
 pub(crate) fn upload_dir_from(answer: &PhpValue) -> c::UploadDir {
     let PhpValue::Array(items) = answer else {
-        return c::UploadDir { error: true, ..c::UploadDir::default() };
+        return c::UploadDir {
+            error: true,
+            ..c::UploadDir::default()
+        };
     };
     let field = |name: &str| {
         speedyspec_php_serialize::semantics::get(items, name)

@@ -259,6 +259,11 @@ fn write_ports(php: &speedyspec_php::Php, setup: &str) -> bool {
             public function set_post_thumbnail($post_id, $thumbnail_id) {}
             public function delete_post_thumbnail($post_id) {}
             public function upload_dir() { return ['basedir' => '/kept', 'baseurl' => 'http://kept', 'error' => false]; }
+            public function path_join($base, $path) { return $base . '/' . $path; }
+            public function file_extension($file) { return false; }
+            public function audio_extensions() { return []; }
+            public function video_extensions() { return []; }
+            public function attachment_image_url($attachment_id, $size) { return false; }
         }
         $c = SpeedySpec\Container\Container::getInstance();
         $c->bind('SpeedySpec\WpPosts\Revisions', fn () => new KeptRevisions(), true);
@@ -295,6 +300,11 @@ fn write_ports(php: &speedyspec_php::Php, setup: &str) -> bool {
             public function set_post_thumbnail($post_id, $thumbnail_id) {}
             public function delete_post_thumbnail($post_id) {}
             public function upload_dir() { return ['basedir' => '/kept', 'baseurl' => 'http://kept', 'error' => false]; }
+            public function path_join($base, $path) { return $base . '/' . $path; }
+            public function file_extension($file) { return false; }
+            public function audio_extensions() { return []; }
+            public function video_extensions() { return []; }
+            public function attachment_image_url($attachment_id, $size) { return false; }
         }
         BrokenRevisions::$thrown = new LogicException('from the bound revisions');
         BrokenUploads::$thrown = new RuntimeException('from the bound uploads');
@@ -323,12 +333,49 @@ fn write_ports(php: &speedyspec_php::Php, setup: &str) -> bool {
             public function set_post_thumbnail($post_id, $thumbnail_id) {}
             public function delete_post_thumbnail($post_id) {}
             public function upload_dir() { return ['basedir' => '/twin', 'baseurl' => 'http://twin', 'error' => false]; }
+            public function path_join($base, $path) { return $base . '/' . $path; }
+            public function file_extension($file) { return false; }
+            public function audio_extensions() { return []; }
+            public function video_extensions() { return []; }
+            public function attachment_image_url($attachment_id, $size) { return false; }
         }
         SpeedySpec\Container\Container::getInstance()->bind('SpeedySpec\WpPosts\Uploads', fn () => new TwinUploads(), true);
         update_attached_file(5, '/twin/2026/a.jpg');
         $stored = get_post_meta(5, '_wp_attached_file', true);
         $file = get_attached_file(5);
         return '2026/a.jpg' === $stored && '/twin/2026/a.jpg' === $file ? true : [$stored, $file];"#,
+    );
+    // A bound site URLs port answers the attachment URL functions: with no file, wp_get_attachment_url() is the
+    // bound GUID, and on SSL off the admin the bound set_url_scheme() rewrites it.
+    ok &= yes(
+        php,
+        setup,
+        "bound_site_urls_answer_the_attachment_url",
+        r#"final class TwinSite implements SpeedySpec\WpPosts\SiteUrls
+        {
+            public static $ssl = false;
+            public function is_ssl() { return self::$ssl; }
+            public function is_admin() { return false; }
+            public function pagenow() { return null; }
+            public function set_url_scheme($url) { return str_replace('http://', 'https://', $url); }
+            public function home_url($path) { return 'http://twin' . $path; }
+            public function includes_url($path) { return 'http://twin/wp-includes/' . $path; }
+            public function url_to_postid($url) { return 0; }
+            public function the_guid($post_id) { return 'http://twin/?attachment_id=' . $post_id; }
+        }
+        SpeedySpec\Container\Container::getInstance()->bind('SpeedySpec\WpPosts\SiteUrls', fn () => new TwinSite(), true);
+        global $wpdb;
+        $wpdb->insert($wpdb->posts, ['post_type' => 'attachment', 'post_status' => 'inherit', 'post_title' => 'Twin file',
+            'post_mime_type' => 'image/png', 'post_content' => '', 'post_excerpt' => '', 'to_ping' => '', 'pinged' => '',
+            'post_content_filtered' => '']);
+        $id = (int) $wpdb->insert_id;
+        $plain = wp_get_attachment_url($id);
+        TwinSite::$ssl = true;
+        $secure = wp_get_attachment_url($id);
+        $local = is_local_attachment('http://twin/?attachment_id=' . $id);
+        $expected = 'http://twin/?attachment_id=' . $id;
+        return $expected === $plain && 'https://twin/?attachment_id=' . $id === $secure && true === $local
+            ? true : [$plain, $secure, $local];"#,
     );
     // A bound port's exception reaches the caller as the same object; the row written before it stays.
     ok &= yes(

@@ -1,7 +1,6 @@
 //! The path rules behind post.php's attachment file functions (7.2-RC2): what `get_attached_file()` treats as
 //! relative, what `_wp_relative_upload_path()` strips, and what `wp_get_edit_root_attachment_id()` accepts.
 
-
 /// `get_attached_file()`'s test for a relative `_wp_attached_file`: it neither starts with `/` nor matches
 /// `|^.:\\|` (any one byte but a newline, a colon, a backslash: a Windows drive).
 pub fn is_relative_path(file: &[u8]) -> bool {
@@ -35,14 +34,21 @@ pub fn relative_upload_path(path: &[u8], basedir: &[u8]) -> Vec<u8> {
         out.extend_from_slice(rest);
         out
     };
-    let start = replaced.iter().position(|b| *b != b'/').unwrap_or(replaced.len());
+    let start = replaced
+        .iter()
+        .position(|b| *b != b'/')
+        .unwrap_or(replaced.len());
     replaced[start..].to_vec()
 }
 
 /// `wp_get_edit_root_attachment_id()` from `(int) get_post_meta( $id, '_wp_attachment_edit_root_id', true )`:
 /// 0 for a root below 1 or the attachment itself (a broken record, not a chain).
 pub fn edit_root(root: i64, attachment_id: i64) -> i64 {
-    if root <= 0 || root == attachment_id { 0 } else { root }
+    if root <= 0 || root == attachment_id {
+        0
+    } else {
+        root
+    }
 }
 
 #[cfg(test)]
@@ -61,7 +67,10 @@ mod tests {
 
     #[test]
     fn attached_file_joins_basedir() {
-        assert_eq!(join_upload_dir(b"/u", b"2026/12/a.jpg"), b"/u/2026/12/a.jpg");
+        assert_eq!(
+            join_upload_dir(b"/u", b"2026/12/a.jpg"),
+            b"/u/2026/12/a.jpg"
+        );
         assert_eq!(join_upload_dir(b"", b"a.jpg"), b"/a.jpg");
     }
 

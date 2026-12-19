@@ -109,6 +109,25 @@ pub trait UploadsTwin {
     fn set_post_thumbnail(&self, post_id: Value, thumbnail_id: Value) -> Result<Value, PortError>;
     fn delete_post_thumbnail(&self, post_id: Value) -> Result<Value, PortError>;
     fn upload_dir(&self) -> Result<Value, PortError>;
+    fn path_join(&self, base: Value, path: Value) -> Result<Value, PortError>;
+    fn file_extension(&self, file: Value) -> Result<Value, PortError>;
+    fn audio_extensions(&self) -> Result<Value, PortError>;
+    fn video_extensions(&self) -> Result<Value, PortError>;
+    fn attachment_image_url(&self, attachment_id: Value, size: Value) -> Result<Value, PortError>;
+}
+
+/// The site URLs port's twin: each method answers as the WordPress function it names does (`pagenow()` the global,
+/// or null; `url_to_postid()` an id, 0 for none; `file_extension()` the extension, or false).
+#[php_port(name = "SpeedySpec\\WpPosts\\SiteUrls")]
+pub trait SiteUrlsTwin {
+    fn is_ssl(&self) -> Result<Value, PortError>;
+    fn is_admin(&self) -> Result<Value, PortError>;
+    fn pagenow(&self) -> Result<Value, PortError>;
+    fn set_url_scheme(&self, url: Value) -> Result<Value, PortError>;
+    fn home_url(&self, path: Value) -> Result<Value, PortError>;
+    fn includes_url(&self, path: Value) -> Result<Value, PortError>;
+    fn url_to_postid(&self, url: Value) -> Result<Value, PortError>;
+    fn the_guid(&self, post_id: Value) -> Result<Value, PortError>;
 }
 
 /// The revisions port's twin: `wp_save_post_revision()` and `wp_delete_post_revision()`, each given the id.
@@ -199,6 +218,10 @@ fn ids(list: &[PostId]) -> Value {
             .map(|(i, p)| (Key::Int(i as i64), id(*p)))
             .collect(),
     )
+}
+
+fn bytes(text: &[u8]) -> Value {
+    crate::codec::string(text)
 }
 
 fn word(text: &str) -> Value {
@@ -436,7 +459,81 @@ impl Uploads for PhpBound {
 
     /// The object answers as `wp_get_upload_dir()` does: an array with `basedir`, `baseurl` and `error`.
     fn upload_dir(&self) -> Result<c::UploadDir, PostError> {
-        Ok(crate::write_ports::upload_dir_from(&self.call("upload_dir", Vec::new())?))
+        Ok(crate::write_ports::upload_dir_from(
+            &self.call("upload_dir", Vec::new())?,
+        ))
+    }
+
+    fn path_join(&self, base: &[u8], path: &[u8]) -> Result<Vec<u8>, PostError> {
+        Ok(to_php_string(
+            &self.call("path_join", vec![bytes(base), bytes(path)])?,
+        ))
+    }
+
+    fn file_extension(&self, file: &[u8]) -> Result<Option<Vec<u8>>, PostError> {
+        Ok(match self.call("file_extension", vec![bytes(file)])? {
+            PhpValue::Bool(false) | PhpValue::Null => None,
+            ext => Some(to_php_string(&ext)),
+        })
+    }
+
+    fn audio_extensions(&self) -> Result<PhpValue, PostError> {
+        self.call("audio_extensions", Vec::new())
+    }
+
+    fn video_extensions(&self) -> Result<PhpValue, PostError> {
+        self.call("video_extensions", Vec::new())
+    }
+
+    fn attachment_image_url(
+        &self,
+        attachment: i64,
+        size: &PhpValue,
+    ) -> Result<PhpValue, PostError> {
+        self.call(
+            "attachment_image_url",
+            vec![Value::Int(attachment), php(size)?],
+        )
+    }
+}
+
+impl c::SiteUrls for PhpBound {
+    fn is_ssl(&self) -> Result<bool, PostError> {
+        self.yes("is_ssl", Vec::new())
+    }
+
+    fn is_admin(&self) -> Result<bool, PostError> {
+        self.yes("is_admin", Vec::new())
+    }
+
+    fn pagenow(&self) -> Result<Option<Vec<u8>>, PostError> {
+        Ok(match self.call("pagenow", Vec::new())? {
+            PhpValue::Null => None,
+            page => Some(to_php_string(&page)),
+        })
+    }
+
+    fn set_url_scheme(&self, url: &PhpValue) -> Result<PhpValue, PostError> {
+        self.call("set_url_scheme", vec![php(url)?])
+    }
+
+    fn home_url(&self, path: &[u8]) -> Result<Vec<u8>, PostError> {
+        Ok(to_php_string(&self.call("home_url", vec![bytes(path)])?))
+    }
+
+    fn includes_url(&self, path: &[u8]) -> Result<Vec<u8>, PostError> {
+        Ok(to_php_string(
+            &self.call("includes_url", vec![bytes(path)])?,
+        ))
+    }
+
+    fn url_to_postid(&self, url: &[u8]) -> Result<u64, PostError> {
+        let answer = self.call("url_to_postid", vec![bytes(url)])?;
+        Ok(u64::try_from(speedyspec_php_serialize::semantics::to_php_int(&answer)).unwrap_or(0))
+    }
+
+    fn the_guid(&self, post: PostId) -> Result<PhpValue, PostError> {
+        self.call("the_guid", vec![id(post)])
     }
 }
 
@@ -527,6 +624,10 @@ pub(crate) fn rewrite(object: PhpObject) -> Rc<dyn Rewrite> {
 }
 
 pub(crate) fn uploads(object: PhpObject) -> Rc<dyn Uploads> {
+    Rc::new(PhpBound::new(object))
+}
+
+pub(crate) fn site_urls(object: PhpObject) -> Rc<dyn c::SiteUrls> {
     Rc::new(PhpBound::new(object))
 }
 

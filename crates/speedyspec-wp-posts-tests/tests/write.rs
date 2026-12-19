@@ -496,7 +496,54 @@ impl Uploads for NoUploads {
         Ok(())
     }
     fn upload_dir(&self) -> Result<speedyspec_wp_posts_contracts::UploadDir, PostError> {
-        Ok(speedyspec_wp_posts_contracts::UploadDir { error: true, ..Default::default() })
+        Ok(speedyspec_wp_posts_contracts::UploadDir {
+            error: true,
+            ..Default::default()
+        })
+    }
+    fn path_join(&self, base: &[u8], path: &[u8]) -> Result<Vec<u8>, PostError> {
+        Ok([base, b"/", path].concat())
+    }
+    fn file_extension(&self, _: &[u8]) -> Result<Option<Vec<u8>>, PostError> {
+        Ok(None)
+    }
+    fn audio_extensions(&self) -> Result<PhpValue, PostError> {
+        Ok(PhpValue::Array(Vec::new()))
+    }
+    fn video_extensions(&self) -> Result<PhpValue, PostError> {
+        Ok(PhpValue::Array(Vec::new()))
+    }
+    fn attachment_image_url(&self, _: i64, _: &PhpValue) -> Result<PhpValue, PostError> {
+        Ok(PhpValue::Bool(false))
+    }
+}
+
+/// No site: no SSL, not the admin, no URLs.
+struct NoSite;
+impl speedyspec_wp_posts_contracts::SiteUrls for NoSite {
+    fn is_ssl(&self) -> Result<bool, PostError> {
+        Ok(false)
+    }
+    fn is_admin(&self) -> Result<bool, PostError> {
+        Ok(false)
+    }
+    fn pagenow(&self) -> Result<Option<Vec<u8>>, PostError> {
+        Ok(None)
+    }
+    fn set_url_scheme(&self, url: &PhpValue) -> Result<PhpValue, PostError> {
+        Ok(url.clone())
+    }
+    fn home_url(&self, _: &[u8]) -> Result<Vec<u8>, PostError> {
+        Ok(Vec::new())
+    }
+    fn includes_url(&self, _: &[u8]) -> Result<Vec<u8>, PostError> {
+        Ok(Vec::new())
+    }
+    fn url_to_postid(&self, _: &[u8]) -> Result<u64, PostError> {
+        Ok(0)
+    }
+    fn the_guid(&self, _: PostId) -> Result<PhpValue, PostError> {
+        Ok(PhpValue::Str(Vec::new()))
     }
 }
 
@@ -1091,6 +1138,8 @@ fn fixture_with(wrap: impl FnOnce(Rc<MemoryPostRepository>) -> Rc<dyn PostReposi
         mime_lists: Rc::new(speedyspec_wp_posts::NoMimeLists),
         author_sql: Rc::new(speedyspec_wp_posts::PlainAuthorSql),
         uploads: Rc::new(NoUploads),
+        site: Rc::new(NoSite),
+        media_icons: Rc::new(speedyspec_wp_posts::NoMediaIcons),
     });
     let cron: Rc<Cron> = Rc::default();
     let rewriting: Rc<Rewriting> = Rc::default();

@@ -45,4 +45,44 @@ namespace
     {
         N\_wp_delete_edit_root_attachment_id($post_id);
     }
+
+    function wp_get_attachment_url($attachment_id = 0)
+    {
+        return N\wp_get_attachment_url($attachment_id);
+    }
+
+    function wp_get_attachment_thumb_url($post_id = 0)
+    {
+        return N\wp_get_attachment_thumb_url($post_id);
+    }
+
+    function wp_attachment_is($type, $post = null)
+    {
+        return N\wp_attachment_is($type, $post);
+    }
+
+    function wp_attachment_is_image($post = null)
+    {
+        return N\wp_attachment_is_image($post);
+    }
+
+    function wp_get_original_image_path($attachment_id, $unfiltered = false)
+    {
+        return N\wp_get_original_image_path($attachment_id, $unfiltered);
+    }
+
+    function wp_get_original_image_url($attachment_id)
+    {
+        return N\wp_get_original_image_url($attachment_id);
+    }
+
+    function is_local_attachment($url)
+    {
+        return N\is_local_attachment($url);
+    }
+
+    function wp_mime_type_icon($mime = 0, $preferred_ext = '.png')
+    {
+        return N\wp_mime_type_icon($mime, $preferred_ext);
+    }
 }

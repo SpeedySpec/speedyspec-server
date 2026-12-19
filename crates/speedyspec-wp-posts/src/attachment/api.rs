@@ -46,7 +46,7 @@ fn is_non_empty_array(value: &PhpValue) -> bool {
 }
 
 impl PostsApi {
-    fn read_get_post(&self, id: i64) -> Result<Option<Post>, PostError> {
+    pub(super) fn read_get_post(&self, id: i64) -> Result<Option<Post>, PostError> {
         match post_ref(id) {
             Some(r) => self.get_post(r),
             None => Ok(None),
@@ -54,7 +54,11 @@ impl PostsApi {
     }
 
     /// `get_post_meta( $id, $key, true )`.
-    fn single_post_meta(&self, id: &PhpValue, meta: &[u8]) -> Result<PhpValue, PostError> {
+    pub(super) fn single_post_meta(
+        &self,
+        id: &PhpValue,
+        meta: &[u8],
+    ) -> Result<PhpValue, PostError> {
         let Some(object) = meta_object(id) else {
             return Ok(PhpValue::Bool(false));
         };
@@ -87,7 +91,13 @@ impl PostsApi {
         let outcome = self
             .d
             .metadata
-            .update(&Self::post_meta(), ObjectId(object), &key(meta), value, None)
+            .update(
+                &Self::post_meta(),
+                ObjectId(object),
+                &key(meta),
+                value,
+                None,
+            )
             .map_err(meta_error)?;
         Ok(match outcome {
             UpdateOutcome::Added(mid) => PhpValue::Int(i64::try_from(mid.0).unwrap_or(i64::MAX)),
@@ -97,14 +107,25 @@ impl PostsApi {
     }
 
     /// `delete_post_meta( $id, $key )` on a loaded post.
-    fn delete_post_meta_of(&self, id: &PhpValue, post: &Post, meta: &[u8]) -> Result<PhpValue, PostError> {
+    fn delete_post_meta_of(
+        &self,
+        id: &PhpValue,
+        post: &Post,
+        meta: &[u8],
+    ) -> Result<PhpValue, PostError> {
         let Some(object) = Self::post_meta_target(id, post) else {
             return Ok(PhpValue::Bool(false));
         };
         let deleted = self
             .d
             .metadata
-            .delete(&Self::post_meta(), ObjectId(object), &key(meta), None, false)
+            .delete(
+                &Self::post_meta(),
+                ObjectId(object),
+                &key(meta),
+                None,
+                false,
+            )
             .map_err(meta_error)?;
         Ok(PhpValue::Bool(deleted))
     }
@@ -112,7 +133,11 @@ impl PostsApi {
     /// `get_attached_file( $attachment_id, $unfiltered )`: the `_wp_attached_file` meta, joined to the uploads
     /// `basedir` when it is relative and `wp_get_upload_dir()` reports no error, then the `get_attached_file` filter
     /// unless `$unfiltered`. A missing meta is `''`, as `get_post_meta()` gives it.
-    pub fn get_attached_file(&self, attachment_id: &PhpValue, unfiltered: bool) -> Result<PhpValue, PostError> {
+    pub fn get_attached_file(
+        &self,
+        attachment_id: &PhpValue,
+        unfiltered: bool,
+    ) -> Result<PhpValue, PostError> {
         let mut file = self.single_post_meta(attachment_id, ATTACHED_FILE)?;
         if !speedyspec_php_serialize::semantics::is_empty(&file) {
             let bytes = to_php_string(&file);
@@ -165,7 +190,11 @@ impl PostsApi {
     /// `wp_get_attachment_metadata( $attachment_id, $unfiltered )`: `(int)` id, the global post's for 0; `false`
     /// unless the meta is a non-empty array; else the `wp_get_attachment_metadata` filter, `false` unless it answers
     /// an array, and a `sizes` entry that is no array emptied.
-    pub fn wp_get_attachment_metadata(&self, attachment_id: &PhpValue, unfiltered: bool) -> Result<PhpValue, PostError> {
+    pub fn wp_get_attachment_metadata(
+        &self,
+        attachment_id: &PhpValue,
+        unfiltered: bool,
+    ) -> Result<PhpValue, PostError> {
         let mut id = to_php_int(attachment_id);
         if id == 0 {
             let Some(post) = self.get_post(PostRef::Current)? else {
@@ -180,7 +209,9 @@ impl PostsApi {
         if unfiltered {
             return Ok(data);
         }
-        let data = self.filter("wp_get_attachment_metadata", data, || vec![hv(&PhpValue::Int(id))])?;
+        let data = self.filter("wp_get_attachment_metadata", data, || {
+            vec![hv(&PhpValue::Int(id))]
+        })?;
         let PhpValue::Array(mut items) = data else {
             return Ok(PhpValue::Bool(false));
         };
@@ -195,7 +226,11 @@ impl PostsApi {
 
     /// `wp_update_attachment_metadata( $attachment_id, $data )`: `false` with no post (`(int)` id, the global post's
     /// for 0); else the `wp_update_attachment_metadata` filter, then the meta updated (or deleted when empty).
-    pub fn wp_update_attachment_metadata(&self, attachment_id: &PhpValue, data: PhpValue) -> Result<PhpValue, PostError> {
+    pub fn wp_update_attachment_metadata(
+        &self,
+        attachment_id: &PhpValue,
+        data: PhpValue,
+    ) -> Result<PhpValue, PostError> {
         let Some(post) = self.read_get_post(to_php_int(attachment_id))? else {
             return Ok(PhpValue::Bool(false));
         };
@@ -218,11 +253,18 @@ impl PostsApi {
             return Ok(PhpValue::Bool(false));
         }
         let id = PhpValue::Int(crate::read::int(post.id.0));
-        self.filter("wp_get_attachment_caption", PhpValue::Str(post.excerpt.clone()), || vec![hv(&id)])
+        self.filter(
+            "wp_get_attachment_caption",
+            PhpValue::Str(post.excerpt.clone()),
+            || vec![hv(&id)],
+        )
     }
 
     /// `wp_get_edit_root_attachment_id( $attachment_id )`.
-    pub fn wp_get_edit_root_attachment_id(&self, attachment_id: &PhpValue) -> Result<i64, PostError> {
+    pub fn wp_get_edit_root_attachment_id(
+        &self,
+        attachment_id: &PhpValue,
+    ) -> Result<i64, PostError> {
         let root = to_php_int(&self.single_post_meta(attachment_id, EDIT_ROOT)?);
         Ok(edit_root(root, to_php_int(attachment_id)))
     }
@@ -236,7 +278,13 @@ impl PostsApi {
         }
         self.d
             .metadata
-            .delete(&Self::post_meta(), ObjectId(0), &key(EDIT_ROOT), Some(PhpValue::Int(id)), true)
+            .delete(
+                &Self::post_meta(),
+                ObjectId(0),
+                &key(EDIT_ROOT),
+                Some(PhpValue::Int(id)),
+                true,
+            )
             .map_err(meta_error)?;
         Ok(())
     }

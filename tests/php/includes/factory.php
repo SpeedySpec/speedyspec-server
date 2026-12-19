@@ -541,7 +541,7 @@ final class WP_UnitTest_Factory_For_Inserted_Post
 /**
  * Makes attachments through WordPress's own `wp_insert_attachment()`, as WordPress's attachment factory does
  *  (tests/phpunit/includes/factory/class-wp-unittest-factory-for-attachment.php), for a suite that loads the post
- *  write path. Uploads (`create_upload_object()`) are not made.
+ *  write path; `create_upload_object()` uploads, for a suite that loads media.
  */
 final class WP_UnitTest_Factory_For_Attachment
 {
@@ -590,6 +590,52 @@ final class WP_UnitTest_Factory_For_Attachment
             throw new RuntimeException("Unable to create the attachment: $message");
         }
         return $id;
+    }
+
+    /**
+     * Uploads a file and makes an attachment of it, as WordPress's attachment factory does: `wp_upload_bits()`, then
+     *  `wp_insert_attachment()` and the generated metadata.
+     *
+     * @param string $file
+     *   The file to upload.
+     * @param int $parent_post_id
+     *   The parent post.
+     *
+     * @return int|WP_Error
+     *   The attachment's id.
+     */
+    public function create_upload_object($file, $parent_post_id = 0)
+    {
+        $contents = file_get_contents($file);
+        $upload = wp_upload_bits(wp_basename($file), null, $contents);
+        $type = '';
+        if (!empty($upload['type']))
+        {
+            $type = $upload['type'];
+        }
+        else
+        {
+            $mime = wp_check_filetype($upload['file']);
+            if ($mime)
+            {
+                $type = $mime['type'];
+            }
+        }
+        $attachment = array(
+            'post_title' => wp_basename($upload['file']),
+            'post_content' => '',
+            'post_type' => 'attachment',
+            'post_parent' => $parent_post_id,
+            'post_mime_type' => $type,
+            'guid' => $upload['url'],
+        );
+        $attachment_id = wp_insert_attachment($attachment, $upload['file'], $parent_post_id, true);
+        if (is_wp_error($attachment_id))
+        {
+            return $attachment_id;
+        }
+        wp_update_attachment_metadata($attachment_id, wp_generate_attachment_metadata($attachment_id, $upload['file']));
+        return $attachment_id;
     }
 }
 

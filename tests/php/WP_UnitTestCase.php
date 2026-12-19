@@ -114,8 +114,23 @@ abstract class WP_UnitTestCase extends TestCase
         }
     }
 
+    /**
+     * The files in the uploads directory before the test, which remove_added_uploads() keeps (WordPress's
+     *  `$ignore_files`).
+     *
+     * @var string[]
+     */
+    private static $ignore_files = array();
+
     public function set_up()
     {
+        // A suite that uploads (SPEEDYSPEC_TEST_UPLOADS) keeps a snapshot of the uploads directory, as WordPress's
+        // set_up() does, so remove_added_uploads() deletes only what the test added.
+        if (defined('SPEEDYSPEC_TEST_UPLOADS') && function_exists('wp_upload_dir'))
+        {
+            $uploads = wp_upload_dir();
+            self::$ignore_files = is_dir($uploads['basedir']) ? $this->files_in_dir($uploads['basedir']) : array();
+        }
         // As WordPress's set_up (abstract-testcase.php's clean_up_global_scope()): each test starts with empty
         // request superglobals.
         $_GET = array();
@@ -372,6 +387,14 @@ abstract class WP_UnitTestCase extends TestCase
 
     public function tear_down()
     {
+        // As WordPress's tear_down(): where the admin screens are loaded, the screen a test set does not outlive it.
+        if (function_exists('set_current_screen'))
+        {
+            foreach (array('current_screen', 'taxnow', 'typenow') as $global)
+            {
+                $GLOBALS[$global] = null;
+            }
+        }
         if ($this->speedyspec_error_handler) {
             restore_error_handler();
             $this->speedyspec_error_handler = false;
@@ -738,10 +761,93 @@ abstract class WP_UnitTestCase extends TestCase
     }
 
     /**
-     * Removes the uploads a test added; the suites run here add none, so there is nothing to remove.
+     * Removes the uploads a test added, as WordPress's does; a suite that does not upload (no
+     *  SPEEDYSPEC_TEST_UPLOADS) has none.
      */
     public function remove_added_uploads()
     {
+        if (!defined('SPEEDYSPEC_TEST_UPLOADS'))
+        {
+            return;
+        }
+        $uploads = wp_upload_dir();
+        if (!is_dir($uploads['basedir']))
+        {
+            return;
+        }
+        foreach ($this->files_in_dir($uploads['basedir']) as $file)
+        {
+            if (!in_array($file, self::$ignore_files, true))
+            {
+                @unlink($file);
+            }
+        }
+    }
+
+    /**
+     * Every file under a directory (WordPress's `files_in_dir()`).
+     *
+     * @param string $dir
+     *   The directory.
+     *
+     * @return string[]
+     *   The file paths.
+     */
+    public function files_in_dir($dir)
+    {
+        $files = array();
+        $objects = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($dir));
+        foreach ($objects as $name => $object)
+        {
+            if (is_file($name))
+            {
+                $files[] = $name;
+            }
+        }
+        return $files;
+    }
+
+    /**
+     * Makes an attachment of an upload (`wp_upload_bits()`'s answer), as WordPress's `_make_attachment()` does.
+     *
+     * @param array $upload
+     *   The upload: `file`, `url` and `type`.
+     * @param int $parent_post_id
+     *   The parent post.
+     *
+     * @return int|WP_Error
+     *   The attachment's id.
+     */
+    public function _make_attachment($upload, $parent_post_id = 0)
+    {
+        $type = '';
+        if (!empty($upload['type']))
+        {
+            $type = $upload['type'];
+        }
+        else
+        {
+            $mime = wp_check_filetype($upload['file']);
+            if ($mime)
+            {
+                $type = $mime['type'];
+            }
+        }
+        $attachment = array(
+            'post_title' => wp_basename($upload['file']),
+            'post_content' => '',
+            'post_type' => 'attachment',
+            'post_parent' => $parent_post_id,
+            'post_mime_type' => $type,
+            'guid' => $upload['url'],
+        );
+        $attachment_id = wp_insert_attachment($attachment, $upload['file'], $parent_post_id, true);
+        if (is_wp_error($attachment_id))
+        {
+            return $attachment_id;
+        }
+        wp_update_attachment_metadata($attachment_id, wp_generate_attachment_metadata($attachment_id, $upload['file']));
+        return $attachment_id;
     }
 
     public function assertSameSets($expected, $actual, $message = '')

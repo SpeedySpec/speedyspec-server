@@ -16,12 +16,13 @@ use speedyspec_wp_object_cache_contracts::{ObjectCache, get_with};
 use speedyspec_wp_options_contracts::{Options, OptionsError};
 use speedyspec_wp_posts_contracts::{
     CurrentPost, Filter, MimeFilter, MimeType, Post, PostError, PostId, PostRef, PostRepository,
-    PostStatusName, PostStatuses, PostTypeArg, PostTypeName, PostTypes, Posts, Translator, Uploads,
+    PostStatusName, PostStatuses, PostTypeArg, PostTypeName, PostTypes, Posts, SiteUrls,
+    Translator, Uploads,
 };
 
 use crate::hook::{filter, hv, pv};
 use crate::read::ports::{
-    AuthorSqlSupport, CacheInvalidation, Microtime, MimeLists, Taxonomy, Users,
+    AuthorSqlSupport, CacheInvalidation, MediaIcons, Microtime, MimeLists, Taxonomy, Users,
 };
 use crate::{Formatting, SanitizePorts};
 
@@ -100,6 +101,11 @@ pub struct PostsDeps {
     pub author_sql: Rc<dyn AuthorSqlSupport>,
     /// `wp_get_upload_dir()` and the media functions the attachment functions call.
     pub uploads: Rc<dyn Uploads>,
+    /// `is_ssl()`, `is_admin()`, `home_url()`, `includes_url()`, `url_to_postid()` and the rest the attachment URL
+    /// functions read.
+    pub site: Rc<dyn SiteUrls>,
+    /// The icon directory and `wp_match_mime_types()`, for `wp_mime_type_icon()`.
+    pub media_icons: Rc<dyn MediaIcons>,
 }
 
 /// WordPress's post reading (`post.php` and `WP_Post::get_instance()`), one method per function. It implements the

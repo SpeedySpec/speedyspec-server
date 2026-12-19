@@ -150,6 +150,19 @@ message!(query WpGetEditRootAttachmentId { attachment_id: PhpValue } -> R<i64>,
     |a, m| a.wp_get_edit_root_attachment_id(&m.attachment_id));
 message!(command WpDeleteEditRootAttachmentId { post_id: PhpValue } -> R<()>,
     |a, m| a.wp_delete_edit_root_attachment_id(&m.post_id));
+message!(query WpGetAttachmentUrl { attachment_id: PhpValue } -> R<PhpValue>,
+    |a, m| a.wp_get_attachment_url(&m.attachment_id));
+message!(query WpGetAttachmentThumbUrl { post_id: PhpValue } -> R<PhpValue>,
+    |a, m| a.wp_get_attachment_thumb_url(&m.post_id));
+message!(query WpAttachmentIs { kind: PhpValue, post: Option<PostRef> } -> R<bool>,
+    |a, m| a.wp_attachment_is(&m.kind, m.post));
+message!(query WpGetOriginalImagePath { post: Option<PostRef>, attachment_id: PhpValue, unfiltered: bool } -> R<PhpValue>,
+    |a, m| a.wp_get_original_image_path(m.post, &m.attachment_id, m.unfiltered));
+message!(query WpGetOriginalImageUrl { post: Option<PostRef>, attachment_id: PhpValue } -> R<PhpValue>,
+    |a, m| a.wp_get_original_image_url(m.post, &m.attachment_id));
+message!(query IsLocalAttachment { url: PhpValue } -> R<bool>, |a, m| a.is_local_attachment(&m.url));
+message!(query WpMimeTypeIcon { mime: PhpValue, preferred_ext: PhpValue } -> R<PhpValue>,
+    |a, m| a.wp_mime_type_icon(&m.mime, &m.preferred_ext));
 
 macro_rules! bind_all {
     ($container:expr, $api:expr; commands: $($c:ty),*; queries: $($q:ty),*) => {
@@ -172,5 +185,6 @@ pub fn register_posts_handlers(container: &Container, api: Rc<PostsApi>) {
             IsSticky, PageTraverseName, GetExtended, GetPostStatuses, GetPageStatuses, WpPrivacyStatuses,
             GetPostMimeTypes, WpIsPostRevision, GetPostsByAuthorSql, GetPrivatePostsCapSql, WpPostIsset, WpPostGet,
             WpPostToArray, GetAttachedFile, WpRelativeUploadPath, WpGetAttachmentMetadata, WpGetAttachmentCaption,
-            WpGetEditRootAttachmentId);
+            WpGetEditRootAttachmentId, WpGetAttachmentUrl, WpGetAttachmentThumbUrl, WpAttachmentIs,
+            WpGetOriginalImagePath, WpGetOriginalImageUrl, IsLocalAttachment, WpMimeTypeIcon);
 }
