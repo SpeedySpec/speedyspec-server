@@ -341,8 +341,6 @@ fn dollar_matches_before_a_final_newline() {
     let cases = [
         ("hello/?$", "index.php?h=1", "h=1"),
         ("([a-z]+)/?$", "index.php?name=$matches[1]", "name=hello"),
-        ("(hello$)", "index.php?x=$matches[1]", "x=hello"),
-        ("hello$\\n", "index.php?n=1", "n=1"),
     ];
     for s in strategies() {
         for (pattern, query, expected) in cases {
@@ -354,6 +352,22 @@ fn dollar_matches_before_a_final_newline() {
                 &Guard::accept(),
             );
             assert_eq!(matched(&r), Some((pattern, expected)), "{pattern}");
+        }
+        // A `$` inside a capturing group or before more pattern needs a look-ahead, which only fancy-regex runs:
+        // PCRE answers it (R10).
+        for pattern in ["(hello$)", "hello$\\n"] {
+            let r = resolve_with(
+                s.as_ref(),
+                rules(&[(pattern, "index.php?x=1")]),
+                "hello%0A",
+                "",
+                &Guard::accept(),
+            );
+            assert_eq!(
+                r,
+                Resolution::Route(RouteMatch::NeedsPhp { rule_index: 0 }),
+                "{pattern}"
+            );
         }
     }
 }
@@ -376,5 +390,132 @@ fn top_level_alternation_keeps_rule_order() {
         let list = rules(&[("zzz|b", "index.php?first=1"), ("x", "index.php?second=1")]);
         let r = resolve_with(s.as_ref(), list, "xb", "", &Guard::accept());
         assert_eq!(matched(&r), Some(("zzz|b", "first=1")));
+    }
+}
+
+/// The `regex` crate reads `a++` as `(a+)+`, and fancy-regex runs Unicode semantics over a lossily decoded subject:
+/// a possessive rule is PCRE's to answer (R10), so matching stops there for PHP.
+#[test]
+fn possessive_quantifiers_need_pcre() {
+    for strategy in strategies() {
+        let rule_list = rules(&[
+            ("x$", "index.php?x=1"),
+            ("a++a/?$", "index.php?possessive=1"),
+            ("(a)++/?$", "index.php?group=$matches[1]"),
+        ]);
+        let r = resolve_with(strategy.as_ref(), rule_list, "aaa", "aaa", &Guard::accept());
+        assert_eq!(r, Resolution::Route(RouteMatch::NeedsPhp { rule_index: 1 }));
+        // `(\w++)/?$` against the decoded `café`: fancy-regex would match; it is never asked.
+        let rule_list = rules(&[("(\\w++)/?$", "index.php?w=$matches[1]")]);
+        let r = resolve_with(
+            strategy.as_ref(),
+            rule_list,
+            "caf%C3%A9",
+            "caf%C3%A9",
+            &Guard::accept(),
+        );
+        assert_eq!(r, Resolution::Route(RouteMatch::NeedsPhp { rule_index: 0 }));
+    }
+}
+
+/// Look-behind and `\K` compile in fancy-regex, but only PCRE has PHP's byte semantics: matching stops for PHP at the
+/// first such rule, even when a later rule would match in Rust (R10).
+#[test]
+fn lookbehind_and_keep_out_need_pcre() {
+    for strategy in strategies() {
+        for pattern in ["a(?<=a)b/?$", "foo\\Kbar/?$", "a(?=b)b/?$"] {
+            let rule_list = rules(&[(pattern, "index.php?p=1"), (".*", "index.php?any=1")]);
+            let r = resolve_with(strategy.as_ref(), rule_list, "zzz", "zzz", &Guard::accept());
+            assert_eq!(
+                r,
+                Resolution::Route(RouteMatch::NeedsPhp { rule_index: 0 }),
+                "{pattern}"
+            );
+        }
+        // A rule before it that matches in Rust still wins.
+        let rule_list = rules(&[("zzz$", "index.php?z=1"), ("a(?<=a)b/?$", "index.php?p=1")]);
+        let r = resolve_with(strategy.as_ref(), rule_list, "zzz", "zzz", &Guard::accept());
+        assert_eq!(matched(&r), Some(("zzz$", "z=1")));
+    }
+}
+
+/// `! empty( $requested_file )`: a requested file of `'0'` anchors nothing.
+#[test]
+fn zero_requested_file_anchors_nothing() {
+    for strategy in strategies() {
+        let rule_list = rules(&[
+            ("0/x$", "index.php?anchored=1"),
+            ("x$", "index.php?plain=1"),
+        ]);
+        let r = resolve_with(strategy.as_ref(), rule_list, "x", "0", &Guard::accept());
+        assert_eq!(matched(&r), Some(("x$", "plain=1")));
+    }
+}
+
+fn plain_with(
+    strategy: &dyn DispatchStrategy,
+    rule_list: Vec<Rule>,
+    subject: &str,
+    guard: &dyn RuleGuard,
+) -> Option<RouteMatch> {
+    let mut router: Router<&str> = Router::new();
+    router.rules(RuleSlot::AfterRoutes, rule_list);
+    let table = CompiledTable::compile(&router.data().unwrap(), strategy).unwrap();
+    table.resolve_plain(subject, 0, guard)
+}
+
+fn plain_rule(found: &Option<RouteMatch>) -> Option<&str> {
+    match found {
+        Some(RouteMatch::Rule(m)) => Some(m.matched_rule.as_str()),
+        _ => None,
+    }
+}
+
+/// `url_to_postid()`'s loop: one `preg_match()` per rule against the path as given. An empty path is tried against
+/// every rule in order, an encoded path is not retried decoded, and a rule naming a requested file anchors nothing.
+#[test]
+fn plain_matching_is_url_to_postid_loop() {
+    for s in strategies() {
+        let list = rules(&[
+            ("(.*)", "index.php?all=$matches[1]"),
+            ("$", "index.php?home=1"),
+        ]);
+        assert_eq!(
+            plain_rule(&plain_with(s.as_ref(), list, "", &Guard::accept())),
+            Some("(.*)")
+        );
+        let list = rules(&[
+            ("café/?$", "index.php?b=1"),
+            ("caf%C3%A9/?$", "index.php?a=1"),
+        ]);
+        assert_eq!(
+            plain_rule(&plain_with(s.as_ref(), list, "caf%C3%A9", &Guard::accept())),
+            Some("caf%C3%A9/?$")
+        );
+        let list = rules(&[("café/?$", "index.php?b=1")]);
+        assert_eq!(
+            plain_with(s.as_ref(), list, "caf%C3%A9", &Guard::accept()),
+            None
+        );
+        let reject_first = Guard::new(|rule, _| {
+            if rule.pattern == "(.+)$" {
+                GuardAnswer::Reject
+            } else {
+                GuardAnswer::Accept
+            }
+        });
+        let list = rules(&[
+            ("(.+)$", "index.php?pagename=$matches[1]"),
+            ("([^/]+)$", "index.php?name=$matches[1]"),
+        ]);
+        assert_eq!(
+            plain_rule(&plain_with(s.as_ref(), list, "x", &reject_first)),
+            Some("([^/]+)$")
+        );
+        let list = rules(&[("a(?<=a)b/?$", "index.php?p=1"), (".*", "index.php?any=1")]);
+        assert_eq!(
+            plain_with(s.as_ref(), list, "zzz", &Guard::accept()),
+            Some(RouteMatch::NeedsPhp { rule_index: 0 })
+        );
     }
 }

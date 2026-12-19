@@ -69,20 +69,25 @@ fn add_external_rule_is_non_wp() {
 fn add_endpoint_registers_query_var_name() {
     let f = fixture("/%postname%/");
     let mut s = state(&f);
-    f.service.add_endpoint(
-        &mut s,
-        "json",
-        EndpointMask::ALL,
-        EndpointQueryVar::SameAsName,
-    );
     f.service
-        .add_endpoint(&mut s, "quiet", EndpointMask::PAGES, EndpointQueryVar::None);
-    f.service.add_endpoint(
-        &mut s,
-        "custom",
-        EndpointMask::ROOT,
-        EndpointQueryVar::Named("cv".into()),
-    );
+        .add_endpoint(
+            &mut s,
+            "json",
+            EndpointMask::ALL,
+            EndpointQueryVar::SameAsName,
+        )
+        .unwrap();
+    f.service
+        .add_endpoint(&mut s, "quiet", EndpointMask::PAGES, EndpointQueryVar::None)
+        .unwrap();
+    f.service
+        .add_endpoint(
+            &mut s,
+            "custom",
+            EndpointMask::ROOT,
+            EndpointQueryVar::Named("cv".into()),
+        )
+        .unwrap();
     assert_eq!(
         f.query_vars.added(),
         vec!["json".to_string(), "cv".to_string()]
