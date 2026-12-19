@@ -104,7 +104,8 @@ mod tests {
     }
 
     fn keys() -> Keys {
-        let pair = minisign::KeyPair::generate_unencrypted_keypair(minisign::KeyAlgorithm::Ed25519).unwrap();
+        let pair = minisign::KeyPair::generate_unencrypted_keypair(minisign::KeyAlgorithm::Ed25519)
+            .unwrap();
         Keys {
             public: pair.pk.to_base64(),
             pair,
