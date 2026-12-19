@@ -43,6 +43,8 @@
   "crates/speedyspec-wp-text": "0.4.1",
   "crates/speedyspec-wp-text-php": "0.6.0",
   "crates/speedyspec-wp-token-map-php": "0.6.0",
+  "crates/speedyspec-wp-html": "0.1.0",
+  "crates/speedyspec-wp-html-php": "0.1.0",
   "crates/speedyspec-wp-crypto": "0.6.0",
   "crates/speedyspec-wp-crypto-php": "0.8.0",
   "crates/speedyspec-wp-crypto-sodium": "0.6.1",

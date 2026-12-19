@@ -5581,7 +5581,7 @@ dependencies = [
  "speedyspec-php-serialize",
  "speedyspec-rest-contracts",
  "speedyspec-wp-hooks-contracts",
- "speedyspec-wp-html-syntax",
+ "speedyspec-wp-html-syntax 0.7.0",
  "speedyspec-wp-i18n-contracts",
  "speedyspec-wp-media-contracts",
  "speedyspec-wp-meta-contracts",
@@ -6329,6 +6329,7 @@ dependencies = [
  "speedyspec-wp-hooks-contracts",
  "speedyspec-wp-hooks-memory",
  "speedyspec-wp-hooks-php",
+ "speedyspec-wp-html-php",
  "speedyspec-wp-i18n-contracts",
  "speedyspec-wp-i18n-php",
  "speedyspec-wp-kses-php",
@@ -7165,6 +7166,45 @@ dependencies = [
 ]
 
 [[package]]
+name = "speedyspec-wp-html"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "speedyspec-wp-html-contracts",
+ "speedyspec-wp-html-syntax 0.7.0",
+]
+
+[[package]]
+name = "speedyspec-wp-html-contracts"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4c7f9360bd5014bfb4f185ee13d784b00bb381bbac7bda018bcbee0ce7be58ed"
+dependencies = [
+ "speedyspec-wp-html-syntax 0.7.0",
+]
+
+[[package]]
+name = "speedyspec-wp-html-php"
+version = "0.1.0"
+dependencies = [
+ "criterion",
+ "ext-php-rs",
+ "serde_json",
+ "sha2 0.11.3",
+ "speedyspec-compat",
+ "speedyspec-container",
+ "speedyspec-hooks",
+ "speedyspec-hooks-memory",
+ "speedyspec-php",
+ "speedyspec-php-ext",
+ "speedyspec-wp-hooks-memory",
+ "speedyspec-wp-hooks-php",
+ "speedyspec-wp-html",
+ "speedyspec-wp-html-contracts",
+ "ureq",
+]
+
+[[package]]
 name = "speedyspec-wp-html-split"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7178,6 +7218,16 @@ name = "speedyspec-wp-html-syntax"
 version = "0.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ebe5eb30b11ca5692656447ef4e5be1a0e2d24bc62cd504341b58ee17d39fe2a"
+dependencies = [
+ "memchr",
+ "speedyspec-wp-token-map",
+]
+
+[[package]]
+name = "speedyspec-wp-html-syntax"
+version = "0.7.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "76c1bf6059d4112250b70cc2a193b664f11382dcfeae124e4691c97d3868403f"
 dependencies = [
  "memchr",
  "speedyspec-wp-token-map",
@@ -7283,7 +7333,7 @@ dependencies = [
  "speedyspec-wp-hooks",
  "speedyspec-wp-hooks-contracts",
  "speedyspec-wp-hooks-memory",
- "speedyspec-wp-html-syntax",
+ "speedyspec-wp-html-syntax 0.7.0",
  "speedyspec-wp-kses-contracts",
  "speedyspec-wp-kses-lexical",
  "speedyspec-wp-kses-security",
@@ -7308,7 +7358,7 @@ checksum = "c0a44a8fc6f2a2ce24966102a11c0156d0f63e746e1c3a088be59ab9dbac2b4d"
 dependencies = [
  "indexmap",
  "memchr",
- "speedyspec-wp-html-syntax",
+ "speedyspec-wp-html-syntax 0.6.0",
  "speedyspec-wp-kses-contracts",
 ]
 
@@ -7348,7 +7398,7 @@ dependencies = [
  "markup5ever_rcdom",
  "memchr",
  "quick-xml",
- "speedyspec-wp-html-syntax",
+ "speedyspec-wp-html-syntax 0.7.0",
  "speedyspec-wp-kses-contracts",
 ]
 
@@ -7363,7 +7413,7 @@ dependencies = [
  "proptest",
  "serde_json",
  "sha2 0.11.3",
- "speedyspec-wp-html-syntax",
+ "speedyspec-wp-html-syntax 0.7.0",
  "speedyspec-wp-kses-contracts",
  "speedyspec-wp-kses-lexical",
  "tar",

@@ -12,7 +12,7 @@ $where = function ( $name ) {
     return null === $r ? 'missing' : ( $r->isInternal() ? 'native' : (string) $r->getFileName() );
 };
 $names = [
-    'wp_is_valid_utf8', 'WP_Token_Map', '__', '_x', 'wp_kses', 'safecss_filter_attr', 'wpautop', 'wptexturize',
+    'wp_is_valid_utf8', 'WP_Token_Map', 'WP_HTML_Decoder', 'WP_HTML_Doctype_Info', 'WP_HTML_Token', '__', '_x', 'wp_kses', 'safecss_filter_attr', 'wpautop', 'wptexturize',
     'do_shortcode', 'WP_Theme_JSON', 'WP_Theme_JSON_Resolver', 'WP_Rewrite', 'add_rewrite_rule',
     'SpeedySpec\Operation\Operations', 'SpeedySpec\Abilities\Abilities', 'WP_Ability', 'SpeedySpec\Rest\Rest',
     'WP_REST_Server', 'SpeedySpec\XmlRpc\XmlRpc',
@@ -22,6 +22,7 @@ echo json_encode( [
     'where'     => array_combine( $names, array_map( $where, $names ) ),
     'utf8'      => [ wp_is_valid_utf8( "\xff" ), wp_is_valid_utf8( 'é' ) ],
     'map'       => WP_Token_Map::from_array( [ 'amp' => '&' ] )->contains( 'amp' ),
+    'html'      => WP_HTML_Decoder::decode_text_node( 'a &amp; b' ),
     'kses'      => wp_kses( '<b>x</b><script>y</script>', [ 'b' => [] ] ),
     'autop'     => wpautop( "a\n\nb" ),
     'shortcode' => do_shortcode( '[hi]' ),
@@ -47,6 +48,7 @@ async fn every_worker_declares_the_ports() {
     }
     assert_eq!(got["utf8"], serde_json::json!([false, true]));
     assert_eq!(got["map"], serde_json::json!(true));
+    assert_eq!(got["html"], serde_json::json!("a & b"));
     assert_eq!(got["kses"], "<b>x</b>y");
     assert_eq!(got["autop"], "<p>a</p>\n<p>b</p>\n");
     assert_eq!(got["shortcode"], "hello");

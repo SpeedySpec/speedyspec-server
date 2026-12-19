@@ -88,6 +88,7 @@ speedyspec-wp-text-diff-php = { path = "../speedyspec-wp-text-diff-php" }
 # The text, content and transport ports (src/ports.rs).
 speedyspec-wp-utf8-php = { path = "../speedyspec-wp-utf8-php" }
 speedyspec-wp-token-map-php = { path = "../speedyspec-wp-token-map-php" }
+speedyspec-wp-html-php = { path = "../speedyspec-wp-html-php" }
 speedyspec-wp-i18n-php = { path = "../speedyspec-wp-i18n-php" }
 speedyspec-wp-kses-php = { path = "../speedyspec-wp-kses-php" }
 speedyspec-wp-text-php = { path = "../speedyspec-wp-text-php" }

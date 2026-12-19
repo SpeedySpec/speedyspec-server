@@ -36,6 +36,7 @@ use speedyspec_transport::MemoryBindingStore;
 use speedyspec_transport_contracts::BindingStore;
 use speedyspec_wp_auth_jwt::JwtSessionTokens;
 use speedyspec_wp_hooks::WpHookApi;
+use speedyspec_wp_html_php::HtmlArea;
 use speedyspec_wp_i18n_php::I18nArea;
 use speedyspec_wp_kses_php::KsesArea;
 use speedyspec_wp_options_contracts::Options;
@@ -53,7 +54,7 @@ use speedyspec_wp_utf8_php::Utf8Area;
 use speedyspec_xmlrpc_php::{XmlRpcArea, XmlRpcService};
 use zeroize::Zeroizing;
 
-/// UTF-8, `WP_Token_Map`, i18n, kses, the formatting text functions, shortcodes and theme.json.
+/// UTF-8, `WP_Token_Map`, the HTML API's decoder, DOCTYPE and value classes, i18n, kses, the formatting text functions, shortcodes and theme.json.
 pub fn text_areas(container: &Rc<Container>, hooks: &Rc<WpHookApi>) -> Vec<Rc<dyn NativeArea>> {
     let kses = KsesArea::new(container.clone(), hooks.clone());
     let kses_api = kses.api();
@@ -62,6 +63,7 @@ pub fn text_areas(container: &Rc<Container>, hooks: &Rc<WpHookApi>) -> Vec<Rc<dy
     vec![
         Rc::new(Utf8Area),
         Rc::new(TokenMapArea),
+        Rc::new(HtmlArea),
         Rc::new(I18nArea::new(container.clone(), hooks.clone())),
         Rc::new(kses),
         Rc::new(text),
