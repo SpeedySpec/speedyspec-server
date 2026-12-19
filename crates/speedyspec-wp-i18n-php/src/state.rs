@@ -5,6 +5,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 
+use speedyspec_container::Container;
 use speedyspec_wp_hooks::WpHookApi;
 use speedyspec_wp_i18n::{
     FileHandle, I18nApi, LocaleSwitcher, ScriptFiles, TranslationController, TranslationFile,
@@ -17,6 +18,8 @@ use crate::reader::PhpFallbackReader;
 
 pub(crate) struct Shared {
     pub api: Rc<I18nApi>,
+    /// The ports the natives resolve on every call (PHP may rebind them).
+    pub container: Rc<Container>,
     reader: Rc<PhpFallbackReader>,
     probe: Rc<StdFileProbe>,
     cache: Rc<dyn TranslationFileCache<TranslationFile>>,
@@ -54,7 +57,7 @@ pub(crate) fn shared() -> Option<Rc<Shared>> {
 }
 
 impl Shared {
-    pub fn new(hooks: Rc<WpHookApi>) -> Shared {
+    pub fn new(container: Rc<Container>, hooks: Rc<WpHookApi>) -> Shared {
         let reader = Rc::new(PhpFallbackReader::default());
         let probe = Rc::new(StdFileProbe);
         let cache: Rc<dyn TranslationFileCache<TranslationFile>> =
@@ -63,6 +66,7 @@ impl Shared {
         let api = Rc::new(I18nApi::new(hooks, Rc::new(RefCell::new(controller))));
         Shared {
             api,
+            container,
             reader,
             probe: probe.clone(),
             cache,
