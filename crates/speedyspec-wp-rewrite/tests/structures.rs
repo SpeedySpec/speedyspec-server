@@ -28,8 +28,11 @@ fn init_reads_options() {
 fn index_permalinks_set_root() {
     let (f, state) = init("/index.php/%postname%/");
     assert_eq!(state.root, "index.php/");
-    assert!(f.service.using_index_permalinks(&state));
-    assert!(!f.service.using_mod_rewrite_permalinks(&state));
+    assert_eq!(
+        f.service.using_index_permalinks(&state).unwrap(),
+        speedyspec_wp_rewrite::IndexPermalinks::Yes
+    );
+    assert!(!f.service.using_mod_rewrite_permalinks(&state).unwrap());
     let (f, state) = init("");
     assert!(!f.service.using_permalinks(&state));
 }
@@ -178,4 +181,32 @@ fn post_permalinks_share_the_random_base_only_at_the_root() {
             "{structure}"
         );
     }
+}
+
+/// `init()` asks PCRE about an index the `regex` crate cannot compile, so a valid PCRE index still sets the root.
+#[test]
+fn pcre_only_index_sets_root() {
+    let f = support::fixture("/index.php/%postname%/");
+    f.pcre.answer(
+        b"/*(?<=/)index.php",
+        b"/index.php/%postname%/",
+        speedyspec_wp_rewrite::PregMatch::Matched(vec![Some(b"/index.php".to_vec())]),
+    );
+    let mut state = RewriteState {
+        index: "(?<=/)index.php".into(),
+        ..RewriteState::default()
+    };
+    f.service.init(&mut state).unwrap();
+    assert_eq!(state.root, "(?<=/)index.php/");
+}
+
+#[test]
+fn zero_structure_sets_no_root() {
+    let f = support::fixture("0");
+    let mut state = RewriteState {
+        index: "0".into(),
+        ..RewriteState::default()
+    };
+    f.service.init(&mut state).unwrap();
+    assert_eq!(state.root, "");
 }

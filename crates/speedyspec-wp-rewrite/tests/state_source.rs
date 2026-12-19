@@ -34,7 +34,7 @@ fn failed_load_never_writes_defaults_back() {
         stores: Cell::new(0),
     });
     let result = CommandHandler::<AddRewriteTag>::handle(
-        &f.service,
+        f.service.as_ref(),
         AddRewriteTag {
             source: source.clone(),
             tag: "%x%".into(),

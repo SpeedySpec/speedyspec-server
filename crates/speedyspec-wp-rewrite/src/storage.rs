@@ -33,7 +33,7 @@ impl RewriteService {
 
     /// `WP_Rewrite::refresh_rewrite_rules()`: generates the rules and saves them, or, before `wp_loaded`, flushes
     /// on `wp_loaded` instead, since not every plugin has added its rules yet.
-    fn refresh_rewrite_rules(
+    pub fn refresh_rewrite_rules(
         &self,
         state: &mut RewriteState,
         source: &dyn RewriteStateSource,

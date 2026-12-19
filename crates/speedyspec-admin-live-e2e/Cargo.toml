@@ -21,7 +21,7 @@ bytes = "1"
 futures-util = "0.3"
 # The WebTransport client writes h3's stream headers and SETTINGS itself (tests/support/h3.rs); in speedyspec-server
 # salvo-http3 turns this feature on.
-h3 = { version = "0.0.8", features = ["i-implement-a-third-party-backend-and-opt-into-breaking-changes"] }
+h3 = { version = "0.0.9", features = ["i-implement-a-third-party-backend-and-opt-into-breaking-changes"] }
 h3-quinn = "0.0.10"
 http = "1"
 http-body-util = "0.1"

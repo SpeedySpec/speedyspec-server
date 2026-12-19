@@ -17,42 +17,6 @@
 define( 'REST_REQUEST', true );
 
 /**
- * The i18n port's uncommon paths call WordPress's get_translations_for_domain(), which no port declares yet; a domain
- * with nothing loaded answers as WordPress's NOOP_Translations does (as speedyspec-php-runtime's test stubs do).
- *
- * @param string $domain Text domain.
- * @return object Translations that answer the text itself.
- */
-function get_translations_for_domain( $domain ) {
-	return new Live_E2E_Noop_Translations();
-}
-
-/**
- * WordPress's NOOP_Translations, as far as translate() and translate_plural() go.
- */
-class Live_E2E_Noop_Translations {
-	/**
-	 * @param string      $singular Text.
-	 * @param string|null $context  Context.
-	 * @return string The text.
-	 */
-	public function translate( $singular, $context = null ) {
-		return $singular;
-	}
-
-	/**
-	 * @param string      $singular Singular text.
-	 * @param string      $plural   Plural text.
-	 * @param int         $count    Count.
-	 * @param string|null $context  Context.
-	 * @return string The singular or plural text.
-	 */
-	public function translate_plural( $singular, $plural, $count, $context = null ) {
-		return 1 === (int) $count ? $singular : $plural;
-	}
-}
-
-/**
  * WordPress's WP_Http, as far as the status WP_REST_Request::parse_json_params() names for a body that is not JSON
  * (a live frame that is not JSON is such a body: frames are relayed as application/json).
  */

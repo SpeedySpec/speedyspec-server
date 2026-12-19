@@ -1,11 +1,13 @@
 //! WordPress's rewrite API in PHP, over the Rust port.
 //!
 //! [`RewriteArea`] declares, at the start of every request, the `EP_*` constants, the `WP_Rewrite` class (every
-//! public property WordPress declares, with native methods), `WP_MatchesMapRegex`, and `rewrite.php`'s functions, so
+//! public property WordPress declares, with native methods), `WP_MatchesMapRegex`, and, as natives, `rewrite.php`'s functions, so
 //! plugins and themes see WordPress's whole rewrite API. WordPress creates the `$wp_rewrite` global itself.
 
 mod adapters;
 mod compat;
+mod errors;
+mod functions;
 mod native;
 mod state;
 mod values;
@@ -21,13 +23,14 @@ use speedyspec_router_php::BoundRouteTableStore;
 use speedyspec_router_store_memory::MemoryRouteTableStore;
 use speedyspec_wp_hooks::WpHookApi;
 use speedyspec_wp_rewrite::{
-    RewriteDeps, RewriteOptions, RewriteService, WpRouting, register_rewrite_handlers,
+    PageHierarchy, Rewrite, RewriteApi, RewriteDeps, RewriteOptions, RewriteService, WpRouting,
+    keys, register_rewrite_handlers,
 };
 
 pub use adapters::{
-    HookWpLoaded, PhpMultisite, PhpPageByPath, PhpPageUris, PhpPostTypes, PhpQueryVars,
-    PhpRandomContentRedirects, PhpRewriteOptions, PhpSiteTranslations, PhpSiteUrls, PhpTaxonomies,
-    PhpViewablePosts,
+    HookWpLoaded, PhpMultisite, PhpPageHierarchy, PhpPcre, PhpPermalinks, PhpPostLookup,
+    PhpPostTypes, PhpQueryVars, PhpRandomContentRedirects, PhpRewriteObject, PhpRewriteOptions,
+    PhpSiteTranslations, PhpSiteUrls, PhpTaxonomies, PhpUrlParsing, PhpViewablePosts,
 };
 pub use compat::rewrite_scenario_runner;
 pub use state::{PhpGlobalRewriteState, PhpRewriteState};
@@ -58,12 +61,13 @@ impl RewriteArea {
             Rc::new(ChunkedAlternation::default()),
         ));
         let routing = Rc::new(WpRouting::new(options.clone(), cache));
+        let hierarchy: Rc<dyn PageHierarchy> = Rc::new(PhpPageHierarchy);
         let deps = RewriteDeps {
             options,
             urls: Rc::new(PhpSiteUrls),
             multisite: Rc::new(PhpMultisite),
             loaded: Rc::new(HookWpLoaded::new(hooks.clone())),
-            pages: Rc::new(PhpPageUris),
+            hierarchy,
             post_types: Rc::new(PhpPostTypes),
             taxonomies: Rc::new(PhpTaxonomies),
             posts: Rc::new(PhpViewablePosts),
@@ -72,9 +76,18 @@ impl RewriteArea {
             query_vars: Rc::new(PhpQueryVars),
             hooks,
             state: Rc::new(PhpGlobalRewriteState),
+            pcre: Rc::new(PhpPcre),
+            post_lookup: Rc::new(PhpPostLookup),
+            permalinks: Rc::new(PhpPermalinks),
+            url_parsing: Rc::new(PhpUrlParsing),
+            routing: routing.clone(),
         };
         let service = Rc::new(RewriteService::new(deps));
         register_rewrite_handlers(&container, service.clone());
+        // Other seams reach `url_to_postid()` through the Rewrite API bound here (ruling R12).
+        let api: Rc<dyn Rewrite> =
+            Rc::new(RewriteApi::new(service.clone(), Rc::new(PhpRewriteObject)));
+        container.singleton_port::<dyn Rewrite>(keys::REWRITE, move |_, _| Ok(api.clone()));
         native::install(container, service.clone(), routing);
         RewriteArea { service }
     }
@@ -87,7 +100,9 @@ impl RewriteArea {
 
 impl NativeArea for RewriteArea {
     fn functions(&self) -> Vec<FunctionBuilder<'static>> {
-        native::functions()
+        let mut functions = native::functions();
+        functions.extend(functions::functions());
+        functions
     }
 
     fn request_start(&self) {

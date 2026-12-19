@@ -127,6 +127,23 @@ if ( ! function_exists( 'wp_is_recovery_mode' ) ) {
 	}
 }
 
+// get_translations_for_domain() is now the runtime's native, WordPress's own: a domain with nothing loaded asks
+// $wp_textdomain_registry for a just-in-time path, then answers with WordPress's NOOP_Translations. The stand-in
+// declares and sets both as wp-settings.php does, with no translations.
+if ( ! class_exists( 'NOOP_Translations' ) ) {
+	class NOOP_Translations {
+		public function translate( $singular, $context = null ) { return $singular; }
+		public function translate_plural( $singular, $plural, $count, $context = null ) { return 1 === (int) $count ? $singular : $plural; }
+	}
+}
+if ( class_exists( 'WP_Textdomain_Registry' ) && ! isset( $GLOBALS['wp_textdomain_registry'] ) ) {
+	$GLOBALS['wp_textdomain_registry'] = new WP_Textdomain_Registry();
+}
+if ( ! function_exists( 'determine_locale' ) ) {
+	function determine_locale() {
+		return 'en_US';
+	}
+}
 // l10n.php
 if ( ! function_exists( 'is_textdomain_loaded' ) ) {
 	function is_textdomain_loaded( $domain ) {

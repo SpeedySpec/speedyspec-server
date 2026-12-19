@@ -37,8 +37,6 @@ if (!SPEEDYSPEC_COMPAT_PORT)
 else
 {
     eval('?>' . speedyspec_compat_patched(ABSPATH . WPINC . '/class-wp.php', __DIR__ . '/class-wp.patch'));
-    // rewrite.php's functions that stay PHP until posts are ported, as WordPress has them.
-    eval(speedyspec_compat_function(ABSPATH . WPINC . '/rewrite.php', 'wp_resolve_numeric_slug_conflicts'));
 }
 // query.php's switch for random content redirects, which `WP_Rewrite::random_rewrite_rules()` reads, as WordPress has
 // it on both sides: it stays PHP until queries are ported.

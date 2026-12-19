@@ -21,6 +21,7 @@ speedyspec-container.workspace = true
 speedyspec-cqrs.workspace = true
 regex = "1"
 speedyspec-wp-hooks-contracts.workspace = true
+speedyspec-wp-rewrite-contracts.workspace = true
 
 [dev-dependencies]
 serde_json = "1"

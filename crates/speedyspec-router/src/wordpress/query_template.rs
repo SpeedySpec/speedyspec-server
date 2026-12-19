@@ -1,4 +1,4 @@
-use super::php::{php_addslashes, php_urlencode};
+use super::php::{matches_map_bytes, php_addslashes, php_urlencode, query_after_question_mark};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Part {
@@ -15,26 +15,26 @@ pub struct QueryTemplate {
     parts: Vec<Part>,
 }
 
-/// `WP_MatchesMapRegex::apply( $subject, $matches )`: each `$matches[N]` replaced by the URL-encoded capture.
+/// `WP_MatchesMapRegex::apply( $subject, $matches )`: each `$matches[N]` replaced by the URL-encoded capture
+/// ([`matches_map_bytes`] over UTF-8).
 pub fn matches_map(subject: &str, captures: &[Option<String>]) -> String {
-    matches_map_with(subject, |n| captures.get(n).and_then(Option::as_deref))
-}
-
-/// [`matches_map`] over captures looked up by index, for sparse capture arrays (PHP's may have any integer key).
-pub fn matches_map_with<'a>(subject: &str, capture: impl Fn(usize) -> Option<&'a str>) -> String {
-    QueryTemplate::references(subject).substitute(capture)
+    let mapped = matches_map_bytes(subject.as_bytes(), |n| {
+        captures
+            .get(n)
+            .and_then(Option::as_deref)
+            .map(str::as_bytes)
+    });
+    // Captures are URL-encoded (ASCII) into UTF-8 text.
+    String::from_utf8_lossy(&mapped).into_owned()
 }
 
 impl QueryTemplate {
     /// Parses `query`, dropping everything through the last `?` of its first line that is not its first character
     /// (`preg_replace('!^.+\?!', '', $query)`: greedy, and `.` stops at a newline).
     pub fn parse(query: &str) -> QueryTemplate {
-        let first_line = query.find('\n').map_or(query, |end| &query[..end]);
-        let query = match first_line.rfind('?') {
-            Some(i) if i > 0 => &query[i + 1..],
-            _ => query,
-        };
-        QueryTemplate::references(query)
+        // The cut is just after an ASCII `?`, a character boundary.
+        let rest = query_after_question_mark(query.as_bytes()).len();
+        QueryTemplate::references(&query[query.len() - rest..])
     }
 
     /// Parses the `$matches[N]` references of `query` as written.

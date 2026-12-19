@@ -1,3 +1,5 @@
+use crate::pcre::has_possessive_quantifier;
+
 /// Which engine compiles a pattern.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EngineChoice {
@@ -20,8 +22,14 @@ pub fn engine_for(pattern: &str) -> EngineChoice {
     }
 }
 
-/// A `regex`-crate pattern with PCRE's non-`/u` semantics: byte subjects, ASCII classes and case folding.
+/// A `regex`-crate pattern with PCRE's non-`/u` semantics: byte subjects, ASCII classes and case folding. A pattern
+/// with a possessive quantifier is refused: the `regex` crate would read it as a nested repetition.
 pub(crate) fn bytes_regex(pattern: &str) -> Result<regex::bytes::Regex, regex::Error> {
+    if has_possessive_quantifier(pattern) {
+        return Err(regex::Error::Syntax(
+            "a possessive quantifier, which only PCRE semantics answer".to_string(),
+        ));
+    }
     regex::bytes::RegexBuilder::new(pattern)
         .unicode(false)
         .build()

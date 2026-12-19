@@ -16,9 +16,18 @@
 //! files read once per worker); and `translate_settings_using_i18n_schema()` walks PHP's own values natively. The
 //! functions that only forward to `$wp_locale`, `$wp_locale_switcher` or `wp_scripts()` stay WordPress's PHP.
 //!
-//! Text domain directories: [`PhpTextDomainDirectories`] answers `$wp_textdomain_registry->get()` for Rust callers
-//! (the admin's translations route, and the native script translations' look-up), bound under the i18n contracts'
-//! `TEXT_DOMAIN_DIRECTORIES` key.
+//! Text domain registry: `wordpress-l10n.php` declares WordPress's `WP_Textdomain_Registry` (its properties,
+//! visibility and defaults) with every method one call to a native (`registry.rs`) over the rules in
+//! `speedyspec_wp_i18n::registry`; the object's own arrays are the state. [`PhpTextDomainRegistry`] (bound under
+//! `TEXT_DOMAIN_REGISTRY`) and [`PhpTextDomainDirectories`] (under `TEXT_DOMAIN_DIRECTORIES`; the admin's
+//! translations route and the native script translations' look-up) call `$wp_textdomain_registry`'s methods by
+//! dispatch, so a plugin's subclass answers.
+//!
+//! Loading (`loading.rs`): WordPress's fifteen text domain loading functions (`load_textdomain()` through
+//! `wp_get_l10n_php_file_data()`) are natives under their own names over `speedyspec_wp_i18n::loading`. Their ports
+//! ([`PhpThemeDirectories`], [`PhpLoadContext`], [`PhpNotices`] and the registry) are resolved from the container on
+//! every call; `$l10n` and `$l10n_unloaded` stay PHP globals, changed in place, with one shared `NOOP_Translations`
+//! reference per request as WordPress's `static $noop_translations`.
 //!
 //! pomo (phase 4): `Plural_Forms` is declared by the facade with native parsing and integer evaluation;
 //! `WP_Translation_File` export is native; and the prepared release's `pomo/mo.php` and `pomo/po.php` are
@@ -27,11 +36,14 @@
 //! they stand for are not overridden. `Translations`, `Gettext_Translations`, `NOOP_Translations`,
 //! `Translation_Entry` and the `POMO_*Reader` streams stay WordPress's PHP.
 
+mod adapters;
 mod effects;
 mod export;
 mod hot;
 mod internal;
+mod loading;
 mod reader;
+mod registry;
 mod release;
 mod schema;
 mod state;
@@ -45,14 +57,21 @@ use speedyspec_php::ext_php_rs::builders::FunctionBuilder;
 use speedyspec_wp_hooks::{HookStore, WpHookApi};
 use speedyspec_wp_hooks_php::HOOK_STORE;
 use speedyspec_wp_i18n::I18nApi;
-use speedyspec_wp_i18n_contracts::TextDomainDirectories;
-use speedyspec_wp_i18n_contracts::keys::TEXT_DOMAIN_DIRECTORIES;
+use speedyspec_wp_i18n_contracts::keys::{
+    LOAD_CONTEXT, NOTICES, TEXT_DOMAIN_DIRECTORIES, TEXT_DOMAIN_REGISTRY, THEME_DIRECTORIES,
+};
+use speedyspec_wp_i18n_contracts::{
+    LoadContext, Notices, TextDomainDirectories, TextDomainRegistry, ThemeDirectories,
+};
 
-pub use effects::PhpTextDomainDirectories;
+pub use adapters::{PhpLoadContext, PhpNotices, PhpThemeDirectories};
+pub use effects::{PhpTextDomainDirectories, PhpTextDomainRegistry};
 pub use reader::PhpFallbackReader;
 pub use release::{PORTED_FUNCTIONS, prepare_release, strip_ported};
 
 const FACADE: &str = include_str!("i18n.php");
+/// WordPress's l10n classes over the natives (`WP_Textdomain_Registry`), evaluated after the facade.
+const WORDPRESS_CLASSES: &str = include_str!("wordpress-l10n.php");
 
 /// The native area of WordPress's translation functions.
 pub struct I18nArea {
@@ -63,13 +82,25 @@ pub struct I18nArea {
 impl I18nArea {
     /// The area over `hooks` (whose store is bound in `container`, as `WpHooksArea` binds it), with a translation
     /// file cache that lives as long as the worker. Binds [`PhpTextDomainDirectories`] under
-    /// [`TEXT_DOMAIN_DIRECTORIES`].
+    /// [`TEXT_DOMAIN_DIRECTORIES`], [`PhpTextDomainRegistry`] under [`TEXT_DOMAIN_REGISTRY`], and the loading
+    /// functions' [`PhpThemeDirectories`], [`PhpLoadContext`] and [`PhpNotices`] under their keys.
     pub fn new(container: Rc<Container>, hooks: Rc<WpHookApi>) -> I18nArea {
-        let shared = Rc::new(state::Shared::new(hooks));
+        let shared = Rc::new(state::Shared::new(container.clone(), hooks));
         state::install(shared.clone());
         container.bind_port::<dyn TextDomainDirectories>(TEXT_DOMAIN_DIRECTORIES, |_, _| {
             Ok(Rc::new(PhpTextDomainDirectories) as Rc<dyn TextDomainDirectories>)
         });
+        container.bind_port::<dyn TextDomainRegistry>(TEXT_DOMAIN_REGISTRY, |_, _| {
+            Ok(Rc::new(PhpTextDomainRegistry) as Rc<dyn TextDomainRegistry>)
+        });
+        container.bind_port::<dyn ThemeDirectories>(THEME_DIRECTORIES, |_, _| {
+            Ok(Rc::new(PhpThemeDirectories) as Rc<dyn ThemeDirectories>)
+        });
+        container.bind_port::<dyn LoadContext>(LOAD_CONTEXT, |_, _| {
+            Ok(Rc::new(PhpLoadContext) as Rc<dyn LoadContext>)
+        });
+        container
+            .bind_port::<dyn Notices>(NOTICES, |_, _| Ok(Rc::new(PhpNotices) as Rc<dyn Notices>));
         I18nArea { shared, container }
     }
 
@@ -86,6 +117,8 @@ impl NativeArea for I18nArea {
         f.extend(internal::wordpress_functions());
         f.extend(schema::functions());
         f.extend(export::functions());
+        f.extend(registry::functions());
+        f.extend(loading::functions());
         f
     }
 
@@ -98,6 +131,9 @@ impl NativeArea for I18nArea {
             .set_request_store(self.container.make_port::<dyn HookStore>(HOOK_STORE).ok());
         if let Err(err) = speedyspec_php::eval("speedyspec://wp-i18n", FACADE) {
             eprintln!("speedyspec_wordpress: installing the translation functions failed: {err}");
+        }
+        if let Err(err) = speedyspec_php::eval("speedyspec://wp-i18n/registry", WORDPRESS_CLASSES) {
+            eprintln!("speedyspec_wordpress: installing the text domain registry failed: {err}");
         }
     }
 
