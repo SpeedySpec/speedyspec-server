@@ -32,6 +32,7 @@ mod plugins_impl;
 pub mod port_twins;
 mod reads_native;
 mod release;
+mod signatures;
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -319,7 +320,7 @@ impl NativeArea for PluginsArea {
     fn functions(&self) -> Vec<FunctionBuilder<'static>> {
         FUNCTIONS
             .iter()
-            .map(|(name, f)| native::function(name, *f))
+            .map(|(name, f)| signatures::declare(name, *f))
             .chain(
                 PATHS_FUNCTIONS
                     .iter()

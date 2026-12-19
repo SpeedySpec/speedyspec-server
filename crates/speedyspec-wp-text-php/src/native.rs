@@ -12,7 +12,7 @@ use std::rc::Rc;
 use speedyspec_container::Container;
 use speedyspec_cqrs::{BusError, Query, QueryRef};
 use speedyspec_php::ext_php_rs::builders::FunctionBuilder;
-use speedyspec_php::native::{self, NativeError};
+use speedyspec_php::native::NativeError;
 use speedyspec_php_ext::{Key, Value};
 use speedyspec_wp_kses_contracts::Protocols;
 use speedyspec_wp_text::helpers;
@@ -950,7 +950,7 @@ pub(crate) fn functions() -> Vec<FunctionBuilder<'static>> {
     direct
         .chain(wrapped)
         .map(|(php_name, name, req, max, f)| {
-            native::function(&php_name, move |args: &[Value]| {
+            crate::signatures::declare(&php_name, move |args: &[Value]| {
                 required(name, args, req, max)?;
                 f(args).map_err(Fail::into_native)
             })
