@@ -4,8 +4,8 @@
 //! `class-wp-post-type.php` are stubs. The mirror strips every ported function, the writers included.
 
 use speedyspec_wp_posts_php::{
-    CLASS_FILE, CLASS_STUB, PORTED_FUNCTIONS, POST_TYPE_CLASS_FILE, POST_TYPE_CLASS_STUB,
-    prepare_release, strip_ported,
+    CLASS_FILE, CLASS_STUB, FORMAT_FUNCTIONS, FORMATS_FILE, FORMATS_STUB, PORTED_FUNCTIONS,
+    POST_TYPE_CLASS_FILE, POST_TYPE_CLASS_STUB, prepare_release, strip_ported,
 };
 
 fn release() -> std::path::PathBuf {
@@ -239,5 +239,45 @@ fn class_file_is_stubbed() {
         lint.status.success(),
         "class-wp-post.php: {}",
         String::from_utf8_lossy(&lint.stdout)
+    );
+}
+
+/// The prepared release stubs `post-formats.php`, whose every function the area declares (post-formats.php) with
+/// WordPress's parameters and defaults.
+#[test]
+fn post_formats_file_is_stubbed_and_declared() {
+    let release = release();
+    let source = std::fs::read_to_string(release.join(FORMATS_FILE)).unwrap();
+    let declared: Vec<&str> = source
+        .lines()
+        .filter_map(|l| l.strip_prefix("function "))
+        .map(|l| &l[..l.find('(').unwrap()])
+        .collect();
+    assert_eq!(declared, FORMAT_FUNCTIONS);
+    let facade = include_str!("../src/post-formats.php");
+    let params = |text: &str, name: &str| -> String {
+        let head = format!("function {name}(");
+        let start = text
+            .find(&head)
+            .unwrap_or_else(|| panic!("{name} is not declared"))
+            + head.len();
+        let end = text[start..].find('\n').unwrap() + start;
+        text[start..end]
+            .trim_end_matches(" {")
+            .trim_end_matches('{')
+            .replace(' ', "")
+    };
+    for name in FORMAT_FUNCTIONS {
+        assert_eq!(
+            params(facade, name),
+            params(&source, name),
+            "{name}'s parameters differ"
+        );
+    }
+    let out = tempfile::tempdir().unwrap();
+    let root = prepare_release(&release, &out.path().join("wordpress")).unwrap();
+    assert_eq!(
+        std::fs::read_to_string(root.join(FORMATS_FILE)).unwrap(),
+        FORMATS_STUB
     );
 }

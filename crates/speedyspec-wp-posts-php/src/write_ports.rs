@@ -229,6 +229,27 @@ impl c::Taxonomy for Resolved<dyn c::Taxonomy> {
         self.get()?
             .delete_object_term_relationships(post, taxonomies)
     }
+
+    fn has_term(
+        &self,
+        term: &PhpValue,
+        taxonomy: &str,
+        post: &PhpValue,
+    ) -> Result<bool, PostError> {
+        self.get()?.has_term(term, taxonomy, post)
+    }
+
+    fn term_by(&self, field: &str, value: &[u8], taxonomy: &str) -> Result<PhpValue, PostError> {
+        self.get()?.term_by(field, value, taxonomy)
+    }
+
+    fn term_link(&self, term: &PhpValue) -> Result<PhpValue, PostError> {
+        self.get()?.term_link(term)
+    }
+
+    fn taxonomy_object_type(&self, taxonomy: &str) -> Result<Option<PhpValue>, PostError> {
+        self.get()?.taxonomy_object_type(taxonomy)
+    }
 }
 
 /// The users port as the reads see it: the same binding, `current_user_can()` with no arguments after the
@@ -310,6 +331,10 @@ impl c::Revisions for Resolved<dyn c::Revisions> {
 impl Rewrite for Resolved<dyn Rewrite> {
     fn permalink(&self, post: PostId) -> Result<Option<Vec<u8>>, PostError> {
         self.get()?.permalink(post)
+    }
+
+    fn extra_permastruct(&self, name: &str) -> Result<bool, PostError> {
+        self.get()?.extra_permastruct(name)
     }
 }
 
@@ -394,6 +419,14 @@ impl c::SiteUrls for Resolved<dyn c::SiteUrls> {
 
     fn the_guid(&self, post: PostId) -> Result<PhpValue, PostError> {
         self.get()?.the_guid(post)
+    }
+
+    fn add_query_arg(&self, key: &str, value: &[u8], url: &[u8]) -> Result<Vec<u8>, PostError> {
+        self.get()?.add_query_arg(key, value, url)
+    }
+
+    fn remove_query_arg(&self, key: &str, url: &[u8]) -> Result<Vec<u8>, PostError> {
+        self.get()?.remove_query_arg(key, url)
     }
 }
 
@@ -656,6 +689,49 @@ impl c::Taxonomy for PhpTaxonomy {
         )?;
         Ok(())
     }
+
+    /// A bare worker without taxonomy.php has no terms.
+    fn has_term(
+        &self,
+        term: &PhpValue,
+        taxonomy: &str,
+        post: &PhpValue,
+    ) -> Result<bool, PostError> {
+        if !exists("has_term") {
+            return Ok(false);
+        }
+        let answer = call(
+            "has_term",
+            &[into_php(term)?, word(taxonomy), into_php(post)?],
+        )?;
+        Ok(truthy(&answer))
+    }
+
+    fn term_by(&self, field: &str, value: &[u8], taxonomy: &str) -> Result<PhpValue, PostError> {
+        if !exists("get_term_by") {
+            return Ok(PhpValue::Bool(false));
+        }
+        let args = [word(field), crate::codec::string(value), word(taxonomy)];
+        from_answer(&call("get_term_by", &args)?)
+    }
+
+    fn term_link(&self, term: &PhpValue) -> Result<PhpValue, PostError> {
+        from_answer(&call("get_term_link", &[into_php(term)?])?)
+    }
+
+    fn taxonomy_object_type(&self, taxonomy: &str) -> Result<Option<PhpValue>, PostError> {
+        if !exists("get_taxonomy") {
+            return Ok(None);
+        }
+        match from_answer(&call("get_taxonomy", &[word(taxonomy)])?)? {
+            PhpValue::Object { properties, .. } => Ok(Some(
+                speedyspec_php_serialize::semantics::get(&properties, "object_type")
+                    .cloned()
+                    .unwrap_or(PhpValue::Null),
+            )),
+            _ => Ok(None),
+        }
+    }
 }
 
 /// `get_default_comment_status()` and the comment functions the post writers call (comment.php, post.php).
@@ -786,6 +862,12 @@ impl Rewrite for PhpRewrite {
             PhpValue::Bool(false) => None,
             other => Some(to_php_string(&other)),
         })
+    }
+
+    fn extra_permastruct(&self, name: &str) -> Result<bool, PostError> {
+        let answer =
+            crate::codec::helper("extra_permastruct", &[word(name)]).map_err(thrown_error)?;
+        Ok(truthy(&answer))
     }
 }
 
@@ -1020,6 +1102,22 @@ impl c::SiteUrls for PhpSiteUrls {
             return Ok(PhpValue::Str(Vec::new()));
         }
         from_answer(&call("get_the_guid", &[int(post)])?)
+    }
+
+    fn add_query_arg(&self, key: &str, value: &[u8], url: &[u8]) -> Result<Vec<u8>, PostError> {
+        let args = [
+            word(key),
+            crate::codec::string(value),
+            crate::codec::string(url),
+        ];
+        bytes(&call("add_query_arg", &args)?)
+    }
+
+    fn remove_query_arg(&self, key: &str, url: &[u8]) -> Result<Vec<u8>, PostError> {
+        bytes(&call(
+            "remove_query_arg",
+            &[word(key), crate::codec::string(url)],
+        )?)
     }
 }
 

@@ -28,14 +28,17 @@ use std::rc::Rc;
 use speedyspec_container::Container;
 use speedyspec_cqrs::{BusError, Command, HandlerRef};
 use speedyspec_php::native::NativeError;
-use speedyspec_php_ext::Value;
+use speedyspec_php_ext::{Key, Value};
 use speedyspec_php_serialize::semantics::{get, to_php_int, to_php_string};
 use speedyspec_php_serialize::{PhpKey, PhpValue};
 use speedyspec_wp_posts::{
     AddPing, AddPostTypeSubmenus, AddTrashedSuffixToPost, AddTrashedSuffixToTrashedPosts,
-    CheckAndPublishFuturePost, CheckPostHierarchyForLoops, FuturePostHook, PostEntry, PostObjects,
-    PublishPostHook, ResetFrontPageSettingsForPost, ResetPrivacyPolicyPageForPost, SetPostType,
-    StickPost, TrackbackUrlList, TransitionPostStatusDefault, UnstickPost,
+    CheckAndPublishFuturePost, CheckPostHierarchyForLoops, FuturePostHook, GetPostFormat,
+    GetPostFormatLink, HasPostFormat, PostEntry, PostFormatGetTerm, PostFormatGetTerms,
+    PostFormatLink, PostFormatRequest, PostFormatSlugs, PostFormatString, PostFormatStrings,
+    PostFormatWpGetObjectTerms, PostObjects, PublishPostHook, ResetFrontPageSettingsForPost,
+    ResetPrivacyPolicyPageForPost, SetPostFormat, SetPostType, StickPost, TermRenames,
+    TrackbackUrlList, TransitionPostStatusDefault, UnstickPost,
     UpdateTermCountOnTransitionPostStatus, WpAddPostTags, WpAfterInsertPost, WpDeleteAttachment,
     WpDeleteAttachmentFiles, WpDeleteAutoDrafts, WpDeletePost, WpGetPostCategories, WpGetPostTags,
     WpGetPostTerms, WpInsertAttachment, WpInsertPost, WpPublishPost,
@@ -49,7 +52,7 @@ use speedyspec_wp_posts_contracts::{
 };
 
 use crate::adapters::{PhpTranslator, truthy};
-use crate::codec::{copy_php, hook_in, php, to_php};
+use crate::codec::{copy_php, helper, hook_in, php, to_php};
 use crate::read::{PostArgKind, post_arg_kind, post_error};
 use crate::registry::{Native, R, a, thrown};
 use crate::write_ports::{PhpPostObjects, PhpRuntime};
@@ -96,6 +99,18 @@ pub(crate) struct Writing {
     untrash_comments: HandlerRef<WpUntrashPostComments>,
     trackbacks: HandlerRef<TrackbackUrlList>,
     submenus: HandlerRef<AddPostTypeSubmenus>,
+    get_format: HandlerRef<GetPostFormat>,
+    has_format: HandlerRef<HasPostFormat>,
+    set_format: HandlerRef<SetPostFormat>,
+    format_link: HandlerRef<GetPostFormatLink>,
+    format_request: HandlerRef<PostFormatRequest>,
+    format_term_link: HandlerRef<PostFormatLink>,
+    format_term: HandlerRef<PostFormatGetTerm>,
+    format_terms: HandlerRef<PostFormatGetTerms>,
+    format_object_terms: HandlerRef<PostFormatWpGetObjectTerms>,
+    format_strings: HandlerRef<PostFormatStrings>,
+    format_slugs: HandlerRef<PostFormatSlugs>,
+    format_string: HandlerRef<PostFormatString>,
 }
 
 impl Writing {
@@ -141,6 +156,18 @@ impl Writing {
             untrash_comments: HandlerRef::new(c.clone()),
             trackbacks: HandlerRef::new(c.clone()),
             submenus: HandlerRef::new(c.clone()),
+            get_format: HandlerRef::new(c.clone()),
+            has_format: HandlerRef::new(c.clone()),
+            set_format: HandlerRef::new(c.clone()),
+            format_link: HandlerRef::new(c.clone()),
+            format_request: HandlerRef::new(c.clone()),
+            format_term_link: HandlerRef::new(c.clone()),
+            format_term: HandlerRef::new(c.clone()),
+            format_terms: HandlerRef::new(c.clone()),
+            format_object_terms: HandlerRef::new(c.clone()),
+            format_strings: HandlerRef::new(c.clone()),
+            format_slugs: HandlerRef::new(c.clone()),
+            format_string: HandlerRef::new(c.clone()),
         }
     }
 }
@@ -552,6 +579,155 @@ fn add_post_type_submenus(_x: &[Value]) -> R {
     Ok(Value::Null)
 }
 
+/// `get_post_format( $post = null )`: no post is `false`.
+fn get_post_format(x: &[Value]) -> R {
+    let Some(post) = post_ref_arg(&a(x, 0))? else {
+        return Ok(Value::Bool(false));
+    };
+    to_php(&send(|w| &w.get_format, GetPostFormat { post })?).map_err(thrown)
+}
+
+/// `has_post_format( $format = array(), $post = null )`.
+fn has_post_format(x: &[Value]) -> R {
+    let m = HasPostFormat {
+        format: x.get(0).map_or(Ok(PhpValue::Array(Vec::new())), copy)?,
+        post: copy(&a(x, 1))?,
+    };
+    Ok(Value::Bool(send(|w| &w.has_format, m)?))
+}
+
+/// `set_post_format( $post, $format )`: no post is the `invalid_post` error.
+fn set_post_format(x: &[Value]) -> R {
+    let format = copy(&a(x, 1))?;
+    let answer = match post_ref_arg(&a(x, 0))? {
+        Some(post) => send(|w| &w.set_format, SetPostFormat { post, format })?,
+        None => Err(PostWriteError::InvalidPost),
+    };
+    match answer {
+        Ok(value) => to_php(&value).map_err(thrown),
+        Err(error) => write_result(Err(error)),
+    }
+}
+
+/// `get_post_format_strings()`.
+fn get_post_format_strings(_x: &[Value]) -> R {
+    let strings = send(|w| &w.format_strings, PostFormatStrings {})?;
+    Ok(Value::Array(
+        strings
+            .into_iter()
+            .map(|(slug, label)| (Key::Str(slug.to_owned()), Value::Str(label)))
+            .collect(),
+    ))
+}
+
+/// `get_post_format_slugs()`.
+fn get_post_format_slugs(_x: &[Value]) -> R {
+    to_php(&send(|w| &w.format_slugs, PostFormatSlugs {})?).map_err(thrown)
+}
+
+/// `get_post_format_string( $slug )`.
+fn get_post_format_string(x: &[Value]) -> R {
+    let m = PostFormatString {
+        slug: copy(&a(x, 0))?,
+    };
+    let label = send(|w| &w.format_string, m)?;
+    to_php(&label).map_err(thrown)
+}
+
+/// `get_post_format_link( $format )`.
+fn get_post_format_link(x: &[Value]) -> R {
+    let m = GetPostFormatLink {
+        format: copy(&a(x, 0))?,
+    };
+    to_php(&send(|w| &w.format_link, m)?).map_err(thrown)
+}
+
+/// `_post_format_request( $qvs )`.
+fn post_format_request(x: &[Value]) -> R {
+    let m = PostFormatRequest {
+        qvs: copy(&a(x, 0))?,
+    };
+    to_php(&send(|w| &w.format_request, m)?).map_err(thrown)
+}
+
+/// `_post_format_link( $link, $term, $taxonomy )`.
+fn post_format_link(x: &[Value]) -> R {
+    let m = PostFormatLink {
+        link: copy(&a(x, 0))?,
+        term: copy(&a(x, 1))?,
+        taxonomy: copy(&a(x, 2))?,
+    };
+    to_php(&send(|w| &w.format_term_link, m)?).map_err(thrown)
+}
+
+/// `$object->name = $name` on the live term object.
+fn rename(object: &Value, name: &PhpValue) -> Result<(), NativeError> {
+    let args = [
+        object.clone(),
+        Value::Str("name".into()),
+        to_php(name).map_err(thrown)?,
+    ];
+    helper("set_property", &args).map_err(thrown)?;
+    Ok(())
+}
+
+/// The live element of `terms` at `order`.
+fn element<'a>(terms: &'a Value, order: &PhpKey) -> Option<&'a Value> {
+    let Value::Array(items) = terms else {
+        return None;
+    };
+    items.iter().find_map(|(k, v)| match (k, order) {
+        (Key::Int(a), PhpKey::Int(b)) if a == b => Some(v),
+        (Key::Str(a), PhpKey::Str(b)) if a.as_bytes() == b.as_slice() => Some(v),
+        _ => None,
+    })
+}
+
+/// Each named term object of `terms` renamed in place; `terms` back as it came.
+fn rename_each(terms: Value, renames: Vec<(PhpKey, PhpValue)>) -> R {
+    for (order, name) in renames {
+        if let Some(object) = element(&terms, &order) {
+            rename(object, &name)?;
+        }
+    }
+    Ok(terms)
+}
+
+/// `_post_format_get_term( $term )`: the same object, renamed when it has a slug.
+fn post_format_get_term(x: &[Value]) -> R {
+    let term = a(x, 0);
+    let m = PostFormatGetTerm { term: copy(&term)? };
+    if let Some(name) = send(|w| &w.format_term, m)? {
+        rename(&term, &name)?;
+    }
+    Ok(term)
+}
+
+/// `_post_format_get_terms( $terms, $taxonomies, $args )`.
+fn post_format_get_terms(x: &[Value]) -> R {
+    let terms = a(x, 0);
+    let m = PostFormatGetTerms {
+        terms: copy(&terms)?,
+        taxonomies: copy(&a(x, 1))?,
+        args: copy(&a(x, 2))?,
+    };
+    match send(|w| &w.format_terms, m)? {
+        TermRenames::Unchanged => Ok(terms),
+        TermRenames::Names(names) => to_php(&names).map_err(thrown),
+        TermRenames::Objects(renames) => rename_each(terms, renames),
+    }
+}
+
+/// `_post_format_wp_get_object_terms( $terms )`.
+fn post_format_wp_get_object_terms(x: &[Value]) -> R {
+    let terms = a(x, 0);
+    let m = PostFormatWpGetObjectTerms {
+        terms: copy(&terms)?,
+    };
+    let renames = send(|w| &w.format_object_terms, m)?;
+    rename_each(terms, renames)
+}
+
 /// `(int) $value`, 0 for an argument not passed.
 fn int_arg(x: &[Value], i: usize) -> Result<i64, NativeError> {
     match x.get(i) {
@@ -734,6 +910,21 @@ pub(crate) const ENTRIES: &[(&str, Native)] = &[
     ("wp_untrash_post_comments", wp_untrash_post_comments),
     ("trackback_url_list", trackback_url_list),
     ("_add_post_type_submenus", add_post_type_submenus),
+    ("get_post_format", get_post_format),
+    ("has_post_format", has_post_format),
+    ("set_post_format", set_post_format),
+    ("get_post_format_strings", get_post_format_strings),
+    ("get_post_format_slugs", get_post_format_slugs),
+    ("get_post_format_string", get_post_format_string),
+    ("get_post_format_link", get_post_format_link),
+    ("_post_format_request", post_format_request),
+    ("_post_format_link", post_format_link),
+    ("_post_format_get_term", post_format_get_term),
+    ("_post_format_get_terms", post_format_get_terms),
+    (
+        "_post_format_wp_get_object_terms",
+        post_format_wp_get_object_terms,
+    ),
     ("wp_untrash_post", wp_untrash_post),
     ("wp_update_post", wp_update_post),
     ("wp_publish_post", wp_publish_post),

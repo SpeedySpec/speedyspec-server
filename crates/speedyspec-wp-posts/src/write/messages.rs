@@ -109,6 +109,24 @@ command!(TrackbackUrlList { tb_list: PhpValue, post: PostArg, post_id: i64 } -> 
     |a, m| a.trackback_url_list(&m.tb_list, m.post, m.post_id));
 command!(AddPostTypeSubmenus {} -> R<()>, |a, _m| a.add_post_type_submenus());
 
+command!(PostFormatStrings {} -> R<Vec<(&'static str, String)>>, |a, _m| a.post_format_strings());
+command!(PostFormatSlugs {} -> R<PhpValue>, |a, _m| a.post_format_slugs());
+command!(PostFormatString { slug: PhpValue } -> R<PhpValue>, |a, m| a.post_format_string(&m.slug));
+command!(GetPostFormat { post: PostArg } -> R<PhpValue>, |a, m| a.get_post_format(m.post));
+command!(HasPostFormat { format: PhpValue, post: PhpValue } -> R<bool>,
+    |a, m| a.has_post_format(&m.format, &m.post));
+command!(SetPostFormat { post: PostArg, format: PhpValue } -> R<Result<PhpValue, speedyspec_wp_posts_contracts::PostWriteError>>,
+    |a, m| a.set_post_format(m.post, &m.format));
+command!(GetPostFormatLink { format: PhpValue } -> R<PhpValue>, |a, m| a.get_post_format_link(&m.format));
+command!(PostFormatRequest { qvs: PhpValue } -> R<PhpValue>, |a, m| a.post_format_request(m.qvs));
+command!(PostFormatLink { link: PhpValue, term: PhpValue, taxonomy: PhpValue } -> R<PhpValue>,
+    |a, m| a.post_format_link(&m.link, &m.term, &m.taxonomy));
+command!(PostFormatGetTerm { term: PhpValue } -> R<Option<PhpValue>>, |a, m| a.post_format_get_term(&m.term));
+command!(PostFormatGetTerms { terms: PhpValue, taxonomies: PhpValue, args: PhpValue } -> R<crate::TermRenames>,
+    |a, m| a.post_format_get_terms(&m.terms, &m.taxonomies, &m.args));
+command!(PostFormatWpGetObjectTerms { terms: PhpValue } -> R<Vec<(speedyspec_php_serialize::PhpKey, PhpValue)>>,
+    |a, m| a.post_format_wp_get_object_terms(&m.terms));
+
 macro_rules! bind_all {
     ($container:expr, $api:expr; $($c:ty),*) => {
         $( { let a = $api.clone(); bind_command_handler::<$c>($container, move |_, _| Ok(a.clone())); } )*
@@ -126,5 +144,8 @@ pub fn register_post_write_handlers(container: &Container, api: Rc<PostWritesApi
         AddTrashedSuffixToPost, WpInsertAttachment, WpDeleteAttachment, WpDeleteAttachmentFiles,
         WpGetPostCategories, WpGetPostTags, WpGetPostTerms, WpSetPostTerms, WpSetPostTags, WpAddPostTags,
         WpSetPostCategories, UpdateTermCountOnTransitionPostStatus, WpQueuePostsForTermMetaLazyload,
-        WpTrashPostComments, WpUntrashPostComments, TrackbackUrlList, AddPostTypeSubmenus);
+        WpTrashPostComments, WpUntrashPostComments, TrackbackUrlList, AddPostTypeSubmenus,
+        GetPostFormat, HasPostFormat, SetPostFormat, GetPostFormatLink, PostFormatRequest, PostFormatLink,
+        PostFormatGetTerm, PostFormatGetTerms, PostFormatWpGetObjectTerms, PostFormatStrings, PostFormatSlugs,
+        PostFormatString);
 }

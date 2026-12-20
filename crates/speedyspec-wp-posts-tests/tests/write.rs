@@ -29,8 +29,8 @@ use speedyspec_wp_options_contracts::{Options, OptionsError};
 use speedyspec_wp_posts::{
     CacheInvalidation, InitialOptions, Microtime, PlainPostObjects, PostEntry, PostStatusRegistry,
     PostTypePorts, PostTypeRegistry, PostWritesApi, PostsApi, PostsDeps, Runtime, Scheduling,
-    SlugContext, SlugSettings, Untranslated, WriteDeps, WriteFormatting, create_initial_post_types,
-    register_future_post_hook, register_post_write_callbacks,
+    SlugContext, SlugSettings, TermRenames, Untranslated, WriteDeps, WriteFormatting,
+    create_initial_post_types, register_future_post_hook, register_post_write_callbacks,
 };
 use speedyspec_wp_posts_contracts::{
     AdminMenu, Charset, Clock, Comments, CurrentPost, LastPostField, MimeFilter, MimeType, PageRow,
@@ -241,6 +241,9 @@ struct Terms {
     set: RefCell<Vec<String>>,
     counted: RefCell<Vec<String>>,
     lazy: RefCell<Vec<Vec<i64>>>,
+    /// Post 1's post format slug (`post-format-…`), when it has one.
+    format: RefCell<Option<String>>,
+    asked: RefCell<Vec<String>>,
 }
 impl Terms {
     fn on_post(&self, taxonomy: &str) -> bool {
@@ -350,6 +353,12 @@ impl Taxonomy for Terms {
         Ok(())
     }
     fn get_the_terms(&self, post: PostId, taxonomy: &str) -> Result<PhpValue, PostError> {
+        if taxonomy == "post_format" {
+            return Ok(match (post.0, self.format.borrow().as_deref()) {
+                (1, Some(slug)) => PhpValue::Array(vec![(PhpKey::Int(0), format_term(slug))]),
+                _ => PhpValue::Bool(false),
+            });
+        }
         Ok(if post.0 == 1 && taxonomy == "post_tag" {
             PhpValue::Array(vec![(
                 PhpKey::Int(0),
@@ -371,6 +380,57 @@ impl Taxonomy for Terms {
     }
     fn delete_object_term_relationships(&self, _: PostId, _: &[String]) -> Result<(), PostError> {
         Ok(())
+    }
+    fn has_term(
+        &self,
+        term: &PhpValue,
+        taxonomy: &str,
+        post: &PhpValue,
+    ) -> Result<bool, PostError> {
+        self.asked.borrow_mut().push(format!(
+            "has {}|{taxonomy}|{}",
+            String::from_utf8_lossy(&serialize(term)),
+            String::from_utf8_lossy(&serialize(post))
+        ));
+        Ok(true)
+    }
+    /// Only `post-format-aside` exists, as term 5.
+    fn term_by(&self, field: &str, value: &[u8], taxonomy: &str) -> Result<PhpValue, PostError> {
+        Ok(
+            if field == "slug" && value == b"post-format-aside" && taxonomy == "post_format" {
+                format_term("post-format-aside")
+            } else {
+                PhpValue::Bool(false)
+            },
+        )
+    }
+    fn term_link(&self, term: &PhpValue) -> Result<PhpValue, PostError> {
+        let slug = match term {
+            PhpValue::Object { properties, .. } => {
+                speedyspec_php_serialize::semantics::get(properties, "slug").map(to_php_string)
+            }
+            _ => None,
+        };
+        Ok(s(&format!(
+            "http://example.org/?post_format={}",
+            String::from_utf8_lossy(&slug.unwrap_or_default())
+        )))
+    }
+    fn taxonomy_object_type(&self, taxonomy: &str) -> Result<Option<PhpValue>, PostError> {
+        Ok((taxonomy == "post_format").then(|| PhpValue::Array(vec![(PhpKey::Int(0), s("post"))])))
+    }
+}
+
+/// A `WP_Term` of `post_format` with `slug`.
+fn format_term(slug: &str) -> PhpValue {
+    PhpValue::Object {
+        class: "WP_Term".into(),
+        properties: vec![
+            (k("term_id"), PhpValue::Int(5)),
+            (k("name"), s(slug)),
+            (k("slug"), s(slug)),
+            (k("taxonomy"), s("post_format")),
+        ],
     }
 }
 impl speedyspec_wp_posts::Taxonomy for Terms {
@@ -461,6 +521,10 @@ impl Comments for DefaultComments {
 /// registered type that is not built in `get_post_permalink()`'s, anything else a post's.
 struct PlainPermalinks(Rc<MemoryPostRepository>, Rc<Types>);
 impl Rewrite for PlainPermalinks {
+    /// Plain permalinks: no extra permastructs.
+    fn extra_permastruct(&self, _: &str) -> Result<bool, PostError> {
+        Ok(false)
+    }
     fn permalink(&self, post: PostId) -> Result<Option<Vec<u8>>, PostError> {
         let Some(found) = self.0.find(post)? else {
             return Ok(None);
@@ -583,6 +647,27 @@ impl speedyspec_wp_posts_contracts::SiteUrls for NoSite {
     }
     fn the_guid(&self, _: PostId) -> Result<PhpValue, PostError> {
         Ok(PhpValue::Str(Vec::new()))
+    }
+    /// `$url` with `&key=value` (or `?key=value`) appended.
+    fn add_query_arg(&self, key: &str, value: &[u8], url: &[u8]) -> Result<Vec<u8>, PostError> {
+        let glue = if url.contains(&b'?') { "&" } else { "?" };
+        Ok([url, glue.as_bytes(), key.as_bytes(), b"=", value].concat())
+    }
+    /// `$url` without its query string's `key=` argument.
+    fn remove_query_arg(&self, key: &str, url: &[u8]) -> Result<Vec<u8>, PostError> {
+        let text = String::from_utf8_lossy(url).into_owned();
+        let Some((base, query)) = text.split_once('?') else {
+            return Ok(url.to_vec());
+        };
+        let kept: Vec<&str> = query
+            .split('&')
+            .filter(|pair| pair.split('=').next() != Some(key))
+            .collect();
+        Ok(if kept.is_empty() {
+            base.as_bytes().to_vec()
+        } else {
+            format!("{base}?{}", kept.join("&")).into_bytes()
+        })
     }
 }
 
@@ -3918,4 +4003,200 @@ fn trackback_excerpt_is_cut_at_252_bytes() {
     let call = f.comments.calls.borrow()[0].clone();
     let excerpt = call.split('|').nth(2).unwrap();
     assert_eq!(excerpt, format!("{}&hellip;", "x".repeat(252)));
+}
+
+// ---- query seam phase 3: post-formats.php ----
+
+#[test]
+fn get_post_format_ignores_theme_support() {
+    let f = fixture();
+    // The fixture's theme supports nothing; post_type_supports( 'post', 'post-formats' ) is all that counts.
+    assert_eq!(
+        f.api.get_post_format(id_arg(1)).unwrap(),
+        PhpValue::Bool(false)
+    );
+    *f.terms.format.borrow_mut() = Some("post-format-aside".into());
+    assert_eq!(f.api.get_post_format(id_arg(1)).unwrap(), s("aside"));
+    // A type without the support, and no post: false.
+    let page = f
+        .insert(array(vec![
+            ("post_type", s("page")),
+            ("post_title", s("P")),
+        ]))
+        .unwrap()
+        .0;
+    assert_eq!(
+        f.api.get_post_format(id_arg(page)).unwrap(),
+        PhpValue::Bool(false)
+    );
+    assert_eq!(
+        f.api.get_post_format(id_arg(999)).unwrap(),
+        PhpValue::Bool(false)
+    );
+}
+
+#[test]
+fn set_post_format_standard_removes_the_term() {
+    let f = fixture();
+    for (given, sent) in [
+        (s("standard"), "a:0:{}"),
+        (s("Aside"), "a:1:{i:0;s:17:\"post-format-aside\";}"),
+        (s("bogus"), "a:0:{}"),
+        (s(""), "a:0:{}"),
+    ] {
+        f.terms.set.borrow_mut().clear();
+        let answer = f.api.set_post_format(id_arg(1), &given).unwrap();
+        assert_eq!(answer, Ok(PhpValue::Array(Vec::new())));
+        assert_eq!(
+            *f.terms.set.borrow(),
+            [format!("1:post_format:{sent}:false")]
+        );
+    }
+    assert_eq!(
+        f.api.set_post_format(id_arg(999), &s("aside")).unwrap(),
+        Err(PostWriteError::InvalidPost)
+    );
+}
+
+#[test]
+fn has_post_format_empty_array_means_any() {
+    let f = fixture();
+    let post = PhpValue::Int(1);
+    assert!(
+        f.api
+            .has_post_format(&PhpValue::Array(Vec::new()), &post)
+            .unwrap()
+    );
+    let list = PhpValue::Array(vec![
+        (PhpKey::Int(0), s("Aside")),
+        (PhpKey::Int(1), s("gal lery")),
+    ]);
+    assert!(f.api.has_post_format(&list, &post).unwrap());
+    assert!(f.api.has_post_format(&s("quote"), &PhpValue::Null).unwrap());
+    assert_eq!(
+        *f.terms.asked.borrow(),
+        [
+            "has a:0:{}|post_format|i:1;",
+            "has a:2:{i:0;s:17:\"post-format-aside\";i:1;s:19:\"post-format-gallery\";}|post_format|i:1;",
+            "has a:1:{i:0;s:17:\"post-format-quote\";}|post_format|N;",
+        ]
+    );
+}
+
+#[test]
+fn post_format_get_terms_renames_only_post_format_terms() {
+    let f = fixture();
+    let category = PhpValue::Object {
+        class: "WP_Term".into(),
+        properties: vec![
+            (k("name"), s("Cat")),
+            (k("slug"), s("cat")),
+            (k("taxonomy"), s("category")),
+        ],
+    };
+    let terms = PhpValue::Array(vec![
+        (PhpKey::Int(0), category),
+        (PhpKey::Int(1), format_term("post-format-gallery")),
+    ]);
+    let both = PhpValue::Array(vec![
+        (PhpKey::Int(0), s("category")),
+        (PhpKey::Int(1), s("post_format")),
+    ]);
+    assert_eq!(
+        f.api
+            .post_format_get_terms(&terms, &both, &PhpValue::Array(Vec::new()))
+            .unwrap(),
+        TermRenames::Objects(vec![(PhpKey::Int(1), s("Gallery"))])
+    );
+    // Not asked for post_format: nothing.
+    assert_eq!(
+        f.api
+            .post_format_get_terms(&terms, &s("category"), &PhpValue::Null)
+            .unwrap(),
+        TermRenames::Unchanged
+    );
+    // `fields => names`: every name becomes its format's string.
+    let names = PhpValue::Array(vec![
+        (PhpKey::Int(0), s("post-format-chat")),
+        (PhpKey::Int(1), s("odd")),
+    ]);
+    let args = PhpValue::Array(vec![(k("fields"), s("names"))]);
+    assert_eq!(
+        f.api
+            .post_format_get_terms(&names, &s("post_format"), &args)
+            .unwrap(),
+        TermRenames::Names(PhpValue::Array(vec![
+            (PhpKey::Int(0), s("Chat")),
+            (PhpKey::Int(1), s(""))
+        ]))
+    );
+    // wp_get_object_terms and get_term share the rule.
+    assert_eq!(
+        f.api.post_format_wp_get_object_terms(&terms).unwrap(),
+        vec![(PhpKey::Int(1), s("Gallery"))]
+    );
+    assert_eq!(
+        f.api
+            .post_format_get_term(&format_term("post-format-aside"))
+            .unwrap(),
+        Some(s("Aside"))
+    );
+    assert_eq!(f.api.post_format_get_term(&s("x")).unwrap(), None);
+}
+
+#[test]
+fn post_format_strings_slugs_and_string() {
+    let f = fixture();
+    let PhpValue::Array(slugs) = f.api.post_format_slugs().unwrap() else {
+        panic!("slugs are an array")
+    };
+    assert_eq!(slugs.len(), 10);
+    assert_eq!(slugs[0], (k("standard"), s("standard")));
+    assert_eq!(
+        f.api.post_format_string(&PhpValue::Bool(false)).unwrap(),
+        s("Standard")
+    );
+    assert_eq!(f.api.post_format_string(&s("video")).unwrap(), s("Video"));
+    assert_eq!(f.api.post_format_string(&s("nope")).unwrap(), s(""));
+}
+
+#[test]
+fn post_format_link_and_its_filters() {
+    let f = fixture();
+    assert_eq!(
+        f.api.get_post_format_link(&s("aside")).unwrap(),
+        s("http://example.org/?post_format=post-format-aside")
+    );
+    assert_eq!(
+        f.api.get_post_format_link(&s("chat")).unwrap(),
+        PhpValue::Bool(false)
+    );
+    // term_link: plain permalinks swap the query argument for the short slug; another taxonomy's link stays.
+    let link = s("http://example.org/?post_format=post-format-aside");
+    assert_eq!(
+        f.api
+            .post_format_link(&link, &format_term("post-format-aside"), &s("post_format"))
+            .unwrap(),
+        s("http://example.org/?post_format=aside")
+    );
+    assert_eq!(
+        f.api
+            .post_format_link(&link, &format_term("post-format-aside"), &s("category"))
+            .unwrap(),
+        link
+    );
+    // request: the short slug is prefixed and, outside the admin, the post types are the taxonomy's.
+    let qvs = PhpValue::Array(vec![(k("post_format"), s("aside"))]);
+    assert_eq!(
+        f.api.post_format_request(qvs).unwrap(),
+        PhpValue::Array(vec![
+            (k("post_format"), s("post-format-aside")),
+            (
+                k("post_type"),
+                PhpValue::Array(vec![(PhpKey::Int(0), s("post"))])
+            ),
+        ])
+    );
+    let none = PhpValue::Array(vec![(k("p"), s("3"))]);
+    assert_eq!(f.api.post_format_request(none.clone()).unwrap(), none);
 }

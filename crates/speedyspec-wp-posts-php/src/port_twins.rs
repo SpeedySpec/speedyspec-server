@@ -74,6 +74,10 @@ pub trait TaxonomyTwin {
     ) -> Result<Value, PortError>;
     fn is_taxonomy_hierarchical(&self, taxonomy: Value) -> Result<Value, PortError>;
     fn taxonomy_objects(&self, post_type: Value) -> Result<Value, PortError>;
+    fn has_term(&self, term: Value, taxonomy: Value, post: Value) -> Result<Value, PortError>;
+    fn term_by(&self, field: Value, value: Value, taxonomy: Value) -> Result<Value, PortError>;
+    fn term_link(&self, term: Value) -> Result<Value, PortError>;
+    fn taxonomy_object_type(&self, taxonomy: Value) -> Result<Value, PortError>;
     fn update_term_count(&self, tt_ids: Value, taxonomy: Value) -> Result<Value, PortError>;
     fn lazyload_term_meta(&self, term_ids: Value) -> Result<Value, PortError>;
     fn get_the_terms(&self, post_id: Value, taxonomy: Value) -> Result<Value, PortError>;
@@ -109,6 +113,7 @@ pub trait CommentsTwin {
 #[php_port(name = "SpeedySpec\\WpPosts\\Rewrite")]
 pub trait RewriteTwin {
     fn permalink(&self, post_id: Value) -> Result<Value, PortError>;
+    fn extra_permastruct(&self, name: Value) -> Result<Value, PortError>;
 }
 
 /// The uploads port's twin: `upload_dir()` answers as `wp_get_upload_dir()` does; `delete_file_from_directory()`,
@@ -141,6 +146,8 @@ pub trait SiteUrlsTwin {
     fn includes_url(&self, path: Value) -> Result<Value, PortError>;
     fn url_to_postid(&self, url: Value) -> Result<Value, PortError>;
     fn the_guid(&self, post_id: Value) -> Result<Value, PortError>;
+    fn add_query_arg(&self, key: Value, value: Value, url: Value) -> Result<Value, PortError>;
+    fn remove_query_arg(&self, key: Value, url: Value) -> Result<Value, PortError>;
 }
 
 /// The admin menu port's twin: `add_submenu_page()`'s first five arguments.
@@ -526,6 +533,32 @@ impl c::Taxonomy for PhpBound {
         self.call("delete_object_term_relationships", vec![id(post), list])?;
         Ok(())
     }
+
+    fn has_term(
+        &self,
+        term: &PhpValue,
+        taxonomy: &str,
+        post: &PhpValue,
+    ) -> Result<bool, PostError> {
+        self.yes("has_term", vec![php(term)?, word(taxonomy), php(post)?])
+    }
+
+    fn term_by(&self, field: &str, value: &[u8], taxonomy: &str) -> Result<PhpValue, PostError> {
+        self.call("term_by", vec![word(field), bytes(value), word(taxonomy)])
+    }
+
+    fn term_link(&self, term: &PhpValue) -> Result<PhpValue, PostError> {
+        self.call("term_link", vec![php(term)?])
+    }
+
+    fn taxonomy_object_type(&self, taxonomy: &str) -> Result<Option<PhpValue>, PostError> {
+        Ok(
+            match self.call("taxonomy_object_type", vec![word(taxonomy)])? {
+                PhpValue::Null => None,
+                answer => Some(answer),
+            },
+        )
+    }
 }
 
 impl Comments for PhpBound {
@@ -581,6 +614,10 @@ impl Rewrite for PhpBound {
             PhpValue::Null | PhpValue::Bool(false) => None,
             url => Some(to_php_string(&url)),
         })
+    }
+
+    fn extra_permastruct(&self, name: &str) -> Result<bool, PostError> {
+        self.yes("extra_permastruct", vec![word(name)])
     }
 }
 
@@ -686,6 +723,16 @@ impl c::SiteUrls for PhpBound {
 
     fn the_guid(&self, post: PostId) -> Result<PhpValue, PostError> {
         self.call("the_guid", vec![id(post)])
+    }
+
+    fn add_query_arg(&self, key: &str, value: &[u8], url: &[u8]) -> Result<Vec<u8>, PostError> {
+        let answer = self.call("add_query_arg", vec![word(key), bytes(value), bytes(url)])?;
+        Ok(to_php_string(&answer))
+    }
+
+    fn remove_query_arg(&self, key: &str, url: &[u8]) -> Result<Vec<u8>, PostError> {
+        let answer = self.call("remove_query_arg", vec![word(key), bytes(url)])?;
+        Ok(to_php_string(&answer))
     }
 }
 

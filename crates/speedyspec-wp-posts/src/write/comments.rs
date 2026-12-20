@@ -26,7 +26,7 @@ fn set_key(items: &mut Items, k: PhpKey, value: PhpValue) {
 const KEPT: &[u8] = b"_wp_trash_meta_comments_status";
 
 /// An array key as PHP makes it from text: a canonical decimal integer becomes an int key.
-fn array_key(text: &[u8]) -> PhpKey {
+pub(crate) fn array_key(text: &[u8]) -> PhpKey {
     let canonical = match text {
         [b'0'] => true,
         [b'-', rest @ ..] => {

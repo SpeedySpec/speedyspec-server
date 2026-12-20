@@ -190,6 +190,30 @@ pub fn strip_ported(source: &str) -> Result<String, String> {
         .collect())
 }
 
+/// The release file of the post format functions; the area declares all of them (post-formats.php).
+pub const FORMATS_FILE: &str = "wp-includes/post-formats.php";
+
+/// The functions of [`FORMATS_FILE`] the area declares (WordPress 7.2-RC2): all of them.
+pub const FORMAT_FUNCTIONS: &[&str] = &[
+    "get_post_format",
+    "has_post_format",
+    "set_post_format",
+    "get_post_format_strings",
+    "get_post_format_slugs",
+    "get_post_format_string",
+    "get_post_format_link",
+    "_post_format_request",
+    "_post_format_link",
+    "_post_format_get_term",
+    "_post_format_get_terms",
+    "_post_format_wp_get_object_terms",
+];
+
+/// What the prepared release holds at [`FORMATS_FILE`].
+pub const FORMATS_STUB: &str = "<?php\n\
+// The post format functions are declared by SpeedySpec's native posts area (speedyspec-wp-posts-php's\n\
+// post-formats.php) at the start of every request, so this file declares nothing.\n";
+
 /// The release file that declares `WP_Post` in WordPress; the area declares the class instead (post-class.php).
 pub const CLASS_FILE: &str = "wp-includes/class-wp-post.php";
 
@@ -208,8 +232,8 @@ pub const POST_TYPE_CLASS_STUB: &str = "<?php\n\
 // start of every request, so this file declares nothing.\n";
 
 /// Prepares `release` (a `wordpress/` root) in `out`: links to each of its entries, except `wp-includes/post.php`,
-/// written without the ported functions, [`CLASS_FILE`], written as [`CLASS_STUB`], and [`POST_TYPE_CLASS_FILE`], written
-/// as [`POST_TYPE_CLASS_STUB`]. Reuses a copy already prepared, keeping the files another area's preparation wrote there
+/// written without the ported functions, [`CLASS_FILE`], written as [`CLASS_STUB`], [`POST_TYPE_CLASS_FILE`], written
+/// as [`POST_TYPE_CLASS_STUB`], and [`FORMATS_FILE`], written as [`FORMATS_STUB`]. Reuses a copy already prepared, keeping the files another area's preparation wrote there
 /// (see the module's docs). Returns `out`.
 pub fn prepare_release(release: &Path, out: &Path) -> Result<PathBuf, String> {
     let mirror = ReleaseMirror::new(release, out)?;
@@ -217,5 +241,6 @@ pub fn prepare_release(release: &Path, out: &Path) -> Result<PathBuf, String> {
     mirror.write(post, &strip_ported(&mirror.read(post)?)?)?;
     mirror.write(CLASS_FILE, CLASS_STUB)?;
     mirror.write(POST_TYPE_CLASS_FILE, POST_TYPE_CLASS_STUB)?;
+    mirror.write(FORMATS_FILE, FORMATS_STUB)?;
     Ok(out.to_path_buf())
 }

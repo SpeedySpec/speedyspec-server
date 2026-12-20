@@ -2005,6 +2005,12 @@ impl speedyspec_wp_posts_contracts::SiteUrls for FakeSite {
     fn the_guid(&self, post: PostId) -> Result<PhpValue, PostError> {
         Ok(s(&format!("http://example.org/?attachment_id={}", post.0)))
     }
+    fn add_query_arg(&self, _: &str, _: &[u8], url: &[u8]) -> Result<Vec<u8>, PostError> {
+        Ok(url.to_vec())
+    }
+    fn remove_query_arg(&self, _: &str, url: &[u8]) -> Result<Vec<u8>, PostError> {
+        Ok(url.to_vec())
+    }
 }
 
 /// An icon directory held in memory: `/w/images/media` with the stock names, and `wp_match_mime_types()` as exact

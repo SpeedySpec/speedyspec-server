@@ -11,7 +11,8 @@
 //!   trashing and untrashing, publishing, sticky posts, pings and auto-drafts), the default callbacks WordPress
 //!   registers by name, the term wrappers, and the comment, trackback and admin menu functions;
 //! - `post-meta.php`: the meta wrappers;
-//! - `post-attachments.php`: the attachment files, metadata, URLs and types, and thumbnails.
+//! - `post-attachments.php`: the attachment files, metadata, URLs and types, and thumbnails;
+//! - `post-formats.php`: every function of WordPress's `post-formats.php` ([`FORMAT_FUNCTIONS`]).
 //!
 //! Each is one line calling a native function under `SpeedySpec\WpPosts\Native\`. The reading and writing natives
 //! dispatch through the use case's handler bound in the container (Command/CQRS), so PHP may override one.
@@ -89,8 +90,8 @@ pub use ports::{
     PhpTaxonomy, PhpUsers, PhpValueCache, ResolvedRepository, SystemMicrotime,
 };
 pub use release::{
-    CLASS_FILE, CLASS_STUB, PORTED_FUNCTIONS, POST_TYPE_CLASS_FILE, POST_TYPE_CLASS_STUB,
-    prepare_release, strip_ported,
+    CLASS_FILE, CLASS_STUB, FORMAT_FUNCTIONS, FORMATS_FILE, FORMATS_STUB, PORTED_FUNCTIONS,
+    POST_TYPE_CLASS_FILE, POST_TYPE_CLASS_STUB, prepare_release, strip_ported,
 };
 pub use runner::{php_string, posts_read_scenario_runner, posts_write_scenario_runner};
 pub use twins::{PhpPostRepository, PostRepositoryTwin};
@@ -109,6 +110,7 @@ const READING: &str = include_str!("posts.php");
 const WRITING: &str = include_str!("post-writes.php");
 const META: &str = include_str!("post-meta.php");
 const ATTACHMENTS: &str = include_str!("post-attachments.php");
+const FORMATS: &str = include_str!("post-formats.php");
 
 thread_local! {
     /// The Hook API the native functions use, for the life of the worker.
@@ -289,6 +291,7 @@ impl NativeArea for PostsArea {
             ("speedyspec://wp-post-types", FACADE),
             ("speedyspec://wp-post-class", CLASS),
             ("speedyspec://wp-posts", READING),
+            ("speedyspec://wp-post-formats", FORMATS),
             ("speedyspec://wp-post-writes", WRITING),
             ("speedyspec://wp-post-meta", META),
             ("speedyspec://wp-post-attachments", ATTACHMENTS),

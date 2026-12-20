@@ -102,3 +102,27 @@ function rand_str($length = 32)
 require __DIR__ . '/includes/post-write-filters.php';
 // The install's ten posts a page, which WP_Query reads (query/lazyLoadTermMeta.php queries three posts).
 update_option('posts_per_page', 10);
+// create_initial_taxonomies()'s post_format taxonomy, as WordPress's test case registers it after `init` (its
+// tear_down() re-runs create_initial_taxonomies()), with its `type` rewrite base; and default-filters.php's five
+// post format callbacks, which call the native post-formats.php functions by name.
+register_taxonomy(
+    'post_format',
+    'post',
+    [
+        'public'            => true,
+        'hierarchical'      => false,
+        'labels'            => ['name' => 'Formats', 'singular_name' => 'Format'],
+        'query_var'         => true,
+        'rewrite'           => ['slug' => apply_filters('post_format_rewrite_base', 'type')],
+        'show_ui'           => false,
+        '_builtin'          => true,
+        'show_in_nav_menus' => false,
+    ]
+);
+// Each test starts from the bootstrap's taxonomies (speedyspec_doubles_snapshot()), post_format now among them.
+$GLOBALS['speedyspec_taxonomies'] = array_map(static fn ($taxonomy) => clone $taxonomy, $GLOBALS['wp_taxonomies']);
+add_filter('request', '_post_format_request');
+add_filter('term_link', '_post_format_link', 10, 3);
+add_filter('get_post_format', '_post_format_get_term');
+add_filter('get_terms', '_post_format_get_terms', 10, 3);
+add_filter('wp_get_object_terms', '_post_format_wp_get_object_terms');
