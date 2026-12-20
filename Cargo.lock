@@ -7279,6 +7279,7 @@ dependencies = [
 name = "speedyspec-wp-i18n-php"
 version = "0.9.0"
 dependencies = [
+ "criterion",
  "foldhash",
  "serde_json",
  "sha2 0.11.3",
@@ -7296,6 +7297,7 @@ dependencies = [
  "speedyspec-wp-i18n-contracts",
  "speedyspec-wp-i18n-files",
  "speedyspec-wp-i18n-memory",
+ "speedyspec-wp-object-cache-php",
  "speedyspec-wp-utf8-php",
  "ureq",
 ]
