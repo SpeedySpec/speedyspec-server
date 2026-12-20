@@ -196,16 +196,17 @@ impl PostsApi {
         Ok(())
     }
 
-    /// `wp_cache_add( $key, $value, $group )`.
+    /// `wp_cache_add( $key, $value, $group, $expire )`: `expire` in seconds, 0 for never.
     pub(crate) fn cache_add(
         &self,
         key: &HookValue,
         value: &PhpValue,
         group: &str,
+        expire: i64,
     ) -> Result<(), PostError> {
         self.d
             .cache
-            .add(key, hv(value), &HookValue::Str(group.to_owned()), 0)?;
+            .add(key, hv(value), &HookValue::Str(group.to_owned()), expire)?;
         Ok(())
     }
 

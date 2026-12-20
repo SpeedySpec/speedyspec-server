@@ -377,8 +377,12 @@ fn fixture() -> Fixture {
 }
 
 fn fixture_with(posts: Vec<Post>) -> Fixture {
+    fixture_with_cache(posts, WpObjectCache::new(ObjectCachePorts::rust(), None))
+}
+
+fn fixture_with_cache(posts: Vec<Post>, cache: WpObjectCache) -> Fixture {
     let hooks = support::hooks();
-    let cache = Rc::new(WpObjectCache::new(ObjectCachePorts::rust(), None));
+    let cache = Rc::new(cache);
     let repository = MemoryPostRepository::new();
     for p in posts {
         repository
@@ -2543,6 +2547,104 @@ fn mime_type_icon_static_cache_per_request() {
         cached(&f, hs("mime_type_icon_video/mp4"), ""),
         Some(s("http://example.org/wp-includes/images/media/video.svg"))
     );
+}
+
+/// A second-level cache that keeps nothing and records each `add`'s group, key and expiry.
+#[derive(Default)]
+struct RecordingStore {
+    adds: RefCell<Vec<(String, String, Option<std::time::Duration>)>>,
+}
+
+impl speedyspec_cache::CachingStore for RecordingStore {
+    fn name(&self) -> &str {
+        "recording"
+    }
+    fn get(&self, _: &str, _: &str) -> Result<Option<Vec<u8>>, speedyspec_cache::CacheError> {
+        Ok(None)
+    }
+    fn get_many(
+        &self,
+        _: &str,
+        keys: &[&str],
+    ) -> Result<Vec<Option<Vec<u8>>>, speedyspec_cache::CacheError> {
+        Ok(vec![None; keys.len()])
+    }
+    fn set(
+        &self,
+        _: &str,
+        _: &str,
+        _: &[u8],
+        _: Option<std::time::Duration>,
+    ) -> Result<(), speedyspec_cache::CacheError> {
+        Ok(())
+    }
+    fn add(
+        &self,
+        group: &str,
+        key: &str,
+        _: &[u8],
+        expiry: Option<std::time::Duration>,
+    ) -> Result<bool, speedyspec_cache::CacheError> {
+        self.adds
+            .borrow_mut()
+            .push((group.to_owned(), key.to_owned(), expiry));
+        Ok(true)
+    }
+    fn replace(
+        &self,
+        _: &str,
+        _: &str,
+        _: &[u8],
+        _: Option<std::time::Duration>,
+    ) -> Result<bool, speedyspec_cache::CacheError> {
+        Ok(false)
+    }
+    fn delete(&self, _: &str, _: &str) -> Result<bool, speedyspec_cache::CacheError> {
+        Ok(false)
+    }
+    fn increment(
+        &self,
+        _: &str,
+        _: &str,
+        _: i64,
+    ) -> Result<Option<i64>, speedyspec_cache::CacheError> {
+        Ok(None)
+    }
+    fn decrement(
+        &self,
+        _: &str,
+        _: &str,
+        _: i64,
+    ) -> Result<Option<i64>, speedyspec_cache::CacheError> {
+        Ok(None)
+    }
+    fn flush(&self) -> Result<(), speedyspec_cache::CacheError> {
+        Ok(())
+    }
+    fn flush_group(&self, _: &str) -> Result<(), speedyspec_cache::CacheError> {
+        Ok(())
+    }
+}
+
+#[test]
+fn mime_type_icon_files_expire_after_ten_minutes() {
+    // `wp_cache_add( 'icon_files', $icon_files, 'default', 600 )`: a persistent cache rescans after ten minutes.
+    let store = Rc::new(RecordingStore::default());
+    let mut pic = post(10, "attachment", "pic", 1, "inherit", 1);
+    pic.mime_type = speedyspec_wp_posts_contracts::MimeType::from("video/mp4");
+    let f = fixture_with_cache(
+        vec![post(1, "post", "hello-world", 0, "publish", 1), pic],
+        WpObjectCache::new(ObjectCachePorts::rust(), Some(store.clone())),
+    );
+    f.api
+        .wp_mime_type_icon(&s("video/mp4"), &s(".svg"))
+        .unwrap();
+    let adds = store.adds.borrow();
+    let icon = adds
+        .iter()
+        .find(|(_, key, _)| key.contains("icon_files"))
+        .expect("icon_files reaches the second level");
+    assert_eq!(icon.2, Some(std::time::Duration::from_secs(600)));
 }
 
 #[test]

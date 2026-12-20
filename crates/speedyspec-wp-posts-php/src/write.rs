@@ -526,11 +526,43 @@ fn update_term_count_on_transition_post_status(x: &[Value]) -> R {
     Ok(Value::Null)
 }
 
-/// `wp_queue_posts_for_term_meta_lazyload( $posts )`.
+/// `wp_queue_posts_for_term_meta_lazyload( $posts )`. It reads only each `WP_Post`'s `ID` and `post_type`, so only
+/// those are copied: the main query's posts, content and all, are not.
 fn wp_queue_posts_for_term_meta_lazyload(x: &[Value]) -> R {
-    let m = WpQueuePostsForTermMetaLazyload {
-        posts: copy(&a(x, 0))?,
+    let posts = a(x, 0);
+    let posts = match &posts {
+        Value::Array(items) => {
+            let mut live = Vec::new();
+            for (_, post) in items {
+                if is_wp_post(post)? {
+                    live.push((Key::Int(live.len() as i64), post.clone()));
+                }
+            }
+            let live = Value::Array(live);
+            let column = |name: &str| {
+                php("array_column", &[live.clone(), Value::Str(name.into())]).map_err(thrown)
+            };
+            let (ids, types) = (copy(&column("ID")?)?, copy(&column("post_type")?)?);
+            let (PhpValue::Array(ids), PhpValue::Array(types)) = (ids, types) else {
+                return Ok(Value::Null);
+            };
+            PhpValue::Array(
+                ids.into_iter()
+                    .zip(types)
+                    .map(|((order, id), (_, post_type))| {
+                        let properties = vec![
+                            (PhpKey::Str(b"ID".to_vec()), id),
+                            (PhpKey::Str(b"post_type".to_vec()), post_type),
+                        ];
+                        let class = "WP_Post".to_owned();
+                        (order, PhpValue::Object { class, properties })
+                    })
+                    .collect(),
+            )
+        }
+        _ => copy(&posts)?,
     };
+    let m = WpQueuePostsForTermMetaLazyload { posts };
     send(|w| &w.term_meta, m)?;
     Ok(Value::Null)
 }
@@ -703,12 +735,17 @@ fn post_format_get_term(x: &[Value]) -> R {
     Ok(term)
 }
 
-/// `_post_format_get_terms( $terms, $taxonomies, $args )`.
+/// `_post_format_get_terms( $terms, $taxonomies, $args )`. It runs on every `get_terms()`: the terms are copied only
+/// when `post_format` is among the taxonomies, the one case that touches them.
 fn post_format_get_terms(x: &[Value]) -> R {
     let terms = a(x, 0);
+    let taxonomies = copy(&a(x, 1))?;
+    if !names_post_format(&taxonomies) {
+        return Ok(terms);
+    }
     let m = PostFormatGetTerms {
         terms: copy(&terms)?,
-        taxonomies: copy(&a(x, 1))?,
+        taxonomies,
         args: copy(&a(x, 2))?,
     };
     match send(|w| &w.format_terms, m)? {
@@ -718,14 +755,43 @@ fn post_format_get_terms(x: &[Value]) -> R {
     }
 }
 
-/// `_post_format_wp_get_object_terms( $terms )`.
+/// `_post_format_wp_get_object_terms( $terms )`. It runs on every `wp_get_object_terms()`: the terms are copied only
+/// when one of them could be a post format (`array_column()` finds a `post_format` taxonomy).
 fn post_format_wp_get_object_terms(x: &[Value]) -> R {
     let terms = a(x, 0);
+    if let Value::Array(_) = &terms {
+        let taxonomies = php(
+            "array_column",
+            &[terms.clone(), Value::Str("taxonomy".into())],
+        )
+        .map_err(thrown)?;
+        if !names_post_format(&copy(&taxonomies)?) {
+            return Ok(terms);
+        }
+    }
     let m = PostFormatWpGetObjectTerms {
         terms: copy(&terms)?,
     };
     let renames = send(|w| &w.format_object_terms, m)?;
     rename_each(terms, renames)
+}
+
+/// `in_array( 'post_format', (array) $taxonomies, true )`.
+fn names_post_format(taxonomies: &PhpValue) -> bool {
+    let is = |v: &PhpValue| matches!(v, PhpValue::Str(s) if s.as_slice() == b"post_format");
+    match taxonomies {
+        PhpValue::Array(items) => items.iter().any(|(_, v)| is(v)),
+        other => is(other),
+    }
+}
+
+/// `$post instanceof WP_Post`.
+fn is_wp_post(value: &Value) -> Result<bool, NativeError> {
+    if speedyspec_php::object_id(&value.read()).is_none() {
+        return Ok(false);
+    }
+    let r = php("is_a", &[value.clone(), Value::Str("WP_Post".into())]).map_err(thrown)?;
+    Ok(matches!(copy(&r)?, PhpValue::Bool(true)))
 }
 
 /// `(int) $value`, 0 for an argument not passed.

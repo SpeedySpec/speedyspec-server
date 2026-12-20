@@ -18,7 +18,7 @@
 
 use std::rc::{Rc, Weak};
 
-use speedyspec_wp_db_contracts::{QueryOutcome, WpValue, Wpdb};
+use speedyspec_wp_db_contracts::{QueryOutcome, WpDbError, WpValue, Wpdb};
 
 use speedyspec_container::Container;
 use speedyspec_php_ext::{Key, Value};
@@ -928,7 +928,8 @@ impl Uploads for PhpUploads {
 
     /// `$wpdb->get_row( $wpdb->prepare( "SELECT meta_id FROM $wpdb->postmeta WHERE meta_key =
     /// '_wp_attachment_metadata' AND meta_value LIKE %s AND post_id <> %d", '%' . $wpdb->esc_like( $thumb ) . '%',
-    /// $post_id ) )`: whether a row came back.
+    /// $post_id ) )`: whether a row came back. A failed query is `get_row()`'s `null`, so the thumbnail counts as not
+    /// shared and the delete goes on; a `query` callback's exception still stops it.
     fn thumbnail_shared(&self, thumb: &[u8], except: PostId) -> Result<bool, PostError> {
         let template = format!(
             "SELECT meta_id FROM {} WHERE meta_key = '_wp_attachment_metadata' AND meta_value LIKE %s \
@@ -948,8 +949,8 @@ impl Uploads for PhpUploads {
         };
         match self.wpdb.query_bytes(&sql) {
             Ok(QueryOutcome::Rows(rows)) => Ok(!rows.is_empty()),
-            Ok(_) => Ok(false),
-            Err(e) => Err(PostError::Db(format!("{e:?}"))),
+            Err(WpDbError::Hook(e)) => Err(PostError::Hook(e)),
+            Ok(_) | Err(_) => Ok(false),
         }
     }
 

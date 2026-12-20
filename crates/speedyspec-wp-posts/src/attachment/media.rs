@@ -369,6 +369,7 @@ impl PostsApi {
                         &HookValue::Str("icon_files".into()),
                         &PhpValue::Array(files.clone()),
                         "",
+                        600,
                     )?;
                     files
                 }
@@ -423,7 +424,7 @@ impl PostsApi {
                     };
                     icon = type_icon.clone();
                     if !is_numeric(&mime) {
-                        self.cache_add(&icon_key(&mime), &icon, "")?;
+                        self.cache_add(&icon_key(&mime), &icon, "", 0)?;
                     }
                     break 'matched;
                 }
