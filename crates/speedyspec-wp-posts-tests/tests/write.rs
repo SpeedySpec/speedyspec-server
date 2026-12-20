@@ -15,7 +15,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use speedyspec_php_serialize::semantics::{key_to_string, to_php_int, to_php_string};
-use speedyspec_php_serialize::{PhpKey, PhpValue, from_hook_value, serialize};
+use speedyspec_php_serialize::{PhpKey, PhpValue, from_hook_value, serialize, to_hook_value};
 use speedyspec_wp_cron_contracts::{CronError, CronResult};
 use speedyspec_wp_hooks::WpHookApi;
 use speedyspec_wp_hooks_contracts::{Callback, HookError, HookName, HookValue};
@@ -240,6 +240,8 @@ impl speedyspec_wp_posts::Users for Admin {
 struct Terms {
     genre: Cell<bool>,
     set: RefCell<Vec<String>>,
+    counted: RefCell<Vec<String>>,
+    lazy: RefCell<Vec<Vec<i64>>>,
 }
 impl Terms {
     fn on_post(&self, taxonomy: &str) -> bool {
@@ -275,7 +277,7 @@ impl Taxonomy for Terms {
             _ => Vec::new(),
         }))
     }
-    fn set_post_terms(
+    fn set_object_terms(
         &self,
         post: PostId,
         terms: &PhpValue,
@@ -306,8 +308,47 @@ impl Taxonomy for Terms {
     fn assign_terms_cap(&self, taxonomy: &str) -> Result<Option<PhpValue>, PostError> {
         Ok(self.on_post(taxonomy).then(|| s("assign_terms")))
     }
-    fn get_object_terms(&self, _: PostId, _: &str, _: &PhpValue) -> Result<PhpValue, PostError> {
-        Ok(PhpValue::Array(Vec::new()))
+    /// Post 1's category is term taxonomy 7; any other is none.
+    fn get_object_terms(
+        &self,
+        post: PostId,
+        taxonomy: &PhpValue,
+        _: &PhpValue,
+    ) -> Result<PhpValue, PostError> {
+        Ok(PhpValue::Array(
+            if post.0 == 1 && *taxonomy == s("category") {
+                vec![(PhpKey::Int(0), PhpValue::Int(7))]
+            } else {
+                Vec::new()
+            },
+        ))
+    }
+    fn is_taxonomy_hierarchical(&self, taxonomy: &str) -> Result<bool, PostError> {
+        Ok(taxonomy == "category")
+    }
+    fn taxonomy_objects(
+        &self,
+        post_type: &PostTypeName,
+    ) -> Result<Vec<(String, HookValue)>, PostError> {
+        Ok(self
+            .object_taxonomies(post_type)?
+            .into_iter()
+            .map(|name| {
+                let object = HookValue::Str(format!("WP_Taxonomy:{name}"));
+                (name, object)
+            })
+            .collect())
+    }
+    fn update_term_count(&self, tt_ids: &PhpValue, taxonomy: &str) -> Result<(), PostError> {
+        self.counted.borrow_mut().push(format!(
+            "{taxonomy}:{}",
+            String::from_utf8_lossy(&serialize(tt_ids))
+        ));
+        Ok(())
+    }
+    fn lazyload_term_meta(&self, term_ids: &[i64]) -> Result<(), PostError> {
+        self.lazy.borrow_mut().push(term_ids.to_vec());
+        Ok(())
     }
     fn get_the_terms(&self, post: PostId, taxonomy: &str) -> Result<PhpValue, PostError> {
         Ok(if post.0 == 1 && taxonomy == "post_tag" {
@@ -2341,7 +2382,11 @@ fn unknown_taxonomy_is_doing_it_wrong() {
     );
     let set = f.terms.set.borrow();
     assert!(set.iter().any(|c| c.starts_with("26:category:")));
-    assert!(set.iter().any(|c| c == "26:post_tag:s:4:\"a, b\";:false"));
+    // wp_set_post_terms() splits the string before wp_set_object_terms() gets it.
+    assert!(
+        set.iter()
+            .any(|c| c == r#"26:post_tag:a:2:{i:0;s:1:"a";i:1;s:2:" b";}:false"#)
+    );
 }
 
 /// The default callbacks carry WordPress's function names, so they can be removed as WordPress's are.
@@ -3538,4 +3583,138 @@ fn insert_post_thumbnail_id_is_cast() {
     )
     .unwrap();
     assert_eq!(post_meta(&f, 1, "_thumbnail_id"), s(""));
+}
+
+// ---- query seam phase 3: the post term wrappers ----
+
+fn last_set(f: &Fixture) -> Option<String> {
+    f.terms.set.borrow().last().cloned()
+}
+
+#[test]
+fn set_post_categories_empty_uses_default() {
+    let f = fixture();
+    let answer = f
+        .api
+        .wp_set_post_categories(1, PhpValue::Array(Vec::new()), true)
+        .unwrap();
+    assert_eq!(answer, PhpValue::Array(Vec::new()));
+    // The default category (the option's "1", intval()ed for a hierarchical taxonomy), and `$append` turned off.
+    assert_eq!(
+        last_set(&f).as_deref(),
+        Some("1:category:a:1:{i:0;i:1;}:false")
+    );
+}
+
+#[test]
+fn set_post_categories_type_without_category_is_true_and_silent() {
+    let f = fixture();
+    // A single empty string: true, nothing set.
+    assert_eq!(
+        f.api.wp_set_post_categories(1, s(""), false).unwrap(),
+        PhpValue::Bool(true)
+    );
+    assert!(f.terms.set.borrow().is_empty());
+    // A page (no category) with none: an empty list is set, not the default.
+    f.api
+        .wp_set_post_categories(3, PhpValue::Array(Vec::new()), false)
+        .unwrap();
+    assert_eq!(last_set(&f).as_deref(), Some("3:category:a:0:{}:false"));
+}
+
+#[test]
+fn set_post_terms_hierarchical_splits_and_absints() {
+    let f = fixture();
+    f.api
+        .wp_set_post_terms(1, s("3, 5,x,3"), "category", true)
+        .unwrap();
+    assert_eq!(
+        last_set(&f).as_deref(),
+        Some("1:category:a:3:{i:0;i:3;i:1;i:5;i:2;i:0;}:true")
+    );
+    // A flat taxonomy keeps each name as explode() splits it, after trim() takes spaces and commas off the ends.
+    f.api.wp_set_post_tags(1, s(" a, b ,"), false).unwrap();
+    assert_eq!(
+        last_set(&f).as_deref(),
+        Some(r#"1:post_tag:a:2:{i:0;s:1:"a";i:1;s:2:" b";}:false"#)
+    );
+    f.api.wp_add_post_tags(1, PhpValue::Bool(false)).unwrap();
+    assert_eq!(last_set(&f).as_deref(), Some("1:post_tag:a:0:{}:true"));
+}
+
+#[test]
+fn set_post_terms_zero_post_is_false() {
+    let f = fixture();
+    assert_eq!(
+        f.api
+            .wp_set_post_terms(0, s("a"), "post_tag", false)
+            .unwrap(),
+        PhpValue::Bool(false)
+    );
+    assert!(f.terms.set.borrow().is_empty());
+}
+
+#[test]
+fn get_post_terms_merges_the_default_fields() {
+    let f = fixture();
+    let terms = f
+        .api
+        .wp_get_post_categories(1, PhpValue::Array(Vec::new()))
+        .unwrap();
+    assert_eq!(
+        terms,
+        PhpValue::Array(vec![(PhpKey::Int(0), PhpValue::Int(7))])
+    );
+}
+
+#[test]
+fn term_counts_update_only_across_the_counted_statuses() {
+    let f = fixture();
+    let row = f.repo.find(PostId(1)).unwrap().unwrap();
+    let post =
+        speedyspec_wp_posts::PostObjects::handle(&PlainPostObjects, &PostObject::new(row)).unwrap();
+    f.api
+        .update_term_count_on_transition_post_status("publish", "publish", &post)
+        .unwrap();
+    f.api
+        .update_term_count_on_transition_post_status("draft", "pending", &post)
+        .unwrap();
+    assert!(f.terms.counted.borrow().is_empty());
+    f.api
+        .update_term_count_on_transition_post_status("publish", "draft", &post)
+        .unwrap();
+    assert_eq!(
+        *f.terms.counted.borrow(),
+        ["category:a:1:{i:0;i:7;}", "post_tag:a:0:{}"]
+    );
+}
+
+#[test]
+fn lazyload_queues_the_cached_term_ids() {
+    let f = fixture();
+    let row = f.repo.find(PostId(1)).unwrap().unwrap();
+    let posts = PhpValue::Array(vec![
+        (
+            PhpKey::Int(0),
+            PostEntry::wp_post(PostEntry::raw_properties(&row)),
+        ),
+        (PhpKey::Int(1), s("not a post")),
+    ]);
+    // Post 1's cached category ids: an int and a numeric string, the same term.
+    let ids = PhpValue::Array(vec![
+        (PhpKey::Int(0), PhpValue::Int(4)),
+        (PhpKey::Int(1), s("4")),
+    ]);
+    f.posts
+        .deps()
+        .cache
+        .set(
+            &HookValue::Int(1),
+            to_hook_value(&ids),
+            &HookValue::Str("category_relationships".into()),
+            0,
+        )
+        .unwrap();
+    f.api.wp_queue_posts_for_term_meta_lazyload(&posts).unwrap();
+    assert_eq!(*f.terms.lazy.borrow(), [vec![4]]);
 }

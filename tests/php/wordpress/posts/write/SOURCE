@@ -7,3 +7,5 @@ and tests/phpunit/tests/post.php (Tests_Post) as post.php.
 tests/phpunit/tests/media/{wpDeleteAttachmentSourceImage,wpDeleteAttachmentAnimatedGifVideo}.php unchanged;
 tests/phpunit/tests/post/thumbnails.php as Tests_Post_Thumbnail_Template.php and tests/phpunit/tests/attachment/slashes.php
 as Tests_Attachment_Slashes.php, each named after its class, as PHPUnit finds it.
+tests/phpunit/tests/post/objects.php unchanged (its term property tests need posts saved through wp_insert_post()), and
+tests/phpunit/tests/query/lazyLoadTermMeta.php as Test_Lazy_Load_Term_Meta.php, named after its class (query seam phase 3).

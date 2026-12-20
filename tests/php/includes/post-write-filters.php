@@ -5,7 +5,7 @@ declare(strict_types=1);
 /**
  * What WordPress's install and default-filters.php give that the post writers (`wp_insert_post()` and the rest) read
  *  or run, for a bootstrap that writes posts: the default comment, ping and category options, and default-filters.php's
- *  callbacks in its order (the key, mime type, GUID and title sanitizers, kses on `init` and `set_current_user`,
+ *  callbacks in its order (the key, term name, mime type, GUID and title sanitizers, kses on `init` and `set_current_user`,
  *  `wp_check_post_hierarchy_for_loops`, the posts and comments `last_changed` actions, the future-post check, the
  *  revision savers, `_publish_post_hook`, `_transition_post_status`, `_update_term_count_on_transition_post_status`,
  *  `wp_check_for_changed_slugs` and `wp_check_for_changed_dates`, `delete_get_calendar_cache`,
@@ -25,6 +25,10 @@ foreach (['pre_post_type', 'pre_post_status', 'pre_post_comment_status', 'pre_po
 {
     add_filter($speedyspec_filter, 'sanitize_key');
 }
+// The term name saves (wp_set_post_tags() and the other term wrappers make terms by name).
+add_filter('pre_term_name', 'sanitize_text_field');
+add_filter('pre_term_name', 'wp_filter_kses');
+add_filter('pre_term_name', '_wp_specialchars', 30);
 foreach (['wp_strip_all_tags', 'sanitize_url', 'wp_filter_kses'] as $speedyspec_callback)
 {
     add_filter('pre_post_guid', $speedyspec_callback);

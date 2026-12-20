@@ -36,6 +36,8 @@ pub trait UsersTwin {
 /// The taxonomy port's twin: the term cache functions the post reads call, `WP_Post::__get()`'s term branch, and the
 /// term functions the post writers call. Ids cross as ints (a list of them for the cache functions), a post as a
 /// `WP_Post`, and `assign_terms_cap()` answers `null` where `get_taxonomy()` is false, else the capability.
+/// `taxonomy_objects()` answers as `get_object_taxonomies( $post_type, 'objects' )` does: each name with its
+/// `WP_Taxonomy`.
 #[php_port(name = "SpeedySpec\\WpPosts\\Taxonomy")]
 pub trait TaxonomyTwin {
     fn update_object_term_cache(
@@ -54,9 +56,9 @@ pub trait TaxonomyTwin {
         taxonomy: Value,
         field: Value,
     ) -> Result<Value, PortError>;
-    fn set_post_terms(
+    fn set_object_terms(
         &self,
-        post_id: Value,
+        object_id: Value,
         terms: Value,
         taxonomy: Value,
         append: Value,
@@ -67,9 +69,13 @@ pub trait TaxonomyTwin {
     fn get_object_terms(
         &self,
         post_id: Value,
-        taxonomy: Value,
+        taxonomies: Value,
         args: Value,
     ) -> Result<Value, PortError>;
+    fn is_taxonomy_hierarchical(&self, taxonomy: Value) -> Result<Value, PortError>;
+    fn taxonomy_objects(&self, post_type: Value) -> Result<Value, PortError>;
+    fn update_term_count(&self, tt_ids: Value, taxonomy: Value) -> Result<Value, PortError>;
+    fn lazyload_term_meta(&self, term_ids: Value) -> Result<Value, PortError>;
     fn get_the_terms(&self, post_id: Value, taxonomy: Value) -> Result<Value, PortError>;
     fn is_object_in_taxonomy(&self, post_type: Value, taxonomy: Value) -> Result<Value, PortError>;
     fn delete_object_term_relationships(
@@ -304,7 +310,7 @@ impl c::Taxonomy for PhpBound {
         )
     }
 
-    fn set_post_terms(
+    fn set_object_terms(
         &self,
         post: PostId,
         terms: &PhpValue,
@@ -312,7 +318,7 @@ impl c::Taxonomy for PhpBound {
         append: bool,
     ) -> Result<PhpValue, PostError> {
         self.call(
-            "set_post_terms",
+            "set_object_terms",
             vec![id(post), php(terms)?, word(taxonomy), Value::Bool(append)],
         )
     }
@@ -340,13 +346,57 @@ impl c::Taxonomy for PhpBound {
     fn get_object_terms(
         &self,
         post: PostId,
-        taxonomy: &str,
+        taxonomies: &PhpValue,
         args: &PhpValue,
     ) -> Result<PhpValue, PostError> {
         self.call(
             "get_object_terms",
-            vec![id(post), word(taxonomy), php(args)?],
+            vec![id(post), php(taxonomies)?, php(args)?],
         )
+    }
+
+    fn is_taxonomy_hierarchical(&self, taxonomy: &str) -> Result<bool, PostError> {
+        self.yes("is_taxonomy_hierarchical", vec![word(taxonomy)])
+    }
+
+    /// The objects stay the PHP objects the twin answered, so a filter receives them as they are.
+    fn taxonomy_objects(
+        &self,
+        post_type: &PostTypeName,
+    ) -> Result<Vec<(String, HookValue)>, PostError> {
+        let answer = self
+            .raw("taxonomy_objects", vec![word(post_type.as_str())])
+            .map_err(thrown_error)?;
+        let Value::Array(items) = answer else {
+            return Ok(Vec::new());
+        };
+        Ok(items
+            .into_iter()
+            .map(|(k, object)| {
+                let name = match k {
+                    Key::Int(i) => i.to_string(),
+                    Key::Str(s) => s,
+                };
+                (name, object)
+            })
+            .collect())
+    }
+
+    fn update_term_count(&self, tt_ids: &PhpValue, taxonomy: &str) -> Result<(), PostError> {
+        self.call("update_term_count", vec![php(tt_ids)?, word(taxonomy)])?;
+        Ok(())
+    }
+
+    fn lazyload_term_meta(&self, term_ids: &[i64]) -> Result<(), PostError> {
+        let list = Value::Array(
+            term_ids
+                .iter()
+                .enumerate()
+                .map(|(i, t)| (Key::Int(i as i64), Value::Int(*t)))
+                .collect(),
+        );
+        self.call("lazyload_term_meta", vec![list])?;
+        Ok(())
     }
 
     fn get_the_terms(&self, post: PostId, taxonomy: &str) -> Result<PhpValue, PostError> {

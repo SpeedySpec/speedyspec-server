@@ -45,6 +45,10 @@ define('SPEEDYSPEC_FACTORY_ROWS', true);
 define('SPEEDYSPEC_FACTORY_ROLES', true);
 define('DIR_TESTDATA', __DIR__ . '/data');
 require dirname(__DIR__, 2) . '/compat/posts-read/setup.php';
+// create_initial_taxonomies() registers the category and tag taxonomies as built in; tests that walk the post's
+// built-in taxonomies (query/lazyLoadTermMeta.php) read the flag.
+$GLOBALS['wp_taxonomies']['category']->_builtin = true;
+$GLOBALS['wp_taxonomies']['post_tag']->_builtin = true;
 
 // The rewrite API and the query vars, as wp-settings.php loads and sets them up, with WordPress's tests' default
 // permalink structure (WP_TESTS_DEFAULT_PERMALINK_STRUCTURE).

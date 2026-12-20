@@ -100,3 +100,5 @@ function rand_str($length = 32)
 }
 
 require __DIR__ . '/includes/post-write-filters.php';
+// The install's ten posts a page, which WP_Query reads (query/lazyLoadTermMeta.php queries three posts).
+update_option('posts_per_page', 10);

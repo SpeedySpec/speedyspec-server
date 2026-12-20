@@ -86,6 +86,23 @@ command!(AddTrashedSuffixToTrashedPosts { name: PhpValue, post_id: PostId } -> R
     |a, m| a.add_trashed_suffix_to_trashed_posts(&m.name, m.post_id));
 command!(AddTrashedSuffixToPost { post: PhpValue } -> R<PhpValue>, |a, m| a.add_trashed_suffix_to_post(m.post));
 
+command!(WpGetPostCategories { post_id: i64, args: PhpValue } -> R<PhpValue>,
+    |a, m| a.wp_get_post_categories(m.post_id, m.args));
+command!(WpGetPostTags { post_id: i64, args: PhpValue } -> R<PhpValue>, |a, m| a.wp_get_post_tags(m.post_id, m.args));
+command!(WpGetPostTerms { post_id: i64, taxonomy: PhpValue, args: PhpValue } -> R<PhpValue>,
+    |a, m| a.wp_get_post_terms(m.post_id, &m.taxonomy, m.args));
+command!(WpSetPostTerms { post_id: i64, terms: PhpValue, taxonomy: String, append: bool } -> R<PhpValue>,
+    |a, m| a.wp_set_post_terms(m.post_id, m.terms, &m.taxonomy, m.append));
+command!(WpSetPostTags { post_id: i64, tags: PhpValue, append: bool } -> R<PhpValue>,
+    |a, m| a.wp_set_post_tags(m.post_id, m.tags, m.append));
+command!(WpAddPostTags { post_id: i64, tags: PhpValue } -> R<PhpValue>, |a, m| a.wp_add_post_tags(m.post_id, m.tags));
+command!(WpSetPostCategories { post_id: i64, categories: PhpValue, append: bool } -> R<PhpValue>,
+    |a, m| a.wp_set_post_categories(m.post_id, m.categories, m.append));
+command!(UpdateTermCountOnTransitionPostStatus { new_status: String, old_status: String, post: HookValue } -> R<()>,
+    |a, m| a.update_term_count_on_transition_post_status(&m.new_status, &m.old_status, &m.post));
+command!(WpQueuePostsForTermMetaLazyload { posts: PhpValue } -> R<()>,
+    |a, m| a.wp_queue_posts_for_term_meta_lazyload(&m.posts));
+
 macro_rules! bind_all {
     ($container:expr, $api:expr; $($c:ty),*) => {
         $( { let a = $api.clone(); bind_command_handler::<$c>($container, move |_, _| Ok(a.clone())); } )*
@@ -100,5 +117,7 @@ pub fn register_post_write_handlers(container: &Container, api: Rc<PostWritesApi
         WpUpdatePost, WpPublishPost, CheckAndPublishFuturePost, WpTransitionPostStatus, AddPing,
         TransitionPostStatusDefault, FuturePostHook, PublishPostHook, CheckPostHierarchyForLoops,
         WpDeleteAutoDrafts, WpAfterInsertPost, WpResolvePostDate, WpUniquePostSlug, AddTrashedSuffixToTrashedPosts,
-        AddTrashedSuffixToPost, WpInsertAttachment, WpDeleteAttachment, WpDeleteAttachmentFiles);
+        AddTrashedSuffixToPost, WpInsertAttachment, WpDeleteAttachment, WpDeleteAttachmentFiles,
+        WpGetPostCategories, WpGetPostTags, WpGetPostTerms, WpSetPostTerms, WpSetPostTags, WpAddPostTags,
+        WpSetPostCategories, UpdateTermCountOnTransitionPostStatus, WpQueuePostsForTermMetaLazyload);
 }

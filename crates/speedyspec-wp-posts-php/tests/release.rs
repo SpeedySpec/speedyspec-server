@@ -37,8 +37,8 @@ const KEPT: &[&str] = &[
     "get_children",
     "get_pages",
     "wp_get_recent_posts",
-    "wp_get_post_terms",
-    "wp_set_post_categories",
+    "trackback_url_list",
+    "wp_trash_post_comments",
 ];
 
 /// The writers and their default callbacks, which the release copy must not declare.
@@ -69,7 +69,7 @@ fn strips_exactly_the_ported_functions() {
     let release = release();
     let source = std::fs::read_to_string(release.join("wp-includes/post.php")).unwrap();
     let stripped = strip_ported(&source).unwrap();
-    assert_eq!(PORTED_FUNCTIONS.len(), 128);
+    assert_eq!(PORTED_FUNCTIONS.len(), 137);
     for name in WRITERS.iter().chain(CALLBACKS) {
         assert!(PORTED_FUNCTIONS.contains(name), "{name} is not ported");
     }

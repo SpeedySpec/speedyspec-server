@@ -35,10 +35,12 @@ use speedyspec_wp_posts::{
     AddPing, AddTrashedSuffixToPost, AddTrashedSuffixToTrashedPosts, CheckAndPublishFuturePost,
     CheckPostHierarchyForLoops, FuturePostHook, PostEntry, PostObjects, PublishPostHook,
     ResetFrontPageSettingsForPost, ResetPrivacyPolicyPageForPost, SetPostType, StickPost,
-    TransitionPostStatusDefault, UnstickPost, WpAfterInsertPost, WpDeleteAttachment,
-    WpDeleteAttachmentFiles, WpDeleteAutoDrafts, WpDeletePost, WpInsertAttachment, WpInsertPost,
-    WpPublishPost, WpResolvePostDate, WpTransitionPostStatus, WpTrashPost, WpUniquePostSlug,
-    WpUntrashPost, WpUpdatePost,
+    TransitionPostStatusDefault, UnstickPost, UpdateTermCountOnTransitionPostStatus, WpAddPostTags,
+    WpAfterInsertPost, WpDeleteAttachment, WpDeleteAttachmentFiles, WpDeleteAutoDrafts,
+    WpDeletePost, WpGetPostCategories, WpGetPostTags, WpGetPostTerms, WpInsertAttachment,
+    WpInsertPost, WpPublishPost, WpQueuePostsForTermMetaLazyload, WpResolvePostDate,
+    WpSetPostCategories, WpSetPostTags, WpSetPostTerms, WpTransitionPostStatus, WpTrashPost,
+    WpUniquePostSlug, WpUntrashPost, WpUpdatePost,
 };
 use speedyspec_wp_posts_contracts::{
     PostArg, PostError, PostId, PostObject, PostParent, PostReturn, PostStatusName, PostWriteError,
@@ -80,6 +82,15 @@ pub(crate) struct Writing {
     unique_slug: HandlerRef<WpUniquePostSlug>,
     trashed_posts: HandlerRef<AddTrashedSuffixToTrashedPosts>,
     trashed_post: HandlerRef<AddTrashedSuffixToPost>,
+    get_categories: HandlerRef<WpGetPostCategories>,
+    get_tags: HandlerRef<WpGetPostTags>,
+    get_terms: HandlerRef<WpGetPostTerms>,
+    set_terms: HandlerRef<WpSetPostTerms>,
+    set_tags: HandlerRef<WpSetPostTags>,
+    add_tags: HandlerRef<WpAddPostTags>,
+    set_categories: HandlerRef<WpSetPostCategories>,
+    term_count: HandlerRef<UpdateTermCountOnTransitionPostStatus>,
+    term_meta: HandlerRef<WpQueuePostsForTermMetaLazyload>,
 }
 
 impl Writing {
@@ -112,6 +123,15 @@ impl Writing {
             unique_slug: HandlerRef::new(c.clone()),
             trashed_posts: HandlerRef::new(c.clone()),
             trashed_post: HandlerRef::new(c.clone()),
+            get_categories: HandlerRef::new(c.clone()),
+            get_tags: HandlerRef::new(c.clone()),
+            get_terms: HandlerRef::new(c.clone()),
+            set_terms: HandlerRef::new(c.clone()),
+            set_tags: HandlerRef::new(c.clone()),
+            add_tags: HandlerRef::new(c.clone()),
+            set_categories: HandlerRef::new(c.clone()),
+            term_count: HandlerRef::new(c.clone()),
+            term_meta: HandlerRef::new(c.clone()),
         }
     }
 }
@@ -385,6 +405,100 @@ fn add_trashed_suffix_to_post(x: &[Value]) -> R {
     to_php(&send(|w| &w.trashed_post, AddTrashedSuffixToPost { post })?).map_err(thrown)
 }
 
+/// A term answer (`wp_get_object_terms()`, `wp_set_object_terms()`) back to PHP.
+fn terms_answer(value: PhpValue) -> R {
+    to_php(&value).map_err(thrown)
+}
+
+/// `wp_get_post_categories( $post_id, $args )`.
+fn wp_get_post_categories(x: &[Value]) -> R {
+    let m = WpGetPostCategories {
+        post_id: int_arg(x, 0)?,
+        args: copy(&a(x, 1))?,
+    };
+    terms_answer(send(|w| &w.get_categories, m)?)
+}
+
+/// `wp_get_post_tags( $post_id, $args )`.
+fn wp_get_post_tags(x: &[Value]) -> R {
+    let m = WpGetPostTags {
+        post_id: int_arg(x, 0)?,
+        args: copy(&a(x, 1))?,
+    };
+    terms_answer(send(|w| &w.get_tags, m)?)
+}
+
+/// `wp_get_post_terms( $post_id, $taxonomy, $args )`: the taxonomy a name or a list of names.
+fn wp_get_post_terms(x: &[Value]) -> R {
+    let m = WpGetPostTerms {
+        post_id: int_arg(x, 0)?,
+        taxonomy: copy(&a(x, 1))?,
+        args: copy(&a(x, 2))?,
+    };
+    terms_answer(send(|w| &w.get_terms, m)?)
+}
+
+/// `wp_set_post_terms( $post_id, $terms, $taxonomy, $append )`.
+fn wp_set_post_terms(x: &[Value]) -> R {
+    let m = WpSetPostTerms {
+        post_id: int_arg(x, 0)?,
+        terms: copy(&a(x, 1))?,
+        taxonomy: text(&a(x, 2))?,
+        append: truthy(&a(x, 3)),
+    };
+    terms_answer(send(|w| &w.set_terms, m)?)
+}
+
+/// `wp_set_post_tags( $post_id, $tags, $append )`.
+fn wp_set_post_tags(x: &[Value]) -> R {
+    let m = WpSetPostTags {
+        post_id: int_arg(x, 0)?,
+        tags: copy(&a(x, 1))?,
+        append: truthy(&a(x, 2)),
+    };
+    terms_answer(send(|w| &w.set_tags, m)?)
+}
+
+/// `wp_add_post_tags( $post_id, $tags )`.
+fn wp_add_post_tags(x: &[Value]) -> R {
+    let m = WpAddPostTags {
+        post_id: int_arg(x, 0)?,
+        tags: copy(&a(x, 1))?,
+    };
+    terms_answer(send(|w| &w.add_tags, m)?)
+}
+
+/// `wp_set_post_categories( $post_id, $post_categories, $append )`.
+fn wp_set_post_categories(x: &[Value]) -> R {
+    let m = WpSetPostCategories {
+        post_id: int_arg(x, 0)?,
+        categories: copy(&a(x, 1))?,
+        append: truthy(&a(x, 2)),
+    };
+    terms_answer(send(|w| &w.set_categories, m)?)
+}
+
+/// `_update_term_count_on_transition_post_status( $new_status, $old_status, $post )`: `$post` the object the
+/// transition hooks share.
+fn update_term_count_on_transition_post_status(x: &[Value]) -> R {
+    let m = UpdateTermCountOnTransitionPostStatus {
+        new_status: text(&a(x, 0))?,
+        old_status: text(&a(x, 1))?,
+        post: a(x, 2),
+    };
+    send(|w| &w.term_count, m)?;
+    Ok(Value::Null)
+}
+
+/// `wp_queue_posts_for_term_meta_lazyload( $posts )`.
+fn wp_queue_posts_for_term_meta_lazyload(x: &[Value]) -> R {
+    let m = WpQueuePostsForTermMetaLazyload {
+        posts: copy(&a(x, 0))?,
+    };
+    send(|w| &w.term_meta, m)?;
+    Ok(Value::Null)
+}
+
 /// `(int) $value`, 0 for an argument not passed.
 fn int_arg(x: &[Value], i: usize) -> Result<i64, NativeError> {
     match x.get(i) {
@@ -539,6 +653,21 @@ pub(crate) const ENTRIES: &[(&str, Native)] = &[
     ("wp_insert_attachment", wp_insert_attachment),
     ("wp_delete_attachment", wp_delete_attachment),
     ("wp_delete_attachment_files", wp_delete_attachment_files),
+    ("wp_get_post_categories", wp_get_post_categories),
+    ("wp_get_post_tags", wp_get_post_tags),
+    ("wp_get_post_terms", wp_get_post_terms),
+    ("wp_set_post_terms", wp_set_post_terms),
+    ("wp_set_post_tags", wp_set_post_tags),
+    ("wp_add_post_tags", wp_add_post_tags),
+    ("wp_set_post_categories", wp_set_post_categories),
+    (
+        "_update_term_count_on_transition_post_status",
+        update_term_count_on_transition_post_status,
+    ),
+    (
+        "wp_queue_posts_for_term_meta_lazyload",
+        wp_queue_posts_for_term_meta_lazyload,
+    ),
     (
         "_reset_front_page_settings_for_post",
         reset_front_page_settings_for_post,

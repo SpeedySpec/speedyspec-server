@@ -155,14 +155,14 @@ impl c::Taxonomy for Resolved<dyn c::Taxonomy> {
         self.get()?.post_term_fields(post, taxonomy, field)
     }
 
-    fn set_post_terms(
+    fn set_object_terms(
         &self,
         post: PostId,
         terms: &PhpValue,
         taxonomy: &str,
         append: bool,
     ) -> Result<PhpValue, PostError> {
-        self.get()?.set_post_terms(post, terms, taxonomy, append)
+        self.get()?.set_object_terms(post, terms, taxonomy, append)
     }
 
     fn object_taxonomies(&self, post_type: &PostTypeName) -> Result<Vec<String>, PostError> {
@@ -180,10 +180,29 @@ impl c::Taxonomy for Resolved<dyn c::Taxonomy> {
     fn get_object_terms(
         &self,
         post: PostId,
-        taxonomy: &str,
+        taxonomies: &PhpValue,
         args: &PhpValue,
     ) -> Result<PhpValue, PostError> {
-        self.get()?.get_object_terms(post, taxonomy, args)
+        self.get()?.get_object_terms(post, taxonomies, args)
+    }
+
+    fn is_taxonomy_hierarchical(&self, taxonomy: &str) -> Result<bool, PostError> {
+        self.get()?.is_taxonomy_hierarchical(taxonomy)
+    }
+
+    fn taxonomy_objects(
+        &self,
+        post_type: &PostTypeName,
+    ) -> Result<Vec<(String, HookValue)>, PostError> {
+        self.get()?.taxonomy_objects(post_type)
+    }
+
+    fn update_term_count(&self, tt_ids: &PhpValue, taxonomy: &str) -> Result<(), PostError> {
+        self.get()?.update_term_count(tt_ids, taxonomy)
+    }
+
+    fn lazyload_term_meta(&self, term_ids: &[i64]) -> Result<(), PostError> {
+        self.get()?.lazyload_term_meta(term_ids)
     }
 
     fn get_the_terms(&self, post: PostId, taxonomy: &str) -> Result<PhpValue, PostError> {
@@ -497,7 +516,7 @@ impl c::Taxonomy for PhpTaxonomy {
         speedyspec_wp_posts::Taxonomy::post_term_fields(self, post, taxonomy, field)
     }
 
-    fn set_post_terms(
+    fn set_object_terms(
         &self,
         post: PostId,
         terms: &PhpValue,
@@ -510,7 +529,7 @@ impl c::Taxonomy for PhpTaxonomy {
             word(taxonomy),
             Value::Bool(append),
         ];
-        from_answer(&call("wp_set_post_terms", &args)?)
+        from_answer(&call("wp_set_object_terms", &args)?)
     }
 
     fn object_taxonomies(&self, post_type: &PostTypeName) -> Result<Vec<String>, PostError> {
@@ -533,11 +552,57 @@ impl c::Taxonomy for PhpTaxonomy {
     fn get_object_terms(
         &self,
         post: PostId,
-        taxonomy: &str,
+        taxonomies: &PhpValue,
         args: &PhpValue,
     ) -> Result<PhpValue, PostError> {
-        let args = [int(post), word(taxonomy), into_php(args)?];
+        let args = [int(post), into_php(taxonomies)?, into_php(args)?];
         from_answer(&call("wp_get_object_terms", &args)?)
+    }
+
+    fn is_taxonomy_hierarchical(&self, taxonomy: &str) -> Result<bool, PostError> {
+        Ok(truthy(&call(
+            "is_taxonomy_hierarchical",
+            &[word(taxonomy)],
+        )?))
+    }
+
+    /// `get_object_taxonomies( $post_type, 'objects' )`: the `WP_Taxonomy` objects stay the live PHP objects.
+    fn taxonomy_objects(
+        &self,
+        post_type: &PostTypeName,
+    ) -> Result<Vec<(String, HookValue)>, PostError> {
+        let answer = call(
+            "get_object_taxonomies",
+            &[word(post_type.as_str()), word("objects")],
+        )?;
+        let Value::Array(items) = answer else {
+            return Ok(Vec::new());
+        };
+        Ok(items
+            .into_iter()
+            .map(|(k, object)| {
+                let name = match k {
+                    Key::Int(i) => i.to_string(),
+                    Key::Str(s) => s,
+                };
+                (name, object)
+            })
+            .collect())
+    }
+
+    fn update_term_count(&self, tt_ids: &PhpValue, taxonomy: &str) -> Result<(), PostError> {
+        call("wp_update_term_count", &[into_php(tt_ids)?, word(taxonomy)])?;
+        Ok(())
+    }
+
+    fn lazyload_term_meta(&self, term_ids: &[i64]) -> Result<(), PostError> {
+        let ids = term_ids
+            .iter()
+            .enumerate()
+            .map(|(i, id)| (Key::Int(i as i64), Value::Int(*id)))
+            .collect();
+        call("wp_lazyload_term_meta", &[Value::Array(ids)])?;
+        Ok(())
     }
 
     fn get_the_terms(&self, post: PostId, taxonomy: &str) -> Result<PhpValue, PostError> {

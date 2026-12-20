@@ -833,12 +833,12 @@ impl<'a> Insert<'a> {
         let id = self.post_id;
         let post_type = PostTypeName::new(self.post_type.clone());
         if tax.is_object_in_taxonomy(&post_type, "category")? {
-            api.set_post_categories(id, self.post_category.clone())?;
+            api.wp_set_post_categories(int(id), self.post_category.clone(), false)?;
         }
         if let Some(tags) = isset(&self.postarr, "tags_input").cloned()
             && tax.is_object_in_taxonomy(&post_type, "post_tag")?
         {
-            api.set_post_terms(id, tags, "post_tag")?;
+            api.wp_set_post_tags(int(id), tags, false)?;
         }
 
         let mut tax_input = at(&self.postarr, "tax_input").cloned();
@@ -865,7 +865,7 @@ impl<'a> Insert<'a> {
                     put(&mut tax_input, array_filter(value)?);
                 }
                 let args = PhpValue::Array(vec![(key("fields"), s("ids"))]);
-                let terms = tax.get_object_terms(id, &taxonomy, &args)?;
+                let terms = tax.get_object_terms(id, &s(&taxonomy), &args)?;
                 if !is_empty(&terms) && entry(&tax_input).is_none_or(|v| is_empty(&v)) {
                     put(&mut tax_input, terms);
                 }
@@ -906,7 +906,7 @@ impl<'a> Insert<'a> {
                     other => other,
                 };
                 if api.d.users.current_user_can(&cap, &[])? {
-                    tax.set_post_terms(id, &tags, &taxonomy, false)?;
+                    api.wp_set_post_terms(int(id), tags, &taxonomy, false)?;
                 }
             }
         }
@@ -1224,66 +1224,6 @@ impl PostWritesApi {
         })?;
         self.clean_post_cache(id)?;
         Ok(s(&trashed))
-    }
-
-    /// `wp_set_post_categories( $post_id, $post_categories )` (post.php 6070-6118).
-    pub(crate) fn set_post_categories(
-        &self,
-        id: PostId,
-        categories: PhpValue,
-    ) -> Result<(), PostError> {
-        let posts = &self.d.posts;
-        let post_type = posts.get_post_type(PostRef::Id(id))?;
-        let status = posts.get_post_status(PostRef::Id(id))?;
-        let categories = to_array(categories);
-        let categories = if categories.is_empty() {
-            let types = self.filter(
-                "default_category_post_types",
-                PhpValue::Array(Vec::new()),
-                Vec::new,
-            )?;
-            let mut types = to_array(types);
-            types = speedyspec_php_serialize::semantics::array_merge(
-                types,
-                vec![(PhpKey::Int(0), s("post"))],
-            );
-            let type_value = post_type
-                .as_ref()
-                .map_or(PhpValue::Bool(false), |t| s(t.as_str()));
-            let listed = types
-                .iter()
-                .any(|(_, t)| crate::write::php::identical(t, &type_value));
-            let in_category = match &post_type {
-                Some(t) => self.d.taxonomy.is_object_in_taxonomy(t, "category")?,
-                None => false,
-            };
-            if listed && in_category && !is_str(&status, "auto-draft") {
-                vec![(PhpKey::Int(0), self.option("default_category")?)]
-            } else {
-                Vec::new()
-            }
-        } else if categories.len() == 1 && is_str(&categories[0].1, "") {
-            return Ok(());
-        } else {
-            categories
-        };
-        self.d
-            .taxonomy
-            .set_post_terms(id, &PhpValue::Array(categories), "category", false)?;
-        Ok(())
-    }
-
-    /// `wp_set_post_tags()` and the other `wp_set_post_terms( $post_id, $terms, $taxonomy )` callers.
-    pub(crate) fn set_post_terms(
-        &self,
-        id: PostId,
-        terms: PhpValue,
-        taxonomy: &str,
-    ) -> Result<(), PostError> {
-        self.d
-            .taxonomy
-            .set_post_terms(id, &terms, taxonomy, false)?;
-        Ok(())
     }
 }
 

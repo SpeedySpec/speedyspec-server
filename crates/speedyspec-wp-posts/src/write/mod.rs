@@ -22,6 +22,7 @@ mod pings;
 mod ports;
 mod publish;
 mod sticky;
+mod terms;
 mod transition;
 mod trash;
 mod update;

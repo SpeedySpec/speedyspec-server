@@ -122,9 +122,9 @@ struct Run {
 ///
 /// - `test_get_page_uri_without_argument`, `test_query_caches_post_filter`: `go_to()`, which needs WordPress's whole
 ///   request (`WP::main()`, the template loader), not loaded.
-/// - `test_get_post_category_property`: `wp_insert_term()` and `wp_set_post_categories()` (taxonomy is not ported).
-/// - `test_get_tags_input_property`: `wp_set_post_tags()` makes terms, whose names default-filters.php's
-///   `pre_term_name` filters trim (taxonomy is not ported, and its filters are not loaded).
+/// - `test_get_post_category_property`, `test_get_tags_input_property`: they run in the write runs (a copy of
+///   objects.php there), where the factory saves posts through `wp_insert_post()`, which gives a post its default
+///   category, and default-filters.php's `pre_term_name` sanitizers are loaded; here the factory stores rows.
 /// - `test_get_post_meta_by_id`, `test_delete_meta`, `test_update_meta`: wp-admin/includes/post.php's
 ///   `get_post_meta_by_id()`, `delete_meta()` and `update_meta()` (the admin includes are not loaded).
 /// - `test_funky_post_meta`: the meta area's `add_metadata()` unslashes a copy of the value, while WordPress's
@@ -199,14 +199,14 @@ const RUNS: &[Run] = &[
         suite: &WRITE,
         multisite: false,
         exclude_groups: &["documented-break", "ms-required"],
-        min_tests: 248,
+        min_tests: 264,
     },
     Run {
         name: "write_multisite",
         suite: &WRITE,
         multisite: true,
         exclude_groups: &["documented-break", "ms-excluded"],
-        min_tests: 248,
+        min_tests: 264,
     },
 ];
 

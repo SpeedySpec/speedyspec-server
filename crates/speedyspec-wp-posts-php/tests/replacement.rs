@@ -104,11 +104,15 @@ fn main() {
             public function update_object_term_cache($object_ids, $object_types) { self::$calls[] = ['update', $object_ids, $object_types]; }
             public function clean_object_term_cache($object_ids, $object_type) { self::$calls[] = ['clean', $object_ids, $object_type]; }
             public function post_term_fields($post, $taxonomy, $field) { self::$calls[] = ['fields', $post->ID, $taxonomy, $field]; return [7, 8]; }
-            public function set_post_terms($post_id, $terms, $taxonomy, $append) { return []; }
+            public function set_object_terms($object_id, $terms, $taxonomy, $append) { return []; }
             public function object_taxonomies($post_type) { return []; }
             public function default_terms($post_type) { return []; }
             public function assign_terms_cap($taxonomy) { return null; }
-            public function get_object_terms($post_id, $taxonomy, $args) { return []; }
+            public function get_object_terms($post_id, $taxonomies, $args) { return []; }
+            public function is_taxonomy_hierarchical($taxonomy) { return 'category' === $taxonomy; }
+            public function taxonomy_objects($post_type) { return []; }
+            public function update_term_count($tt_ids, $taxonomy) {}
+            public function lazyload_term_meta($term_ids) {}
             public function get_the_terms($post_id, $taxonomy) { return false; }
             public function is_object_in_taxonomy($post_type, $taxonomy) { return false; }
             public function delete_object_term_relationships($post_id, $taxonomies) {}
@@ -212,11 +216,15 @@ fn write_ports(php: &speedyspec_php::Php, setup: &str) -> bool {
             public function update_object_term_cache($object_ids, $object_types) {}
             public function clean_object_term_cache($object_ids, $object_type) {}
             public function post_term_fields($post, $taxonomy, $field) { return []; }
-            public function set_post_terms($post_id, $terms, $taxonomy, $append) { self::$set[] = [$post_id, $terms, $taxonomy, $append]; return []; }
+            public function set_object_terms($object_id, $terms, $taxonomy, $append) { self::$set[] = [$object_id, $terms, $taxonomy, $append]; return []; }
             public function object_taxonomies($post_type) { return ['category']; }
             public function default_terms($post_type) { return []; }
             public function assign_terms_cap($taxonomy) { return 'manage_categories'; }
-            public function get_object_terms($post_id, $taxonomy, $args) { return []; }
+            public function get_object_terms($post_id, $taxonomies, $args) { return []; }
+            public function is_taxonomy_hierarchical($taxonomy) { return 'category' === $taxonomy; }
+            public function taxonomy_objects($post_type) { return []; }
+            public function update_term_count($tt_ids, $taxonomy) {}
+            public function lazyload_term_meta($term_ids) {}
             public function get_the_terms($post_id, $taxonomy) { return false; }
             public function is_object_in_taxonomy($post_type, $taxonomy) { return 'category' === $taxonomy; }
             public function delete_object_term_relationships($post_id, $taxonomies) {}
