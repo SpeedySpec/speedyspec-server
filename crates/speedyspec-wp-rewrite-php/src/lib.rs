@@ -9,6 +9,7 @@ mod compat;
 mod errors;
 mod functions;
 mod native;
+mod signatures;
 mod state;
 mod values;
 

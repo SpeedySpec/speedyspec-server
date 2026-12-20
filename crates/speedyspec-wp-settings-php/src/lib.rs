@@ -18,6 +18,7 @@ mod functions;
 mod globals;
 mod php;
 mod render;
+mod signatures;
 mod stubs;
 
 use std::rc::Rc;
@@ -26,7 +27,7 @@ use speedyspec_container::Container;
 use speedyspec_hooks::Value;
 use speedyspec_php::NativeArea;
 use speedyspec_php::ext_php_rs::builders::FunctionBuilder;
-use speedyspec_php::native::{self, NativeError};
+use speedyspec_php::native::NativeError;
 use speedyspec_php_stubs::StubFunction;
 use speedyspec_wp_hooks::WpHookApi;
 use speedyspec_wp_settings::{
@@ -151,7 +152,7 @@ impl NativeArea for SettingsArea {
             .into_iter()
             .map(|(name, body)| {
                 let allowed = self.allowed.clone();
-                native::function(name, move |args| body(&allowed, args))
+                signatures::declare(name, move |args| body(&allowed, args))
             })
             .collect()
     }

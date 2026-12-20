@@ -12,6 +12,7 @@ mod args;
 mod fast;
 mod native;
 mod release;
+mod signatures;
 pub mod swap;
 
 use std::rc::Rc;

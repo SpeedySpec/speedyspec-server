@@ -7,7 +7,7 @@
 //! to it once the pin moves (raised with Jacob; not this lane's change).
 
 use speedyspec_php::ext_php_rs::builders::FunctionBuilder;
-use speedyspec_php::native::{self, NativeError};
+use speedyspec_php::native::NativeError;
 use speedyspec_php_ext::{Key, Value};
 use std::rc::Rc;
 
@@ -256,21 +256,21 @@ fn wp_resolve_numeric_slug_conflicts(args: &[Value]) -> Result<Value, NativeErro
 
 pub(crate) fn functions() -> Vec<FunctionBuilder<'static>> {
     vec![
-        native::function("add_rewrite_rule", add_rewrite_rule),
-        native::function("add_rewrite_tag", add_rewrite_tag),
-        native::function("remove_rewrite_tag", remove_rewrite_tag),
-        native::function("add_permastruct", add_permastruct),
-        native::function("remove_permastruct", remove_permastruct),
-        native::function("add_feed", add_feed),
-        native::function("flush_rewrite_rules", flush_rewrite_rules),
-        native::function("add_rewrite_endpoint", add_rewrite_endpoint),
-        native::function(
+        crate::signatures::declare("add_rewrite_rule", add_rewrite_rule),
+        crate::signatures::declare("add_rewrite_tag", add_rewrite_tag),
+        crate::signatures::declare("remove_rewrite_tag", remove_rewrite_tag),
+        crate::signatures::declare("add_permastruct", add_permastruct),
+        crate::signatures::declare("remove_permastruct", remove_permastruct),
+        crate::signatures::declare("add_feed", add_feed),
+        crate::signatures::declare("flush_rewrite_rules", flush_rewrite_rules),
+        crate::signatures::declare("add_rewrite_endpoint", add_rewrite_endpoint),
+        crate::signatures::declare(
             "wp_flush_rewrite_rules_on_site_language_change",
             wp_flush_rewrite_rules_on_site_language_change,
         ),
-        native::function("_wp_filter_taxonomy_base", wp_filter_taxonomy_base),
-        native::function("url_to_postid", url_to_postid),
-        native::function(
+        crate::signatures::declare("_wp_filter_taxonomy_base", wp_filter_taxonomy_base),
+        crate::signatures::declare("url_to_postid", url_to_postid),
+        crate::signatures::declare(
             "wp_resolve_numeric_slug_conflicts",
             wp_resolve_numeric_slug_conflicts,
         ),
