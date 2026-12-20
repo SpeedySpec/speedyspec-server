@@ -133,6 +133,26 @@ namespace
         N\wp_queue_posts_for_term_meta_lazyload($posts);
     }
 
+    function wp_trash_post_comments($post = null)
+    {
+        return N\wp_trash_post_comments($post);
+    }
+
+    function wp_untrash_post_comments($post = null)
+    {
+        return N\wp_untrash_post_comments($post);
+    }
+
+    function trackback_url_list($tb_list, $post_id)
+    {
+        N\trackback_url_list($tb_list, $post_id);
+    }
+
+    function _add_post_type_submenus()
+    {
+        N\_add_post_type_submenus();
+    }
+
     function _future_post_hook($deprecated, $post)
     {
         N\_future_post_hook($deprecated, $post);

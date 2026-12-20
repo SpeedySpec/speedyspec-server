@@ -11,6 +11,7 @@
 
 mod api;
 mod attachment;
+mod comments;
 mod contract;
 mod delete;
 mod drafts;

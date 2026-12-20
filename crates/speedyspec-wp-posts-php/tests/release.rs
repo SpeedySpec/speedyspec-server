@@ -1,8 +1,7 @@
-//! The release copy the native post functions run beside: `post.php` loses the 106 ported functions (the registries,
-//! the readers, the text and status tables, the meta wrappers, the author SQL, the writers with their default
-//! callbacks, and the post callbacks and rules) and keeps the rest (the `WP_Query` callers and the attachment
-//! functions), and it still parses; `class-wp-post.php` and `class-wp-post-type.php` are stubs.
-//! The mirror strips every ported function, the writers included.
+//! The release copy the native post functions run beside: `post.php` loses the 141 ported functions and keeps only
+//! the six the query area declares (`speedyspec-wp-query-php`'s `POST_QUERY_FUNCTIONS`), which its preparation
+//! strips after this one; together the two areas declare all 147, and it still parses. `class-wp-post.php` and
+//! `class-wp-post-type.php` are stubs. The mirror strips every ported function, the writers included.
 
 use speedyspec_wp_posts_php::{
     CLASS_FILE, CLASS_STUB, PORTED_FUNCTIONS, POST_TYPE_CLASS_FILE, POST_TYPE_CLASS_STUB,
@@ -14,7 +13,6 @@ fn release() -> std::path::PathBuf {
         .expect("the pinned release")
 }
 
-/// Functions of `post.php` that stay WordPress's own.
 /// The post callbacks and rules that are native (Task 4 of the query seam's phase 2).
 const CALLBACKS: &[&str] = &[
     "is_post_publicly_viewable",
@@ -32,14 +30,8 @@ const CALLBACKS: &[&str] = &[
     "wp_add_trashed_suffix_to_post_name_for_post",
 ];
 
-const KEPT: &[&str] = &[
-    "get_posts",
-    "get_children",
-    "get_pages",
-    "wp_get_recent_posts",
-    "trackback_url_list",
-    "wp_trash_post_comments",
-];
+/// The functions of `post.php` posts-php's preparation keeps: the query area's.
+const KEPT: [&str; 6] = speedyspec_wp_query_php::POST_QUERY_FUNCTIONS;
 
 /// The writers and their default callbacks, which the release copy must not declare.
 const WRITERS: &[&str] = &[
@@ -69,7 +61,7 @@ fn strips_exactly_the_ported_functions() {
     let release = release();
     let source = std::fs::read_to_string(release.join("wp-includes/post.php")).unwrap();
     let stripped = strip_ported(&source).unwrap();
-    assert_eq!(PORTED_FUNCTIONS.len(), 137);
+    assert_eq!(PORTED_FUNCTIONS.len(), 141);
     for name in WRITERS.iter().chain(CALLBACKS) {
         assert!(PORTED_FUNCTIONS.contains(name), "{name} is not ported");
     }
@@ -79,7 +71,7 @@ fn strips_exactly_the_ported_functions() {
             "{name} is still declared"
         );
     }
-    for name in KEPT {
+    for name in &KEPT {
         assert!(
             stripped.contains(&format!("\nfunction {name}(")),
             "{name} was removed"
@@ -146,6 +138,34 @@ fn a_stale_prepared_copy_is_rewritten() {
     assert_eq!(
         std::fs::read_to_string(&post).unwrap(),
         strip_ported(&source).unwrap()
+    );
+}
+
+/// The two areas declare every `post.php` function between them, and after both preparations `post.php` declares
+/// none.
+#[test]
+fn post_php_is_ported_whole() {
+    let release = release();
+    let source = std::fs::read_to_string(release.join("wp-includes/post.php")).unwrap();
+    let declared: Vec<&str> = source
+        .lines()
+        .filter_map(|l| l.strip_prefix("function "))
+        .map(|l| &l[..l.find('(').unwrap()])
+        .collect();
+    assert_eq!(declared.len(), 147);
+    for name in &declared {
+        assert!(
+            PORTED_FUNCTIONS.contains(name) != KEPT.contains(name),
+            "{name} is declared by neither area, or by both"
+        );
+    }
+    let out = tempfile::tempdir().unwrap();
+    let root = prepare_release(&release, &out.path().join("wordpress")).unwrap();
+    let root = speedyspec_wp_query_php::prepare_release(&release, &root).unwrap();
+    let post = std::fs::read_to_string(root.join("wp-includes/post.php")).unwrap();
+    assert!(
+        !post.contains("\nfunction "),
+        "post.php still declares a function"
     );
 }
 

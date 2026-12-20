@@ -1,27 +1,24 @@
 //! WordPress's post registries and post reading in PHP, native over the Rust post rules and read use cases (Facade,
 //! Adapter).
 //!
-//! [`PostsArea`] declares, at the start of every request, the post functions of `post.php` this port covers with
-//! WordPress's signatures:
-//! - from `post-types.php`, the 20 registry functions (`register_post_type()` and its readers,
-//!   `register_post_status()` and its readers, the supports functions, the label and capability helpers, and
-//!   `create_initial_post_types()`);
-//! - from `posts.php`, the 35 reading functions (`get_post()` and the readers beside it, the page functions, the
-//!   counts and dates, the `posts` cache functions, `sanitize_post()` and `sanitize_post_field()`, the pings and
-//!   `is_sticky()`);
-//! - from `post-writes.php`, the 19 writing functions (`wp_insert_post()`, `wp_update_post()`,
-//!   `wp_transition_post_status()`, `set_post_type()`, `wp_delete_post()`, `wp_trash_post()`, `wp_untrash_post()`,
-//!   `wp_publish_post()`, `check_and_publish_future_post()`, `stick_post()`, `unstick_post()`, `add_ping()`,
-//!   `wp_delete_auto_drafts()`, and the default callbacks WordPress registers by name: `_transition_post_status()`,
-//!   `_publish_post_hook()`, `_future_post_hook()`, `wp_check_post_hierarchy_for_loops()`,
-//!   `_reset_front_page_settings_for_post()` and `_reset_privacy_policy_page_for_post()`).
+//! [`PostsArea`] declares, at the start of every request, every function of `post.php` but the six the query area
+//! declares ([`PORTED_FUNCTIONS`]), with WordPress's signatures, and the `WP_Post` and `WP_Post_Type` classes:
+//! - `post-types.php`: the post type and post status registries, the supports functions, and the label and
+//!   capability helpers;
+//! - `posts.php`: post reading, the page functions, the counts and dates, the `posts` cache functions, sanitizing,
+//!   the pings and `is_sticky()`;
+//! - `post-writes.php`: post writing (`wp_insert_post()`, `wp_update_post()`, the status transitions, deleting,
+//!   trashing and untrashing, publishing, sticky posts, pings and auto-drafts), the default callbacks WordPress
+//!   registers by name, the term wrappers, and the comment, trackback and admin menu functions;
+//! - `post-meta.php`: the meta wrappers;
+//! - `post-attachments.php`: the attachment files, metadata, URLs and types, and thumbnails.
 //!
 //! Each is one line calling a native function under `SpeedySpec\WpPosts\Native\`. The reading and writing natives
 //! dispatch through the use case's handler bound in the container (Command/CQRS), so PHP may override one.
 //!
 //! The write use cases reach unported code through container ports ([`Resolved`]) whose default bindings are PHP
-//! adapters calling WordPress's own functions (users, taxonomy, comments, rewrite, uploads, revisions, `WP_Query`, the
-//! theme, the column charsets), and cron through the Rust adapter over the cron scheduling core the runtime passes in. PHP
+//! adapters calling WordPress's own functions (users, taxonomy, comments, rewrite, uploads, the site URLs, the admin
+//! menu, revisions, `WP_Query`, the theme, the column charsets), and cron through the Rust adapter over the cron scheduling core the runtime passes in. PHP
 //! replaces any of them by binding an object implementing the port's twin (`SpeedySpec\WpPosts\<Port>`). The PHP
 //! edge (the clock, `wp_truncate_slug()`, `sanitize_title()`, the `WP_Post` handles, `$wp_rewrite`'s slug settings,
 //! `defined()` and `_doing_it_wrong()`) goes through plain adapters. Options go through the options contracts.
@@ -32,8 +29,8 @@
 //! on every call ([`ResolvedRepository`]): the SQL table over `wpdb` is the default binding, and a PHP object
 //! implementing the `SpeedySpec\WpPosts\PostRepository` twin, bound at [`POST_REPOSITORY`], replaces it. The other
 //! outbound ports are PHP adapters ([`PhpCurrentPost`], [`PhpFormatting`], [`PhpUsers`], [`PhpTaxonomy`] and the
-//! registries' [`PhpTranslator`], [`PhpRewriteContext`], [`PhpTitleSanitizer`]). `WP_Post` and `WP_Post_Type` stay
-//! WordPress's classes.
+//! registries' [`PhpTranslator`], [`PhpRewriteContext`], [`PhpTitleSanitizer`]). `WP_Post` and `WP_Post_Type` are
+//! native classes (`post-class.php`, `post-type-class.php`).
 //!
 //! Patterns: Facade (the PHP functions), Adapter (the ports over PHP and its globals), Decorator ([`PhpValueHooks`],
 //! [`PhpValueCache`]), Repository ([`ResolvedRepository`], [`PhpPostRepository`]), Registry (`$wp_post_types`,
@@ -74,7 +71,7 @@ use speedyspec_wp_posts_contracts as c;
 use speedyspec_wp_posts_contracts::{
     Charset, Comments, PostQuery, PostRepository, Rewrite, Theme, Uploads,
 };
-use speedyspec_wp_posts_sql::SqlPostRepository;
+use speedyspec_wp_posts_sql::{SqlPostCommentStatuses, SqlPostRepository};
 
 pub use adapters::{
     PhpPostStatuses, PhpPostTypeSupports, PhpPostTypes, PhpRewriteContext, PhpTitleSanitizer,
@@ -83,8 +80,9 @@ pub use adapters::{
 pub use codec::{Thrown, copy_php, from_php, to_php};
 pub use hooks::{PhpValueHooks, PhpValueOptions};
 pub use port_twins::{
-    CharsetTwin, CommentsTwin, PhpBound, PostQueryTwin, RevisionsTwin, RewriteTwin, SchedulingTwin,
-    SiteUrlsTwin, TaxonomyTwin, ThemeTwin, UploadsTwin, UsersTwin,
+    AdminMenuTwin, CharsetTwin, CommentsTwin, PhpBound, PostCommentStatusesTwin, PostQueryTwin,
+    RevisionsTwin, RewriteTwin, SchedulingTwin, SiteUrlsTwin, TaxonomyTwin, ThemeTwin, UploadsTwin,
+    UsersTwin,
 };
 pub use ports::{
     POST_REPOSITORY, PhpCacheInvalidation, PhpCurrentPost, PhpFormatting, PhpMicrotime,
@@ -97,10 +95,11 @@ pub use release::{
 pub use runner::{php_string, posts_read_scenario_runner, posts_write_scenario_runner};
 pub use twins::{PhpPostRepository, PostRepositoryTwin};
 pub use write_ports::{
-    CHARSET, COMMENTS, META_REPOSITORIES, NoMetaTables, POST_QUERY, PhpCharset, PhpClock,
-    PhpComments, PhpPostObjects, PhpPostQuery, PhpRevisions, PhpRewrite, PhpRuntime, PhpScheduling,
-    PhpSiteUrls, PhpSlugSettings, PhpSlugTruncation, PhpTheme, PhpUploads, PhpWriteFormatting,
-    REVISIONS, REWRITE, Resolved, SCHEDULING, SITE_URLS, TAXONOMY, THEME, UPLOADS, USERS,
+    ADMIN_MENU, CHARSET, COMMENT_STATUSES, COMMENTS, META_REPOSITORIES, NoMetaTables, POST_QUERY,
+    PhpAdminMenu, PhpCharset, PhpClock, PhpComments, PhpPostObjects, PhpPostQuery, PhpRevisions,
+    PhpRewrite, PhpRuntime, PhpScheduling, PhpSiteUrls, PhpSlugSettings, PhpSlugTruncation,
+    PhpTheme, PhpUploads, PhpWriteFormatting, REVISIONS, REWRITE, Resolved, SCHEDULING, SITE_URLS,
+    TAXONOMY, THEME, UPLOADS, USERS,
 };
 
 const POST_TYPE_CLASS: &str = include_str!("post-type-class.php");
@@ -149,7 +148,7 @@ impl PostsArea {
         let uploads: Rc<Resolved<dyn Uploads>> = Rc::new(Resolved::bind(
             &container,
             UPLOADS,
-            Rc::new(PhpUploads::new(wpdb)),
+            Rc::new(PhpUploads::new(wpdb.clone())),
         ));
         let site: Rc<Resolved<dyn c::SiteUrls>> =
             Rc::new(Resolved::bind(&container, SITE_URLS, Rc::new(PhpSiteUrls)));
@@ -225,6 +224,16 @@ impl PostsArea {
                 META_REPOSITORIES,
                 Rc::new(NoMetaTables),
             )),
+            comment_statuses: Rc::new(Resolved::<dyn c::PostCommentStatuses>::bind(
+                &container,
+                COMMENT_STATUSES,
+                Rc::new(SqlPostCommentStatuses::new(wpdb.clone())),
+            )),
+            admin_menu: Rc::new(Resolved::<dyn c::AdminMenu>::bind(
+                &container,
+                ADMIN_MENU,
+                Rc::new(PhpAdminMenu),
+            )),
         });
         register_post_write_handlers(&container, writes.clone());
         let reading = Rc::new(read::Reading::new(&container, current));
@@ -246,7 +255,8 @@ impl PostsArea {
 
     /// `area` with the post repository and the other container ports registered, so a PHP object implementing a
     /// port's twin (`SpeedySpec\WpPosts\PostRepository`, `…\Taxonomy`, `…\Users`, `…\Comments`, `…\Rewrite`,
-    /// `…\Uploads`, `…\PostQuery`, `…\Theme`, `…\Charset`, `…\Revisions`, `…\Scheduling`) and bound at its key
+    /// `…\Uploads`, `…\SiteUrls`, `…\PostQuery`, `…\Theme`, `…\Charset`, `…\Revisions`, `…\Scheduling`,
+    /// `…\AdminMenu`, `…\PostCommentStatuses`) and bound at its key
     /// reaches the use cases.
     pub fn ports(area: ContainerArea) -> ContainerArea {
         area.port::<dyn PostRepository>(POST_REPOSITORY, twins::wrap)
@@ -261,6 +271,8 @@ impl PostsArea {
             .port::<dyn Charset>(CHARSET, port_twins::charset)
             .port::<dyn c::Revisions>(REVISIONS, port_twins::revisions)
             .port::<dyn Scheduling>(SCHEDULING, port_twins::scheduling)
+            .port::<dyn c::AdminMenu>(ADMIN_MENU, port_twins::admin_menu)
+            .port::<dyn c::PostCommentStatuses>(COMMENT_STATUSES, port_twins::comment_statuses)
     }
 }
 

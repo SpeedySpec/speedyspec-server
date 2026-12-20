@@ -103,6 +103,12 @@ command!(UpdateTermCountOnTransitionPostStatus { new_status: String, old_status:
 command!(WpQueuePostsForTermMetaLazyload { posts: PhpValue } -> R<()>,
     |a, m| a.wp_queue_posts_for_term_meta_lazyload(&m.posts));
 
+command!(WpTrashPostComments { post: PostArg } -> R<PhpValue>, |a, m| a.wp_trash_post_comments(m.post));
+command!(WpUntrashPostComments { post: PostArg } -> R<PhpValue>, |a, m| a.wp_untrash_post_comments(m.post));
+command!(TrackbackUrlList { tb_list: PhpValue, post: PostArg, post_id: i64 } -> R<()>,
+    |a, m| a.trackback_url_list(&m.tb_list, m.post, m.post_id));
+command!(AddPostTypeSubmenus {} -> R<()>, |a, _m| a.add_post_type_submenus());
+
 macro_rules! bind_all {
     ($container:expr, $api:expr; $($c:ty),*) => {
         $( { let a = $api.clone(); bind_command_handler::<$c>($container, move |_, _| Ok(a.clone())); } )*
@@ -119,5 +125,6 @@ pub fn register_post_write_handlers(container: &Container, api: Rc<PostWritesApi
         WpDeleteAutoDrafts, WpAfterInsertPost, WpResolvePostDate, WpUniquePostSlug, AddTrashedSuffixToTrashedPosts,
         AddTrashedSuffixToPost, WpInsertAttachment, WpDeleteAttachment, WpDeleteAttachmentFiles,
         WpGetPostCategories, WpGetPostTags, WpGetPostTerms, WpSetPostTerms, WpSetPostTags, WpAddPostTags,
-        WpSetPostCategories, UpdateTermCountOnTransitionPostStatus, WpQueuePostsForTermMetaLazyload);
+        WpSetPostCategories, UpdateTermCountOnTransitionPostStatus, WpQueuePostsForTermMetaLazyload,
+        WpTrashPostComments, WpUntrashPostComments, TrackbackUrlList, AddPostTypeSubmenus);
 }

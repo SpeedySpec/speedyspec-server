@@ -32,15 +32,16 @@ use speedyspec_php_ext::Value;
 use speedyspec_php_serialize::semantics::{get, to_php_int, to_php_string};
 use speedyspec_php_serialize::{PhpKey, PhpValue};
 use speedyspec_wp_posts::{
-    AddPing, AddTrashedSuffixToPost, AddTrashedSuffixToTrashedPosts, CheckAndPublishFuturePost,
-    CheckPostHierarchyForLoops, FuturePostHook, PostEntry, PostObjects, PublishPostHook,
-    ResetFrontPageSettingsForPost, ResetPrivacyPolicyPageForPost, SetPostType, StickPost,
-    TransitionPostStatusDefault, UnstickPost, UpdateTermCountOnTransitionPostStatus, WpAddPostTags,
-    WpAfterInsertPost, WpDeleteAttachment, WpDeleteAttachmentFiles, WpDeleteAutoDrafts,
-    WpDeletePost, WpGetPostCategories, WpGetPostTags, WpGetPostTerms, WpInsertAttachment,
-    WpInsertPost, WpPublishPost, WpQueuePostsForTermMetaLazyload, WpResolvePostDate,
-    WpSetPostCategories, WpSetPostTags, WpSetPostTerms, WpTransitionPostStatus, WpTrashPost,
-    WpUniquePostSlug, WpUntrashPost, WpUpdatePost,
+    AddPing, AddPostTypeSubmenus, AddTrashedSuffixToPost, AddTrashedSuffixToTrashedPosts,
+    CheckAndPublishFuturePost, CheckPostHierarchyForLoops, FuturePostHook, PostEntry, PostObjects,
+    PublishPostHook, ResetFrontPageSettingsForPost, ResetPrivacyPolicyPageForPost, SetPostType,
+    StickPost, TrackbackUrlList, TransitionPostStatusDefault, UnstickPost,
+    UpdateTermCountOnTransitionPostStatus, WpAddPostTags, WpAfterInsertPost, WpDeleteAttachment,
+    WpDeleteAttachmentFiles, WpDeleteAutoDrafts, WpDeletePost, WpGetPostCategories, WpGetPostTags,
+    WpGetPostTerms, WpInsertAttachment, WpInsertPost, WpPublishPost,
+    WpQueuePostsForTermMetaLazyload, WpResolvePostDate, WpSetPostCategories, WpSetPostTags,
+    WpSetPostTerms, WpTransitionPostStatus, WpTrashPost, WpTrashPostComments, WpUniquePostSlug,
+    WpUntrashPost, WpUntrashPostComments, WpUpdatePost,
 };
 use speedyspec_wp_posts_contracts::{
     PostArg, PostError, PostId, PostObject, PostParent, PostReturn, PostStatusName, PostWriteError,
@@ -91,6 +92,10 @@ pub(crate) struct Writing {
     set_categories: HandlerRef<WpSetPostCategories>,
     term_count: HandlerRef<UpdateTermCountOnTransitionPostStatus>,
     term_meta: HandlerRef<WpQueuePostsForTermMetaLazyload>,
+    trash_comments: HandlerRef<WpTrashPostComments>,
+    untrash_comments: HandlerRef<WpUntrashPostComments>,
+    trackbacks: HandlerRef<TrackbackUrlList>,
+    submenus: HandlerRef<AddPostTypeSubmenus>,
 }
 
 impl Writing {
@@ -132,6 +137,10 @@ impl Writing {
             set_categories: HandlerRef::new(c.clone()),
             term_count: HandlerRef::new(c.clone()),
             term_meta: HandlerRef::new(c.clone()),
+            trash_comments: HandlerRef::new(c.clone()),
+            untrash_comments: HandlerRef::new(c.clone()),
+            trackbacks: HandlerRef::new(c.clone()),
+            submenus: HandlerRef::new(c.clone()),
         }
     }
 }
@@ -499,6 +508,50 @@ fn wp_queue_posts_for_term_meta_lazyload(x: &[Value]) -> R {
     Ok(Value::Null)
 }
 
+/// `wp_trash_post_comments( $post = null )`: no post is `null`.
+fn wp_trash_post_comments(x: &[Value]) -> R {
+    let Some(post) = post_ref_arg(&a(x, 0))? else {
+        return Ok(Value::Null);
+    };
+    to_php(&send(|w| &w.trash_comments, WpTrashPostComments { post })?).map_err(thrown)
+}
+
+/// `wp_untrash_post_comments( $post = null )`: no post is `null`.
+fn wp_untrash_post_comments(x: &[Value]) -> R {
+    let Some(post) = post_ref_arg(&a(x, 0))? else {
+        return Ok(Value::Null);
+    };
+    to_php(&send(
+        |w| &w.untrash_comments,
+        WpUntrashPostComments { post },
+    )?)
+    .map_err(thrown)
+}
+
+/// `trackback_url_list( $tb_list, $post_id )`: `$post_id` as `get_post()` takes it, and `(int)` for `trackback()`.
+fn trackback_url_list(x: &[Value]) -> R {
+    let tb_list = copy(&a(x, 0))?;
+    if speedyspec_php_serialize::semantics::is_empty(&tb_list) {
+        return Ok(Value::Null);
+    }
+    let Some(post) = post_ref_arg(&a(x, 1))? else {
+        return Ok(Value::Null);
+    };
+    let m = TrackbackUrlList {
+        tb_list,
+        post,
+        post_id: int_arg(x, 1)?,
+    };
+    send(|w| &w.trackbacks, m)?;
+    Ok(Value::Null)
+}
+
+/// `_add_post_type_submenus()`.
+fn add_post_type_submenus(_x: &[Value]) -> R {
+    send(|w| &w.submenus, AddPostTypeSubmenus {})?;
+    Ok(Value::Null)
+}
+
 /// `(int) $value`, 0 for an argument not passed.
 fn int_arg(x: &[Value], i: usize) -> Result<i64, NativeError> {
     match x.get(i) {
@@ -677,6 +730,10 @@ pub(crate) const ENTRIES: &[(&str, Native)] = &[
         reset_privacy_policy_page_for_post,
     ),
     ("wp_trash_post", wp_trash_post),
+    ("wp_trash_post_comments", wp_trash_post_comments),
+    ("wp_untrash_post_comments", wp_untrash_post_comments),
+    ("trackback_url_list", trackback_url_list),
+    ("_add_post_type_submenus", add_post_type_submenus),
     ("wp_untrash_post", wp_untrash_post),
     ("wp_update_post", wp_update_post),
     ("wp_publish_post", wp_publish_post),

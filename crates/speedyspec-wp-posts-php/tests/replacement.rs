@@ -165,8 +165,8 @@ fn write_ports(php: &speedyspec_php::Php, setup: &str) -> bool {
         final class ClosedComments implements SpeedySpec\WpPosts\Comments
         {
             public function default_comment_status($post_type, $comment_type) { Calls::$seen[] = ['status', $post_type, $comment_type]; return 'closed'; }
-            public function trash_post_comments($post_id) {}
-            public function untrash_post_comments($post_id) {}
+            public function clean_comment_cache($ids) {}
+            public function trackback($url, $title, $excerpt, $post_id) {}
             public function delete_post_comments($post_id) {}
             public function defer_counting($defer) {}
         }
@@ -253,8 +253,8 @@ fn write_ports(php: &speedyspec_php::Php, setup: &str) -> bool {
         final class KeptComments implements SpeedySpec\WpPosts\Comments
         {
             public function default_comment_status($post_type, $comment_type) { return 'open'; }
-            public function trash_post_comments($post_id) {}
-            public function untrash_post_comments($post_id) {}
+            public function clean_comment_cache($ids) {}
+            public function trackback($url, $title, $excerpt, $post_id) {}
             public function delete_post_comments($post_id) { Seen::$calls[] = ['comments', $post_id]; }
             public function defer_counting($defer) { Seen::$calls[] = ['defer', $defer]; }
         }
@@ -287,6 +287,52 @@ fn write_ports(php: &speedyspec_php::Php, setup: &str) -> bool {
         return $deleted instanceof WP_Post && $attachment instanceof WP_Post && 5 === $attachment->ID
             && $expected === Seen::$calls
             && '1' === $revision && '0' !== $comments ? true : [$deleted, $attachment, Seen::$calls, $revision, $comments];"#,
+    );
+    // The comment statuses repository, the comments port and the admin menu port, bound: wp_trash_post_comments()
+    // keeps what the bound repository read, trashes through it and cleans the cache through the bound comments port;
+    // wp_untrash_post_comments() restores through it; trackback_url_list() pings through the bound comments port; and
+    // _add_post_type_submenus() adds through the bound menu.
+    ok &= yes(
+        php,
+        setup,
+        "bound_comment_statuses_menu_and_pings_are_used",
+        r#"final class Heard { public static array $calls = []; }
+        final class TwinStatuses implements SpeedySpec\WpPosts\PostCommentStatuses
+        {
+            public function statuses($post_id) { Heard::$calls[] = ['statuses', $post_id]; return [['11', '1'], ['12', 'spam']]; }
+            public function trash($post_id) { Heard::$calls[] = ['trash', $post_id]; return 2; }
+            public function restore($status, $ids) { Heard::$calls[] = ['restore', $status, $ids]; }
+        }
+        final class PingedComments implements SpeedySpec\WpPosts\Comments
+        {
+            public function default_comment_status($post_type, $comment_type) { return 'open'; }
+            public function clean_comment_cache($ids) { Heard::$calls[] = ['clean', $ids]; }
+            public function trackback($url, $title, $excerpt, $post_id) { Heard::$calls[] = ['ping', $url, $post_id]; }
+            public function delete_post_comments($post_id) {}
+            public function defer_counting($defer) {}
+        }
+        final class TwinMenu implements SpeedySpec\WpPosts\AdminMenu
+        {
+            public function add_submenu_page($parent_slug, $page_title, $menu_title, $capability, $menu_slug) { Heard::$calls[] = ['menu', $parent_slug, $menu_slug]; }
+        }
+        $c = SpeedySpec\Container\Container::getInstance();
+        $c->bind('SpeedySpec\WpPosts\PostCommentStatuses', fn () => new TwinStatuses(), true);
+        $c->bind('SpeedySpec\WpPosts\Comments', fn () => new PingedComments(), true);
+        $c->bind('SpeedySpec\WpPosts\AdminMenu', fn () => new TwinMenu(), true);
+        $trashed = wp_trash_post_comments(1);
+        $kept = get_post_meta(1, '_wp_trash_meta_comments_status', true);
+        $untrashed = wp_untrash_post_comments(1);
+        trackback_url_list('http://a.test/tb, http://b.test/tb', 1);
+        register_post_type('tool', ['show_ui' => true, 'show_in_menu' => 'tools.php']);
+        _add_post_type_submenus();
+        $expected = [
+            ['statuses', 1], ['trash', 1], ['clean', [11, 12]],
+            ['restore', '1', [11]], ['restore', 'spam', [12]], ['clean', [11, 12]],
+            ['ping', 'http://a.test/tb', 1], ['ping', 'http://b.test/tb', 1],
+            ['menu', 'tools.php', 'edit.php?post_type=tool'],
+        ];
+        return 2 === $trashed && [11 => '1', 12 => 'spam'] === $kept && null === $untrashed && $expected === Heard::$calls
+            ? true : [$trashed, $kept, $untrashed, Heard::$calls];"#,
     );
     // A bound revisions port's exception stops wp_delete_post() at the revision, and the post stays; a bound uploads
     // port's stops wp_delete_attachment() at the files, once the row is gone, as WordPress's does. Each reaches the

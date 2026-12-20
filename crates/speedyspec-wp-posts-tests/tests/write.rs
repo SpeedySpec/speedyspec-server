@@ -20,7 +20,6 @@ use speedyspec_wp_cron_contracts::{CronError, CronResult};
 use speedyspec_wp_hooks::WpHookApi;
 use speedyspec_wp_hooks_contracts::{Callback, HookError, HookName, HookValue};
 use speedyspec_wp_meta::{MetaDeps, MetaKeyRegistry, MetadataApi, UnfilteredProtection};
-use speedyspec_wp_meta_contracts::Metadata;
 use speedyspec_wp_meta_contracts::{
     Installing, MetaKey, MetaRepositories, MetaType, ObjectId, ObjectSubtypes, SerializedValue,
 };
@@ -34,14 +33,14 @@ use speedyspec_wp_posts::{
     register_future_post_hook, register_post_write_callbacks,
 };
 use speedyspec_wp_posts_contracts::{
-    Charset, Clock, Comments, CurrentPost, LastPostField, MimeFilter, MimeType, PageRow, Post,
-    PostArg, PostDateTime, PostError, PostId, PostObject, PostParent, PostQuery, PostRef,
+    AdminMenu, Charset, Clock, Comments, CurrentPost, LastPostField, MimeFilter, MimeType, PageRow,
+    Post, PostArg, PostDateTime, PostError, PostId, PostObject, PostParent, PostQuery, PostRef,
     PostRepository, PostReturn, PostRow, PostStatusName, PostType, PostTypeName, PostTypeSupports,
     PostTypes, PostWriteError, Revisions, Rewrite, RewriteContext, RowValue, Slug, SlugTruncation,
     Taxonomy, Theme, Timezone, TitleSanitizer, Translator, Uploads, Users, WriteOutcome,
     WriteResult,
 };
-use speedyspec_wp_posts_memory::MemoryPostRepository;
+use speedyspec_wp_posts_memory::{MemoryPostCommentStatuses, MemoryPostRepository};
 
 // ---- the clock: 2026-11-27 12:00:00 GMT, `gmt_offset` 2 ----
 
@@ -396,26 +395,17 @@ impl speedyspec_wp_posts::Taxonomy for Terms {
 }
 
 /// `get_default_comment_status()` as WordPress answers it on the site: `closed` for pages and for types without the
-/// support, else the `default_*_status` option (`open`).
+/// support, else the `default_*_status` option (`open`). The other comment functions are recorded.
 struct DefaultComments {
     types: Rc<Types>,
     calls: RefCell<Vec<String>>,
-    /// The seeded comments' statuses by post (setup.php): post 1 has comments 1 (approved) and 2 (not), post 7
-    /// comment 3 (`post-trashed`).
-    statuses: RefCell<HashMap<u64, Vec<(i64, &'static str)>>>,
-    metadata: Rc<MetadataApi>,
 }
 
 impl DefaultComments {
-    fn new(types: Rc<Types>, metadata: Rc<MetadataApi>) -> Self {
+    fn new(types: Rc<Types>) -> Self {
         DefaultComments {
             types,
             calls: RefCell::default(),
-            statuses: RefCell::new(HashMap::from([
-                (1, vec![(1, "1"), (2, "0")]),
-                (7, vec![(3, "post-trashed")]),
-            ])),
-            metadata,
         }
     }
 }
@@ -438,52 +428,27 @@ impl Comments for DefaultComments {
             "closed"
         }))
     }
-    /// `wp_trash_post_comments()`: the statuses kept in `_wp_trash_meta_comments_status`, then `post-trashed`.
-    fn trash_post_comments(&self, post: PostId) -> Result<(), PostError> {
-        self.calls.borrow_mut().push(format!("trash {}", post.0));
-        let mut statuses = self.statuses.borrow_mut();
-        let Some(comments) = statuses.get_mut(&post.0) else {
-            return Ok(());
-        };
-        let kept = PhpValue::Array(
-            comments
-                .iter()
-                .map(|(id, status)| (PhpKey::Int(*id), s(status)))
-                .collect(),
-        );
-        self.metadata
-            .add(
-                &MetaType::new("post").unwrap(),
-                ObjectId(post.0),
-                &MetaKey::from("_wp_trash_meta_comments_status"),
-                kept,
-                false,
-            )
-            .unwrap();
-        for comment in comments.iter_mut() {
-            comment.1 = "post-trashed";
-        }
+    fn clean_comment_cache(&self, ids: &[i64]) -> Result<(), PostError> {
+        self.calls.borrow_mut().push(format!("clean {ids:?}"));
         Ok(())
     }
-    /// `wp_untrash_post_comments()`: the kept statuses dropped with their meta.
-    fn untrash_post_comments(&self, post: PostId) -> Result<(), PostError> {
-        self.calls.borrow_mut().push(format!("untrash {}", post.0));
-        if self.statuses.borrow().contains_key(&post.0) {
-            self.metadata
-                .delete(
-                    &MetaType::new("post").unwrap(),
-                    ObjectId(post.0),
-                    &MetaKey::from("_wp_trash_meta_comments_status"),
-                    None,
-                    false,
-                )
-                .unwrap();
-        }
+    fn trackback(
+        &self,
+        url: &[u8],
+        title: &[u8],
+        excerpt: &[u8],
+        post_id: i64,
+    ) -> Result<(), PostError> {
+        self.calls.borrow_mut().push(format!(
+            "trackback {}|{}|{}|{post_id}",
+            String::from_utf8_lossy(url),
+            String::from_utf8_lossy(title),
+            String::from_utf8_lossy(excerpt)
+        ));
         Ok(())
     }
     fn delete_post_comments(&self, post: PostId) -> Result<(), PostError> {
         self.calls.borrow_mut().push(format!("delete {}", post.0));
-        self.statuses.borrow_mut().remove(&post.0);
         Ok(())
     }
     fn defer_counting(&self, defer: bool) -> Result<(), PostError> {
@@ -686,6 +651,20 @@ impl Translator for English {
 /// `sanitize_title()` with `sanitize_title_with_dashes()` for the ASCII titles the scenarios use.
 struct Titles;
 impl WriteFormatting for Titles {
+    /// Tags dropped: each `<` to its `>`, as `strip_tags()` does for well-formed markup.
+    fn strip_tags(&self, text: &[u8]) -> Result<Vec<u8>, PostError> {
+        let mut out = Vec::with_capacity(text.len());
+        let mut in_tag = false;
+        for &b in text {
+            match b {
+                b'<' => in_tag = true,
+                b'>' if in_tag => in_tag = false,
+                _ if !in_tag => out.push(b),
+                _ => {}
+            }
+        }
+        Ok(out)
+    }
     fn sanitize_title(
         &self,
         title: &PhpValue,
@@ -1012,7 +991,34 @@ struct Fixture {
     comments: Rc<DefaultComments>,
     revisions: Rc<DeletingRevisions>,
     uploads: Rc<FileUploads>,
+    statuses: Rc<MemoryPostCommentStatuses>,
+    menu: Rc<Menu>,
     log: support::Invocations,
+}
+
+/// `add_submenu_page()`, recorded.
+#[derive(Default)]
+struct Menu(RefCell<Vec<String>>);
+impl AdminMenu for Menu {
+    fn add_submenu_page(
+        &self,
+        parent_slug: &PhpValue,
+        page_title: &PhpValue,
+        menu_title: &PhpValue,
+        capability: &PhpValue,
+        menu_slug: &[u8],
+    ) -> Result<(), PostError> {
+        let text = |v: &PhpValue| String::from_utf8_lossy(&to_php_string(v)).into_owned();
+        self.0.borrow_mut().push(format!(
+            "{}|{}|{}|{}|{}",
+            text(parent_slug),
+            text(page_title),
+            text(menu_title),
+            text(capability),
+            String::from_utf8_lossy(menu_slug)
+        ));
+        Ok(())
+    }
 }
 
 fn compat(file: &str) -> serde_json::Value {
@@ -1196,7 +1202,14 @@ fn fixture_with(wrap: impl FnOnce(Rc<MemoryPostRepository>) -> Rc<dyn PostReposi
     let global: Rc<Global> = Rc::default();
     let terms: Rc<Terms> = Rc::default();
     let options: Rc<SiteOptions> = Rc::default();
-    let comments = Rc::new(DefaultComments::new(types.clone(), metadata.clone()));
+    let comments = Rc::new(DefaultComments::new(types.clone()));
+    // The seeded comments' statuses (setup.php): post 1 has comments 1 (approved) and 2 (not), post 7 comment 3
+    // (`post-trashed`).
+    let comment_statuses = Rc::new(MemoryPostCommentStatuses::new());
+    comment_statuses.seed(1, PostId(1), "1");
+    comment_statuses.seed(2, PostId(1), "0");
+    comment_statuses.seed(3, PostId(7), "post-trashed");
+    let menu: Rc<Menu> = Rc::default();
     let revisions: Rc<DeletingRevisions> = Rc::default();
     let uploads: Rc<FileUploads> = Rc::default();
     let posts = PostsApi::new(PostsDeps {
@@ -1243,6 +1256,8 @@ fn fixture_with(wrap: impl FnOnce(Rc<MemoryPostRepository>) -> Rc<dyn PostReposi
         runtime: runtime.clone(),
         revisions: revisions.clone(),
         meta: meta.clone(),
+        comment_statuses: comment_statuses.clone(),
+        admin_menu: menu.clone(),
     });
     *revisions.0.borrow_mut() = Rc::downgrade(&api);
     // setup.php's default filters for the writers, in its order, as Rust callbacks.
@@ -1268,6 +1283,8 @@ fn fixture_with(wrap: impl FnOnce(Rc<MemoryPostRepository>) -> Rc<dyn PostReposi
         comments,
         revisions,
         uploads,
+        statuses: comment_statuses,
+        menu,
         log: Rc::default(),
     }
 }
@@ -1612,15 +1629,9 @@ fn recorded_error(state: &serde_json::Value, name: &str) -> String {
     key_to_string(&errors[0].0)
 }
 
-/// The fixture callbacks code that is not ported fires (the comment functions): the
-/// replay goes through their ports, which fire nothing.
-const FROM_UNPORTED: [&str; 5] = [
-    "rec:delete_comment",
-    "rec:trash_post_comments",
-    "rec:trashed_post_comments",
-    "rec:untrash_post_comments",
-    "rec:untrashed_post_comments",
-];
+/// The fixture callbacks code that is not ported fires (`wp_delete_comment()`): the
+/// replay goes through its port, which fires nothing.
+const FROM_UNPORTED: [&str; 1] = ["rec:delete_comment"];
 
 /// A value a step kept with `as`, as the recorder reported it (`None` when it did not change in that step).
 fn kept_value(state: &serde_json::Value, name: &str) -> Option<PhpValue> {
@@ -3717,4 +3728,194 @@ fn lazyload_queues_the_cached_term_ids() {
         .unwrap();
     f.api.wp_queue_posts_for_term_meta_lazyload(&posts).unwrap();
     assert_eq!(*f.terms.lazy.borrow(), [vec![4]]);
+}
+
+// ---- query seam phase 3: comments, pings and the admin menu ----
+
+fn id_arg(id: u64) -> PostArg {
+    PostArg::Ref(PostRef::Id(PostId(id)))
+}
+
+/// Records each `hook` firing's arguments.
+fn record_action(f: &Fixture, hook: &str) -> Rc<RefCell<Vec<Vec<PhpValue>>>> {
+    let seen: Rc<RefCell<Vec<Vec<PhpValue>>>> = Rc::default();
+    let into = seen.clone();
+    f.hooks
+        .add_filter(
+            &HookName::from(hook),
+            Callback::rust("record_action", move |args: &[HookValue]| {
+                into.borrow_mut()
+                    .push(args.iter().map(|a| from_hook_value(a).unwrap()).collect());
+                Ok(args.first().cloned().unwrap_or(HookValue::Null))
+            }),
+            &HookValue::Int(10),
+            2,
+        )
+        .unwrap();
+    seen
+}
+
+#[test]
+fn trash_post_comments_keeps_each_status_then_trashes() {
+    let f = fixture();
+    let before = record_action(&f, "trash_post_comments");
+    let after = record_action(&f, "trashed_post_comments");
+    let answer = f
+        .api
+        .wp_trash_post_comments(PostArg::Ref(PostRef::Id(PostId(1))))
+        .unwrap();
+    assert_eq!(answer, PhpValue::Int(2));
+    let kept = PhpValue::Array(vec![(PhpKey::Int(1), s("1")), (PhpKey::Int(2), s("0"))]);
+    assert_eq!(*before.borrow(), [vec![PhpValue::Int(1)]]);
+    assert_eq!(*after.borrow(), [vec![PhpValue::Int(1), kept.clone()]]);
+    assert_eq!(f.meta_of(1, "_wp_trash_meta_comments_status").len(), 1);
+    assert_eq!(
+        f.statuses.status_of(1).as_deref(),
+        Some(&b"post-trashed"[..])
+    );
+    assert_eq!(
+        f.statuses.status_of(2).as_deref(),
+        Some(&b"post-trashed"[..])
+    );
+    assert_eq!(*f.comments.calls.borrow(), ["clean [1, 2]"]);
+    // A post with no comments: null, and nothing kept.
+    assert_eq!(
+        f.api
+            .wp_trash_post_comments(PostArg::Ref(PostRef::Id(PostId(3))))
+            .unwrap(),
+        PhpValue::Null
+    );
+    assert!(f.meta_of(3, "_wp_trash_meta_comments_status").is_empty());
+}
+
+#[test]
+fn untrash_post_comments_restores_each_status() {
+    let f = fixture();
+    f.api
+        .wp_trash_post_comments(PostArg::Ref(PostRef::Id(PostId(1))))
+        .unwrap();
+    let before = record_action(&f, "untrash_post_comments");
+    let after = record_action(&f, "untrashed_post_comments");
+    assert_eq!(
+        f.api
+            .wp_untrash_post_comments(PostArg::Ref(PostRef::Id(PostId(1))))
+            .unwrap(),
+        PhpValue::Null
+    );
+    assert_eq!(f.statuses.status_of(1).as_deref(), Some(&b"1"[..]));
+    assert_eq!(f.statuses.status_of(2).as_deref(), Some(&b"0"[..]));
+    assert!(f.meta_of(1, "_wp_trash_meta_comments_status").is_empty());
+    assert_eq!(*before.borrow(), [vec![PhpValue::Int(1)]]);
+    assert_eq!(*after.borrow(), [vec![PhpValue::Int(1)]]);
+    assert_eq!(*f.comments.calls.borrow(), ["clean [1, 2]", "clean [1, 2]"]);
+}
+
+#[test]
+fn untrash_post_trashed_status_restores_zero() {
+    let f = fixture();
+    // A kept `post-trashed` (WordPress's "this shouldn't happen") is restored as `0`; the other status as it is.
+    let kept = PhpValue::Array(vec![
+        (PhpKey::Int(1), s("post-trashed")),
+        (PhpKey::Int(2), s("1")),
+    ]);
+    add_post_meta(&f, 1, "_wp_trash_meta_comments_status", kept);
+    f.api.wp_untrash_post_comments(id_arg(1)).unwrap();
+    assert_eq!(f.statuses.status_of(1).as_deref(), Some(&b"0"[..]));
+    assert_eq!(f.statuses.status_of(2).as_deref(), Some(&b"1"[..]));
+}
+
+#[test]
+fn untrash_without_meta_is_silent() {
+    let f = fixture();
+    let before = record_action(&f, "untrash_post_comments");
+    assert_eq!(
+        f.api
+            .wp_untrash_post_comments(PostArg::Ref(PostRef::Id(PostId(1))))
+            .unwrap(),
+        PhpValue::Bool(true)
+    );
+    assert!(before.borrow().is_empty());
+    assert_eq!(f.statuses.status_of(1).as_deref(), Some(&b"1"[..]));
+    assert!(f.comments.calls.borrow().is_empty());
+    // No post: null.
+    assert_eq!(
+        f.api
+            .wp_untrash_post_comments(PostArg::Ref(PostRef::Id(PostId(999))))
+            .unwrap(),
+        PhpValue::Null
+    );
+}
+
+#[test]
+fn add_post_type_submenus_only_for_show_in_menu_strings() {
+    let f = fixture();
+    let ui = |show_in_menu: PhpValue| {
+        vec![
+            (k("show_ui"), PhpValue::Bool(true)),
+            (k("show_in_menu"), show_in_menu),
+            (k("rewrite"), PhpValue::Bool(false)),
+            (k("query_var"), PhpValue::Bool(false)),
+        ]
+    };
+    for (name, show_in_menu) in [
+        ("tool", s("tools.php")),
+        ("listed", PhpValue::Bool(true)),
+        ("hidden", PhpValue::Bool(false)),
+    ] {
+        f.types
+            .0
+            .borrow_mut()
+            .register(PostTypeName::new(name), ui(show_in_menu), &ports())
+            .unwrap();
+    }
+    f.api.add_post_type_submenus().unwrap();
+    assert_eq!(
+        *f.menu.0.borrow(),
+        ["tools.php|Posts|All Posts|edit_posts|edit.php?post_type=tool"]
+    );
+}
+
+#[test]
+fn trackback_url_list_trims_each_url_and_forms_the_excerpt() {
+    let f = fixture();
+    // Post 1's excerpt is empty, so the excerpt is its content with the tags stripped.
+    f.api
+        .trackback_url_list(
+            &s(" http://a.example/tb , http://b.example/tb"),
+            id_arg(1),
+            1,
+        )
+        .unwrap();
+    assert_eq!(
+        *f.comments.calls.borrow(),
+        [
+            "trackback http://a.example/tb|Title 1|Content 1|1",
+            "trackback http://b.example/tb|Title 1|Content 1|1",
+        ]
+    );
+    // An empty list, or no post: nothing.
+    f.api.trackback_url_list(&s(""), id_arg(1), 1).unwrap();
+    f.api
+        .trackback_url_list(&s("http://c.example"), id_arg(999), 999)
+        .unwrap();
+    assert_eq!(f.comments.calls.borrow().len(), 2);
+}
+
+#[test]
+fn trackback_excerpt_is_cut_at_252_bytes() {
+    let f = fixture();
+    let long = "x".repeat(300);
+    let id = f
+        .insert(array(vec![
+            ("post_title", s("Long")),
+            ("post_content", s(&format!("<p>{long}</p>"))),
+        ]))
+        .unwrap()
+        .0;
+    f.api
+        .trackback_url_list(&s("http://a.example"), id_arg(id), id as i64)
+        .unwrap();
+    let call = f.comments.calls.borrow()[0].clone();
+    let excerpt = call.split('|').nth(2).unwrap();
+    assert_eq!(excerpt, format!("{}&hellip;", "x".repeat(252)));
 }

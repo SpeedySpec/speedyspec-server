@@ -11,14 +11,11 @@ use std::path::{Path, PathBuf};
 
 use speedyspec_compat::ReleaseMirror;
 
-/// The `post.php` functions the native area declares (WordPress 7.2-RC2): the post type and post status registries,
-/// post reading and the post caches, then post writing (`wp_insert_post()`, `wp_update_post()`, the status
-/// transitions and their default callbacks, `set_post_type()`, deleting, trashing and untrashing with the front-page
-/// and privacy-page resets, publishing and future posts, sticky posts, pings and auto-drafts). The meta wrappers
-/// (`get_post_meta()` and the rest), the functions that call `WP_Query` (`get_posts()`, `get_children()`,
-/// `get_pages()`, `wp_get_recent_posts()`, …), `update_post_author_caches()`, the attachment readers and writers
-/// (`wp_insert_attachment()`, `wp_delete_attachment()`), `wp_unique_post_slug()`, `wp_set_post_categories()` and
-/// `wp_untrash_post_set_previous_status()` stay WordPress's own.
+/// The `post.php` functions the native area declares (WordPress 7.2-RC2): every one but the six the query area
+/// declares (`get_posts()`, `get_children()`, `get_pages()`, `wp_get_recent_posts()`, `wp_match_mime_types()` and
+/// `wp_post_mime_type_where()`, `speedyspec-wp-query-php`'s `POST_QUERY_FUNCTIONS`). They are the post type and post
+/// status registries, post reading and the post caches, the meta wrappers, the attachment functions, the term
+/// wrappers, post writing with its default callbacks, and the comment, ping and admin menu functions.
 pub const PORTED_FUNCTIONS: &[&str] = &[
     "create_initial_post_types",
     "register_post_status",
@@ -157,6 +154,10 @@ pub const PORTED_FUNCTIONS: &[&str] = &[
     "clean_attachment_cache",
     "set_post_thumbnail",
     "delete_post_thumbnail",
+    "wp_trash_post_comments",
+    "wp_untrash_post_comments",
+    "trackback_url_list",
+    "_add_post_type_submenus",
 ];
 
 /// `post.php`'s text without the ported functions, each with its docblock. A function is a line

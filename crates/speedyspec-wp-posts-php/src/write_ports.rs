@@ -52,6 +52,10 @@ pub const COMMENTS: &str = "SpeedySpec\\WpPosts\\Comments";
 pub const REWRITE: &str = "SpeedySpec\\WpPosts\\Rewrite";
 /// The container key of the uploads port (`SpeedySpec\WpPosts\Uploads`).
 pub const UPLOADS: &str = "SpeedySpec\\WpPosts\\Uploads";
+/// The container key of the admin menu port (`SpeedySpec\WpPosts\AdminMenu`).
+pub const ADMIN_MENU: &str = "SpeedySpec\\WpPosts\\AdminMenu";
+/// The container key of the post comment statuses repository (`SpeedySpec\WpPosts\PostCommentStatuses`).
+pub const COMMENT_STATUSES: &str = "SpeedySpec\\WpPosts\\PostCommentStatuses";
 /// The container key of the site URLs port (`SpeedySpec\WpPosts\SiteUrls`).
 pub const SITE_URLS: &str = "SpeedySpec\\WpPosts\\SiteUrls";
 /// The container key of the `WP_Query` port (`SpeedySpec\WpPosts\PostQuery`).
@@ -270,12 +274,18 @@ impl Comments for Resolved<dyn Comments> {
         self.get()?.default_comment_status(post_type, comment_type)
     }
 
-    fn trash_post_comments(&self, post: PostId) -> Result<(), PostError> {
-        self.get()?.trash_post_comments(post)
+    fn clean_comment_cache(&self, ids: &[i64]) -> Result<(), PostError> {
+        self.get()?.clean_comment_cache(ids)
     }
 
-    fn untrash_post_comments(&self, post: PostId) -> Result<(), PostError> {
-        self.get()?.untrash_post_comments(post)
+    fn trackback(
+        &self,
+        url: &[u8],
+        title: &[u8],
+        excerpt: &[u8],
+        post_id: i64,
+    ) -> Result<(), PostError> {
+        self.get()?.trackback(url, title, excerpt, post_id)
     }
 
     fn delete_post_comments(&self, post: PostId) -> Result<(), PostError> {
@@ -661,13 +671,33 @@ impl Comments for PhpComments {
         from_answer(&call("get_default_comment_status", &args)?)
     }
 
-    fn trash_post_comments(&self, post: PostId) -> Result<(), PostError> {
-        call("wp_trash_post_comments", &[int(post)])?;
+    /// A bare worker without comment.php has no comment cache to clean.
+    fn clean_comment_cache(&self, ids: &[i64]) -> Result<(), PostError> {
+        if !exists("clean_comment_cache") {
+            return Ok(());
+        }
+        call("clean_comment_cache", &[int_list(ids)])?;
         Ok(())
     }
 
-    fn untrash_post_comments(&self, post: PostId) -> Result<(), PostError> {
-        call("wp_untrash_post_comments", &[int(post)])?;
+    /// A bare worker without comment.php sends no trackback.
+    fn trackback(
+        &self,
+        url: &[u8],
+        title: &[u8],
+        excerpt: &[u8],
+        post_id: i64,
+    ) -> Result<(), PostError> {
+        if !exists("trackback") {
+            return Ok(());
+        }
+        let args = [
+            crate::codec::string(url),
+            crate::codec::string(title),
+            crate::codec::string(excerpt),
+            Value::Int(post_id),
+        ];
+        call("trackback", &args)?;
         Ok(())
     }
 
@@ -679,6 +709,71 @@ impl Comments for PhpComments {
     fn defer_counting(&self, defer: bool) -> Result<(), PostError> {
         call("wp_defer_comment_counting", &[Value::Bool(defer)])?;
         Ok(())
+    }
+}
+
+/// `ids` as a PHP list of ints.
+fn int_list(ids: &[i64]) -> Value {
+    Value::Array(
+        ids.iter()
+            .enumerate()
+            .map(|(i, id)| (Key::Int(i as i64), Value::Int(*id)))
+            .collect(),
+    )
+}
+
+/// `add_submenu_page()` (wp-admin/includes/plugin.php). Outside the admin it is not declared, and there is no menu.
+pub struct PhpAdminMenu;
+
+impl c::AdminMenu for PhpAdminMenu {
+    fn add_submenu_page(
+        &self,
+        parent_slug: &PhpValue,
+        page_title: &PhpValue,
+        menu_title: &PhpValue,
+        capability: &PhpValue,
+        menu_slug: &[u8],
+    ) -> Result<(), PostError> {
+        if !exists("add_submenu_page") {
+            return Ok(());
+        }
+        let args = [
+            into_php(parent_slug)?,
+            into_php(page_title)?,
+            into_php(menu_title)?,
+            into_php(capability)?,
+            crate::codec::string(menu_slug),
+        ];
+        call("add_submenu_page", &args)?;
+        Ok(())
+    }
+}
+
+impl c::AdminMenu for Resolved<dyn c::AdminMenu> {
+    fn add_submenu_page(
+        &self,
+        parent_slug: &PhpValue,
+        page_title: &PhpValue,
+        menu_title: &PhpValue,
+        capability: &PhpValue,
+        menu_slug: &[u8],
+    ) -> Result<(), PostError> {
+        self.get()?
+            .add_submenu_page(parent_slug, page_title, menu_title, capability, menu_slug)
+    }
+}
+
+impl c::PostCommentStatuses for Resolved<dyn c::PostCommentStatuses> {
+    fn statuses(&self, post: PostId) -> Result<Vec<(Vec<u8>, Vec<u8>)>, PostError> {
+        self.get()?.statuses(post)
+    }
+
+    fn trash(&self, post: PostId) -> Result<Option<u64>, PostError> {
+        self.get()?.trash(post)
+    }
+
+    fn restore(&self, status: &[u8], ids: &[i64]) -> Result<(), PostError> {
+        self.get()?.restore(status, ids)
     }
 }
 
@@ -1068,6 +1163,10 @@ impl WriteFormatting for PhpWriteFormatting {
 
     fn encode_emoji(&self, content: &PhpValue) -> Result<PhpValue, PostError> {
         from_answer(&call("wp_encode_emoji", &[into_php(content)?])?)
+    }
+
+    fn strip_tags(&self, text: &[u8]) -> Result<Vec<u8>, PostError> {
+        bytes(&call("strip_tags", &[crate::codec::string(text)])?)
     }
 }
 

@@ -93,8 +93,14 @@ pub trait CommentsTwin {
         post_type: Value,
         comment_type: Value,
     ) -> Result<Value, PortError>;
-    fn trash_post_comments(&self, post_id: Value) -> Result<Value, PortError>;
-    fn untrash_post_comments(&self, post_id: Value) -> Result<Value, PortError>;
+    fn clean_comment_cache(&self, ids: Value) -> Result<Value, PortError>;
+    fn trackback(
+        &self,
+        url: Value,
+        title: Value,
+        excerpt: Value,
+        post_id: Value,
+    ) -> Result<Value, PortError>;
     fn delete_post_comments(&self, post_id: Value) -> Result<Value, PortError>;
     fn defer_counting(&self, defer: Value) -> Result<Value, PortError>;
 }
@@ -135,6 +141,28 @@ pub trait SiteUrlsTwin {
     fn includes_url(&self, path: Value) -> Result<Value, PortError>;
     fn url_to_postid(&self, url: Value) -> Result<Value, PortError>;
     fn the_guid(&self, post_id: Value) -> Result<Value, PortError>;
+}
+
+/// The admin menu port's twin: `add_submenu_page()`'s first five arguments.
+#[php_port(name = "SpeedySpec\\WpPosts\\AdminMenu")]
+pub trait AdminMenuTwin {
+    fn add_submenu_page(
+        &self,
+        parent_slug: Value,
+        page_title: Value,
+        menu_title: Value,
+        capability: Value,
+        menu_slug: Value,
+    ) -> Result<Value, PortError>;
+}
+
+/// The post comment statuses repository's twin: `statuses` answers a list of `array( comment_ID,
+/// comment_approved )` pairs, `trash` the rows changed (or `false`).
+#[php_port(name = "SpeedySpec\\WpPosts\\PostCommentStatuses")]
+pub trait PostCommentStatusesTwin {
+    fn statuses(&self, post_id: Value) -> Result<Value, PortError>;
+    fn trash(&self, post_id: Value) -> Result<Value, PortError>;
+    fn restore(&self, status: Value, ids: Value) -> Result<Value, PortError>;
 }
 
 /// The revisions port's twin: `wp_save_post_revision()` and `wp_delete_post_revision()`, each given the id.
@@ -225,6 +253,75 @@ fn ids(list: &[PostId]) -> Value {
             .map(|(i, p)| (Key::Int(i as i64), id(*p)))
             .collect(),
     )
+}
+
+fn longs(list: &[i64]) -> Value {
+    Value::Array(
+        list.iter()
+            .enumerate()
+            .map(|(i, n)| (Key::Int(i as i64), Value::Int(*n)))
+            .collect(),
+    )
+}
+
+impl c::AdminMenu for PhpBound {
+    fn add_submenu_page(
+        &self,
+        parent_slug: &PhpValue,
+        page_title: &PhpValue,
+        menu_title: &PhpValue,
+        capability: &PhpValue,
+        menu_slug: &[u8],
+    ) -> Result<(), PostError> {
+        self.call(
+            "add_submenu_page",
+            vec![
+                php(parent_slug)?,
+                php(page_title)?,
+                php(menu_title)?,
+                php(capability)?,
+                bytes(menu_slug),
+            ],
+        )?;
+        Ok(())
+    }
+}
+
+impl c::PostCommentStatuses for PhpBound {
+    fn statuses(&self, post: PostId) -> Result<Vec<(Vec<u8>, Vec<u8>)>, PostError> {
+        let pair = |row: &PhpValue| match row {
+            PhpValue::Array(cells) => (
+                cells
+                    .first()
+                    .map(|(_, v)| to_php_string(v))
+                    .unwrap_or_default(),
+                cells
+                    .get(1)
+                    .map(|(_, v)| to_php_string(v))
+                    .unwrap_or_default(),
+            ),
+            _ => (Vec::new(), Vec::new()),
+        };
+        Ok(match self.call("statuses", vec![id(post)])? {
+            PhpValue::Array(rows) => rows.iter().map(|(_, row)| pair(row)).collect(),
+            _ => Vec::new(),
+        })
+    }
+
+    fn trash(&self, post: PostId) -> Result<Option<u64>, PostError> {
+        Ok(match self.call("trash", vec![id(post)])? {
+            PhpValue::Bool(false) | PhpValue::Null => None,
+            answer => Some(
+                u64::try_from(speedyspec_php_serialize::semantics::to_php_int(&answer))
+                    .unwrap_or(0),
+            ),
+        })
+    }
+
+    fn restore(&self, status: &[u8], list: &[i64]) -> Result<(), PostError> {
+        self.call("restore", vec![bytes(status), longs(list)])?;
+        Ok(())
+    }
 }
 
 fn bytes(text: &[u8]) -> Value {
@@ -443,13 +540,27 @@ impl Comments for PhpBound {
         )
     }
 
-    fn trash_post_comments(&self, post: PostId) -> Result<(), PostError> {
-        self.call("trash_post_comments", vec![id(post)])?;
+    fn clean_comment_cache(&self, list: &[i64]) -> Result<(), PostError> {
+        self.call("clean_comment_cache", vec![longs(list)])?;
         Ok(())
     }
 
-    fn untrash_post_comments(&self, post: PostId) -> Result<(), PostError> {
-        self.call("untrash_post_comments", vec![id(post)])?;
+    fn trackback(
+        &self,
+        url: &[u8],
+        title: &[u8],
+        excerpt: &[u8],
+        post_id: i64,
+    ) -> Result<(), PostError> {
+        self.call(
+            "trackback",
+            vec![
+                bytes(url),
+                bytes(title),
+                bytes(excerpt),
+                Value::Int(post_id),
+            ],
+        )?;
         Ok(())
     }
 
@@ -665,6 +776,14 @@ pub(crate) fn rewrite(object: PhpObject) -> Rc<dyn Rewrite> {
 }
 
 pub(crate) fn uploads(object: PhpObject) -> Rc<dyn Uploads> {
+    Rc::new(PhpBound::new(object))
+}
+
+pub(crate) fn admin_menu(object: PhpObject) -> Rc<dyn c::AdminMenu> {
+    Rc::new(PhpBound::new(object))
+}
+
+pub(crate) fn comment_statuses(object: PhpObject) -> Rc<dyn c::PostCommentStatuses> {
     Rc::new(PhpBound::new(object))
 }
 

@@ -15,9 +15,9 @@ use speedyspec_wp_db_contracts::{WpDbError, take_hook_error};
 use speedyspec_wp_hooks_contracts::{HookApi, HookValue};
 use speedyspec_wp_meta_contracts::{MetaId, MetaKey, MetaRepositories, MetaType, ObjectId};
 use speedyspec_wp_posts_contracts::{
-    Charset, Clock, Comments, Post, PostArg, PostError, PostId, PostObject, PostQuery, PostReader,
-    PostRef, PostRepository, PostTypeSupports, PostWriteError, Revisions, Rewrite, SlugTruncation,
-    Taxonomy, Theme, Translator, Users, WriteResult,
+    AdminMenu, Charset, Clock, Comments, Post, PostArg, PostCommentStatuses, PostError, PostId,
+    PostObject, PostQuery, PostReader, PostRef, PostRepository, PostTypeSupports, PostWriteError,
+    Revisions, Rewrite, SlugTruncation, Taxonomy, Theme, Translator, Users, WriteResult,
 };
 
 use crate::PostsApi;
@@ -71,6 +71,10 @@ pub struct WriteDeps {
     /// The meta tables, for `wp_delete_post()`'s `SELECT meta_id FROM {postmeta} WHERE post_id = %d`
     /// ([`ids_of_object`](speedyspec_wp_meta_contracts::MetaRepository::ids_of_object)).
     pub meta: Rc<dyn MetaRepositories>,
+    /// `wp_trash_post_comments()` and `wp_untrash_post_comments()`'s statements on `$wpdb->comments`.
+    pub comment_statuses: Rc<dyn PostCommentStatuses>,
+    /// `add_submenu_page()`, for `_add_post_type_submenus()`.
+    pub admin_menu: Rc<dyn AdminMenu>,
 }
 
 /// WordPress's post writing (`wp_insert_post()`, `wp_update_post()`, `wp_transition_post_status()` and its default

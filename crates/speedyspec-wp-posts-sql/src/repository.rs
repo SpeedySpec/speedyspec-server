@@ -36,7 +36,7 @@ pub struct SqlPostRepository {
 /// A hook's failure (a PHP exception from a `query` callback) is the one failure `$wpdb` does not hide; it travels
 /// whole in [`PostError::Hook`], and its payload stays in `wpdb`'s side channel (`take_hook_error()`) for the PHP
 /// bridge to rethrow. Every other failure is the empty answer, as `$wpdb` gives it.
-fn surfaced(e: WpDbError) -> Result<(), PostError> {
+pub(crate) fn surfaced(e: WpDbError) -> Result<(), PostError> {
     match e {
         WpDbError::Hook(e) => Err(PostError::Hook(e)),
         _ => Ok(()),
@@ -50,7 +50,7 @@ fn restash(hook: impl Into<WpDbError>) {
 }
 
 /// `%d` as PHP's `(int)` gives it: an id past `PHP_INT_MAX` is `PHP_INT_MAX`.
-fn int(id: u64) -> WpValue {
+pub(crate) fn int(id: u64) -> WpValue {
     WpValue::Int(i64::try_from(id).unwrap_or(i64::MAX))
 }
 
@@ -86,7 +86,7 @@ fn number(bytes: Option<&Option<Vec<u8>>>) -> u64 {
 }
 
 /// The `n`th column's bytes; a `NULL` is `""`, as PHP's `(string) null` is.
-fn text(row: &WpRow, n: usize) -> Vec<u8> {
+pub(crate) fn text(row: &WpRow, n: usize) -> Vec<u8> {
     row.fields
         .get(n)
         .and_then(|(_, v)| v.clone())
@@ -270,19 +270,7 @@ impl SqlPostRepository {
         &self,
         run: impl FnOnce() -> Result<T, PostError>,
     ) -> Result<T, PostError> {
-        let before = take_hook_error();
-        let result = run();
-        let during = take_hook_error();
-        if let Some(before) = before {
-            restash(before);
-        }
-        match during {
-            Some(hook) => {
-                restash(hook.clone());
-                Err(PostError::Hook(hook))
-            }
-            None => result,
-        }
+        hidden_checked(run)
     }
 
     /// `$wpdb->update( $wpdb->posts, $data, $where )` with no formats: the rows changed, `None` where it returns
@@ -779,5 +767,24 @@ impl PostRepository for SqlPostRepository {
             self.table()
         );
         self.id_column(sql.as_bytes())
+    }
+}
+
+/// [`SqlPostRepository::hidden_checked`]'s rule, for every repository in this crate.
+pub(crate) fn hidden_checked<T>(
+    run: impl FnOnce() -> Result<T, PostError>,
+) -> Result<T, PostError> {
+    let before = take_hook_error();
+    let result = run();
+    let during = take_hook_error();
+    if let Some(before) = before {
+        restash(before);
+    }
+    match during {
+        Some(hook) => {
+            restash(hook.clone());
+            Err(PostError::Hook(hook))
+        }
+        None => result,
     }
 }
