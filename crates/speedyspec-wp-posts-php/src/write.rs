@@ -590,7 +590,7 @@ fn get_post_format(x: &[Value]) -> R {
 /// `has_post_format( $format = array(), $post = null )`.
 fn has_post_format(x: &[Value]) -> R {
     let m = HasPostFormat {
-        format: x.get(0).map_or(Ok(PhpValue::Array(Vec::new())), copy)?,
+        format: x.first().map_or(Ok(PhpValue::Array(Vec::new())), copy)?,
         post: copy(&a(x, 1))?,
     };
     Ok(Value::Bool(send(|w| &w.has_format, m)?))

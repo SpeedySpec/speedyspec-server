@@ -2015,9 +2015,12 @@ impl speedyspec_wp_posts_contracts::SiteUrls for FakeSite {
 
 /// An icon directory held in memory: `/w/images/media` with the stock names, and `wp_match_mime_types()` as exact
 /// or `type/`-prefix matches.
+/// An icon directory and the files it holds.
+type IconDir = (Vec<u8>, Vec<Vec<u8>>);
+
 #[derive(Default)]
 struct FakeIcons {
-    extra: RefCell<Vec<(Vec<u8>, Vec<Vec<u8>>)>>,
+    extra: RefCell<Vec<IconDir>>,
 }
 impl speedyspec_wp_posts::MediaIcons for FakeIcons {
     fn default_dir(&self) -> Vec<u8> {
@@ -2421,7 +2424,7 @@ fn original_image_beside_the_scaled_copy() {
     let post = Some(PostRef::Id(PostId(10)));
     assert_eq!(
         f.api
-            .wp_get_original_image_path(post.clone(), &PhpValue::Int(10), false)
+            .wp_get_original_image_path(post, &PhpValue::Int(10), false)
             .unwrap(),
         s("/srv/wp-content/uploads/2026/01/a.jpg")
     );
@@ -2439,14 +2442,14 @@ fn original_image_is_the_file_without_meta_and_false_for_non_images() {
     let post = Some(PostRef::Id(PostId(10)));
     assert_eq!(
         f.api
-            .wp_get_original_image_path(post.clone(), &PhpValue::Int(10), false)
+            .wp_get_original_image_path(post, &PhpValue::Int(10), false)
             .unwrap(),
         s("/srv/wp-content/uploads/2026/01/a.jpg")
     );
     let f = attachment_with_file("application/pdf", "2026/01/a.pdf");
     assert_eq!(
         f.api
-            .wp_get_original_image_path(post.clone(), &PhpValue::Int(10), false)
+            .wp_get_original_image_path(post, &PhpValue::Int(10), false)
             .unwrap(),
         PhpValue::Bool(false)
     );
