@@ -559,7 +559,11 @@ impl c::Taxonomy for PhpTaxonomy {
         from_answer(&call("wp_get_object_terms", &args)?)
     }
 
+    /// `is_taxonomy_hierarchical()`; undeclared (a bare worker), `false`.
     fn is_taxonomy_hierarchical(&self, taxonomy: &str) -> Result<bool, PostError> {
+        if !exists("is_taxonomy_hierarchical") {
+            return Ok(false);
+        }
         Ok(truthy(&call(
             "is_taxonomy_hierarchical",
             &[word(taxonomy)],
@@ -567,10 +571,14 @@ impl c::Taxonomy for PhpTaxonomy {
     }
 
     /// `get_object_taxonomies( $post_type, 'objects' )`: the `WP_Taxonomy` objects stay the live PHP objects.
+    /// Undeclared (a bare worker), none.
     fn taxonomy_objects(
         &self,
         post_type: &PostTypeName,
     ) -> Result<Vec<(String, HookValue)>, PostError> {
+        if !exists("get_object_taxonomies") {
+            return Ok(Vec::new());
+        }
         let answer = call(
             "get_object_taxonomies",
             &[word(post_type.as_str()), word("objects")],
@@ -590,12 +598,21 @@ impl c::Taxonomy for PhpTaxonomy {
             .collect())
     }
 
+    /// `wp_update_term_count()`; undeclared (a bare worker), nothing.
     fn update_term_count(&self, tt_ids: &PhpValue, taxonomy: &str) -> Result<(), PostError> {
+        if !exists("wp_update_term_count") {
+            return Ok(());
+        }
         call("wp_update_term_count", &[into_php(tt_ids)?, word(taxonomy)])?;
         Ok(())
     }
 
+    /// `wp_lazyload_term_meta()`; undeclared (a bare worker, which `WP_Query` reaches through
+    /// `wp_queue_posts_for_term_meta_lazyload()`), nothing.
     fn lazyload_term_meta(&self, term_ids: &[i64]) -> Result<(), PostError> {
+        if !exists("wp_lazyload_term_meta") {
+            return Ok(());
+        }
         let ids = term_ids
             .iter()
             .enumerate()
