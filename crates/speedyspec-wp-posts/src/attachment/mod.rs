@@ -6,8 +6,10 @@ mod api;
 mod files;
 mod media;
 mod paths;
+mod thumbnail;
 
 pub use files::{edit_root, is_relative_path, join_upload_dir, relative_upload_path};
 pub use paths::{
-    attachment_relative_path, icon_extension, icon_name, php_dirname, trailingslashit, wp_basename,
+    attachment_relative_path, icon_extension, icon_name, php_dirname, replace_all, trailingslashit,
+    wp_basename,
 };

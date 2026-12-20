@@ -142,6 +142,12 @@ pub const PORTED_FUNCTIONS: &[&str] = &[
     "wp_get_original_image_url",
     "is_local_attachment",
     "wp_mime_type_icon",
+    "wp_insert_attachment",
+    "wp_delete_attachment",
+    "wp_delete_attachment_files",
+    "clean_attachment_cache",
+    "set_post_thumbnail",
+    "delete_post_thumbnail",
 ];
 
 /// `post.php`'s text without the ported functions, each with its docblock. A function is a line

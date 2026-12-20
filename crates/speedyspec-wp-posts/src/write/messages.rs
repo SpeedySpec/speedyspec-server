@@ -55,6 +55,13 @@ command!(CheckPostHierarchyForLoops { post_parent: PhpValue, post_id: PhpValue }
 
 command!(WpDeletePost { post_id: i64, force: bool } -> R<PostReturn>,
     |a, m| a.wp_delete_post(m.post_id, m.force));
+command!(WpInsertAttachment { args: PhpValue, file: PhpValue, parent: PhpValue, wp_error: bool,
+    fire_after_hooks: bool } -> R<WriteResult>,
+    |a, m| a.wp_insert_attachment(m.args, m.file, &m.parent, m.wp_error, m.fire_after_hooks));
+command!(WpDeleteAttachment { post_id: i64, force: bool } -> R<PostReturn>,
+    |a, m| a.wp_delete_attachment(m.post_id, m.force));
+command!(WpDeleteAttachmentFiles { post_id: i64, meta: PhpValue, backup_sizes: PhpValue, file: PhpValue } -> R<bool>,
+    |a, m| a.wp_delete_attachment_files(m.post_id, &m.meta, &m.backup_sizes, &m.file));
 command!(WpTrashPost { post: PostArg } -> R<PostReturn>, |a, m| a.wp_trash_post(m.post));
 command!(WpUntrashPost { post: PostArg } -> R<PostReturn>, |a, m| a.wp_untrash_post(m.post));
 command!(WpPublishPost { post: PostArg } -> R<()>, |a, m| a.wp_publish_post(m.post));
@@ -93,5 +100,5 @@ pub fn register_post_write_handlers(container: &Container, api: Rc<PostWritesApi
         WpUpdatePost, WpPublishPost, CheckAndPublishFuturePost, WpTransitionPostStatus, AddPing,
         TransitionPostStatusDefault, FuturePostHook, PublishPostHook, CheckPostHierarchyForLoops,
         WpDeleteAutoDrafts, WpAfterInsertPost, WpResolvePostDate, WpUniquePostSlug, AddTrashedSuffixToTrashedPosts,
-        AddTrashedSuffixToPost);
+        AddTrashedSuffixToPost, WpInsertAttachment, WpDeleteAttachment, WpDeleteAttachmentFiles);
 }

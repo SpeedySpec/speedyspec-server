@@ -35,9 +35,10 @@ use speedyspec_wp_posts::{
     AddPing, AddTrashedSuffixToPost, AddTrashedSuffixToTrashedPosts, CheckAndPublishFuturePost,
     CheckPostHierarchyForLoops, FuturePostHook, PostEntry, PostObjects, PublishPostHook,
     ResetFrontPageSettingsForPost, ResetPrivacyPolicyPageForPost, SetPostType, StickPost,
-    TransitionPostStatusDefault, UnstickPost, WpAfterInsertPost, WpDeleteAutoDrafts, WpDeletePost,
-    WpInsertPost, WpPublishPost, WpResolvePostDate, WpTransitionPostStatus, WpTrashPost,
-    WpUniquePostSlug, WpUntrashPost, WpUpdatePost,
+    TransitionPostStatusDefault, UnstickPost, WpAfterInsertPost, WpDeleteAttachment,
+    WpDeleteAttachmentFiles, WpDeleteAutoDrafts, WpDeletePost, WpInsertAttachment, WpInsertPost,
+    WpPublishPost, WpResolvePostDate, WpTransitionPostStatus, WpTrashPost, WpUniquePostSlug,
+    WpUntrashPost, WpUpdatePost,
 };
 use speedyspec_wp_posts_contracts::{
     PostArg, PostError, PostId, PostObject, PostParent, PostReturn, PostStatusName, PostWriteError,
@@ -61,6 +62,9 @@ pub(crate) struct Writing {
     future: HandlerRef<FuturePostHook>,
     loops: HandlerRef<CheckPostHierarchyForLoops>,
     delete: HandlerRef<WpDeletePost>,
+    insert_attachment: HandlerRef<WpInsertAttachment>,
+    delete_attachment: HandlerRef<WpDeleteAttachment>,
+    delete_files: HandlerRef<WpDeleteAttachmentFiles>,
     trash: HandlerRef<WpTrashPost>,
     untrash: HandlerRef<WpUntrashPost>,
     publish_post: HandlerRef<WpPublishPost>,
@@ -90,6 +94,9 @@ impl Writing {
             future: HandlerRef::new(c.clone()),
             loops: HandlerRef::new(c.clone()),
             delete: HandlerRef::new(c.clone()),
+            insert_attachment: HandlerRef::new(c.clone()),
+            delete_attachment: HandlerRef::new(c.clone()),
+            delete_files: HandlerRef::new(c.clone()),
             trash: HandlerRef::new(c.clone()),
             untrash: HandlerRef::new(c.clone()),
             publish_post: HandlerRef::new(c.clone()),
@@ -178,6 +185,39 @@ fn wp_insert_post(x: &[Value]) -> R {
         fire_after_hooks: x.get(2).is_none_or(truthy),
     };
     write_result(send(|w| &w.insert, m)?)
+}
+
+/// `wp_insert_attachment( $args, $file, $parent_post_id, $wp_error, $fire_after_hooks )`; the facade passes every
+/// argument, its defaults included.
+fn wp_insert_attachment(x: &[Value]) -> R {
+    let m = WpInsertAttachment {
+        args: copy(&a(x, 0))?,
+        file: copy(&a(x, 1))?,
+        parent: copy(&a(x, 2))?,
+        wp_error: truthy(&a(x, 3)),
+        fire_after_hooks: x.get(4).is_none_or(truthy),
+    };
+    write_result(send(|w| &w.insert_attachment, m)?)
+}
+
+/// `wp_delete_attachment( $post_id, $force_delete )`: the id as `%d` reads it.
+fn wp_delete_attachment(x: &[Value]) -> R {
+    let m = WpDeleteAttachment {
+        post_id: int_arg(x, 0)?,
+        force: truthy(&a(x, 1)),
+    };
+    post_return(send(|w| &w.delete_attachment, m)?)
+}
+
+/// `wp_delete_attachment_files( $post_id, $meta, $backup_sizes, $file )`.
+fn wp_delete_attachment_files(x: &[Value]) -> R {
+    let m = WpDeleteAttachmentFiles {
+        post_id: int_arg(x, 0)?,
+        meta: copy(&a(x, 1))?,
+        backup_sizes: copy(&a(x, 2))?,
+        file: copy(&a(x, 3))?,
+    };
+    Ok(Value::Bool(send(|w| &w.delete_files, m)?))
 }
 
 fn wp_update_post(x: &[Value]) -> R {
@@ -496,6 +536,9 @@ pub(crate) const ENTRIES: &[(&str, Native)] = &[
     ("set_post_type", set_post_type),
     ("wp_insert_post", wp_insert_post),
     ("wp_delete_post", wp_delete_post),
+    ("wp_insert_attachment", wp_insert_attachment),
+    ("wp_delete_attachment", wp_delete_attachment),
+    ("wp_delete_attachment_files", wp_delete_attachment_files),
     (
         "_reset_front_page_settings_for_post",
         reset_front_page_settings_for_post,

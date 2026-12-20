@@ -475,34 +475,64 @@ impl Rewrite for PlainPermalinks {
     }
 }
 
-struct NoUploads;
-impl Uploads for NoUploads {
-    fn insert_attachment(&self, _: PhpValue, _: bool) -> Result<PhpValue, PostError> {
-        panic!("no attachment is updated here")
+/// The media and file functions: an uploads directory (in error until [`FileUploads::at`]), whether
+/// `wp_get_attachment_image()` answers anything, and each file deletion, in order, in a log a test may share.
+struct FileUploads {
+    dir: RefCell<speedyspec_wp_posts_contracts::UploadDir>,
+    image: Cell<bool>,
+    log: Rc<RefCell<Vec<String>>>,
+}
+impl Default for FileUploads {
+    fn default() -> Self {
+        FileUploads {
+            dir: RefCell::new(speedyspec_wp_posts_contracts::UploadDir {
+                error: true,
+                ..Default::default()
+            }),
+            image: Cell::new(true),
+            log: Rc::default(),
+        }
     }
-    fn delete_attachment(&self, _: PostId, _: bool) -> Result<PhpValue, PostError> {
-        panic!("no attachment is deleted here")
+}
+impl FileUploads {
+    fn at(&self, basedir: &str) {
+        *self.dir.borrow_mut() = speedyspec_wp_posts_contracts::UploadDir {
+            basedir: basedir.as_bytes().to_vec(),
+            baseurl: b"http://example.org/wp-content/uploads".to_vec(),
+            error: false,
+        };
     }
-    fn update_attached_file(&self, _: PostId, _: &PhpValue) -> Result<(), PostError> {
+}
+impl Uploads for FileUploads {
+    fn delete_file_from_directory(&self, file: &[u8], directory: &[u8]) -> Result<bool, PostError> {
+        self.log.borrow_mut().push(format!(
+            "{} in {}",
+            String::from_utf8_lossy(file),
+            String::from_utf8_lossy(directory)
+        ));
+        Ok(true)
+    }
+    fn clean_dirsize_cache(&self, path: &[u8]) -> Result<(), PostError> {
+        self.log
+            .borrow_mut()
+            .push(format!("dirsize {}", String::from_utf8_lossy(path)));
         Ok(())
     }
-    fn attachment_is(&self, _: &str, _: PostId) -> Result<bool, PostError> {
+    fn attachment_image(&self, _: i64, _: &PhpValue) -> Result<bool, PostError> {
+        Ok(self.image.get())
+    }
+    fn thumbnail_shared(&self, _: &[u8], _: PostId) -> Result<bool, PostError> {
         Ok(false)
     }
-    fn set_post_thumbnail(&self, _: PostId, _: i64) -> Result<(), PostError> {
-        Ok(())
-    }
-    fn delete_post_thumbnail(&self, _: PostId) -> Result<(), PostError> {
-        Ok(())
-    }
     fn upload_dir(&self) -> Result<speedyspec_wp_posts_contracts::UploadDir, PostError> {
-        Ok(speedyspec_wp_posts_contracts::UploadDir {
-            error: true,
-            ..Default::default()
-        })
+        Ok(self.dir.borrow().clone())
     }
     fn path_join(&self, base: &[u8], path: &[u8]) -> Result<Vec<u8>, PostError> {
-        Ok([base, b"/", path].concat())
+        Ok(if path.starts_with(b"/") {
+            path.to_vec()
+        } else {
+            [base, b"/", path].concat()
+        })
     }
     fn file_extension(&self, _: &[u8]) -> Result<Option<Vec<u8>>, PostError> {
         Ok(None)
@@ -525,6 +555,9 @@ impl speedyspec_wp_posts_contracts::SiteUrls for NoSite {
         Ok(false)
     }
     fn is_admin(&self) -> Result<bool, PostError> {
+        Ok(false)
+    }
+    fn is_multisite(&self) -> Result<bool, PostError> {
         Ok(false)
     }
     fn pagenow(&self) -> Result<Option<Vec<u8>>, PostError> {
@@ -731,6 +764,7 @@ impl Runtime for Rt {
     fn constant(&self, name: &str) -> Result<Option<PhpValue>, PostError> {
         Ok(match name {
             "EMPTY_TRASH_DAYS" => Some(PhpValue::Int(TRASH_DAYS.with(Cell::get))),
+            "MEDIA_TRASH" => Some(PhpValue::Bool(MEDIA_TRASH.with(Cell::get))),
             _ => None,
         })
     }
@@ -739,6 +773,8 @@ impl Runtime for Rt {
 thread_local! {
     /// `EMPTY_TRASH_DAYS`: 30 on the recorded site; a test sets 0 to turn the trash off.
     static TRASH_DAYS: Cell<i64> = const { Cell::new(30) };
+    /// `MEDIA_TRASH`: false, as default-constants.php defines it; a test sets true to trash attachments.
+    static MEDIA_TRASH: Cell<bool> = const { Cell::new(false) };
 }
 
 /// The site's options as setup.php seeds them (`show_on_front` `page`, `page_on_front` 3, `sticky_posts` holding post
@@ -934,6 +970,7 @@ struct Fixture {
     options: Rc<SiteOptions>,
     comments: Rc<DefaultComments>,
     revisions: Rc<DeletingRevisions>,
+    uploads: Rc<FileUploads>,
     log: support::Invocations,
 }
 
@@ -1120,6 +1157,7 @@ fn fixture_with(wrap: impl FnOnce(Rc<MemoryPostRepository>) -> Rc<dyn PostReposi
     let options: Rc<SiteOptions> = Rc::default();
     let comments = Rc::new(DefaultComments::new(types.clone(), metadata.clone()));
     let revisions: Rc<DeletingRevisions> = Rc::default();
+    let uploads: Rc<FileUploads> = Rc::default();
     let posts = PostsApi::new(PostsDeps {
         hooks: hooks.clone(),
         cache,
@@ -1137,7 +1175,7 @@ fn fixture_with(wrap: impl FnOnce(Rc<MemoryPostRepository>) -> Rc<dyn PostReposi
         translator: Rc::new(speedyspec_wp_posts::Untranslated),
         mime_lists: Rc::new(speedyspec_wp_posts::NoMimeLists),
         author_sql: Rc::new(speedyspec_wp_posts::PlainAuthorSql),
-        uploads: Rc::new(NoUploads),
+        uploads: uploads.clone(),
         site: Rc::new(NoSite),
         media_icons: Rc::new(speedyspec_wp_posts::NoMediaIcons),
     });
@@ -1152,7 +1190,6 @@ fn fixture_with(wrap: impl FnOnce(Rc<MemoryPostRepository>) -> Rc<dyn PostReposi
         taxonomy: terms.clone(),
         comments: comments.clone(),
         rewrite: Rc::new(PlainPermalinks(repo.clone(), types.clone())),
-        uploads: Rc::new(NoUploads),
         theme: Rc::new(Templates),
         charset: Rc::new(Utf8mb4),
         query: Rc::new(TrashedByName(repo.clone())),
@@ -1189,6 +1226,7 @@ fn fixture_with(wrap: impl FnOnce(Rc<MemoryPostRepository>) -> Rc<dyn PostReposi
         options,
         comments,
         revisions,
+        uploads,
         log: Rc::default(),
     }
 }
@@ -1533,15 +1571,14 @@ fn recorded_error(state: &serde_json::Value, name: &str) -> String {
     key_to_string(&errors[0].0)
 }
 
-/// The fixture callbacks code that is not ported fires (the comment functions, `wp_delete_attachment()`): the
+/// The fixture callbacks code that is not ported fires (the comment functions): the
 /// replay goes through their ports, which fire nothing.
-const FROM_UNPORTED: [&str; 6] = [
+const FROM_UNPORTED: [&str; 5] = [
     "rec:delete_comment",
     "rec:trash_post_comments",
     "rec:trashed_post_comments",
     "rec:untrash_post_comments",
     "rec:untrashed_post_comments",
-    "rec:delete_attachment",
 ];
 
 /// A value a step kept with `as`, as the recorder reported it (`None` when it did not change in that step).
@@ -1978,8 +2015,8 @@ fn set_post_type_replays() {
 
 #[test]
 fn deletes_replay() {
-    // Not replayed: delete-attachments, which goes to `wp_delete_attachment()` (the uploads port, phase 7).
     for name in [
+        "delete-attachments",
         "delete-force",
         "delete-not-forced",
         "delete-children-reparented",
@@ -3267,4 +3304,238 @@ fn the_write_contract_and_messages() {
         .unwrap()
         .unwrap();
     assert_eq!(answer, PostReturn::Value(PhpValue::Null));
+}
+
+// ---- query seam phase 3: attachments and thumbnails ----
+
+fn add_post_meta(f: &Fixture, id: u64, key: &str, value: PhpValue) {
+    f.posts
+        .deps()
+        .metadata
+        .add(
+            &speedyspec_wp_meta_contracts::MetaType::new("post").unwrap(),
+            speedyspec_wp_meta_contracts::ObjectId(id),
+            &speedyspec_wp_meta_contracts::MetaKey::new(key.as_bytes().to_vec()),
+            value,
+            false,
+        )
+        .unwrap();
+}
+
+fn post_meta(f: &Fixture, id: u64, key: &str) -> PhpValue {
+    f.posts
+        .deps()
+        .metadata
+        .get(
+            &speedyspec_wp_meta_contracts::MetaType::new("post").unwrap(),
+            speedyspec_wp_meta_contracts::ObjectId(id),
+            Some(&speedyspec_wp_meta_contracts::MetaKey::new(
+                key.as_bytes().to_vec(),
+            )),
+            true,
+        )
+        .unwrap()
+}
+
+#[test]
+fn delete_attachment_non_attachment_is_false_and_silent() {
+    let f = fixture();
+    let action = count_runs(&f, "delete_attachment");
+    let delete = count_runs(&f, "delete_post");
+    let answer = f.api.wp_delete_attachment(1, true).unwrap();
+    assert!(matches!(answer, PostReturn::Value(PhpValue::Bool(false))));
+    assert_eq!((action.get(), delete.get()), (0, 0));
+    assert!(f.repo.find(PostId(1)).unwrap().is_some());
+    // No row at all: null.
+    assert!(matches!(
+        f.api.wp_delete_attachment(999, true).unwrap(),
+        PostReturn::Value(PhpValue::Null)
+    ));
+}
+
+#[test]
+fn delete_attachment_media_trash_trashes() {
+    let f = fixture();
+    MEDIA_TRASH.with(|m| m.set(true));
+    let answer = f.api.wp_delete_attachment(5, false);
+    MEDIA_TRASH.with(|m| m.set(false));
+    assert!(matches!(answer.unwrap(), PostReturn::Post(_)));
+    assert_eq!(
+        f.repo.find(PostId(5)).unwrap().unwrap().status.as_str(),
+        "trash"
+    );
+    // Without MEDIA_TRASH, not forced, it is deleted all the same.
+    let f = fixture();
+    assert!(matches!(
+        f.api.wp_delete_attachment(14, false).unwrap(),
+        PostReturn::Post(_)
+    ));
+    assert!(f.repo.find(PostId(14)).unwrap().is_none());
+}
+
+#[test]
+fn delete_attachment_files_go_after_the_row() {
+    let f = fixture();
+    f.uploads.at("/u");
+    add_post_meta(&f, 14, "_wp_attached_file", s("2026/a.jpg"));
+    let size = PhpValue::Array(vec![(k("file"), s("a-150x150.jpg"))]);
+    let meta = PhpValue::Array(vec![
+        (k("file"), s("2026/a.jpg")),
+        (k("sizes"), PhpValue::Array(vec![(k("thumbnail"), size)])),
+        (k("original_image"), s("a-orig.jpg")),
+    ]);
+    add_post_meta(&f, 14, "_wp_attachment_metadata", meta);
+    let log = f.uploads.log.clone();
+    f.hooks
+        .add_filter(
+            &HookName::from("deleted_post"),
+            Callback::rust("log", move |args: &[HookValue]| {
+                log.borrow_mut().push("deleted_post".into());
+                Ok(args[0].clone())
+            }),
+            &HookValue::Int(10),
+            1,
+        )
+        .unwrap();
+    f.api.wp_delete_attachment(14, true).unwrap();
+    assert_eq!(
+        *f.uploads.log.borrow(),
+        [
+            "deleted_post",
+            "/u/2026/a-150x150.jpg in /u/2026",
+            "/u/2026/a-orig.jpg in /u/2026",
+            "/u/2026/a.jpg in /u",
+        ]
+    );
+    // Its meta went with the row, and `_thumbnail_id` pointing at it from any post.
+    assert_eq!(post_meta(&f, 14, "_wp_attached_file"), s(""));
+}
+
+#[test]
+fn delete_attachment_clears_thumbnail_ids_pointing_at_it() {
+    let f = fixture();
+    add_post_meta(&f, 1, "_thumbnail_id", s("14"));
+    add_post_meta(&f, 2, "_thumbnail_id", s("5"));
+    f.api.wp_delete_attachment(14, true).unwrap();
+    assert_eq!(post_meta(&f, 1, "_thumbnail_id"), s(""));
+    assert_eq!(post_meta(&f, 2, "_thumbnail_id"), s("5"));
+}
+
+#[test]
+fn set_post_thumbnail_requires_an_image() {
+    let f = fixture();
+    let post = || Some(PostRef::Id(PostId(1)));
+    // wp_get_attachment_image() answers something: the meta is written.
+    assert!(matches!(
+        f.posts
+            .set_post_thumbnail(post(), &PhpValue::Int(5))
+            .unwrap(),
+        PhpValue::Int(_)
+    ));
+    assert_eq!(post_meta(&f, 1, "_thumbnail_id"), s("5"));
+    // It answers nothing: the meta is removed instead.
+    f.uploads.image.set(false);
+    assert_eq!(
+        f.posts
+            .set_post_thumbnail(post(), &PhpValue::Int(5))
+            .unwrap(),
+        PhpValue::Bool(true)
+    );
+    assert_eq!(post_meta(&f, 1, "_thumbnail_id"), s(""));
+    // No thumbnail id, no such thumbnail, no post: false.
+    f.uploads.image.set(true);
+    assert_eq!(
+        f.posts
+            .set_post_thumbnail(post(), &PhpValue::Int(0))
+            .unwrap(),
+        PhpValue::Bool(false)
+    );
+    assert_eq!(
+        f.posts
+            .set_post_thumbnail(post(), &PhpValue::Int(999))
+            .unwrap(),
+        PhpValue::Bool(false)
+    );
+    assert_eq!(
+        f.posts.set_post_thumbnail(None, &PhpValue::Int(5)).unwrap(),
+        PhpValue::Bool(false)
+    );
+}
+
+#[test]
+fn delete_post_thumbnail_removes_the_meta() {
+    let f = fixture();
+    add_post_meta(&f, 1, "_thumbnail_id", s("5"));
+    assert!(
+        f.posts
+            .delete_post_thumbnail(Some(PostRef::Id(PostId(1))))
+            .unwrap()
+    );
+    assert_eq!(post_meta(&f, 1, "_thumbnail_id"), s(""));
+    assert!(
+        !f.posts
+            .delete_post_thumbnail(Some(PostRef::Id(PostId(1))))
+            .unwrap()
+    );
+    assert!(!f.posts.delete_post_thumbnail(None).unwrap());
+}
+
+#[test]
+fn insert_attachment_is_an_attachment_under_its_parent() {
+    let f = fixture();
+    let args = array(vec![
+        ("post_title", s("Pic")),
+        ("post_type", s("post")),
+        ("post_mime_type", s("image/png")),
+    ]);
+    let id = write_answer(
+        f.api
+            .wp_insert_attachment(args, s("2026/p.png"), &PhpValue::Int(1), false, true)
+            .unwrap(),
+    )
+    .unwrap();
+    let post = f.repo.find(PostId(id as u64)).unwrap().unwrap();
+    assert_eq!(post.post_type.as_str(), "attachment");
+    assert_eq!(post.parent, PostParent::Int(1));
+    assert_eq!(
+        post_meta(&f, id as u64, "_wp_attached_file"),
+        s("2026/p.png")
+    );
+}
+
+#[test]
+fn clean_attachment_cache_fires_its_action() {
+    let f = fixture();
+    let seen = record_ids(&f, "clean_attachment_cache");
+    f.posts
+        .clean_attachment_cache(&PhpValue::Int(14), false)
+        .unwrap();
+    assert_eq!(*seen.borrow(), [14]);
+}
+
+/// `_thumbnail_id` is `(int)` cast before it is compared with -1 and stored: a string `"-1"` removes the thumbnail.
+/// A revision's meta is its parent's, as `update_post_meta()` keeps it.
+#[test]
+fn insert_post_thumbnail_id_is_cast() {
+    let f = fixture();
+    let args = |id: i64, thumbnail: PhpValue| {
+        array(vec![
+            ("ID", PhpValue::Int(id)),
+            ("post_title", s("R")),
+            ("post_type", s("revision")),
+            ("post_parent", PhpValue::Int(1)),
+            ("_thumbnail_id", thumbnail),
+        ])
+    };
+    let id = write_answer(f.api.wp_insert_post(args(0, s("5")), false, true).unwrap()).unwrap();
+    let stored =
+        speedyspec_php_serialize::semantics::to_php_string(&post_meta(&f, 1, "_thumbnail_id"));
+    assert_eq!(stored, b"5");
+    write_answer(
+        f.api
+            .wp_insert_post(args(id, s("-1")), false, true)
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(post_meta(&f, 1, "_thumbnail_id"), s(""));
 }

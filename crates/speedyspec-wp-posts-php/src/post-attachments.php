@@ -85,4 +85,34 @@ namespace
     {
         return N\wp_mime_type_icon($mime, $preferred_ext);
     }
+
+    function wp_insert_attachment($args, $file = false, $parent_post_id = 0, $wp_error = false, $fire_after_hooks = true)
+    {
+        return N\wp_insert_attachment($args, $file, $parent_post_id, $wp_error, $fire_after_hooks);
+    }
+
+    function wp_delete_attachment($post_id, $force_delete = false)
+    {
+        return N\wp_delete_attachment($post_id, $force_delete);
+    }
+
+    function wp_delete_attachment_files($post_id, $meta, $backup_sizes, $file)
+    {
+        return N\wp_delete_attachment_files($post_id, $meta, $backup_sizes, $file);
+    }
+
+    function clean_attachment_cache($id, $clean_terms = false)
+    {
+        return N\clean_attachment_cache($id, $clean_terms);
+    }
+
+    function set_post_thumbnail($post, $thumbnail_id)
+    {
+        return N\set_post_thumbnail($post, $thumbnail_id);
+    }
+
+    function delete_post_thumbnail($post)
+    {
+        return N\delete_post_thumbnail($post);
+    }
 }

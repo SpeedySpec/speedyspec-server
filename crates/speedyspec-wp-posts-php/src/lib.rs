@@ -84,7 +84,7 @@ pub use codec::{Thrown, copy_php, from_php, to_php};
 pub use hooks::{PhpValueHooks, PhpValueOptions};
 pub use port_twins::{
     CharsetTwin, CommentsTwin, PhpBound, PostQueryTwin, RevisionsTwin, RewriteTwin, SchedulingTwin,
-    TaxonomyTwin, ThemeTwin, UploadsTwin, UsersTwin,
+    SiteUrlsTwin, TaxonomyTwin, ThemeTwin, UploadsTwin, UsersTwin,
 };
 pub use ports::{
     POST_REPOSITORY, PhpCacheInvalidation, PhpCurrentPost, PhpFormatting, PhpMicrotime,
@@ -138,7 +138,7 @@ impl PostsArea {
         scheduling: Rc<dyn Scheduling>,
     ) -> PostsArea {
         SHARED.with(|s| *s.borrow_mut() = Some(hooks.clone()));
-        let sql: Rc<dyn PostRepository> = Rc::new(SqlPostRepository::new(wpdb, "default"));
+        let sql: Rc<dyn PostRepository> = Rc::new(SqlPostRepository::new(wpdb.clone(), "default"));
         let default = sql.clone();
         container.bind_port::<dyn PostRepository>(POST_REPOSITORY, move |_, _| Ok(default.clone()));
         let terms: Rc<Resolved<dyn c::Taxonomy>> =
@@ -146,8 +146,11 @@ impl PostsArea {
         let users: Rc<Resolved<dyn c::Users>> =
             Rc::new(Resolved::bind(&container, USERS, Rc::new(PhpUsers)));
         let current = Rc::new(PhpCurrentPost::new());
-        let uploads: Rc<Resolved<dyn Uploads>> =
-            Rc::new(Resolved::bind(&container, UPLOADS, Rc::new(PhpUploads)));
+        let uploads: Rc<Resolved<dyn Uploads>> = Rc::new(Resolved::bind(
+            &container,
+            UPLOADS,
+            Rc::new(PhpUploads::new(wpdb)),
+        ));
         let site: Rc<Resolved<dyn c::SiteUrls>> =
             Rc::new(Resolved::bind(&container, SITE_URLS, Rc::new(PhpSiteUrls)));
         let api = PostsApi::new(PostsDeps {
@@ -188,7 +191,6 @@ impl PostsArea {
                 REWRITE,
                 Rc::new(PhpRewrite),
             )),
-            uploads,
             theme: Rc::new(Resolved::<dyn Theme>::bind(
                 &container,
                 THEME,

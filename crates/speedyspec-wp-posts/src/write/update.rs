@@ -51,7 +51,7 @@ impl PostWritesApi {
     /// 2. `get_post( $postarr['ID'], ARRAY_A )` (the global `$post` for an empty id): none is `invalid_post`;
     /// 3. the stored fields, slashed, under the given ones; the given categories when there are some, else the
     ///    post's; a draft with no GMT date and no `edit_date` gets now as its date;
-    /// 4. an attachment goes to `wp_insert_attachment()` through the uploads port;
+    /// 4. an attachment goes to [`PostWritesApi::wp_insert_attachment`];
     /// 5. `tags_input` equal to the post's tag names is dropped;
     /// 6. [`PostWritesApi::wp_insert_post`].
     ///
@@ -118,16 +118,14 @@ impl PostWritesApi {
         }
 
         if at(&postarr, "post_type").is_some_and(|t| is_str(t, "attachment")) {
-            let answer = self
-                .d
-                .uploads
-                .insert_attachment(PhpValue::Array(postarr), wp_error)?;
-            return Ok(match answer {
-                PhpValue::Object { ref class, .. } if class.eq_ignore_ascii_case("WP_Error") => {
-                    Err(PostWriteError::Delegated(answer))
-                }
-                other => Ok(PostId(u64::try_from(to_php_int(&other)).unwrap_or(0))),
-            });
+            // `wp_insert_attachment( $postarr, false, 0, $wp_error )`.
+            return self.wp_insert_attachment(
+                PhpValue::Array(postarr),
+                PhpValue::Bool(false),
+                &PhpValue::Int(0),
+                wp_error,
+                true,
+            );
         }
 
         if let Some(tags_input) =

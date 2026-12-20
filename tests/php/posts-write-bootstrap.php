@@ -61,6 +61,21 @@ require_once ABSPATH . WPINC . '/class-wp-comment.php';
 require_once ABSPATH . WPINC . '/class-wp-comment-query.php';
 require_once ABSPATH . WPINC . '/deprecated.php';
 require_once ABSPATH . 'wp-admin/includes/post.php';
+// The post thumbnail tests: post-thumbnail-template.php's template tags, theme.php's current_theme_supports() (the
+// theme port wp_insert_post() asks before it sets a thumbnail), and block-template-utils.php's header area, which
+// wp_get_loading_optimization_attributes() reads.
+require_once ABSPATH . WPINC . '/theme.php';
+require_once ABSPATH . WPINC . '/post-thumbnail-template.php';
+if (!defined('WP_TEMPLATE_PART_AREA_HEADER')) {
+    define('WP_TEMPLATE_PART_AREA_HEADER', 'header');
+}
+// The tests' default theme (tests/phpunit/data/themedir1/default/functions.php) supports post thumbnails.
+add_theme_support('post-thumbnails');
+// default-filters.php's post thumbnail hooks: the `wp-post-image` class and the `the_post_thumbnail` context.
+add_action('begin_fetch_post_thumbnail_html', '_wp_post_thumbnail_class_filter_add');
+add_action('end_fetch_post_thumbnail_html', '_wp_post_thumbnail_class_filter_remove');
+add_action('begin_fetch_post_thumbnail_html', '_wp_post_thumbnail_context_filter_add');
+add_action('end_fetch_post_thumbnail_html', '_wp_post_thumbnail_context_filter_remove');
 // default-constants.php's wp_functionality_constants(): revisions are kept.
 if (!defined('WP_POST_REVISIONS'))
 {

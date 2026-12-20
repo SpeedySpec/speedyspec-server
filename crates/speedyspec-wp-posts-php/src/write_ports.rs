@@ -18,6 +18,8 @@
 
 use std::rc::{Rc, Weak};
 
+use speedyspec_wp_db_contracts::{QueryOutcome, WpValue, Wpdb};
+
 use speedyspec_container::Container;
 use speedyspec_php_ext::{Key, Value};
 use speedyspec_php_serialize::semantics::to_php_string;
@@ -283,28 +285,20 @@ impl Rewrite for Resolved<dyn Rewrite> {
 }
 
 impl Uploads for Resolved<dyn Uploads> {
-    fn insert_attachment(&self, postarr: PhpValue, wp_error: bool) -> Result<PhpValue, PostError> {
-        self.get()?.insert_attachment(postarr, wp_error)
+    fn delete_file_from_directory(&self, file: &[u8], directory: &[u8]) -> Result<bool, PostError> {
+        self.get()?.delete_file_from_directory(file, directory)
     }
 
-    fn delete_attachment(&self, post: PostId, force: bool) -> Result<PhpValue, PostError> {
-        self.get()?.delete_attachment(post, force)
+    fn clean_dirsize_cache(&self, path: &[u8]) -> Result<(), PostError> {
+        self.get()?.clean_dirsize_cache(path)
     }
 
-    fn update_attached_file(&self, post: PostId, file: &PhpValue) -> Result<(), PostError> {
-        self.get()?.update_attached_file(post, file)
+    fn attachment_image(&self, attachment: i64, size: &PhpValue) -> Result<bool, PostError> {
+        self.get()?.attachment_image(attachment, size)
     }
 
-    fn attachment_is(&self, kind: &str, post: PostId) -> Result<bool, PostError> {
-        self.get()?.attachment_is(kind, post)
-    }
-
-    fn set_post_thumbnail(&self, post: PostId, thumbnail: i64) -> Result<(), PostError> {
-        self.get()?.set_post_thumbnail(post, thumbnail)
-    }
-
-    fn delete_post_thumbnail(&self, post: PostId) -> Result<(), PostError> {
-        self.get()?.delete_post_thumbnail(post)
+    fn thumbnail_shared(&self, thumb: &[u8], except: PostId) -> Result<bool, PostError> {
+        self.get()?.thumbnail_shared(thumb, except)
     }
 
     fn upload_dir(&self) -> Result<c::UploadDir, PostError> {
@@ -343,6 +337,10 @@ impl c::SiteUrls for Resolved<dyn c::SiteUrls> {
 
     fn is_admin(&self) -> Result<bool, PostError> {
         self.get()?.is_admin()
+    }
+
+    fn is_multisite(&self) -> Result<bool, PostError> {
+        self.get()?.is_multisite()
     }
 
     fn pagenow(&self) -> Result<Option<Vec<u8>>, PostError> {
@@ -614,43 +612,86 @@ impl Rewrite for PhpRewrite {
     }
 }
 
-/// The attachment functions the post writers hand over to (post.php, media.php).
-pub struct PhpUploads;
+/// The media and file functions the attachment functions call (functions.php, media.php), and
+/// `wp_delete_attachment_files()`'s query on the post meta table, run through `wpdb`.
+pub struct PhpUploads {
+    wpdb: Rc<dyn Wpdb>,
+}
+
+impl PhpUploads {
+    pub fn new(wpdb: Rc<dyn Wpdb>) -> Self {
+        PhpUploads { wpdb }
+    }
+}
+
+/// `$wpdb->esc_like( $text )`: `addcslashes( $text, '_%\\' )`.
+fn esc_like(text: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(text.len());
+    for &b in text {
+        if matches!(b, b'_' | b'%' | b'\\') {
+            out.push(b'\\');
+        }
+        out.push(b);
+    }
+    out
+}
 
 impl Uploads for PhpUploads {
-    fn insert_attachment(&self, postarr: PhpValue, wp_error: bool) -> Result<PhpValue, PostError> {
+    /// `wp_delete_file_from_directory()`; undeclared (a bare worker), nothing is deleted and the answer is `false`.
+    fn delete_file_from_directory(&self, file: &[u8], directory: &[u8]) -> Result<bool, PostError> {
+        if !exists("wp_delete_file_from_directory") {
+            return Ok(false);
+        }
+        Ok(truthy(&call(
+            "wp_delete_file_from_directory",
+            &[string(file), string(directory)],
+        )?))
+    }
+
+    /// `clean_dirsize_cache()`; undeclared, nothing.
+    fn clean_dirsize_cache(&self, path: &[u8]) -> Result<(), PostError> {
+        if exists("clean_dirsize_cache") {
+            call("clean_dirsize_cache", &[string(path)])?;
+        }
+        Ok(())
+    }
+
+    /// Whether `wp_get_attachment_image()` answers a non-empty string; undeclared, `false`.
+    fn attachment_image(&self, attachment: i64, size: &PhpValue) -> Result<bool, PostError> {
+        if !exists("wp_get_attachment_image") {
+            return Ok(false);
+        }
+        Ok(truthy(&call(
+            "wp_get_attachment_image",
+            &[Value::Int(attachment), into_php(size)?],
+        )?))
+    }
+
+    /// `$wpdb->get_row( $wpdb->prepare( "SELECT meta_id FROM $wpdb->postmeta WHERE meta_key =
+    /// '_wp_attachment_metadata' AND meta_value LIKE %s AND post_id <> %d", '%' . $wpdb->esc_like( $thumb ) . '%',
+    /// $post_id ) )`: whether a row came back.
+    fn thumbnail_shared(&self, thumb: &[u8], except: PostId) -> Result<bool, PostError> {
+        let template = format!(
+            "SELECT meta_id FROM {} WHERE meta_key = '_wp_attachment_metadata' AND meta_value LIKE %s \
+             AND post_id <> %d",
+            self.wpdb.table_name("postmeta")
+        );
+        let pattern = [b"%".as_slice(), &esc_like(thumb), b"%"].concat();
         let args = [
-            into_php(&postarr)?,
-            Value::Bool(false),
-            Value::Int(0),
-            Value::Bool(wp_error),
+            match String::from_utf8(pattern) {
+                Ok(text) => WpValue::Str(text),
+                Err(e) => WpValue::Bytes(e.into_bytes()),
+            },
+            WpValue::Int(i64::try_from(except.0).unwrap_or(i64::MAX)),
         ];
-        from_answer(&call("wp_insert_attachment", &args)?)
-    }
-
-    /// The answer is carried as PHP gave it: the `WP_Post` stays the very object `deleted_post` received.
-    fn delete_attachment(&self, post: PostId, force: bool) -> Result<PhpValue, PostError> {
-        let answer = call("wp_delete_attachment", &[int(post), Value::Bool(force)])?;
-        from_php(&answer).map_err(thrown_error)
-    }
-
-    fn update_attached_file(&self, post: PostId, file: &PhpValue) -> Result<(), PostError> {
-        call("update_attached_file", &[int(post), into_php(file)?])?;
-        Ok(())
-    }
-
-    fn attachment_is(&self, kind: &str, post: PostId) -> Result<bool, PostError> {
-        Ok(truthy(&call("wp_attachment_is", &[word(kind), int(post)])?))
-    }
-
-    fn set_post_thumbnail(&self, post: PostId, thumbnail: i64) -> Result<(), PostError> {
-        call("set_post_thumbnail", &[int(post), Value::Int(thumbnail)])?;
-        Ok(())
-    }
-
-    fn delete_post_thumbnail(&self, post: PostId) -> Result<(), PostError> {
-        call("delete_post_thumbnail", &[int(post)])?;
-        Ok(())
+        let Some(sql) = self.wpdb.prepare(Some(template.as_bytes()), &args) else {
+            return Ok(false);
+        };
+        match self.wpdb.query_bytes(&sql) {
+            Ok(QueryOutcome::Rows(rows)) => Ok(!rows.is_empty()),
+            Ok(_) => Ok(false),
+            Err(e) => Err(PostError::Db(format!("{e:?}"))),
+        }
     }
 
     /// `wp_get_upload_dir()`; with it undeclared (a bare worker), an uploads directory in error, so no path is
@@ -743,6 +784,10 @@ impl c::SiteUrls for PhpSiteUrls {
 
     fn is_admin(&self) -> Result<bool, PostError> {
         Ok(exists("is_admin") && truthy(&call("is_admin", &[])?))
+    }
+
+    fn is_multisite(&self) -> Result<bool, PostError> {
+        Ok(exists("is_multisite") && truthy(&call("is_multisite", &[])?))
     }
 
     /// `$GLOBALS['pagenow']`.

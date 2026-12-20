@@ -99,15 +99,15 @@ pub trait RewriteTwin {
     fn permalink(&self, post_id: Value) -> Result<Value, PortError>;
 }
 
-/// The uploads port's twin: `upload_dir()` answers as `wp_get_upload_dir()` does.
+/// The uploads port's twin: `upload_dir()` answers as `wp_get_upload_dir()` does; `delete_file_from_directory()`,
+/// `attachment_image()` and `thumbnail_shared()` answer whether.
 #[php_port(name = "SpeedySpec\\WpPosts\\Uploads")]
 pub trait UploadsTwin {
-    fn insert_attachment(&self, postarr: Value, wp_error: Value) -> Result<Value, PortError>;
-    fn delete_attachment(&self, post_id: Value, force: Value) -> Result<Value, PortError>;
-    fn update_attached_file(&self, post_id: Value, file: Value) -> Result<Value, PortError>;
-    fn attachment_is(&self, kind: Value, post_id: Value) -> Result<Value, PortError>;
-    fn set_post_thumbnail(&self, post_id: Value, thumbnail_id: Value) -> Result<Value, PortError>;
-    fn delete_post_thumbnail(&self, post_id: Value) -> Result<Value, PortError>;
+    fn delete_file_from_directory(&self, file: Value, directory: Value)
+    -> Result<Value, PortError>;
+    fn clean_dirsize_cache(&self, path: Value) -> Result<Value, PortError>;
+    fn attachment_image(&self, attachment_id: Value, size: Value) -> Result<Value, PortError>;
+    fn thumbnail_shared(&self, thumb: Value, post_id: Value) -> Result<Value, PortError>;
     fn upload_dir(&self) -> Result<Value, PortError>;
     fn path_join(&self, base: Value, path: Value) -> Result<Value, PortError>;
     fn file_extension(&self, file: Value) -> Result<Value, PortError>;
@@ -122,6 +122,7 @@ pub trait UploadsTwin {
 pub trait SiteUrlsTwin {
     fn is_ssl(&self) -> Result<Value, PortError>;
     fn is_admin(&self) -> Result<Value, PortError>;
+    fn is_multisite(&self) -> Result<Value, PortError>;
     fn pagenow(&self) -> Result<Value, PortError>;
     fn set_url_scheme(&self, url: Value) -> Result<Value, PortError>;
     fn home_url(&self, path: Value) -> Result<Value, PortError>;
@@ -423,38 +424,24 @@ impl Rewrite for PhpBound {
 }
 
 impl Uploads for PhpBound {
-    fn insert_attachment(&self, postarr: PhpValue, wp_error: bool) -> Result<PhpValue, PostError> {
-        self.call(
-            "insert_attachment",
-            vec![php(&postarr)?, Value::Bool(wp_error)],
+    fn delete_file_from_directory(&self, file: &[u8], directory: &[u8]) -> Result<bool, PostError> {
+        self.yes(
+            "delete_file_from_directory",
+            vec![bytes(file), bytes(directory)],
         )
     }
 
-    /// The answer is carried as the object gave it: a `WP_Post` stays the very object.
-    fn delete_attachment(&self, post: PostId, force: bool) -> Result<PhpValue, PostError> {
-        let answer = self
-            .raw("delete_attachment", vec![id(post), Value::Bool(force)])
-            .map_err(thrown_error)?;
-        crate::codec::from_php(&answer).map_err(thrown_error)
-    }
-
-    fn update_attached_file(&self, post: PostId, file: &PhpValue) -> Result<(), PostError> {
-        self.call("update_attached_file", vec![id(post), php(file)?])?;
+    fn clean_dirsize_cache(&self, path: &[u8]) -> Result<(), PostError> {
+        self.call("clean_dirsize_cache", vec![bytes(path)])?;
         Ok(())
     }
 
-    fn attachment_is(&self, kind: &str, post: PostId) -> Result<bool, PostError> {
-        self.yes("attachment_is", vec![word(kind), id(post)])
+    fn attachment_image(&self, attachment: i64, size: &PhpValue) -> Result<bool, PostError> {
+        self.yes("attachment_image", vec![Value::Int(attachment), php(size)?])
     }
 
-    fn set_post_thumbnail(&self, post: PostId, thumbnail: i64) -> Result<(), PostError> {
-        self.call("set_post_thumbnail", vec![id(post), Value::Int(thumbnail)])?;
-        Ok(())
-    }
-
-    fn delete_post_thumbnail(&self, post: PostId) -> Result<(), PostError> {
-        self.call("delete_post_thumbnail", vec![id(post)])?;
-        Ok(())
+    fn thumbnail_shared(&self, thumb: &[u8], except: PostId) -> Result<bool, PostError> {
+        self.yes("thumbnail_shared", vec![bytes(thumb), id(except)])
     }
 
     /// The object answers as `wp_get_upload_dir()` does: an array with `basedir`, `baseurl` and `error`.
@@ -504,6 +491,10 @@ impl c::SiteUrls for PhpBound {
 
     fn is_admin(&self) -> Result<bool, PostError> {
         self.yes("is_admin", Vec::new())
+    }
+
+    fn is_multisite(&self) -> Result<bool, PostError> {
+        self.yes("is_multisite", Vec::new())
     }
 
     fn pagenow(&self) -> Result<Option<Vec<u8>>, PostError> {

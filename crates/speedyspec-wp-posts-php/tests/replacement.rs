@@ -252,12 +252,10 @@ fn write_ports(php: &speedyspec_php::Php, setup: &str) -> bool {
         }
         final class KeptUploads implements SpeedySpec\WpPosts\Uploads
         {
-            public function insert_attachment($postarr, $wp_error) { return 0; }
-            public function delete_attachment($post_id, $force) { Seen::$calls[] = ['attachment', $post_id, $force]; return 'kept'; }
-            public function update_attached_file($post_id, $file) {}
-            public function attachment_is($kind, $post_id) { return false; }
-            public function set_post_thumbnail($post_id, $thumbnail_id) {}
-            public function delete_post_thumbnail($post_id) {}
+            public function delete_file_from_directory($file, $directory) { Seen::$calls[] = ['file', $file, $directory]; return true; }
+            public function clean_dirsize_cache($path) {}
+            public function attachment_image($attachment_id, $size) { return false; }
+            public function thumbnail_shared($thumb, $post_id) { return false; }
             public function upload_dir() { return ['basedir' => '/kept', 'baseurl' => 'http://kept', 'error' => false]; }
             public function path_join($base, $path) { return $base . '/' . $path; }
             public function file_extension($file) { return false; }
@@ -274,12 +272,17 @@ fn write_ports(php: &speedyspec_php::Php, setup: &str) -> bool {
         global $wpdb;
         $revision = $wpdb->get_var("SELECT COUNT(*) FROM $wpdb->posts WHERE ID = 4");
         $comments = $wpdb->get_var("SELECT COUNT(*) FROM $wpdb->comments WHERE comment_post_ID = 1");
-        $expected = [['revision', 4], ['defer', true], ['comments', 1], ['defer', false], ['attachment', 5, true]];
-        return $deleted instanceof WP_Post && 'kept' === $attachment && $expected === Seen::$calls
+        $expected = [
+            ['revision', 4], ['defer', true], ['comments', 1], ['defer', false],
+            ['defer', true], ['comments', 5], ['defer', false], ['file', '/kept/2026/01/photo.jpg', '/kept'],
+        ];
+        return $deleted instanceof WP_Post && $attachment instanceof WP_Post && 5 === $attachment->ID
+            && $expected === Seen::$calls
             && '1' === $revision && '0' !== $comments ? true : [$deleted, $attachment, Seen::$calls, $revision, $comments];"#,
     );
-    // A bound revisions port's exception stops wp_delete_post() at the revision, and a bound uploads port's stops it
-    // at the attachment: each reaches the caller as the same object, and the post stays.
+    // A bound revisions port's exception stops wp_delete_post() at the revision, and the post stays; a bound uploads
+    // port's stops wp_delete_attachment() at the files, once the row is gone, as WordPress's does. Each reaches the
+    // caller as the same object.
     ok &= yes(
         php,
         setup,
@@ -293,12 +296,10 @@ fn write_ports(php: &speedyspec_php::Php, setup: &str) -> bool {
         final class BrokenUploads implements SpeedySpec\WpPosts\Uploads
         {
             public static $thrown;
-            public function insert_attachment($postarr, $wp_error) { return 0; }
-            public function delete_attachment($post_id, $force) { throw self::$thrown; }
-            public function update_attached_file($post_id, $file) {}
-            public function attachment_is($kind, $post_id) { return false; }
-            public function set_post_thumbnail($post_id, $thumbnail_id) {}
-            public function delete_post_thumbnail($post_id) {}
+            public function delete_file_from_directory($file, $directory) { throw self::$thrown; }
+            public function clean_dirsize_cache($path) {}
+            public function attachment_image($attachment_id, $size) { return false; }
+            public function thumbnail_shared($thumb, $post_id) { return false; }
             public function upload_dir() { return ['basedir' => '/kept', 'baseurl' => 'http://kept', 'error' => false]; }
             public function path_join($base, $path) { return $base . '/' . $path; }
             public function file_extension($file) { return false; }
@@ -315,7 +316,7 @@ fn write_ports(php: &speedyspec_php::Php, setup: &str) -> bool {
         try { wp_delete_post(5, true); $upload = null; } catch (RuntimeException $e) { $upload = $e; }
         global $wpdb;
         $rows = $wpdb->get_var("SELECT COUNT(*) FROM $wpdb->posts WHERE ID IN (1, 4, 5)");
-        return $revision === BrokenRevisions::$thrown && $upload === BrokenUploads::$thrown && '3' === $rows
+        return $revision === BrokenRevisions::$thrown && $upload === BrokenUploads::$thrown && '2' === $rows
             ? true : [$revision, $upload, $rows];"#,
     );
     // A bound uploads port answers wp_get_upload_dir() for the attachment file functions: a relative
@@ -326,12 +327,10 @@ fn write_ports(php: &speedyspec_php::Php, setup: &str) -> bool {
         "bound_uploads_answer_the_upload_dir",
         r#"final class TwinUploads implements SpeedySpec\WpPosts\Uploads
         {
-            public function insert_attachment($postarr, $wp_error) { return 0; }
-            public function delete_attachment($post_id, $force) { return null; }
-            public function update_attached_file($post_id, $file) {}
-            public function attachment_is($kind, $post_id) { return false; }
-            public function set_post_thumbnail($post_id, $thumbnail_id) {}
-            public function delete_post_thumbnail($post_id) {}
+            public function delete_file_from_directory($file, $directory) { return true; }
+            public function clean_dirsize_cache($path) {}
+            public function attachment_image($attachment_id, $size) { return false; }
+            public function thumbnail_shared($thumb, $post_id) { return false; }
             public function upload_dir() { return ['basedir' => '/twin', 'baseurl' => 'http://twin', 'error' => false]; }
             public function path_join($base, $path) { return $base . '/' . $path; }
             public function file_extension($file) { return false; }
@@ -356,6 +355,7 @@ fn write_ports(php: &speedyspec_php::Php, setup: &str) -> bool {
             public static $ssl = false;
             public function is_ssl() { return self::$ssl; }
             public function is_admin() { return false; }
+            public function is_multisite() { return false; }
             public function pagenow() { return null; }
             public function set_url_scheme($url) { return str_replace('http://', 'https://', $url); }
             public function home_url($path) { return 'http://twin' . $path; }

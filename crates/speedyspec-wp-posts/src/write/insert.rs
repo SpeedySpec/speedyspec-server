@@ -809,9 +809,12 @@ impl<'a> Insert<'a> {
 
         if at(&self.postarr, "post_type").is_some_and(|t| is_str(t, "attachment")) {
             if !empty_at(&self.postarr, "file") {
-                api.d
-                    .uploads
-                    .update_attached_file(id, at(&self.postarr, "file").expect("not empty"))?;
+                let file = at(&self.postarr, "file").cloned().expect("not empty");
+                api.d.posts.update_attached_file(
+                    Some(PostRef::Id(id)),
+                    &PhpValue::Int(int(id)),
+                    file,
+                )?;
             }
             if !empty_at(&self.postarr, "context") {
                 let context = at(&self.postarr, "context").cloned().expect("not empty");
@@ -924,18 +927,25 @@ impl<'a> Insert<'a> {
             (theme(&self.post_type)? && supports(&self.post_type)) || "revision" == self.post_type;
         let mime = or(&self.postarr, "post_mime_type", s(""));
         if !support && "attachment" == self.post_type && !is_empty(&mime) {
-            if api.d.uploads.attachment_is("audio", id)? {
+            let is = |kind: &str| {
+                api.d
+                    .posts
+                    .wp_attachment_is(&s(kind), Some(PostRef::Id(id)))
+            };
+            if is("audio")? {
                 support = supports("attachment:audio") || theme("attachment:audio")?;
-            } else if api.d.uploads.attachment_is("video", id)? {
+            } else if is("video")? {
                 support = supports("attachment:video") || theme("attachment:video")?;
             }
         }
         if support {
             let thumbnail = to_php_int(thumbnail);
             if -1 == thumbnail {
-                api.d.uploads.delete_post_thumbnail(id)?;
+                api.d.posts.delete_post_thumbnail(Some(PostRef::Id(id)))?;
             } else {
-                api.d.uploads.set_post_thumbnail(id, thumbnail)?;
+                api.d
+                    .posts
+                    .set_post_thumbnail(Some(PostRef::Id(id)), &PhpValue::Int(thumbnail))?;
             }
         }
         Ok(())

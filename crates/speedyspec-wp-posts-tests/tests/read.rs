@@ -1903,23 +1903,17 @@ impl FakeUploads {
     }
 }
 impl speedyspec_wp_posts_contracts::Uploads for FakeUploads {
-    fn insert_attachment(&self, _: PhpValue, _: bool) -> Result<PhpValue, PostError> {
-        panic!("no attachment is updated here")
+    fn delete_file_from_directory(&self, _: &[u8], _: &[u8]) -> Result<bool, PostError> {
+        panic!("no file is deleted here")
     }
-    fn delete_attachment(&self, _: PostId, _: bool) -> Result<PhpValue, PostError> {
-        panic!("no attachment is deleted here")
+    fn clean_dirsize_cache(&self, _: &[u8]) -> Result<(), PostError> {
+        panic!("no directory size is cleaned here")
     }
-    fn update_attached_file(&self, _: PostId, _: &PhpValue) -> Result<(), PostError> {
-        Ok(())
-    }
-    fn attachment_is(&self, _: &str, _: PostId) -> Result<bool, PostError> {
+    fn attachment_image(&self, _: i64, _: &PhpValue) -> Result<bool, PostError> {
         Ok(false)
     }
-    fn set_post_thumbnail(&self, _: PostId, _: i64) -> Result<(), PostError> {
-        Ok(())
-    }
-    fn delete_post_thumbnail(&self, _: PostId) -> Result<(), PostError> {
-        Ok(())
+    fn thumbnail_shared(&self, _: &[u8], _: PostId) -> Result<bool, PostError> {
+        Ok(false)
     }
     fn upload_dir(&self) -> Result<speedyspec_wp_posts_contracts::UploadDir, PostError> {
         Ok(self.0.borrow().clone())
@@ -1977,6 +1971,9 @@ impl speedyspec_wp_posts_contracts::SiteUrls for FakeSite {
     }
     fn is_admin(&self) -> Result<bool, PostError> {
         Ok(self.admin.get())
+    }
+    fn is_multisite(&self) -> Result<bool, PostError> {
+        Ok(false)
     }
     fn pagenow(&self) -> Result<Option<Vec<u8>>, PostError> {
         Ok(self.pagenow.borrow().clone())

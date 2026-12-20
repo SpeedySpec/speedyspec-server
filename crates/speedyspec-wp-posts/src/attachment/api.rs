@@ -78,7 +78,7 @@ impl PostsApi {
     }
 
     /// `update_post_meta( $id, $key, $value )` on a loaded post: the new meta id, `true`, or `false`.
-    fn update_post_meta_of(
+    pub(super) fn update_post_meta_of(
         &self,
         id: &PhpValue,
         post: &Post,
@@ -107,7 +107,7 @@ impl PostsApi {
     }
 
     /// `delete_post_meta( $id, $key )` on a loaded post.
-    fn delete_post_meta_of(
+    pub(super) fn delete_post_meta_of(
         &self,
         id: &PhpValue,
         post: &Post,

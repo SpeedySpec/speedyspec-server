@@ -160,6 +160,11 @@ message!(query WpGetOriginalImagePath { post: Option<PostRef>, attachment_id: Ph
     |a, m| a.wp_get_original_image_path(m.post, &m.attachment_id, m.unfiltered));
 message!(query WpGetOriginalImageUrl { post: Option<PostRef>, attachment_id: PhpValue } -> R<PhpValue>,
     |a, m| a.wp_get_original_image_url(m.post, &m.attachment_id));
+message!(command SetPostThumbnail { post: Option<PostRef>, thumbnail_id: PhpValue } -> R<PhpValue>,
+    |a, m| a.set_post_thumbnail(m.post, &m.thumbnail_id));
+message!(command DeletePostThumbnail { post: Option<PostRef> } -> R<bool>, |a, m| a.delete_post_thumbnail(m.post));
+message!(command CleanAttachmentCache { id: PhpValue, clean_terms: bool } -> R<()>,
+    |a, m| a.clean_attachment_cache(&m.id, m.clean_terms));
 message!(query IsLocalAttachment { url: PhpValue } -> R<bool>, |a, m| a.is_local_attachment(&m.url));
 message!(query WpMimeTypeIcon { mime: PhpValue, preferred_ext: PhpValue } -> R<PhpValue>,
     |a, m| a.wp_mime_type_icon(&m.mime, &m.preferred_ext));
@@ -177,7 +182,8 @@ pub fn register_posts_handlers(container: &Container, api: Rc<PostsApi>) {
     bind_all!(container, api;
         commands: UpdatePostCache, UpdatePostCacheObjects, CleanPostCache, UpdatePostCaches, UpdatePostCachesObjects,
             UpdatePostParentCaches, UpdatePostmetaCache, PrimePostCaches, PrimePostCachesGiven, PrimePostParentIdCaches,
-            WpCacheSetPostsLastChanged, UpdateAttachedFile, WpUpdateAttachmentMetadata, WpDeleteEditRootAttachmentId;
+            WpCacheSetPostsLastChanged, UpdateAttachedFile, WpUpdateAttachmentMetadata, WpDeleteEditRootAttachmentId,
+            SetPostThumbnail, DeletePostThumbnail, CleanAttachmentCache;
         queries: GetPost, GetPostObject, GetPostAncestors, GetPostField, GetPostMimeType, GetPostStatus, GetPostType,
             SanitizePost, SanitizePostField, CountPostsCacheKey, WpCountPosts, WpCountAttachments, GetAllPageIds,
             GetPageByPath, GetPageChildren, GetPageHierarchy, GetPageUri, GetLastPostDate, GetLastPostModified,

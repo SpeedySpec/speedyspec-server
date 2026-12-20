@@ -10,6 +10,7 @@
 //!   ([`drafts`]).
 
 mod api;
+mod attachment;
 mod contract;
 mod delete;
 mod drafts;

@@ -17,7 +17,7 @@ use speedyspec_wp_meta_contracts::{MetaId, MetaKey, MetaRepositories, MetaType, 
 use speedyspec_wp_posts_contracts::{
     Charset, Clock, Comments, Post, PostArg, PostError, PostId, PostObject, PostQuery, PostReader,
     PostRef, PostRepository, PostTypeSupports, PostWriteError, Revisions, Rewrite, SlugTruncation,
-    Taxonomy, Theme, Translator, Uploads, Users, WriteResult,
+    Taxonomy, Theme, Translator, Users, WriteResult,
 };
 
 use crate::PostsApi;
@@ -46,8 +46,6 @@ pub struct WriteDeps {
     pub comments: Rc<dyn Comments>,
     /// `get_permalink()`, for the GUID.
     pub rewrite: Rc<dyn Rewrite>,
-    /// The attachment code `wp_insert_post()` and `wp_update_post()` hand over to.
-    pub uploads: Rc<dyn Uploads>,
     /// `current_theme_supports()` and the page templates.
     pub theme: Rc<dyn Theme>,
     /// `$wpdb->get_col_charset()`, for the emoji check.

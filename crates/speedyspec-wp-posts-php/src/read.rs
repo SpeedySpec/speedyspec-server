@@ -46,6 +46,13 @@ use speedyspec_php_ext::{Key, Value};
 use speedyspec_php_serialize::semantics::{get, to_php_int, to_php_string};
 use speedyspec_php_serialize::{PhpKey, PhpValue};
 use speedyspec_wp_posts::{
+    CleanAttachmentCache, DeletePostThumbnail, GetAttachedFile, IsLocalAttachment,
+    SetPostThumbnail, UpdateAttachedFile, WpAttachmentIs, WpDeleteEditRootAttachmentId,
+    WpGetAttachmentCaption, WpGetAttachmentMetadata, WpGetAttachmentThumbUrl, WpGetAttachmentUrl,
+    WpGetEditRootAttachmentId, WpGetOriginalImagePath, WpGetOriginalImageUrl, WpMimeTypeIcon,
+    WpRelativeUploadPath, WpUpdateAttachmentMetadata,
+};
+use speedyspec_wp_posts::{
     CleanPostCache, CountPostsCacheKey, GetAllPageIds, GetAvailablePostMimeTypes, GetEnclosed,
     GetExtended, GetLastPostDate, GetLastPostModified, GetLastPostTime, GetPageByPath,
     GetPageChildren, GetPageHierarchy, GetPageStatuses, GetPageUri, GetPostAncestors, GetPostField,
@@ -55,12 +62,6 @@ use speedyspec_wp_posts::{
     SanitizePostField, UpdatePostCacheObjects, UpdatePostCachesObjects, UpdatePostParentCaches,
     UpdatePostmetaCache, WpCacheSetPostsLastChanged, WpCountAttachments, WpCountPosts,
     WpGetPostParentId, WpIsPostRevision, WpPostGet, WpPostIsset, WpPostToArray, WpPrivacyStatuses,
-};
-use speedyspec_wp_posts::{
-    GetAttachedFile, IsLocalAttachment, UpdateAttachedFile, WpAttachmentIs,
-    WpDeleteEditRootAttachmentId, WpGetAttachmentCaption, WpGetAttachmentMetadata,
-    WpGetAttachmentThumbUrl, WpGetAttachmentUrl, WpGetEditRootAttachmentId, WpGetOriginalImagePath,
-    WpGetOriginalImageUrl, WpMimeTypeIcon, WpRelativeUploadPath, WpUpdateAttachmentMetadata,
 };
 use speedyspec_wp_posts_contracts::{
     LastPostField, MimeFilter, Post, PostError, PostId, PostParent, PostRef, PostTypeArg,
@@ -128,6 +129,9 @@ pub(crate) struct Handlers {
     local_attachment: QueryRef<IsLocalAttachment>,
     mime_icon: QueryRef<WpMimeTypeIcon>,
     update_attached: HandlerRef<UpdateAttachedFile>,
+    set_thumbnail: HandlerRef<SetPostThumbnail>,
+    delete_thumbnail: HandlerRef<DeletePostThumbnail>,
+    clean_attachment: HandlerRef<CleanAttachmentCache>,
     relative_path: QueryRef<WpRelativeUploadPath>,
     attachment_metadata: QueryRef<WpGetAttachmentMetadata>,
     update_metadata: HandlerRef<WpUpdateAttachmentMetadata>,
@@ -193,6 +197,9 @@ impl Handlers {
             local_attachment: QueryRef::new(c.clone()),
             mime_icon: QueryRef::new(c.clone()),
             update_attached: HandlerRef::new(c.clone()),
+            set_thumbnail: HandlerRef::new(c.clone()),
+            delete_thumbnail: HandlerRef::new(c.clone()),
+            clean_attachment: HandlerRef::new(c.clone()),
             relative_path: QueryRef::new(c.clone()),
             attachment_metadata: QueryRef::new(c.clone()),
             update_metadata: HandlerRef::new(c.clone()),
@@ -1365,6 +1372,42 @@ fn get_attached_file(x: &[Value]) -> R {
 
 /// `update_attached_file( $attachment_id, $file )`: `get_post( $attachment_id )` reads the argument as
 /// `get_post()` does.
+/// `set_post_thumbnail( $post, $thumbnail_id )`: `false` where `get_post( $post )` gives null.
+fn set_post_thumbnail(x: &[Value]) -> R {
+    let thumbnail_id = php_in(&a(x, 1))?;
+    let answer = with_post(&a(x, 0), |post| {
+        send(
+            |h| &h.set_thumbnail,
+            SetPostThumbnail {
+                post: Some(post),
+                thumbnail_id: thumbnail_id.clone(),
+            },
+        )
+    })?;
+    php_out(&answer.unwrap_or(PhpValue::Bool(false)))
+}
+
+/// `delete_post_thumbnail( $post )`: `false` where `get_post( $post )` gives null.
+fn delete_post_thumbnail(x: &[Value]) -> R {
+    let answer = with_post(&a(x, 0), |post| {
+        send(
+            |h| &h.delete_thumbnail,
+            DeletePostThumbnail { post: Some(post) },
+        )
+    })?;
+    Ok(Value::Bool(answer.unwrap_or(false)))
+}
+
+/// `clean_attachment_cache( $id, $clean_terms )`.
+fn clean_attachment_cache(x: &[Value]) -> R {
+    let m = CleanAttachmentCache {
+        id: php_in(&a(x, 0))?,
+        clean_terms: truthy(&a(x, 1)),
+    };
+    send(|h| &h.clean_attachment, m)?;
+    Ok(Value::Null)
+}
+
 fn update_attached_file(x: &[Value]) -> R {
     let attachment_id = php_in(&a(x, 0))?;
     let file = php_in(&a(x, 1))?;
@@ -1536,6 +1579,9 @@ pub(crate) const ENTRIES: &[(&str, Native)] = &[
     ("is_local_attachment", is_local_attachment),
     ("wp_mime_type_icon", wp_mime_type_icon),
     ("update_attached_file", update_attached_file),
+    ("set_post_thumbnail", set_post_thumbnail),
+    ("delete_post_thumbnail", delete_post_thumbnail),
+    ("clean_attachment_cache", clean_attachment_cache),
     ("_wp_relative_upload_path", wp_relative_upload_path),
     ("wp_get_attachment_metadata", wp_get_attachment_metadata),
     (
