@@ -114,14 +114,23 @@ impl PostWritesApi {
             .collect()
     }
 
-    /// `get_post_format_slugs()`: `slug => slug`.
+    /// `get_post_format_slugs()`: `slug => slug`, from `array_keys( get_post_format_strings() )`, so the ten labels are
+    /// translated (and `gettext_with_context` fires) on each call, as WordPress does.
     pub fn post_format_slugs(&self) -> Result<PhpValue, PostError> {
         Ok(PhpValue::Array(
-            FORMATS
-                .iter()
+            self.post_format_strings()?
+                .into_iter()
                 .map(|(slug, _)| (key(slug), s(slug)))
                 .collect(),
         ))
+    }
+
+    /// Whether `slug` is a key of `get_post_format_slugs()`, which is called (and translates) as WordPress calls it.
+    fn is_post_format_slug(&self, slug: &[u8]) -> Result<bool, PostError> {
+        Ok(self
+            .post_format_strings()?
+            .iter()
+            .any(|(f, _)| f.as_bytes() == slug))
     }
 
     /// `get_post_format_string( $slug )`: the standard label for a falsy slug, `''` for one that is not a format.
@@ -212,8 +221,9 @@ impl PostWritesApi {
         let mut terms = format.clone();
         if truthy(format) {
             let slug = self.sanitize_key_value(format)?;
-            let known = FORMATS.iter().any(|(f, _)| f.as_bytes() == slug.as_slice());
-            terms = if slug.as_slice() == b"standard" || !known {
+            // `'standard' === $format || ! in_array( $format, get_post_format_slugs(), true )`: the slugs are only read
+            // when the format is not `standard`.
+            terms = if slug.as_slice() == b"standard" || !self.is_post_format_slug(&slug)? {
                 s("")
             } else {
                 PhpValue::Str([PREFIX, &slug].concat())
@@ -253,12 +263,14 @@ impl PostWritesApi {
         else {
             return Ok(PhpValue::Array(items));
         };
+        // `$slugs = get_post_format_slugs()`, read once `post_format` is set, whatever its value.
+        let slugs = self.post_format_strings()?;
         let wanted = match &items[at].1 {
             PhpValue::Array(_) | PhpValue::Object { .. } => None,
             value => Some(array_key(&to_php_string(value))),
         };
         if let Some(PhpKey::Str(slug)) = wanted
-            && FORMATS.iter().any(|(f, _)| f.as_bytes() == slug.as_slice())
+            && slugs.iter().any(|(f, _)| f.as_bytes() == slug.as_slice())
         {
             items[at].1 = PhpValue::Str([PREFIX, &slug].concat());
         }

@@ -119,7 +119,7 @@ impl PostWritesApi {
         let meta = posts.wp_get_attachment_metadata(&id_value, false)?;
         let backup_sizes = self.get_meta(pid, b"_wp_attachment_backup_sizes", true)?;
         let file = posts.get_attached_file(&id_value, false)?;
-        if posts.deps().site.is_multisite()? && matches!(&file, PhpValue::Str(f) if !f.is_empty()) {
+        if posts.deps().site.is_multisite()? && matches!(&file, PhpValue::Str(f) if filled(f)) {
             self.d
                 .posts
                 .deps()
@@ -210,7 +210,7 @@ impl PostWritesApi {
             && !uploads.thumbnail_shared(&thumb, post_id(id))?
         {
             let thumbfile = beside(&thumb);
-            if !thumbfile.is_empty() {
+            if filled(&thumbfile) {
                 let thumbfile = uploads.path_join(&basedir, &thumbfile)?;
                 delete(&thumbfile, &file_dir()?)?;
             }
@@ -221,7 +221,7 @@ impl PostWritesApi {
             let dir = file_dir()?;
             for (_, size) in sizes {
                 let intermediate = beside(&string_at(size, "file"));
-                if !intermediate.is_empty() {
+                if filled(&intermediate) {
                     delete(&uploads.path_join(&basedir, &intermediate)?, &dir)?;
                 }
             }
@@ -235,14 +235,14 @@ impl PostWritesApi {
         for name in COMPANIONS {
             // `! empty( $meta[ $key ] ) && is_string( … )`: "0" is empty too.
             if let Some(PhpValue::Str(companion)) = entry(meta, name)
-                && !is_empty(&PhpValue::Str(companion.clone()))
+                && filled(companion)
             {
                 companions.push(companion.clone());
             }
         }
         for companion in companions {
             let dir = match &intermediate_dir {
-                Some(dir) if !dir.is_empty() => dir.clone(),
+                Some(dir) if filled(dir) => dir.clone(),
                 _ => {
                     let dir = file_dir()?;
                     intermediate_dir = Some(dir.clone());
@@ -250,7 +250,7 @@ impl PostWritesApi {
                 }
             };
             let target = beside(&companion);
-            if !target.is_empty() {
+            if filled(&target) {
                 delete(&uploads.path_join(&basedir, &target)?, &dir)?;
             }
         }
@@ -260,7 +260,7 @@ impl PostWritesApi {
             let del_dir = uploads.path_join(&basedir, &meta_dir)?;
             for (_, size) in sizes {
                 let del_file = uploads.path_join(&meta_dir, &string_at(size, "file"))?;
-                if !del_file.is_empty() {
+                if filled(&del_file) {
                     delete(&uploads.path_join(&basedir, &del_file)?, &del_dir)?;
                 }
             }
@@ -277,4 +277,9 @@ fn set(items: &mut Vec<(PhpKey, PhpValue)>, name: &str, value: PhpValue) {
         Some((_, v)) => *v = value,
         None => items.push((key(name), value)),
     }
+}
+
+/// PHP's `! empty( $string )`: neither `''` nor `"0"`.
+fn filled(text: &[u8]) -> bool {
+    !is_empty(&PhpValue::Str(text.to_vec()))
 }

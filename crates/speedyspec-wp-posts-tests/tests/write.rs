@@ -726,9 +726,17 @@ impl SlugTruncation for Cut {
     }
 }
 
+thread_local! {
+    /// How many `_x( …, 'Post format' )` calls the fixture's translator has answered on this thread.
+    static POST_FORMAT_LABELS: Cell<u32> = const { Cell::new(0) };
+}
+
 struct English;
 impl Translator for English {
-    fn translate(&self, text: &str, _: Option<&str>) -> Result<String, PostError> {
+    fn translate(&self, text: &str, context: Option<&str>) -> Result<String, PostError> {
+        if context == Some("Post format") {
+            POST_FORMAT_LABELS.with(|n| n.set(n.get() + 1));
+        }
         Ok(text.to_owned())
     }
 }
@@ -2837,7 +2845,8 @@ fn bad_slug_filters_run_when_the_slug_already_conflicts() {
         ("page", "publish"),
         ("attachment", "inherit"),
     ] {
-        f.api
+        let inserted = f
+            .api
             .wp_insert_post(
                 array(vec![
                     ("post_title", s("Embed")),
@@ -2849,6 +2858,7 @@ fn bad_slug_filters_run_when_the_slug_already_conflicts() {
                 true,
             )
             .unwrap();
+        assert!(inserted.is_ok(), "{post_type}: {inserted:?}");
     }
     assert_eq!(
         (flat.get(), hierarchical.get(), attachment.get()),
@@ -3603,6 +3613,32 @@ fn delete_attachment_skips_a_zero_companion() {
     );
 }
 
+/// With a bare file name (an upload dir in error), a thumb or size that resolves to `"0"` is skipped, as WordPress's
+/// `! empty()` skips it. A backup named `"0"` is still deleted: `path_join( '', '0' )` is `/0`, which isn't empty.
+#[test]
+fn delete_attachment_files_skips_zero_names() {
+    let f = fixture();
+    f.uploads.at("/u");
+    let meta = PhpValue::Array(vec![
+        (k("thumb"), s("0")),
+        (
+            k("sizes"),
+            PhpValue::Array(vec![(
+                k("medium"),
+                PhpValue::Array(vec![(k("file"), s("0"))]),
+            )]),
+        ),
+    ]);
+    let backups = PhpValue::Array(vec![(
+        k("full-1"),
+        PhpValue::Array(vec![(k("file"), s("0"))]),
+    )]);
+    f.api
+        .wp_delete_attachment_files(14, &meta, &backups, &s("a.jpg"))
+        .unwrap();
+    assert_eq!(*f.uploads.log.borrow(), ["/0 in /u/", "a.jpg in /u"]);
+}
+
 #[test]
 fn delete_attachment_clears_thumbnail_ids_pointing_at_it() {
     let f = fixture();
@@ -4209,6 +4245,37 @@ fn post_format_strings_slugs_and_string() {
     );
     assert_eq!(f.api.post_format_string(&s("video")).unwrap(), s("Video"));
     assert_eq!(f.api.post_format_string(&s("nope")).unwrap(), s(""));
+}
+
+/// `get_post_format_slugs()` is `array_keys( get_post_format_strings() )`, so it translates the ten labels each call, and
+/// `set_post_format()` (but not for `standard`) and `_post_format_request()` (when `post_format` is set) call it.
+#[test]
+fn post_format_slug_lookups_translate_the_labels_as_wordpress_does() {
+    let f = fixture();
+    let calls = |run: &dyn Fn()| {
+        POST_FORMAT_LABELS.with(|n| n.set(0));
+        run();
+        POST_FORMAT_LABELS.with(Cell::get)
+    };
+    assert_eq!(calls(&|| drop(f.api.post_format_slugs().unwrap())), 10);
+    assert_eq!(
+        calls(&|| drop(f.api.set_post_format(id_arg(1), &s("standard")).unwrap())),
+        0
+    );
+    assert_eq!(
+        calls(&|| drop(f.api.set_post_format(id_arg(1), &s("aside")).unwrap())),
+        10
+    );
+    let request = array(vec![("post_format", s("aside"))]);
+    assert_eq!(
+        calls(&|| drop(f.api.post_format_request(request.clone()).unwrap())),
+        10
+    );
+    let none = array(vec![("p", s("1"))]);
+    assert_eq!(
+        calls(&|| drop(f.api.post_format_request(none.clone()).unwrap())),
+        0
+    );
 }
 
 #[test]
