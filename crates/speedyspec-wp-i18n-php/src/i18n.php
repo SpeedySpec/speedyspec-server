@@ -225,6 +225,18 @@ namespace SpeedySpec\WpI18n
     }
 
     /**
+     * `include $php_file` in a function scope of its own, as wp_get_l10n_php_file_data() reads the file: the file sees
+     * only `$php_file`. A named function, not a closure evaluated per call: PHP keeps every closure declared in
+     * evaluated code until the request ends.
+     *
+     * @return mixed
+     *   What the file returns.
+     */
+    function include_l10n_php_file( $php_file ) {
+        return include $php_file;
+    }
+
+    /**
      * Runs a `.l10n.php` file the Rust reader cannot parse, as WP_Translation_File_PHP::parse_file() does.
      *
      * @return array|string
