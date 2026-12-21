@@ -1,6 +1,6 @@
 [package]
 name = "speedyspec-wp-html-php"
-version = "0.1.0"
+version = "0.2.0"
 publish = false
 description = "WordPress's HTML API declared natively in PHP over speedyspec-wp-html: the value classes, WP_HTML_Decoder and WP_HTML_Doctype_Info, so far."
 edition.workspace = true

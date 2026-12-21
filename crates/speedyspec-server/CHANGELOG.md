@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.6.1](https://github.com/SpeedySpec/speedyspec-server/compare/speedyspec-server-v0.6.0...speedyspec-server-v0.6.1) (2026-12-21)
+
+
+### Bug Fixes
+
+* **deps:** main builds again (h3 revert, minisign 0.11, rusqlite 0.44) ([#297](https://github.com/SpeedySpec/speedyspec-server/issues/297)) ([5d62f25](https://github.com/SpeedySpec/speedyspec-server/commit/5d62f252e4672f790679fd499ecd592122b2f044))
+
+
+### Build System
+
+* **deps:** bump h3 from 0.0.8 to 0.0.9 ([#288](https://github.com/SpeedySpec/speedyspec-server/issues/288)) ([c1a6a89](https://github.com/SpeedySpec/speedyspec-server/commit/c1a6a8982665b457afb3b92d083990902d99dc19))
+* **deps:** bump minisign from 0.10.0 to 0.11.0 ([#290](https://github.com/SpeedySpec/speedyspec-server/issues/290)) ([1875aee](https://github.com/SpeedySpec/speedyspec-server/commit/1875aee9ad019d952f6ce26593f61ffe5ff14e7b))
+
 ## [0.6.0](https://github.com/SpeedySpec/speedyspec-server/compare/speedyspec-server-v0.5.1...speedyspec-server-v0.6.0) (2026-12-12)
 
 

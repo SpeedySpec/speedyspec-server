@@ -262,9 +262,25 @@ pub(crate) fn functions() -> Vec<FunctionBuilder<'static>> {
     handlers
         .into_iter()
         .map(|(name, handler)| {
-            FunctionBuilder::new(name, handler)
-                .not_required()
-                .arg(Arg::new("args", DataType::Mixed).is_variadic())
+            // WordPress's parameters, so named arguments reach the slot the fast path and the full function read.
+            let params = crate::signatures::signature(name).unwrap_or_default();
+            let required = params
+                .iter()
+                .rposition(|(_, default)| default.is_none())
+                .map_or(0, |last| last + 1);
+            params
+                .iter()
+                .fold(
+                    FunctionBuilder::new(name, handler),
+                    |builder, (param, default)| {
+                        let arg = Arg::untyped(*param);
+                        builder.arg(match default {
+                            Some(default) => arg.default(*default),
+                            None => arg,
+                        })
+                    },
+                )
+                .required_args(required)
                 .returns(DataType::Mixed, false, true)
         })
         .collect()

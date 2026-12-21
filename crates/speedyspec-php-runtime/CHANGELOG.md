@@ -1,5 +1,14 @@
 # Changelog
 
+## [2.2.0](https://github.com/SpeedySpec/speedyspec-server/compare/speedyspec-php-runtime-v2.1.1...speedyspec-php-runtime-v2.2.0) (2026-12-21)
+
+
+### Features
+
+* **i18n:** text domain loading and WP_Textdomain_Registry in Rust ([#293](https://github.com/SpeedySpec/speedyspec-server/issues/293)) ([8f56cc5](https://github.com/SpeedySpec/speedyspec-server/commit/8f56cc5dafc1f86be82383da6e823a14d62b711f))
+* **php:** WordPress-named natives declare WordPress's parameters, so named arguments work ([#298](https://github.com/SpeedySpec/speedyspec-server/issues/298)) ([053aa12](https://github.com/SpeedySpec/speedyspec-server/commit/053aa1259b9a7d2f3cea03e42f548fd831fcb320))
+* **wp-html:** WP_HTML_Decoder, WP_HTML_Doctype_Info and the HTML API's value classes native ([#294](https://github.com/SpeedySpec/speedyspec-server/issues/294)) ([74a6c0a](https://github.com/SpeedySpec/speedyspec-server/commit/74a6c0ae60c36e7f62464a06fb7e9808a9a9719b))
+
 ## [2.1.1](https://github.com/SpeedySpec/speedyspec-server/compare/speedyspec-php-runtime-v2.1.0...speedyspec-php-runtime-v2.1.1) (2026-12-13)
 
 ## [2.1.0](https://github.com/SpeedySpec/speedyspec-server/compare/speedyspec-php-runtime-v2.0.0...speedyspec-php-runtime-v2.1.0) (2026-12-13)

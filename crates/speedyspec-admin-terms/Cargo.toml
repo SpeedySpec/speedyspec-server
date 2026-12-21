@@ -1,6 +1,6 @@
 [package]
 name = "speedyspec-admin-terms"
-version = "0.3.0"
+version = "0.3.1"
 publish = false
 description = "The admin's term routes over ss-admin-api/v1 (add, Quick Edit, the term edit screen's save, delete, bulk actions, the tag search), as plain Rust over the admin, taxonomy and list-tables contracts."
 edition.workspace = true

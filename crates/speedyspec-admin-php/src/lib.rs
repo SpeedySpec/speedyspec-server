@@ -59,6 +59,7 @@ mod release;
 mod settings;
 mod settings_ports;
 mod shell;
+mod signatures;
 mod stubs;
 mod tokens;
 mod wordpress_files;
@@ -75,7 +76,7 @@ use speedyspec_hooks::Value;
 use speedyspec_operation_contracts::Identity;
 use speedyspec_php::NativeArea;
 use speedyspec_php::ext_php_rs::builders::FunctionBuilder;
-use speedyspec_php::native::{self, NativeError};
+use speedyspec_php::native::NativeError;
 use speedyspec_php_stubs::StubFunction;
 
 pub use admit::{FrontKey, front_key_from_env, seal_launch_secret, verify_proof};
@@ -817,7 +818,7 @@ impl NativeArea for AdminArea {
             .into_iter()
             .map(|(name, body)| {
                 let state = self.state.clone();
-                native::function(name, move |args| body(&state, args))
+                signatures::declare(name, move |args| body(&state, args))
             })
             .collect()
     }
