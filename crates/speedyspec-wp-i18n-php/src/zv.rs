@@ -85,6 +85,24 @@ pub fn l10n_entry(domain: *mut zend_string) -> Option<*mut zend_object> {
     }
 }
 
+/// `$GLOBALS['l10n'][$domain]`'s slot, references followed, whatever it holds: `None` when `$l10n` isn't an array or
+/// has no such string key.
+pub fn l10n_slot(domain: *mut zend_string) -> Option<*mut zval> {
+    // SAFETY: executor globals are live while a request runs; the lookups return live slots or null.
+    unsafe {
+        let eg = ext_php_rs_executor_globals();
+        let l10n = deref(zend_hash_str_find(
+            &raw const (*eg).symbol_table,
+            c"l10n".as_ptr(),
+            4,
+        ))?;
+        if type_of(l10n) != IS_ARRAY {
+            return None;
+        }
+        deref(zend_hash_find((*l10n).value.arr, domain))
+    }
+}
+
 /// `spl_object_id()` and class of an object.
 pub fn object_parts(obj: *const zend_object) -> (u32, *const zend_class_entry) {
     // SAFETY: a live object.
@@ -145,9 +163,13 @@ pub fn function(generation: u64, lower: &'static str) -> *mut zend_function {
 
 /// `ZVAL_COPY( ret, arg )`: the caller's own argument as the return value.
 pub fn return_arg(ret: &mut Zval, ex: &ExecuteData, i: usize) {
-    let Some(src) = arg(ex, i).and_then(deref) else {
-        return;
-    };
+    if let Some(src) = arg(ex, i).and_then(deref) {
+        return_copy(ret, src);
+    }
+}
+
+/// `ZVAL_COPY( ret, src )`: a live value as the return value, which gains a reference.
+pub fn return_copy(ret: &mut Zval, src: *mut zval) {
     // SAFETY: `ret` is the engine's return slot (IS_NULL, nothing to release); a refcounted value gains the
     // reference the copy holds.
     unsafe {
