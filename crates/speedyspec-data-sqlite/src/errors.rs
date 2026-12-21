@@ -37,7 +37,7 @@ pub fn map_error(engine: &str, error: rusqlite::Error) -> DbError {
     match &error {
         rusqlite::Error::SqliteFailure(failure, message) => {
             let message = message.clone().unwrap_or_else(|| failure.to_string());
-            match failure.extended_code & 0xff {
+            match failure.extended_code.get() & 0xff {
                 ffi::SQLITE_CONSTRAINT => DbError::Constraint { engine, message },
                 ffi::SQLITE_CANTOPEN | ffi::SQLITE_NOTADB => {
                     DbError::Connection { engine, message }

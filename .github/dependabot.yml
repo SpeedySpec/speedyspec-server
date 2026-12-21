@@ -14,6 +14,10 @@ updates:
       # ureq 3.6 made aws-lc-rs its rustls provider, beside kube's ring; the workspace pins ureq below 3.6.
       - dependency-name: ureq
         versions: [">=3.6"]
+      # h3 and h3-quinn are pinned to the versions salvo's HTTP/3 uses (speedyspec-server-presentation's
+      # WebTransport sessions share salvo's connections); they move when salvo does.
+      - dependency-name: h3
+      - dependency-name: h3-quinn
   # The fuzz workspaces have their own lock files.
   - package-ecosystem: cargo
     directories: ["/fuzz", "/fuzz-media"]

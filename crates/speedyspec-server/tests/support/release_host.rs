@@ -38,7 +38,8 @@ impl ReleaseHost {
                 std::thread::spawn(move || serve(stream, &f, &r));
             }
         });
-        let key = minisign::KeyPair::generate_unencrypted_keypair().unwrap();
+        let key = minisign::KeyPair::generate_unencrypted_keypair(minisign::KeyAlgorithm::Ed25519)
+            .unwrap();
         ReleaseHost {
             addr,
             files,
