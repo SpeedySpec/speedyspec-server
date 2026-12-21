@@ -233,8 +233,9 @@ impl PostWritesApi {
             companions.push(string_at(meta, "original_image"));
         }
         for name in COMPANIONS {
+            // `! empty( $meta[ $key ] ) && is_string( … )`: "0" is empty too.
             if let Some(PhpValue::Str(companion)) = entry(meta, name)
-                && !companion.is_empty()
+                && !is_empty(&PhpValue::Str(companion.clone()))
             {
                 companions.push(companion.clone());
             }

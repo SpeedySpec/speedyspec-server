@@ -2824,6 +2824,38 @@ fn bad_slug_exception_stops_before_the_slug_filter() {
     assert!(f.repo.find(PostId(26)).unwrap().is_none());
 }
 
+/// `wp_unique_post_slug()` applies each bad-slug filter before its `if`, so it runs once even when the slug already
+/// conflicts (`embed` is reserved), as WordPress's does.
+#[test]
+fn bad_slug_filters_run_when_the_slug_already_conflicts() {
+    let f = fixture();
+    let flat = count_runs(&f, "wp_unique_post_slug_is_bad_flat_slug");
+    let hierarchical = count_runs(&f, "wp_unique_post_slug_is_bad_hierarchical_slug");
+    let attachment = count_runs(&f, "wp_unique_post_slug_is_bad_attachment_slug");
+    for (post_type, status) in [
+        ("post", "publish"),
+        ("page", "publish"),
+        ("attachment", "inherit"),
+    ] {
+        f.api
+            .wp_insert_post(
+                array(vec![
+                    ("post_title", s("Embed")),
+                    ("post_name", s("embed")),
+                    ("post_type", s(post_type)),
+                    ("post_status", s(status)),
+                ]),
+                true,
+                true,
+            )
+            .unwrap();
+    }
+    assert_eq!(
+        (flat.get(), hierarchical.get(), attachment.get()),
+        (1, 1, 1)
+    );
+}
+
 /// `_transition_post_status`: a post first published with no GUID takes its permalink; another transition leaves the
 /// empty GUID alone.
 #[test]
@@ -3550,6 +3582,25 @@ fn delete_attachment_files_go_after_the_row() {
     );
     // Its meta went with the row, and `_thumbnail_id` pointing at it from any post.
     assert_eq!(post_meta(&f, 14, "_wp_attached_file"), s(""));
+}
+
+/// WordPress skips a companion file whose name is empty as `empty()` reads it, so `"0"` deletes nothing.
+#[test]
+fn delete_attachment_skips_a_zero_companion() {
+    let f = fixture();
+    f.uploads.at("/u");
+    add_post_meta(&f, 14, "_wp_attached_file", s("2026/a.jpg"));
+    let meta = PhpValue::Array(vec![
+        (k("file"), s("2026/a.jpg")),
+        (k("source_image"), s("0")),
+        (k("animated_video"), s("a.mp4")),
+    ]);
+    add_post_meta(&f, 14, "_wp_attachment_metadata", meta);
+    f.api.wp_delete_attachment(14, true).unwrap();
+    assert_eq!(
+        *f.uploads.log.borrow(),
+        ["/u/2026/a.mp4 in /u/2026", "/u/2026/a.jpg in /u"]
+    );
 }
 
 #[test]
