@@ -7962,9 +7962,9 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-wp-posts-contracts"
-version = "0.6.0"
+version = "0.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f6347bd21b0ed7b71166bdcc841484917a39702e8658b41e0d11e241c25327ea"
+checksum = "8e72fa752a97b38736dcf3b23b8130b9e4ffaf0db29cce87a13897b3d8cf07e1"
 dependencies = [
  "speedyspec-php-serialize",
  "speedyspec-wp-hooks-contracts",
@@ -8048,6 +8048,7 @@ version = "0.1.5"
 dependencies = [
  "md-5",
  "serde_json",
+ "speedyspec-cache",
  "speedyspec-container",
  "speedyspec-cqrs",
  "speedyspec-php-serialize",
