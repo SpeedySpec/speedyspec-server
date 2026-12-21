@@ -1,6 +1,6 @@
 [package]
 name = "speedyspec-admin-links"
-version = "0.3.0"
+version = "0.3.1"
 publish = false
 description = "The admin's link routes over ss-admin-api/v1 (add, save, delete, Add New Category), as plain Rust over the admin, links and taxonomy contracts."
 edition.workspace = true

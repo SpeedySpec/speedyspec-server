@@ -1,6 +1,6 @@
 [package]
 name = "speedyspec-admin-media"
-version = "0.3.0"
+version = "0.3.1"
 publish = false
 description = "The admin's media routes over ss-admin-api/v1 (bulk actions, Attach and Detach, upload), as plain Rust over the admin, posts and media contracts."
 edition.workspace = true

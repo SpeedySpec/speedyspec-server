@@ -1,6 +1,6 @@
 [package]
 name = "speedyspec-wp-html"
-version = "0.1.0"
+version = "0.2.0"
 publish = false
 description = "WordPress's HTML API in Rust: WP_HTML_Decoder over speedyspec-wp-html-syntax and WP_HTML_Doctype_Info, so far; the Tag Processor and HTML Processor follow."
 edition.workspace = true
