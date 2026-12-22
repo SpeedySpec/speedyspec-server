@@ -361,6 +361,146 @@ fn wptexturize(a: &[Value]) -> R {
     })
 }
 
+/// `wptexturize_primes( $haystack, $needle, $prime, $open_quote, $close_quote )`, with `wp_spaces_regexp()`.
+fn wptexturize_primes(a: &[Value]) -> R {
+    let spaces = ask(WpSpacesRegexp {})?;
+    let primed = speedyspec_wp_text::wptexturize_primes_with(
+        &string(a, 0)?,
+        &string(a, 1)?,
+        &string(a, 2)?,
+        &string(a, 3)?,
+        &string(a, 4)?,
+        &spaces,
+    )
+    .map_err(|e| NativeError::throw("Error", format!("wptexturize_primes(): {e}")))?;
+    bytes(primed)
+}
+
+/// `_get_wptexturize_split_regex( $shortcode_regex = '' )`.
+fn get_wptexturize_split_regex(a: &[Value]) -> R {
+    let shortcode_regex = if bool_or(a, 0, false) {
+        string(a, 0)?
+    } else {
+        Vec::new()
+    };
+    bytes(speedyspec_wp_text::texturize_split_regex(&shortcode_regex))
+}
+
+/// `_get_wptexturize_shortcode_regex( $tagnames )`: `array_map( 'preg_quote', $tagnames )` joined into the pattern.
+fn get_wptexturize_shortcode_regex(a: &[Value]) -> R {
+    let Value::Array(items) = arg(a, 0) else {
+        return Err(type_error("array_map", 2, "array", "array", &arg(a, 0))?.into());
+    };
+    let mut names = Vec::with_capacity(items.len());
+    for (_, item) in items {
+        names.push(string(&[item], 0)?);
+    }
+    bytes(speedyspec_wp_text::texturize_shortcode_regex_for(&names))
+}
+
+/// `_wptexturize_pushpop_element( $text, &$stack, $disabled_elements )`, with PHP's own array rules for `$stack`:
+/// `count()` and `end()` on it as WordPress calls them, `array_push()` at the next integer key, `array_pop()`.
+fn wptexturize_pushpop_element(args: &Args<'_>) -> Result<Value, NativeError> {
+    let values = (0..args.len())
+        .map(|i| args.value(i))
+        .collect::<Result<Vec<_>, _>>()?;
+    required("_wptexturize_pushpop_element", &values, 3, 3)?;
+    let text = string(&values, 0)?;
+    let stack = arg(&values, 1);
+    let opening = text.len() > 1 && text[1] != b'/';
+    let stack_is_empty = if opening {
+        false
+    } else {
+        match &stack {
+            Value::Array(items) => items.is_empty(),
+            other => return Err(type_error("count", 1, "value", "Countable|array", other)?),
+        }
+    };
+    let Some((opening, tag)) = speedyspec_wp_text::pushpop_name(&text, stack_is_empty) else {
+        return Ok(Value::Null);
+    };
+    let Value::Array(disabled) = arg(&values, 2) else {
+        return Err(type_error(
+            "in_array",
+            2,
+            "haystack",
+            "array",
+            &arg(&values, 2),
+        )?);
+    };
+    let is_tag = |v: &Value| to_php_string_strict(v).is_some_and(|b| b == tag);
+    if !disabled.iter().any(|(_, d)| is_tag(d)) {
+        return Ok(Value::Null);
+    }
+    let mut items = match stack {
+        Value::Array(items) => items,
+        other => return Err(type_error("array_push", 1, "array", "array", &other)?),
+    };
+    if opening {
+        let next = items
+            .iter()
+            .filter_map(|(k, _)| match k {
+                Key::Int(i) => Some(*i + 1),
+                Key::Str(_) => None,
+            })
+            .max()
+            .unwrap_or(0)
+            .max(0);
+        items.push((Key::Int(next), bytes_value(tag.to_vec())));
+    } else if items.last().is_some_and(|(_, last)| is_tag(last)) {
+        items.pop();
+    } else {
+        return Ok(Value::Null);
+    }
+    match args.reference(1).assign_through(&Value::Array(items)) {
+        Assigned::Done | Assigned::NotAReference => Ok(Value::Null),
+        Assigned::Failed {
+            thrown: Some(thrown),
+            ..
+        } => Err(NativeError::Rethrow(thrown)),
+        Assigned::Failed { message, .. } => Err(NativeError::throw("TypeError", message)),
+    }
+}
+
+/// A string value's bytes, as `===` compares them with a string; `None` for anything else.
+fn to_php_string_strict(v: &Value) -> Option<Vec<u8>> {
+    match v {
+        Value::Str(s) => Some(s.as_bytes().to_vec()),
+        Value::Bytes(b) => Some(b.clone()),
+        _ => None,
+    }
+}
+
+/// PHP's `TypeError` for argument `n` (`$param`) of the built-in `function`, given `value`.
+fn type_error(
+    function: &str,
+    n: usize,
+    param: &str,
+    expected: &str,
+    value: &Value,
+) -> Result<NativeError, NativeError> {
+    let given = match value {
+        Value::Null => "null".to_string(),
+        Value::Bool(_) => "bool".to_string(),
+        Value::Int(_) => "int".to_string(),
+        Value::Float(_) => "float".to_string(),
+        Value::Str(_) | Value::Bytes(_) => "string".to_string(),
+        Value::Array(_) => "array".to_string(),
+        Value::Opaque(_) => {
+            let name = speedyspec_php::call_catching(
+                &Value::Str("get_debug_type".into()),
+                &[value.clone()],
+            )
+            .map_err(|f| native_error(crate::adapters::call_error(f)))?;
+            String::from_utf8_lossy(&to_php_string_strict(&name).unwrap_or_default()).into_owned()
+        }
+    };
+    Ok(NativeError::throw(
+        "TypeError",
+        format!("{function}(): Argument #{n} (${param}) must be of type {expected}, {given} given"),
+    ))
+}
+
 fn wpautop(a: &[Value]) -> R {
     bytes(ask(Wpautop {
         text: string(a, 0)?,
@@ -810,6 +950,19 @@ fn wp_parse_str(a: &[Value]) -> R {
 pub(crate) fn entries() -> Vec<(&'static str, usize, usize, Native)> {
     vec![
         ("wp_html_split", 1, 1, wp_html_split as Native),
+        ("wptexturize_primes", 5, 5, wptexturize_primes),
+        (
+            "_get_wptexturize_split_regex",
+            0,
+            1,
+            get_wptexturize_split_regex,
+        ),
+        (
+            "_get_wptexturize_shortcode_regex",
+            1,
+            1,
+            get_wptexturize_shortcode_regex,
+        ),
         ("get_html_split_regex", 0, 0, get_html_split_regex),
         ("_wp_specialchars", 1, 4, wp_specialchars),
         (
@@ -961,6 +1114,15 @@ pub(crate) fn functions() -> Vec<FunctionBuilder<'static>> {
                 f(args).map_err(Fail::into_native)
             })
         })
+        .chain(std::iter::once(native::raw_function_with_params(
+            "_wptexturize_pushpop_element",
+            &[
+                Param::required("text"),
+                Param::required("stack").by_reference(),
+                Param::required("disabled_elements"),
+            ],
+            wptexturize_pushpop_element,
+        )))
         .chain(std::iter::once(native::raw_function_with_params(
             "wp_parse_str",
             &[

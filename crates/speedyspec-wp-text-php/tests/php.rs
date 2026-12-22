@@ -217,6 +217,7 @@ fn main() {
     println!("all text-php adapter checks passed");
 
     natives(&php, &api);
+    texturize_internals(&php);
     review_fixes(&php, &container);
     swap(&php, &hook_api);
     println!("all text-php native checks passed");
@@ -455,6 +456,98 @@ impl QueryHandler<WpStripAllTags> for Fixed {
     fn handle(&self, _: WpStripAllTags) -> Result<Vec<u8>, TextError> {
         Ok(b"bound".to_vec())
     }
+}
+
+/// A PHP string literal for `bytes`.
+fn php_literal(bytes: &str) -> String {
+    format!("'{}'", bytes.replace('\\', "\\\\").replace('\'', "\\'"))
+}
+
+fn php_list(v: &serde_json::Value) -> String {
+    let items: Vec<String> = v
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| php_literal(i.as_str().unwrap()))
+        .collect();
+    format!("array({})", items.join(", "))
+}
+
+/// The four helpers `wptexturize()` uses, from PHP, against what WordPress 7.2-RC2's own functions return
+/// (speedyspec-wp-text's `tests/fixtures/texturize-internals-7.2-RC2.json`).
+fn texturize_internals(php: &Php) {
+    let f: serde_json::Value = serde_json::from_str(include_str!(
+        "../../speedyspec-wp-text/tests/fixtures/texturize-internals-7.2-RC2.json"
+    ))
+    .unwrap();
+    let lit = |k: &str| php_literal(f[k].as_str().unwrap());
+    request(php);
+    yes(
+        "texturize_helpers_are_internal",
+        r#"foreach (['wptexturize_primes', '_wptexturize_pushpop_element', '_get_wptexturize_split_regex', '_get_wptexturize_shortcode_regex'] as $f) {
+            if (! (new ReflectionFunction($f))->isInternal()) { return $f; }
+        }
+        return true;"#,
+    );
+    yes(
+        "texturize_split_regex_is_stable",
+        &format!(
+            "$sc = _get_wptexturize_shortcode_regex({});
+            return $sc === {} && _get_wptexturize_split_regex() === {} && _get_wptexturize_split_regex('0') === {}
+                && _get_wptexturize_split_regex($sc) === {} && _get_wptexturize_split_regex('') === {};",
+            php_list(&f["shortcode_names"]),
+            lit("shortcode"),
+            lit("split_empty"),
+            lit("split_zero"),
+            lit("split_sc"),
+            lit("split_empty_again"),
+        ),
+    );
+    // The fixture was recorded with WordPress's default spaces; this request's stubs leave wp_spaces_regexp alone.
+    for (i, case) in f["primes"].as_array().unwrap().iter().enumerate() {
+        let args: Vec<String> = case["args"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|a| php_literal(a.as_str().unwrap()))
+            .collect();
+        yes(
+            &format!("texturize_primes_matches_wordpress[{i}]"),
+            &format!(
+                "$r = wptexturize_primes({}); return $r === {} ? true : $r;",
+                args.join(", "),
+                php_literal(case["result"].as_str().unwrap())
+            ),
+        );
+    }
+    for (i, case) in f["stacks"].as_array().unwrap().iter().enumerate() {
+        yes(
+            &format!("texturize_pushpop_matches_wordpress[{i}]"),
+            &format!(
+                "$s = {}; $r = _wptexturize_pushpop_element({}, $s, {}); return null === $r && $s === {} ? true : $s;",
+                php_list(&case["stack"]),
+                php_literal(case["text"].as_str().unwrap()),
+                php_list(&case["disabled"]),
+                php_list(&case["result"]),
+            ),
+        );
+    }
+    yes(
+        "texturize_pushpop_by_reference",
+        r#"$s = array(3 => 'pre'); _wptexturize_pushpop_element('<code>', $s, array('code'));
+        $keys = array_keys($s);
+        try { _wptexturize_pushpop_element('<code>', $undefined, array('code')); $null = 'no error'; }
+        catch (TypeError $e) { $null = $e->getMessage(); }
+        try { $str = 'x'; _wptexturize_pushpop_element('</code>', $str, array('code')); $count = 'no error'; }
+        catch (TypeError $e) { $count = $e->getMessage(); }
+        $f = '_wptexturize_pushpop_element';
+        try { $f('<code>', array(), array('code')); $literal = 'no error'; } catch (Error $e) { $literal = $e->getMessage(); }
+        return $s === array(3 => 'pre', 4 => 'code') && $keys === array(3, 4)
+            && 'array_push(): Argument #1 ($array) must be of type array, null given' === $null
+            && 'count(): Argument #1 ($value) must be of type Countable|array, string given' === $count
+            && '_wptexturize_pushpop_element(): Argument #2 ($stack) could not be passed by reference' === $literal
+            ? true : array($s, $null, $count, $literal);"#,
+    );
 }
 
 fn review_fixes(php: &Php, container: &Rc<Container>) {

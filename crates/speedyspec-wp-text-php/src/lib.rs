@@ -39,6 +39,7 @@ pub fn native_names() -> Vec<&'static str> {
         .into_iter()
         .map(|(name, ..)| name)
         .collect();
+    names.push("_wptexturize_pushpop_element");
     names.push("wp_parse_str");
     names
 }

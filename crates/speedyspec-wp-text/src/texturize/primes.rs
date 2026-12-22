@@ -9,7 +9,7 @@ const FLAG: &[u8] = b"<!--wp-prime-or-quote-->";
 
 /// The four patterns `wptexturize_primes()` builds for one needle and spaces fragment.
 pub(crate) struct PrimePatterns {
-    needle: u8,
+    needle: Vec<u8>,
     quote: Pattern,
     prime: Pattern,
     flag_after_digit: Pattern,
@@ -17,15 +17,20 @@ pub(crate) struct PrimePatterns {
 }
 
 impl PrimePatterns {
-    pub(crate) fn new(needle: u8, spaces: &[u8]) -> Result<PrimePatterns, PregError> {
-        let n = needle as char;
-        let mut quote = format!(r"/{n}(?=\Z|[.,:;!?)}}\-\]]|&gt;|").into_bytes();
+    pub(crate) fn new(needle: &[u8], spaces: &[u8]) -> Result<PrimePatterns, PregError> {
+        // WordPress puts the needle into both patterns as it is, unquoted.
+        let mut quote = b"/".to_vec();
+        quote.extend_from_slice(needle);
+        quote.extend_from_slice(br"(?=\Z|[.,:;!?)}\-\]]|&gt;|");
         quote.extend_from_slice(spaces);
         quote.extend_from_slice(b")/");
+        let mut prime = br"/(?<=\d)".to_vec();
+        prime.extend_from_slice(needle);
+        prime.push(b'/');
         Ok(PrimePatterns {
-            needle,
+            needle: needle.to_vec(),
             quote: Pattern::try_php(&quote)?,
-            prime: Pattern::php(&format!(r"/(?<=\d){n}/")),
+            prime: Pattern::try_php(&prime)?,
             flag_after_digit: Pattern::php(r"/(?<=\d)<!--wp-prime-or-quote-->/"),
             flag_no_digit: Pattern::php(r"/(?<!\d)<!--wp-prime-or-quote-->/"),
         })
@@ -57,7 +62,7 @@ pub(crate) fn wptexturize_primes(
     open_quote: &[u8],
     close_quote: &[u8],
 ) -> Result<Vec<u8>, PregError> {
-    let needle = [patterns.needle];
+    let needle = &patterns.needle[..];
     let mut sentences: Vec<Vec<u8>> = Vec::new();
     let mut rest = haystack;
     while let Some(at) = memmem::find(rest, open_quote) {
@@ -66,7 +71,7 @@ pub(crate) fn wptexturize_primes(
     }
     sentences.push(rest.to_vec());
     for (key, sentence) in sentences.iter_mut().enumerate() {
-        if memchr::memchr(patterns.needle, sentence).is_none() {
+        if memmem::find(sentence, needle).is_none() {
             continue;
         }
         let mut s = std::mem::take(sentence);
@@ -99,10 +104,39 @@ pub(crate) fn wptexturize_primes(
             s = replace(&patterns.prime, s, prime)?.0;
             s = replace(&patterns.quote, s, close_quote)?.0;
         }
-        if needle == *b"\"" && memchr::memchr(b'"', &s).is_some() {
+        if needle == b"\"" && memchr::memchr(b'"', &s).is_some() {
             s = replace_one(&s, b"\"", close_quote).into_owned();
         }
         *sentence = s;
     }
     Ok(sentences.join(open_quote))
+}
+
+/// `wptexturize_primes( $haystack, $needle, $prime, $open_quote, $close_quote )` for any needle, with `spaces` as
+/// `wp_spaces_regexp()` gives it.
+///
+/// @param haystack
+///     The text.
+/// @param needle
+///     The quote character (`'` or `"` in WordPress's own calls), put into the patterns unquoted, as WordPress does.
+/// @param prime
+///     The prime's replacement.
+/// @param open_quote
+///     The opening quote, which splits the text into sentences.
+/// @param close_quote
+///     The closing quote's replacement.
+/// @param spaces
+///     `wp_spaces_regexp()`.
+/// @return
+///     The text with primes and closing quotes; an error when the needle or spaces make an invalid pattern.
+pub fn wptexturize_primes_with(
+    haystack: &[u8],
+    needle: &[u8],
+    prime: &[u8],
+    open_quote: &[u8],
+    close_quote: &[u8],
+    spaces: &[u8],
+) -> Result<Vec<u8>, PregError> {
+    let patterns = PrimePatterns::new(needle, spaces)?;
+    wptexturize_primes(haystack, &patterns, prime, open_quote, close_quote)
 }

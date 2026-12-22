@@ -2,7 +2,7 @@
 
 use std::borrow::Cow;
 
-use speedyspec_wp_shortcode_contracts::{TagName, shortcode_tag_alternation};
+use speedyspec_wp_shortcode_contracts::{TagName, preg_quote, shortcode_tag_alternation};
 
 use crate::preg::PregError;
 
@@ -12,7 +12,8 @@ mod primes;
 mod tables;
 
 pub use hand::HandTexturizer;
-pub use pcre::PcreTexturizer;
+pub use pcre::{PcreTexturizer, texturize_split_regex};
+pub use primes::wptexturize_primes_with;
 pub use tables::TexturizeTables;
 
 /// What one `wptexturize()` call reads besides its text: the filtered lists of elements and shortcodes to leave
@@ -57,18 +58,46 @@ pub trait Texturizer {
 /// @return
 ///     The pattern source.
 pub fn texturize_shortcode_regex(tags: &[TagName]) -> Vec<u8> {
+    shortcode_regex_around(&shortcode_tag_alternation(tags))
+}
+
+/// `_get_wptexturize_shortcode_regex( $tagnames )` for any names, as WordPress builds it: each name through
+/// `preg_quote()`, joined with `|`.
+///
+/// @param names
+///     The names, as strings.
+/// @return
+///     The pattern source (no delimiters).
+pub fn texturize_shortcode_regex_for(names: &[Vec<u8>]) -> Vec<u8> {
+    let alternation = names
+        .iter()
+        .map(|n| preg_quote(n))
+        .collect::<Vec<_>>()
+        .join(&b'|');
+    shortcode_regex_around(&alternation)
+}
+
+fn shortcode_regex_around(alternation: &[u8]) -> Vec<u8> {
     let mut regex = br"\[[\/\[]?(?:".to_vec();
-    regex.extend_from_slice(&shortcode_tag_alternation(tags));
+    regex.extend_from_slice(alternation);
     regex.extend_from_slice(br")(?=[\s\]\/])(?:[^\[\]<>]+|<[^\[\]>]*>)*+\]\]?");
     regex
 }
 
-/// `_wptexturize_pushpop_element()`: keeps the stack of open elements (or shortcodes) whose content is left alone.
-pub(crate) fn pushpop_element(text: &[u8], stack: &mut Vec<Vec<u8>>, disabled: &[Vec<u8>]) {
+/// What `_wptexturize_pushpop_element()` reads from an element or shortcode: whether it opens, and its name. `None`
+/// when it closes and the stack is empty, where WordPress stops.
+///
+/// @param text
+///     The element (`<code ...>`, `</code>`) or shortcode (`[x]`, `[/x]`).
+/// @param stack_is_empty
+///     Whether the stack of open elements is empty.
+/// @return
+///     `(opening, name)`.
+pub fn pushpop_name(text: &[u8], stack_is_empty: bool) -> Option<(bool, &[u8])> {
     let (opening, offset) = if text.len() > 1 && text[1] != b'/' {
         (true, 1)
-    } else if stack.is_empty() {
-        return;
+    } else if stack_is_empty {
+        return None;
     } else {
         (false, 2)
     };
@@ -76,7 +105,17 @@ pub(crate) fn pushpop_element(text: &[u8], stack: &mut Vec<Vec<u8>>, disabled: &
         Some(space) => space as i64 - offset,
         None => -1,
     };
-    let tag = speedyspec_wp_utf8::php_substr(text, offset, Some(length));
+    Some((
+        opening,
+        speedyspec_wp_utf8::php_substr(text, offset, Some(length)),
+    ))
+}
+
+/// `_wptexturize_pushpop_element()`: keeps the stack of open elements (or shortcodes) whose content is left alone.
+pub(crate) fn pushpop_element(text: &[u8], stack: &mut Vec<Vec<u8>>, disabled: &[Vec<u8>]) {
+    let Some((opening, tag)) = pushpop_name(text, stack.is_empty()) else {
+        return;
+    };
     if disabled.iter().any(|d| d == tag) {
         if opening {
             stack.push(tag.to_vec());

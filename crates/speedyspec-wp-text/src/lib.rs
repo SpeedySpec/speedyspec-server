@@ -52,8 +52,9 @@ pub use small::{
 };
 pub use strip::{strip_tags, wp_strip_all_tags_core};
 pub use texturize::{
-    HandTexturizer, PcreTexturizer, TexturizeScope, TexturizeTables, Texturizer,
-    texturize_shortcode_regex,
+    HandTexturizer, PcreTexturizer, TexturizeScope, TexturizeTables, Texturizer, pushpop_name,
+    texturize_shortcode_regex, texturize_shortcode_regex_for, texturize_split_regex,
+    wptexturize_primes_with,
 };
 pub use trim::{wp_html_excerpt, wp_trim_words_core};
 pub use unautop::{Unautop, shortcode_unautop};

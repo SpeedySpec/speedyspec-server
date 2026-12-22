@@ -15,6 +15,11 @@ type Signature = (
 
 const SIGNATURES: &[Signature] = &[
     ("_deep_replace", &[("search", None), ("subject", None)]),
+    ("_get_wptexturize_shortcode_regex", &[("tagnames", None)]),
+    (
+        "_get_wptexturize_split_regex",
+        &[("shortcode_regex", Some("''"))],
+    ),
     (
         "_split_str_by_whitespace",
         &[("text", None), ("goal", None)],
@@ -194,6 +199,16 @@ const SIGNATURES: &[Signature] = &[
     ("wp_unslash", &[("value", None)]),
     ("wpautop", &[("text", None), ("br", Some("true"))]),
     ("wptexturize", &[("text", None), ("reset", Some("false"))]),
+    (
+        "wptexturize_primes",
+        &[
+            ("haystack", None),
+            ("needle", None),
+            ("prime", None),
+            ("open_quote", None),
+            ("close_quote", None),
+        ],
+    ),
     ("zeroise", &[("number", None), ("threshold", None)]),
 ];
 
