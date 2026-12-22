@@ -906,6 +906,23 @@ fn sanitize_text_field(a: &[Value]) -> R {
     ask(SanitizeTextField { value: arg(a, 0) })
 }
 
+fn sanitize_text_fields(a: &[Value]) -> R {
+    bytes(ask(SanitizeTextFields {
+        value: arg(a, 0),
+        keep_newlines: bool_or(a, 1, false),
+    })?)
+}
+
+fn wp_init_targeted_link_rel_filters(_: &[Value]) -> R {
+    ask(WpInitTargetedLinkRelFilters {})?;
+    Ok(Value::Null)
+}
+
+fn wp_remove_targeted_link_rel_filters(_: &[Value]) -> R {
+    ask(WpRemoveTargetedLinkRelFilters {})?;
+    Ok(Value::Null)
+}
+
 fn sanitize_textarea_field(a: &[Value]) -> R {
     ask(SanitizeTextareaField { value: arg(a, 0) })
 }
@@ -1138,6 +1155,18 @@ pub(crate) fn entries() -> Vec<(&'static str, usize, usize, Native)> {
         ("wp_rel_ugc", 1, 1, wp_rel_ugc),
         ("wp_targeted_link_rel", 1, 1, wp_targeted_link_rel),
         (
+            "wp_init_targeted_link_rel_filters",
+            0,
+            0,
+            wp_init_targeted_link_rel_filters,
+        ),
+        (
+            "wp_remove_targeted_link_rel_filters",
+            0,
+            0,
+            wp_remove_targeted_link_rel_filters,
+        ),
+        (
             "wp_targeted_link_rel_callback",
             1,
             1,
@@ -1164,6 +1193,7 @@ pub(crate) fn entries() -> Vec<(&'static str, usize, usize, Native)> {
         ("sanitize_html_class", 1, 2, sanitize_html_class),
         ("sanitize_locale_name", 1, 1, sanitize_locale_name),
         ("sanitize_text_field", 1, 1, sanitize_text_field),
+        ("_sanitize_text_fields", 1, 2, sanitize_text_fields),
         ("sanitize_textarea_field", 1, 1, sanitize_textarea_field),
         ("sanitize_email", 1, 1, sanitize_email),
         ("is_email", 1, 2, is_email),

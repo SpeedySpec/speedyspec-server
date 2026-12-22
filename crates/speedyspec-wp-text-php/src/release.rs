@@ -98,6 +98,9 @@ pub const PORTED_FUNCTIONS: &[&str] = &[
     "wp_pre_kses_less_than_callback",
     "_wp_iso_convert",
     "_wptexturize_pushpop_element",
+    "_sanitize_text_fields",
+    "wp_init_targeted_link_rel_filters",
+    "wp_remove_targeted_link_rel_filters",
     "wp_parse_str",
 ];
 

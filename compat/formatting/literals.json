@@ -4841,5 +4841,148 @@
         ]
       }
     ]
+  },
+  {
+    "name": "sanitize_0",
+    "function": "_sanitize_text_fields",
+    "args": [
+      "a  b\n c"
+    ]
+  },
+  {
+    "name": "sanitize_1",
+    "function": "_sanitize_text_fields",
+    "args": [
+      "a  b\n c",
+      false
+    ]
+  },
+  {
+    "name": "sanitize_2",
+    "function": "_sanitize_text_fields",
+    "args": [
+      "a\n\tb  c",
+      true
+    ]
+  },
+  {
+    "name": "sanitize_3",
+    "function": "_sanitize_text_fields",
+    "args": [
+      "<b>x</b> %41y"
+    ]
+  },
+  {
+    "name": "sanitize_4",
+    "function": "_sanitize_text_fields",
+    "args": [
+      "a <\nb",
+      true
+    ]
+  },
+  {
+    "name": "sanitize_5",
+    "function": "_sanitize_text_fields",
+    "args": [
+      "a < b"
+    ]
+  },
+  {
+    "name": "sanitize_6",
+    "function": "_sanitize_text_fields",
+    "args": [
+      "  %2f%2F x %zz "
+    ]
+  },
+  {
+    "name": "sanitize_7",
+    "function": "_sanitize_text_fields",
+    "args": [
+      "%4%41"
+    ]
+  },
+  {
+    "name": "sanitize_8",
+    "function": "_sanitize_text_fields",
+    "args": [
+      {
+        "array": [
+          [
+            0,
+            "x"
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "sanitize_9",
+    "function": "_sanitize_text_fields",
+    "args": [
+      5
+    ]
+  },
+  {
+    "name": "sanitize_10",
+    "function": "_sanitize_text_fields",
+    "args": [
+      null
+    ]
+  },
+  {
+    "name": "sanitize_11",
+    "function": "_sanitize_text_fields",
+    "args": [
+      1.5
+    ]
+  },
+  {
+    "name": "sanitize_12",
+    "function": "_sanitize_text_fields",
+    "args": [
+      true
+    ]
+  },
+  {
+    "name": "sanitize_13",
+    "function": "_sanitize_text_fields",
+    "args": [
+      "café  x"
+    ]
+  },
+  {
+    "name": "sanitize_14",
+    "function": "_sanitize_text_fields",
+    "args": [
+      "<script>x</script>y",
+      true
+    ]
+  },
+  {
+    "name": "sanitize_15",
+    "function": "_sanitize_text_fields",
+    "args": [
+      "\r\n line\r\n",
+      true
+    ]
+  },
+  {
+    "name": "invalid_utf8",
+    "function": "_sanitize_text_fields",
+    "args": [
+      {
+        "bytes": "YYBi"
+      }
+    ]
+  },
+  {
+    "name": "deprecated",
+    "function": "wp_init_targeted_link_rel_filters",
+    "args": []
+  },
+  {
+    "name": "deprecated",
+    "function": "wp_remove_targeted_link_rel_filters",
+    "args": []
   }
 ]

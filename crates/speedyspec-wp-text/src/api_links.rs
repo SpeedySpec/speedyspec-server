@@ -435,6 +435,22 @@ impl TextApi {
         self.rel_links(text, b"nofollow ugc")
     }
 
+    /// `wp_init_targeted_link_rel_filters()` (deprecated in 6.7.0): reports the deprecation; WordPress no longer
+    /// adds the filters.
+    pub fn wp_init_targeted_link_rel_filters(&self) -> Result<(), TextError> {
+        self.d
+            .diagnostics
+            .deprecated_function("wp_init_targeted_link_rel_filters", "6.7.0", "")
+    }
+
+    /// `wp_remove_targeted_link_rel_filters()` (deprecated in 6.7.0): reports the deprecation; there are no filters
+    /// to remove.
+    pub fn wp_remove_targeted_link_rel_filters(&self) -> Result<(), TextError> {
+        self.d
+            .diagnostics
+            .deprecated_function("wp_remove_targeted_link_rel_filters", "6.7.0", "")
+    }
+
     /// `wp_targeted_link_rel_callback( $matches )` (deprecated in 6.7.0).
     ///
     /// @param link_html

@@ -84,6 +84,9 @@ const PORTED: &[&str] = &[
     "speedyspec_links_add_target_with",
     "wp_pre_kses_less_than_callback",
     "_wp_iso_convert",
+    "_sanitize_text_fields",
+    "wp_init_targeted_link_rel_filters",
+    "wp_remove_targeted_link_rel_filters",
 ];
 
 /// What plans 1 and 2 port (html-split and text-escape), which their own crates check.

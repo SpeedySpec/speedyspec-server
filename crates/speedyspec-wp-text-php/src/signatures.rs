@@ -15,6 +15,10 @@ type Signature = (
 
 const SIGNATURES: &[Signature] = &[
     ("_autop_newline_preservation_helper", &[("matches", None)]),
+    (
+        "_sanitize_text_fields",
+        &[("str", None), ("keep_newlines", Some("false"))],
+    ),
     ("_deep_replace", &[("search", None), ("subject", None)]),
     ("_get_wptexturize_shortcode_regex", &[("tagnames", None)]),
     (
@@ -192,6 +196,8 @@ const SIGNATURES: &[Signature] = &[
         &[("text", None), ("remove_breaks", Some("false"))],
     ),
     ("wp_targeted_link_rel", &[("text", None)]),
+    ("wp_init_targeted_link_rel_filters", &[]),
+    ("wp_remove_targeted_link_rel_filters", &[]),
     ("wp_targeted_link_rel_callback", &[("matches", None)]),
     (
         "wp_trim_words",

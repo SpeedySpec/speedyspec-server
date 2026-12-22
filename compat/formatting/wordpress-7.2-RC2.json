@@ -841,6 +841,261 @@
         }
       }
     ],
+    "_sanitize_text_fields/literal/invalid_utf8": [
+      {
+        "returned": "",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": []
+        }
+      }
+    ],
+    "_sanitize_text_fields/literal/sanitize_0": [
+      {
+        "returned": "a b c",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": []
+        }
+      }
+    ],
+    "_sanitize_text_fields/literal/sanitize_1": [
+      {
+        "returned": "a b c",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": []
+        }
+      }
+    ],
+    "_sanitize_text_fields/literal/sanitize_10": [
+      {
+        "returned": "",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": []
+        }
+      }
+    ],
+    "_sanitize_text_fields/literal/sanitize_11": [
+      {
+        "returned": "1.5",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": []
+        }
+      }
+    ],
+    "_sanitize_text_fields/literal/sanitize_12": [
+      {
+        "returned": "1",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": []
+        }
+      }
+    ],
+    "_sanitize_text_fields/literal/sanitize_13": [
+      {
+        "returned": "café  x",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": []
+        }
+      }
+    ],
+    "_sanitize_text_fields/literal/sanitize_14": [
+      {
+        "returned": "y",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": []
+        }
+      }
+    ],
+    "_sanitize_text_fields/literal/sanitize_15": [
+      {
+        "returned": "line",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": []
+        }
+      }
+    ],
+    "_sanitize_text_fields/literal/sanitize_2": [
+      {
+        "returned": "a\n\tb  c",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": []
+        }
+      }
+    ],
+    "_sanitize_text_fields/literal/sanitize_3": [
+      {
+        "returned": "x y",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": []
+        }
+      }
+    ],
+    "_sanitize_text_fields/literal/sanitize_4": [
+      {
+        "returned": "a &lt;\nb",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": []
+        }
+      }
+    ],
+    "_sanitize_text_fields/literal/sanitize_5": [
+      {
+        "returned": "a &lt; b",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": []
+        }
+      }
+    ],
+    "_sanitize_text_fields/literal/sanitize_6": [
+      {
+        "returned": "x %zz",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": []
+        }
+      }
+    ],
+    "_sanitize_text_fields/literal/sanitize_7": [
+      {
+        "returned": "%4",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": []
+        }
+      }
+    ],
+    "_sanitize_text_fields/literal/sanitize_8": [
+      {
+        "returned": "",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": []
+        }
+      }
+    ],
+    "_sanitize_text_fields/literal/sanitize_9": [
+      {
+        "returned": "5",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": []
+        }
+      }
+    ],
     "_wp_iso_convert/literal/captured_0": [
       {
         "returned": " ",
@@ -40240,6 +40495,45 @@
         }
       }
     ],
+    "wp_init_targeted_link_rel_filters/literal/deprecated": [
+      {
+        "returned": null,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": [
+            [
+              0,
+              {
+                "array": [
+                  [
+                    0,
+                    "deprecated_function"
+                  ],
+                  [
+                    1,
+                    "wp_init_targeted_link_rel_filters"
+                  ],
+                  [
+                    2,
+                    "6.7.0"
+                  ],
+                  [
+                    3,
+                    ""
+                  ]
+                ]
+              }
+            ]
+          ]
+        }
+      }
+    ],
     "wp_iso_descrambler/capture/test_decodes_iso_8859_1_rfc2047_q_encoding/0": [
       {
         "returned": "this is some text",
@@ -41522,6 +41816,45 @@
         },
         "state": {
           "array": []
+        }
+      }
+    ],
+    "wp_remove_targeted_link_rel_filters/literal/deprecated": [
+      {
+        "returned": null,
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": [
+            [
+              0,
+              {
+                "array": [
+                  [
+                    0,
+                    "deprecated_function"
+                  ],
+                  [
+                    1,
+                    "wp_remove_targeted_link_rel_filters"
+                  ],
+                  [
+                    2,
+                    "6.7.0"
+                  ],
+                  [
+                    3,
+                    ""
+                  ]
+                ]
+              }
+            ]
+          ]
         }
       }
     ],

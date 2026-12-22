@@ -205,6 +205,13 @@ fn email_and_field_corpora_through_text_api() {
     assert_corpus("sanitize_text_field", |args| {
         from_value(&api.sanitize_text_field(&to_value(&args[0])).unwrap())
     });
+    assert_corpus("_sanitize_text_fields", |args| {
+        let keep_newlines = args.get(1).is_some_and(|v| !common::php_empty(v));
+        Php::Str(
+            api.sanitize_text_fields(&to_value(&args[0]), keep_newlines)
+                .unwrap(),
+        )
+    });
     assert_corpus("sanitize_textarea_field", |args| {
         from_value(&api.sanitize_textarea_field(&to_value(&args[0])).unwrap())
     });

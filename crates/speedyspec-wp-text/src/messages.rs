@@ -83,6 +83,9 @@ message!(MakeClickableRelAttr { url: Vec<u8> } -> R<Vec<u8>>, |a, m| a.clickable
 message!(LinksAddBaseCb { matches: MatchList, base: Vec<u8> } -> R<Vec<u8>>, |a, m| a.links_add_base_cb(&m.matches, &m.base));
 message!(LinksAddTargetCb { matches: MatchList, target: Vec<u8> } -> R<Vec<u8>>, |a, m| a.links_add_target_cb(&m.matches, &m.target));
 message!(WpPreKsesLessThanCallback { whole: Vec<u8> } -> R<Vec<u8>>, |a, m| a.pre_kses_less_than_cb(&m.whole));
+message!(SanitizeTextFields { value: HookValue, keep_newlines: bool } -> R<Vec<u8>>, |a, m| a.sanitize_text_fields(&m.value, m.keep_newlines));
+message!(WpInitTargetedLinkRelFilters {} -> R<()>, |a, m| a.wp_init_targeted_link_rel_filters());
+message!(WpRemoveTargetedLinkRelFilters {} -> R<()>, |a, m| a.wp_remove_targeted_link_rel_filters());
 message!(WpRelCallback { inner: Vec<u8>, rel: Vec<u8> } -> R<Vec<u8>>, |a, m| a.wp_rel_callback(&m.inner, &m.rel));
 message!(WpRelNofollowCallback { inner: Vec<u8> } -> R<Vec<u8>>, |a, m| a.wp_rel_nofollow_callback(&m.inner));
 message!(WpRelNofollow { text: Vec<u8> } -> R<Vec<u8>>, |a, m| a.wp_rel_nofollow(&m.text));
@@ -122,5 +125,6 @@ pub fn register_text_handlers(container: &Container, api: Rc<TextApi>) {
         SanitizeEmail, WpParseStr, SanitizeTrackbackUrls, MakeClickable, WpRelCallback, WpRelNofollowCallback, WpRelNofollow,
         WpRelUgc, WpTargetedLinkRelCallback, WpTargetedLinkRel, LinksAddBaseUrl, LinksAddTarget, TranslateSmiley,
         ConvertSmilies, MakeUrlClickableCb, MakeWebFtpClickableCb, MakeClickableRelAttr, LinksAddBaseCb,
-        LinksAddTargetCb, WpPreKsesLessThanCallback);
+        LinksAddTargetCb, WpPreKsesLessThanCallback, SanitizeTextFields, WpInitTargetedLinkRelFilters,
+        WpRemoveTargetedLinkRelFilters);
 }

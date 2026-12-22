@@ -449,8 +449,16 @@ impl TextApi {
         Ok(out.map_or_else(|_| Vec::new(), std::borrow::Cow::into_owned))
     }
 
-    /// `_sanitize_text_fields( $str, $keep_newlines )`.
-    fn sanitize_text_fields(
+    /// `_sanitize_text_fields( $str, $keep_newlines )`: what `sanitize_text_field()` and
+    /// `sanitize_textarea_field()` share, before their filters.
+    ///
+    /// @param value
+    ///     The value; an array or object sanitizes to `""`.
+    /// @param keep_newlines
+    ///     Whether newlines and tabs stay.
+    /// @return
+    ///     The sanitized string.
+    pub fn sanitize_text_fields(
         &self,
         value: &HookValue,
         keep_newlines: bool,
