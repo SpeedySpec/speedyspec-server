@@ -376,7 +376,19 @@ fn natives(php: &Php, api: &std::rc::Rc<speedyspec_wp_text::TextApi>) {
     request(php);
     yes(
         "wp_parse_str_by_reference",
-        r#"wp_parse_str('a=1&b[]=2', $out); return $out === ['a' => '1', 'b' => ['2']];"#,
+        r#"wp_parse_str('a=1&b[]=2', $out);
+        $f = 'wp_parse_str';
+        try { $f('a=1', array()); $literal = 'no error'; }
+        catch (Error $e) { $literal = $e->getMessage(); }
+        try { $f('a=1'); $short = 'no error'; }
+        catch (ArgumentCountError $e) { $short = $e->getMessage(); }
+        $r = new ReflectionFunction('wp_parse_str');
+        $params = array_map(function ($p) { return array($p->getName(), $p->isPassedByReference()); }, $r->getParameters());
+        return $out === ['a' => '1', 'b' => ['2']] && $r->isInternal()
+            && $params === array(array('input_string', false), array('result', true))
+            && 'wp_parse_str(): Argument #2 ($result) could not be passed by reference' === $literal
+            && 'Too few arguments to function wp_parse_str(), 1 passed and exactly 2 expected' === $short
+            ? true : array($out, $r->isInternal(), $params, $literal, $short);"#,
     );
     yes(
         "wp_unslash_walks_objects",

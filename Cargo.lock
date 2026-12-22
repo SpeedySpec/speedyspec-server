@@ -8497,6 +8497,7 @@ dependencies = [
  "speedyspec-container",
  "speedyspec-container-php",
  "speedyspec-cqrs",
+ "speedyspec-hooks",
  "speedyspec-hooks-memory",
  "speedyspec-php",
  "speedyspec-php-ext",

@@ -11,8 +11,9 @@ use std::rc::Rc;
 
 use speedyspec_container::Container;
 use speedyspec_cqrs::{BusError, Query, QueryRef};
+use speedyspec_hooks::Assigned;
 use speedyspec_php::ext_php_rs::builders::FunctionBuilder;
-use speedyspec_php::native::NativeError;
+use speedyspec_php::native::{self, Args, NativeError, Param};
 use speedyspec_php_ext::{Key, Value};
 use speedyspec_wp_kses_contracts::Protocols;
 use speedyspec_wp_text::helpers;
@@ -67,9 +68,6 @@ type R = Result<Value, Fail>;
 
 /// A native's body: its converted arguments to its PHP return value.
 pub(crate) type Native = fn(&[Value]) -> R;
-
-/// The namespace of natives that a PHP declaration wraps (only `wp_parse_str`, for its by-reference parameter).
-pub(crate) const NATIVE: &str = "SpeedySpec\\WpText\\Native\\";
 
 /// What the natives share on the request thread: the container, and each use case's resolved handler.
 pub(crate) struct Shared {
@@ -928,9 +926,21 @@ pub(crate) fn entries() -> Vec<(&'static str, usize, usize, Native)> {
     ]
 }
 
-/// The natives that a PHP declaration in `formatting.php` (this crate's) wraps, under [`NATIVE`].
-fn wrapped() -> Vec<(&'static str, usize, usize, Native)> {
-    vec![("wp_parse_str", 1, 1, wp_parse_str as Native)]
+/// `wp_parse_str( $input_string, &$result )`: the parsed (and filtered) array goes to the caller's variable.
+fn wp_parse_str_by_reference(args: &Args<'_>) -> Result<Value, NativeError> {
+    let values = (0..args.len())
+        .map(|i| args.value(i))
+        .collect::<Result<Vec<_>, _>>()?;
+    required("wp_parse_str", &values, 2, 2)?;
+    let parsed = wp_parse_str(&values).map_err(Fail::into_native)?;
+    match args.reference(1).assign_through(&parsed) {
+        Assigned::Done | Assigned::NotAReference => Ok(Value::Null),
+        Assigned::Failed {
+            thrown: Some(thrown),
+            ..
+        } => Err(NativeError::Rethrow(thrown)),
+        Assigned::Failed { message, .. } => Err(NativeError::throw("TypeError", message)),
+    }
 }
 
 /// The PHP functions to register: the fast ones under WordPress's names with their full natives under
@@ -944,17 +954,21 @@ pub(crate) fn functions() -> Vec<FunctionBuilder<'static>> {
         };
         (php_name, name, req, max, f)
     });
-    let wrapped = wrapped()
-        .into_iter()
-        .map(|(name, req, max, f)| (format!("{NATIVE}{name}"), name, req, max, f));
     direct
-        .chain(wrapped)
         .map(|(php_name, name, req, max, f)| {
             crate::signatures::declare(&php_name, move |args: &[Value]| {
                 required(name, args, req, max)?;
                 f(args).map_err(Fail::into_native)
             })
         })
+        .chain(std::iter::once(native::raw_function_with_params(
+            "wp_parse_str",
+            &[
+                Param::required("input_string"),
+                Param::required("result").by_reference(),
+            ],
+            wp_parse_str_by_reference,
+        )))
         .chain(crate::fast::functions())
         .collect()
 }

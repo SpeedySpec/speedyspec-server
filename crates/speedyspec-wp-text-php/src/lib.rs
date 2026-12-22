@@ -30,10 +30,6 @@ pub use speedyspec_wp_text::adapters::EscapeAttributes;
 
 use crate::adapters::*;
 
-/// The PHP declaration of the one native with a by-reference parameter (`wp_parse_str`), evaluated at the start of
-/// every request.
-pub const FACADE: &str = include_str!("formatting.php");
-
 /// The WordPress functions this crate provides natively, in registration order.
 ///
 /// @return
@@ -122,9 +118,6 @@ impl NativeArea for TextArea {
         self.api.new_request();
         self.escape.new_request();
         self.mime_types.new_request();
-        if let Err(err) = speedyspec_php::eval("speedyspec://wp-text", FACADE) {
-            eprintln!("speedyspec_wordpress: installing the formatting functions failed: {err}");
-        }
     }
 
     fn request_end(&self) {
