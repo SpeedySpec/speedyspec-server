@@ -17,6 +17,7 @@ speedyspec-cqrs.workspace = true
 speedyspec-wp-meta = { path = "../speedyspec-wp-meta" }
 speedyspec-wp-meta-contracts.workspace = true
 speedyspec-wp-meta-memory = { path = "../speedyspec-wp-meta-memory" }
+speedyspec-cache.workspace = true
 speedyspec-wp-object-cache = { path = "../speedyspec-wp-object-cache" }
 speedyspec-wp-object-cache-contracts.workspace = true
 speedyspec-wp-options-contracts.workspace = true

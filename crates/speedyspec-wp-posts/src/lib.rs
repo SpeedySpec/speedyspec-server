@@ -10,6 +10,7 @@
 //! `wp_update_post()`, the status transitions and `set_post_type()`, with their messages
 //! ([`register_post_write_handlers`]) and default callbacks ([`register_post_write_callbacks`]).
 
+mod attachment;
 mod author_sql;
 mod callbacks;
 mod caps;
@@ -37,6 +38,7 @@ mod status;
 mod test_support;
 mod write;
 
+pub use attachment::*;
 pub use author_sql::{AuthorSqlPorts, posts_by_author_sql, private_posts_cap_sql};
 pub use callbacks::{OldValueChange, UpdatedPost, old_value_changes};
 pub use caps::{meta_capabilities, post_type_capabilities};

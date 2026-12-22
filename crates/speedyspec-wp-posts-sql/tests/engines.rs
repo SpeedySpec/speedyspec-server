@@ -21,10 +21,11 @@ use speedyspec_wp_hooks_contracts::{Callback, HookError, HookName};
 use speedyspec_wp_hooks_memory::MemoryHookStore;
 use speedyspec_wp_posts_contracts::conformance::{mysql_suite, post_repository_suite, read_suite};
 use speedyspec_wp_posts_contracts::{
-    LastPostField, MimeFilter, Post, PostDate, PostDateTime, PostError, PostId, PostParent,
-    PostRepository, PostRow, PostStatusName, PostTypeName, RowValue, Slug, Timezone,
+    LastPostField, MimeFilter, Post, PostCommentStatuses, PostDate, PostDateTime, PostError,
+    PostId, PostParent, PostRepository, PostRow, PostStatusName, PostTypeName, RowValue, Slug,
+    Timezone,
 };
-use speedyspec_wp_posts_sql::SqlPostRepository;
+use speedyspec_wp_posts_sql::{SqlPostCommentStatuses, SqlPostRepository};
 
 /// The tests share the posts tables: one at a time.
 static TABLES: Mutex<()> = Mutex::new(());
@@ -832,4 +833,108 @@ fn statements_match_post_php() {
             ]
         );
     });
+}
+
+/// `wp_comments`' columns `wp_trash_post_comments()` reads and writes.
+fn comments_table(db: &NativeWpdb) {
+    db.query("DROP TABLE IF EXISTS wp_comments").unwrap();
+    db.query(
+        "CREATE TABLE wp_comments (comment_ID bigint(20) unsigned NOT NULL, \
+         comment_post_ID bigint(20) unsigned NOT NULL default '0', \
+         comment_approved varchar(20) NOT NULL default '1', PRIMARY KEY (comment_ID))",
+    )
+    .unwrap();
+    db.query(
+        "INSERT INTO wp_comments (comment_ID, comment_post_ID, comment_approved) \
+         VALUES (1, 1, '1'), (2, 1, '0'), (3, 2, 'spam')",
+    )
+    .unwrap();
+}
+
+/// `wp_trash_post_comments()` and `wp_untrash_post_comments()`'s statements, as the `query` filter sees them, are
+/// post.php's (WordPress 7.2-RC2), with `$wpdb->field_types` as `wp_set_wpdb_vars()` sets it; and they act on the
+/// rows.
+fn comment_statements(engine: Engine) {
+    on(engine, |rig| {
+        comments_table(&rig.db);
+        let sent: Rc<RefCell<Vec<String>>> = Rc::default();
+        let log = sent.clone();
+        rig.hooks
+            .add_filter(
+                &HookName::from("query"),
+                Callback::rust("record", move |args: &[WpValue]| {
+                    let query = args.first().cloned().unwrap_or(WpValue::Null);
+                    if let WpValue::Str(text) = &query {
+                        log.borrow_mut().push(text.clone());
+                    }
+                    Ok(query)
+                }),
+                &WpValue::Int(10),
+                1,
+            )
+            .unwrap();
+        rig.db.set_field_types(
+            ["comment_post_ID", "comment_ID"]
+                .into_iter()
+                .map(|column| (column.to_string(), "%d".to_string()))
+                .collect(),
+        );
+        let take = || -> Vec<String> {
+            sent.borrow_mut()
+                .drain(..)
+                .filter(|q| {
+                    !q.starts_with("SHOW ")
+                        && !q.starts_with("SELECT @@")
+                        && !q.contains("information_schema")
+                })
+                .collect()
+        };
+        let statuses = SqlPostCommentStatuses::new(rig.db.clone());
+        assert_eq!(
+            statuses.statuses(PostId(1)).unwrap(),
+            [
+                (b"1".to_vec(), b"1".to_vec()),
+                (b"2".to_vec(), b"0".to_vec())
+            ]
+        );
+        assert_eq!(
+            take(),
+            ["SELECT comment_ID, comment_approved FROM wp_comments WHERE comment_post_ID = 1"]
+        );
+        assert_eq!(statuses.trash(PostId(1)).unwrap(), Some(2));
+        assert_eq!(
+            take(),
+            [
+                "UPDATE `wp_comments` SET `comment_approved` = 'post-trashed' WHERE `comment_post_ID` = 1"
+            ]
+        );
+        statuses.restore(b"1", &[1]).unwrap();
+        statuses.restore(b"0", &[2, 3]).unwrap();
+        assert_eq!(
+            take(),
+            [
+                "UPDATE wp_comments SET comment_approved = '1' WHERE comment_ID IN (1)",
+                "UPDATE wp_comments SET comment_approved = '0' WHERE comment_ID IN (2, 3)",
+            ]
+        );
+        assert_eq!(
+            statuses.statuses(PostId(1)).unwrap(),
+            [
+                (b"1".to_vec(), b"1".to_vec()),
+                (b"2".to_vec(), b"0".to_vec())
+            ]
+        );
+        assert!(statuses.statuses(PostId(9)).unwrap().is_empty());
+        rig.db.query("DROP TABLE wp_comments").unwrap();
+    });
+}
+
+#[test]
+fn trash_post_comments_statements_match_stock() {
+    comment_statements(Engine::Sqlite);
+}
+
+#[test]
+fn trash_post_comments_statements_match_stock_on_mysql() {
+    comment_statements(Engine::MySql);
 }

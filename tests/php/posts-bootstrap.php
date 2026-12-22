@@ -45,6 +45,10 @@ define('SPEEDYSPEC_FACTORY_ROWS', true);
 define('SPEEDYSPEC_FACTORY_ROLES', true);
 define('DIR_TESTDATA', __DIR__ . '/data');
 require dirname(__DIR__, 2) . '/compat/posts-read/setup.php';
+// create_initial_taxonomies() registers the category and tag taxonomies as built in; tests that walk the post's
+// built-in taxonomies (query/lazyLoadTermMeta.php) read the flag.
+$GLOBALS['wp_taxonomies']['category']->_builtin = true;
+$GLOBALS['wp_taxonomies']['post_tag']->_builtin = true;
 
 // The rewrite API and the query vars, as wp-settings.php loads and sets them up, with WordPress's tests' default
 // permalink structure (WP_TESTS_DEFAULT_PERMALINK_STRUCTURE).
@@ -60,6 +64,40 @@ $GLOBALS['wp'] = new WP();
 require_once ABSPATH . WPINC . '/comment.php';
 require_once ABSPATH . WPINC . '/cron.php';
 require_once ABSPATH . WPINC . '/link-template.php';
+// The attachment functions' callees (media.php, the image editors, wp-admin's image.php and file.php), for the
+// attachment tests, which upload: WordPress's own, so uploads and their metadata are stock's.
+define('SPEEDYSPEC_TEST_UPLOADS', true);
+require_once ABSPATH . WPINC . '/shortcodes.php';
+require_once ABSPATH . WPINC . '/media.php';
+require_once ABSPATH . WPINC . '/class-wp-image-editor.php';
+require_once ABSPATH . WPINC . '/class-wp-image-editor-gd.php';
+require_once ABSPATH . WPINC . '/class-wp-image-editor-imagick.php';
+require_once ABSPATH . 'wp-admin/includes/image.php';
+require_once ABSPATH . 'wp-admin/includes/file.php';
+// set_current_screen(), which the attachment URL tests call to stand in the admin.
+require_once ABSPATH . 'wp-admin/includes/class-wp-screen.php';
+require_once ABSPATH . 'wp-admin/includes/screen.php';
+
+if (!function_exists('rand_str'))
+{
+    /**
+     * Makes a random string, as WordPress's tests/phpunit/includes/utils.php does.
+     */
+    function rand_str($length = 32)
+    {
+        return substr(md5(uniqid((string) rand())), 0, $length);
+    }
+}
+
+/**
+ * Serves the uploads over HTTPS, as WordPress's tests/phpunit/includes/functions.php does.
+ */
+function _upload_dir_https($uploads)
+{
+    $uploads['url'] = str_replace('http://', 'https://', $uploads['url']);
+    $uploads['baseurl'] = str_replace('http://', 'https://', $uploads['baseurl']);
+    return $uploads;
+}
 // default-constants.php's wp_initial_constants(): the time units wp_insert_post() compares dates in, and the trash
 // lifetime.
 foreach ([
@@ -70,6 +108,11 @@ foreach ([
     'MONTH_IN_SECONDS' => 2592000,
     'YEAR_IN_SECONDS' => 31536000,
     'EMPTY_TRASH_DAYS' => 30,
+    'KB_IN_BYTES' => 1024,
+    'MB_IN_BYTES' => 1048576,
+    'GB_IN_BYTES' => 1073741824,
+    'WP_MEMORY_LIMIT' => '40M',
+    'WP_MAX_MEMORY_LIMIT' => '256M',
 ] as $speedyspec_name => $speedyspec_value)
 {
     if (!defined($speedyspec_name))
@@ -122,6 +165,14 @@ delete_option('wp_user_roles');
 $GLOBALS['wp_roles'] = null;
 populate_roles();
 wp_roles()->for_site();
+// The site's address as WordPress's test install sets it (WP_TESTS_DOMAIN), which the upload URLs are built on.
+foreach (['siteurl', 'home'] as $speedyspec_option)
+{
+    if (!get_option($speedyspec_option))
+    {
+        update_option($speedyspec_option, 'http://example.org');
+    }
+}
 // default-constants.php's content URL, which the attachment URL wp_trash_post() records is built on.
 if (!defined('WP_CONTENT_URL'))
 {

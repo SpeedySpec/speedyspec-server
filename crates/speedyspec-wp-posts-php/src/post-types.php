@@ -175,6 +175,23 @@ namespace SpeedySpec\WpPosts\Php
     }
 
     /**
+     * `$object->$name = $value`.
+     */
+    function set_property($object, $name, $value)
+    {
+        $object->$name = $value;
+    }
+
+    /**
+     * `$wp_rewrite->get_extra_permastruct( $name )`; `false` without `$wp_rewrite`.
+     */
+    function extra_permastruct($name)
+    {
+        global $wp_rewrite;
+        return $wp_rewrite ? $wp_rewrite->get_extra_permastruct($name) : false;
+    }
+
+    /**
      * `unset( $object->$name )`.
      */
     function unset_property($object, $name)

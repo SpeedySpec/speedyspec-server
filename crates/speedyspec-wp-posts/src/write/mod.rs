@@ -10,10 +10,13 @@
 //!   ([`drafts`]).
 
 mod api;
+mod attachment;
+mod comments;
 mod contract;
 mod delete;
 mod drafts;
 mod error;
+mod formats;
 mod insert;
 mod messages;
 mod php;
@@ -21,12 +24,14 @@ mod pings;
 mod ports;
 mod publish;
 mod sticky;
+mod terms;
 mod transition;
 mod trash;
 mod update;
 
 pub use api::{PostWritesApi, WriteDeps};
 pub use error::{PhpThrow, php_throw};
+pub use formats::TermRenames;
 pub use messages::*;
 pub use ports::{
     PlainPostObjects, PostObjects, Runtime, Scheduling, SlugSettings, WriteFormatting,

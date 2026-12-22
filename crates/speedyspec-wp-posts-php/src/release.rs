@@ -11,14 +11,11 @@ use std::path::{Path, PathBuf};
 
 use speedyspec_compat::ReleaseMirror;
 
-/// The `post.php` functions the native area declares (WordPress 7.2-RC2): the post type and post status registries,
-/// post reading and the post caches, then post writing (`wp_insert_post()`, `wp_update_post()`, the status
-/// transitions and their default callbacks, `set_post_type()`, deleting, trashing and untrashing with the front-page
-/// and privacy-page resets, publishing and future posts, sticky posts, pings and auto-drafts). The meta wrappers
-/// (`get_post_meta()` and the rest), the functions that call `WP_Query` (`get_posts()`, `get_children()`,
-/// `get_pages()`, `wp_get_recent_posts()`, …), `update_post_author_caches()`, the attachment readers and writers
-/// (`wp_insert_attachment()`, `wp_delete_attachment()`), `wp_unique_post_slug()`, `wp_set_post_categories()` and
-/// `wp_untrash_post_set_previous_status()` stay WordPress's own.
+/// The `post.php` functions the native area declares (WordPress 7.2-RC2): every one but the six the query area
+/// declares (`get_posts()`, `get_children()`, `get_pages()`, `wp_get_recent_posts()`, `wp_match_mime_types()` and
+/// `wp_post_mime_type_where()`, `speedyspec-wp-query-php`'s `POST_QUERY_FUNCTIONS`). They are the post type and post
+/// status registries, post reading and the post caches, the meta wrappers, the attachment functions, the term
+/// wrappers, post writing with its default callbacks, and the comment, ping and admin menu functions.
 pub const PORTED_FUNCTIONS: &[&str] = &[
     "create_initial_post_types",
     "register_post_status",
@@ -94,6 +91,15 @@ pub const PORTED_FUNCTIONS: &[&str] = &[
     "check_and_publish_future_post",
     "add_ping",
     "wp_delete_auto_drafts",
+    "wp_get_post_categories",
+    "wp_get_post_tags",
+    "wp_get_post_terms",
+    "wp_add_post_tags",
+    "wp_set_post_tags",
+    "wp_set_post_terms",
+    "wp_set_post_categories",
+    "_update_term_count_on_transition_post_status",
+    "wp_queue_posts_for_term_meta_lazyload",
     "get_extended",
     "get_post_statuses",
     "get_page_statuses",
@@ -126,6 +132,32 @@ pub const PORTED_FUNCTIONS: &[&str] = &[
     "wp_unique_post_slug",
     "wp_add_trashed_suffix_to_post_name_for_trashed_posts",
     "wp_add_trashed_suffix_to_post_name_for_post",
+    "get_attached_file",
+    "update_attached_file",
+    "_wp_relative_upload_path",
+    "wp_get_attachment_metadata",
+    "wp_update_attachment_metadata",
+    "wp_get_attachment_caption",
+    "wp_get_edit_root_attachment_id",
+    "_wp_delete_edit_root_attachment_id",
+    "wp_get_attachment_url",
+    "wp_get_attachment_thumb_url",
+    "wp_attachment_is",
+    "wp_attachment_is_image",
+    "wp_get_original_image_path",
+    "wp_get_original_image_url",
+    "is_local_attachment",
+    "wp_mime_type_icon",
+    "wp_insert_attachment",
+    "wp_delete_attachment",
+    "wp_delete_attachment_files",
+    "clean_attachment_cache",
+    "set_post_thumbnail",
+    "delete_post_thumbnail",
+    "wp_trash_post_comments",
+    "wp_untrash_post_comments",
+    "trackback_url_list",
+    "_add_post_type_submenus",
 ];
 
 /// `post.php`'s text without the ported functions, each with its docblock. A function is a line
@@ -158,6 +190,30 @@ pub fn strip_ported(source: &str) -> Result<String, String> {
         .collect())
 }
 
+/// The release file of the post format functions; the area declares all of them (post-formats.php).
+pub const FORMATS_FILE: &str = "wp-includes/post-formats.php";
+
+/// The functions of [`FORMATS_FILE`] the area declares (WordPress 7.2-RC2): all of them.
+pub const FORMAT_FUNCTIONS: &[&str] = &[
+    "get_post_format",
+    "has_post_format",
+    "set_post_format",
+    "get_post_format_strings",
+    "get_post_format_slugs",
+    "get_post_format_string",
+    "get_post_format_link",
+    "_post_format_request",
+    "_post_format_link",
+    "_post_format_get_term",
+    "_post_format_get_terms",
+    "_post_format_wp_get_object_terms",
+];
+
+/// What the prepared release holds at [`FORMATS_FILE`].
+pub const FORMATS_STUB: &str = "<?php\n\
+// The post format functions are declared by SpeedySpec's native posts area (speedyspec-wp-posts-php's\n\
+// post-formats.php) at the start of every request, so this file declares nothing.\n";
+
 /// The release file that declares `WP_Post` in WordPress; the area declares the class instead (post-class.php).
 pub const CLASS_FILE: &str = "wp-includes/class-wp-post.php";
 
@@ -176,8 +232,8 @@ pub const POST_TYPE_CLASS_STUB: &str = "<?php\n\
 // start of every request, so this file declares nothing.\n";
 
 /// Prepares `release` (a `wordpress/` root) in `out`: links to each of its entries, except `wp-includes/post.php`,
-/// written without the ported functions, [`CLASS_FILE`], written as [`CLASS_STUB`], and [`POST_TYPE_CLASS_FILE`], written
-/// as [`POST_TYPE_CLASS_STUB`]. Reuses a copy already prepared, keeping the files another area's preparation wrote there
+/// written without the ported functions, [`CLASS_FILE`], written as [`CLASS_STUB`], [`POST_TYPE_CLASS_FILE`], written
+/// as [`POST_TYPE_CLASS_STUB`], and [`FORMATS_FILE`], written as [`FORMATS_STUB`]. Reuses a copy already prepared, keeping the files another area's preparation wrote there
 /// (see the module's docs). Returns `out`.
 pub fn prepare_release(release: &Path, out: &Path) -> Result<PathBuf, String> {
     let mirror = ReleaseMirror::new(release, out)?;
@@ -185,5 +241,6 @@ pub fn prepare_release(release: &Path, out: &Path) -> Result<PathBuf, String> {
     mirror.write(post, &strip_ported(&mirror.read(post)?)?)?;
     mirror.write(CLASS_FILE, CLASS_STUB)?;
     mirror.write(POST_TYPE_CLASS_FILE, POST_TYPE_CLASS_STUB)?;
+    mirror.write(FORMATS_FILE, FORMATS_STUB)?;
     Ok(out.to_path_buf())
 }

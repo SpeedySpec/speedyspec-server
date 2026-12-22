@@ -55,9 +55,7 @@ impl PostWritesApi {
                 continue;
             }
             let terms = PhpValue::Array(vec![(PhpKey::Int(0), PhpValue::Int(term))]);
-            self.d
-                .taxonomy
-                .set_post_terms(id, &terms, &taxonomy, false)?;
+            self.wp_set_post_terms(int(id), terms, &taxonomy, false)?;
         }
 
         let publish = PostStatusName::new("publish");

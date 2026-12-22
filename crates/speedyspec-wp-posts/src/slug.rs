@@ -214,32 +214,32 @@ pub fn unique_post_slug(
     let post_type = PostTypeName::new(request.post_type);
     let (query, conflict) = if "attachment" == request.post_type {
         let query = OwnerQuery::Attachment;
-        // `||` short-circuits: the filter runs only when nothing before it conflicts.
-        let conflict = query.taken(slug, request, ports)?
-            || reserved(slug, context)
-            || ports.bad.bad_attachment_slug(slug)?;
+        // WordPress applies the filter before its `if`, so it runs even when the slug already conflicts.
+        let taken = query.taken(slug, request, ports)?;
+        let bad = ports.bad.bad_attachment_slug(slug)?;
+        let conflict = taken || reserved(slug, context) || bad;
         (query, conflict)
     } else if is_post_type_hierarchical(ports.types, request.post_type) {
         if "nav_menu_item" == request.post_type {
             return Ok(slug.to_vec());
         }
         let query = OwnerQuery::Hierarchical(&post_type);
-        let conflict = query.taken(slug, request, ports)?
+        let taken = query.taken(slug, request, ports)?;
+        let bad = ports
+            .bad
+            .bad_hierarchical_slug(slug, request.post_type, request.parent)?;
+        let conflict = taken
             || reserved(slug, context)
             || is_pagination(slug, &context.pagination_base)
-            || ports
-                .bad
-                .bad_hierarchical_slug(slug, request.post_type, request.parent)?;
+            || bad;
         (query, conflict)
     } else {
         let query = OwnerQuery::Flat(&post_type);
         let taken = query.taken(slug, request, ports)?;
         let own = ports.posts.post(request.post_id)?;
         let date = conflicts_with_date_archive(request, context, own.as_ref().map(|p| &p.name));
-        let conflict = taken
-            || reserved(slug, context)
-            || date
-            || ports.bad.bad_flat_slug(slug, request.post_type)?;
+        let bad = ports.bad.bad_flat_slug(slug, request.post_type)?;
+        let conflict = taken || reserved(slug, context) || date || bad;
         (query, conflict)
     };
     if !conflict {

@@ -101,3 +101,44 @@ impl AuthorSqlSupport for PlainAuthorSql {
         Ok(format!(" AND post_author = {id}").into_bytes())
     }
 }
+
+/// What `wp_mime_type_icon()` reads from the filesystem and from `wp_match_mime_types()`: the default icon directory
+/// (`ABSPATH . WPINC . '/images/media'`), a directory's entries in `readdir()` order, `is_dir()`, and the matcher.
+pub trait MediaIcons {
+    /// `ABSPATH . WPINC . '/images/media'`.
+    fn default_dir(&self) -> Vec<u8>;
+    /// The entries `opendir()`/`readdir()` give for `dir`, `.` and `..` included or not; `None` when it cannot be
+    /// opened.
+    fn list(&self, dir: &[u8]) -> Option<Vec<Vec<u8>>>;
+    /// `is_dir( $path )`.
+    fn is_dir(&self, path: &[u8]) -> bool;
+    /// `wp_match_mime_types( $wildcard_mime_types, $real_mime_types )` (post.php), as PHP holds the answer.
+    fn match_mime_types(&self, wildcard: &PhpValue, real: &PhpValue)
+    -> Result<PhpValue, PostError>;
+}
+
+/// [`MediaIcons`] with no icon directory and no matches (Null Object).
+#[derive(Debug, Clone, Copy, Default)]
+pub struct NoMediaIcons;
+
+impl MediaIcons for NoMediaIcons {
+    fn default_dir(&self) -> Vec<u8> {
+        Vec::new()
+    }
+
+    fn list(&self, _dir: &[u8]) -> Option<Vec<Vec<u8>>> {
+        None
+    }
+
+    fn is_dir(&self, _path: &[u8]) -> bool {
+        false
+    }
+
+    fn match_mime_types(
+        &self,
+        _wildcard: &PhpValue,
+        _real: &PhpValue,
+    ) -> Result<PhpValue, PostError> {
+        Ok(PhpValue::Array(Vec::new()))
+    }
+}

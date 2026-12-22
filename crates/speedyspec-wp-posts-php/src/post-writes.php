@@ -88,6 +88,71 @@ namespace
         N\_transition_post_status($new_status, $old_status, $post);
     }
 
+    function _update_term_count_on_transition_post_status($new_status, $old_status, $post)
+    {
+        N\_update_term_count_on_transition_post_status($new_status, $old_status, $post);
+    }
+
+    function wp_get_post_categories($post_id = 0, $args = array())
+    {
+        return N\wp_get_post_categories($post_id, $args);
+    }
+
+    function wp_get_post_tags($post_id = 0, $args = array())
+    {
+        return N\wp_get_post_tags($post_id, $args);
+    }
+
+    function wp_get_post_terms($post_id = 0, $taxonomy = 'post_tag', $args = array())
+    {
+        return N\wp_get_post_terms($post_id, $taxonomy, $args);
+    }
+
+    function wp_add_post_tags($post_id = 0, $tags = '')
+    {
+        return N\wp_add_post_tags($post_id, $tags);
+    }
+
+    function wp_set_post_tags($post_id = 0, $tags = '', $append = false)
+    {
+        return N\wp_set_post_tags($post_id, $tags, $append);
+    }
+
+    function wp_set_post_terms($post_id = 0, $terms = '', $taxonomy = 'post_tag', $append = false)
+    {
+        return N\wp_set_post_terms($post_id, $terms, $taxonomy, $append);
+    }
+
+    function wp_set_post_categories($post_id = 0, $post_categories = array(), $append = false)
+    {
+        return N\wp_set_post_categories($post_id, $post_categories, $append);
+    }
+
+    function wp_queue_posts_for_term_meta_lazyload($posts)
+    {
+        N\wp_queue_posts_for_term_meta_lazyload($posts);
+    }
+
+    function wp_trash_post_comments($post = null)
+    {
+        return N\wp_trash_post_comments($post);
+    }
+
+    function wp_untrash_post_comments($post = null)
+    {
+        return N\wp_untrash_post_comments($post);
+    }
+
+    function trackback_url_list($tb_list, $post_id)
+    {
+        N\trackback_url_list($tb_list, $post_id);
+    }
+
+    function _add_post_type_submenus()
+    {
+        N\_add_post_type_submenus();
+    }
+
     function _future_post_hook($deprecated, $post)
     {
         N\_future_post_hook($deprecated, $post);
