@@ -1,12 +1,14 @@
-//! The native functions `kses.php` calls, one per WordPress function. Each use case of the kses API dispatches
+//! The native kses functions, one per WordPress function, under WordPress's names. Each use case of the kses API dispatches
 //! through its handler, resolved once; the pure string functions of kses.php run straight from the lexical crate.
 
 use std::rc::Rc;
 
 use speedyspec_container::Container;
 use speedyspec_cqrs::{BusError, Command, HandlerRef, Query, QueryRef};
+use speedyspec_hooks::Assigned;
+use speedyspec_php::PhpError;
 use speedyspec_php::ext_php_rs::builders::FunctionBuilder;
-use speedyspec_php::native::{self, NativeError};
+use speedyspec_php::native::{self, Args, NativeError};
 use speedyspec_php_ext::{Key, Value};
 use speedyspec_wp_kses::{
     AllowedFrom, AllowedGlobals, AllowedHtmlExplicitValue, AllowedHtmlValue, AllowedProtocolsQuery,
@@ -22,8 +24,7 @@ use speedyspec_wp_kses_contracts::{
 use speedyspec_wp_kses_lexical as lexical;
 
 use crate::adapters::{PhpAllowedGlobals, PhpUploads};
-
-const NATIVE: &str = "SpeedySpec\\WpKses\\Native\\";
+use crate::signatures;
 
 /// The handlers every native function dispatches through, each resolved once.
 pub(crate) struct Handlers {
@@ -737,6 +738,16 @@ fn kses_init(_: &[Value]) -> R {
 }
 
 fn safecss_filter_attr(args: &[Value]) -> R {
+    if truthy(&a(args, 1)) {
+        // WordPress raises the notice for its never-implemented second parameter.
+        php_call(
+            "_deprecated_argument",
+            &[
+                Value::Str("safecss_filter_attr".into()),
+                Value::Str("2.8.1".into()),
+            ],
+        )?;
+    }
     let css = bytes(&a(args, 0));
     text(h(|h| ask(&h.safecss, SafecssFilterAttr { css })))
 }
@@ -779,7 +790,8 @@ fn wp_allowed_protocols(_: &[Value]) -> R {
     Ok(list(protocols.0.iter().map(|p| &p[..])))
 }
 
-/// Every native function, by the WordPress function it serves.
+/// Every native function that takes its arguments converted, by the WordPress function it serves; the others are
+/// in [`raw_entries`].
 pub(crate) fn entries() -> Vec<(&'static str, Native)> {
     vec![
         ("wp_kses", wp_kses),
@@ -791,12 +803,10 @@ pub(crate) fn entries() -> Vec<(&'static str, Native)> {
         ),
         ("wp_kses_hook", wp_kses_hook),
         ("wp_kses_version", wp_kses_version),
-        ("wp_kses_split", wp_kses_split),
         ("wp_kses_uri_attributes", wp_kses_uri_attributes),
         ("_wp_kses_split_callback", wp_kses_split_callback),
         ("wp_kses_split2", wp_kses_split2),
         ("wp_kses_attr", wp_kses_attr),
-        ("wp_kses_attr_check", wp_kses_attr_check),
         ("wp_kses_hair", wp_kses_hair),
         ("wp_kses_attr_parse", wp_kses_attr_parse),
         ("wp_kses_hair_parse", wp_kses_hair_parse),
@@ -842,9 +852,113 @@ pub(crate) fn entries() -> Vec<(&'static str, Native)> {
     ]
 }
 
+/// The PHP functions: each under WordPress's name with WordPress's parameters. The by-reference and pass-through
+/// ones read their arguments raw ([`raw_entries`]); every other converts them.
 pub(crate) fn functions() -> Vec<FunctionBuilder<'static>> {
-    entries()
-        .into_iter()
-        .map(|(name, f)| native::function(&format!("{NATIVE}{name}"), f))
-        .collect()
+    let converted = entries().into_iter().map(|(name, f)| {
+        let (params, required) = signatures::params(name);
+        native::function_with_params(name, &params, move |args: &[Value]| {
+            arity(name, args.len(), required)?;
+            f(args)
+        })
+    });
+    let raw = raw_entries().into_iter().map(|(name, f)| {
+        let (params, required) = signatures::params(name);
+        native::raw_function_with_params(name, &params, move |args: &Args<'_>| {
+            arity(name, args.len(), required)?;
+            f(args)
+        })
+    });
+    converted.chain(raw).collect()
+}
+
+/// PHP's `ArgumentCountError` for a call to WordPress's user function `name` with fewer than `required` arguments.
+fn arity(name: &str, passed: usize, required: usize) -> Result<(), NativeError> {
+    if passed >= required {
+        return Ok(());
+    }
+    Err(NativeError::throw(
+        "ArgumentCountError",
+        format!(
+            "Too few arguments to function {name}(), {passed} passed and at least {required} expected"
+        ),
+    ))
+}
+
+/// A native function's body that reads its arguments raw.
+type RawNative = fn(&Args<'_>) -> R;
+
+/// The natives that need PHP's own argument zvals: a by-reference parameter, or a value kept unconverted.
+fn raw_entries() -> Vec<(&'static str, RawNative)> {
+    vec![
+        ("wp_kses_split", wp_kses_split_raw),
+        ("wp_kses_attr_check", wp_kses_attr_check_raw),
+        ("wp_kses_post_deep", wp_kses_post_deep),
+    ]
+}
+
+fn converted(args: &Args<'_>) -> Result<Vec<Value>, NativeError> {
+    (0..args.len()).map(|i| args.value(i)).collect()
+}
+
+/// `wp_kses_split()`: sets `$pass_allowed_html` and `$pass_allowed_protocols`, which `_wp_kses_split_callback()`
+/// reads, to the very arrays passed (closures and all), as WordPress does.
+fn wp_kses_split_raw(args: &Args<'_>) -> R {
+    let set = |name: &str, i: usize| {
+        speedyspec_php::set_global(name, &args.pass(i))
+            .map_err(|e| NativeError::throw("Error", e.to_string()))
+    };
+    set("pass_allowed_html", 1)?;
+    set("pass_allowed_protocols", 2)?;
+    wp_kses_split(&converted(args)?)
+}
+
+/// `wp_kses_attr_check( &$name, &$value, &$whole, ... )`: the checked name, value and whole attribute are written
+/// back to the caller's variables.
+fn wp_kses_attr_check_raw(args: &Args<'_>) -> R {
+    let checked = wp_kses_attr_check(&converted(args)?)?;
+    let Value::Array(items) = checked else {
+        return Ok(checked);
+    };
+    let mut ok = Value::Bool(false);
+    for (key, item) in items {
+        match key {
+            Key::Int(0) => ok = item,
+            Key::Int(i @ 1..=3) => assign(&args.reference(i as usize - 1), &item)?,
+            _ => {}
+        }
+    }
+    Ok(ok)
+}
+
+/// `$target = $value` for a by-reference parameter.
+fn assign(target: &Value, value: &Value) -> Result<(), NativeError> {
+    match target.assign_through(value) {
+        Assigned::Done | Assigned::NotAReference => Ok(()),
+        Assigned::Failed {
+            thrown: Some(thrown),
+            ..
+        } => Err(NativeError::Rethrow(thrown)),
+        Assigned::Failed { message, .. } => Err(NativeError::throw("TypeError", message)),
+    }
+}
+
+/// `wp_kses_post_deep()`: WordPress's own body, `map_deep( $data, 'wp_kses_post' )`; only PHP walks an object's
+/// properties, and each leaf goes to the native `wp_kses_post()`.
+fn wp_kses_post_deep(args: &Args<'_>) -> R {
+    php_call(
+        "map_deep",
+        &[args.pass(0), Value::Str("wp_kses_post".into())],
+    )
+}
+
+/// Calls the PHP function `name`; an exception it throws is rethrown, a fatal error or `exit()` left to unwind.
+fn php_call(name: &str, args: &[Value]) -> R {
+    speedyspec_php::call_catching(&Value::Str(name.into()), args).map_err(|failure| {
+        match (failure.exception, &failure.error) {
+            (Some(exception), _) => NativeError::Rethrow(exception),
+            (None, PhpError::Fatal { .. } | PhpError::Exit(_)) => NativeError::Silent,
+            (None, other) => NativeError::throw("Error", other.to_string()),
+        }
+    })
 }

@@ -73,33 +73,3 @@ fn prepared_release_lints() {
         );
     }
 }
-
-/// The parameter list of `function <name>(...)` in `text`, whitespace removed.
-fn params(text: &str, name: &str) -> Option<String> {
-    let line = text
-        .lines()
-        .find(|l| l.trim_start().starts_with(&format!("function {name}(")))?;
-    let open = line.find('(')?;
-    let close = line.rfind(')')?;
-    Some(line[open + 1..close].split_whitespace().collect())
-}
-
-#[test]
-fn facade_declares_every_ported_function_with_its_signature() {
-    let release = speedyspec_compat::wordpress_release(&speedyspec_compat::area_wordpress("kses"))
-        .expect("the pinned release");
-    let kses = std::fs::read_to_string(release.join("wp-includes/kses.php")).unwrap();
-    let functions = std::fs::read_to_string(release.join("wp-includes/functions.php")).unwrap();
-    for name in PORTED_FUNCTIONS {
-        let source = if *name == "wp_allowed_protocols" {
-            &functions
-        } else {
-            &kses
-        };
-        assert_eq!(
-            params(speedyspec_wp_kses_php::FACADE, name),
-            params(source, name),
-            "{name}"
-        );
-    }
-}

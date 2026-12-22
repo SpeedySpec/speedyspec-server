@@ -1,15 +1,16 @@
-//! WordPress's kses functions in PHP, native over the Rust kses API (Facade, Adapter).
+//! WordPress's kses functions in PHP, native over the Rust kses API (Adapter).
 //!
-//! [`KsesArea`] declares, at the start of every request (from `kses.php`), `wp_kses()` and every other function of
-//! the release's `kses.php` this port covers, plus `wp_allowed_protocols()`, with WordPress's signatures. Each is one line
-//! calling a native function under `SpeedySpec\WpKses\Native\`, which dispatches through the handler bound in the
-//! container (resolved once), so PHP may override one. The release's own `kses.php` still runs for its globals
-//! ([`prepare_release`] strips the functions); the adapters read those globals live, so a plugin that writes
-//! `$allowedposttags` changes what kses allows, as in WordPress.
+//! [`KsesArea`] declares `wp_kses()` and every other function of the release's `kses.php` this port covers, plus
+//! `wp_allowed_protocols()`, as internal functions under WordPress's names with WordPress's parameters (by-reference
+//! ones included). Each dispatches through the handler bound in the container (resolved once), so PHP may override
+//! one. The release's own `kses.php` still runs for its globals (the runtime strips the functions; [`prepare_release`]
+//! does the same for tests); the adapters read those globals live, so a plugin that writes `$allowedposttags` changes
+//! what kses allows, as in WordPress.
 
 mod adapters;
 mod native;
 mod release;
+mod signatures;
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -48,9 +49,6 @@ pub fn kses_scenario_runner(
             .map_err(|e| e.to_string())
     }))
 }
-
-/// The PHP declarations of [`PORTED_FUNCTIONS`], evaluated at the start of every request.
-pub const FACADE: &str = include_str!("kses.php");
 
 pub(crate) struct Shared {
     pub handlers: native::Handlers,
@@ -105,9 +103,6 @@ impl NativeArea for KsesArea {
     fn request_start(&self) {
         self.shared.api.new_request();
         self.shared.globals.request_start();
-        if let Err(err) = speedyspec_php::eval("speedyspec://wp-kses", FACADE) {
-            eprintln!("speedyspec_wordpress: installing the kses functions failed: {err}");
-        }
     }
 
     fn request_end(&self) {
