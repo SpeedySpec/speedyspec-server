@@ -19,6 +19,7 @@ use speedyspec_wp_kses_contracts::Protocols;
 use speedyspec_wp_text::helpers;
 use speedyspec_wp_text::links::split_str_by_whitespace;
 use speedyspec_wp_text::messages::*;
+use speedyspec_wp_text::preg::MatchList;
 use speedyspec_wp_text::sanitize::{
     maybe_hash_hex_color, sanitize_hex_color, sanitize_hex_color_no_hash, sanitize_sql_orderby,
 };
@@ -214,6 +215,89 @@ fn matched(args: &[Value], i: usize) -> Vec<u8> {
             .unwrap_or_default(),
         _ => Vec::new(),
     }
+}
+
+/// `$matches` (argument 0) as WordPress's callbacks index it: element `n` is group `n`; a missing key reads `""`.
+fn match_list(args: &[Value]) -> MatchList {
+    let Value::Array(items) = arg(args, 0) else {
+        return MatchList::default();
+    };
+    let mut groups: Vec<Vec<u8>> = Vec::new();
+    for (key, value) in &items {
+        let Key::Int(n) = key else { continue };
+        let Ok(n) = usize::try_from(*n) else { continue };
+        if n >= groups.len() {
+            groups.resize(n + 1, Vec::new());
+        }
+        groups[n] = speedyspec_wp_text::strings::to_php_string(&value.read()).unwrap_or_default();
+    }
+    MatchList(groups)
+}
+
+/// Sets the PHP global `name`.
+fn set_global(name: &str, value: Value) -> Result<(), NativeError> {
+    speedyspec_php::set_global(name, &value).map_err(|e| NativeError::throw("Error", e.to_string()))
+}
+
+/// A global as PHP's `(string)` reads it; `""` when unset.
+fn global_string(name: &str) -> Vec<u8> {
+    speedyspec_php::global(name)
+        .and_then(|v| speedyspec_wp_text::strings::to_php_string(&v.read()))
+        .unwrap_or_default()
+}
+
+fn autop_newline_preservation_helper(a: &[Value]) -> R {
+    bytes(speedyspec_wp_text::autop_newline_preservation(&matched(
+        a, 0,
+    )))
+}
+
+fn make_url_clickable_cb(a: &[Value]) -> R {
+    bytes(ask(MakeUrlClickableCb {
+        matches: match_list(a),
+    })?)
+}
+
+fn make_web_ftp_clickable_cb(a: &[Value]) -> R {
+    bytes(ask(MakeWebFtpClickableCb {
+        matches: match_list(a),
+    })?)
+}
+
+fn make_email_clickable_cb(a: &[Value]) -> R {
+    bytes(speedyspec_wp_text::email_clickable_cb(&match_list(a)))
+}
+
+fn make_clickable_rel_attr(a: &[Value]) -> R {
+    bytes(ask(MakeClickableRelAttr { url: string(a, 0)? })?)
+}
+
+/// `_links_add_base( $m )`: the base is the global `$_links_add_base`, as `links_add_base_url()` sets it.
+fn links_add_base(a: &[Value]) -> R {
+    bytes(ask(LinksAddBaseCb {
+        matches: match_list(a),
+        base: global_string("_links_add_base"),
+    })?)
+}
+
+/// `_links_add_target( $m )`: the target is the global `$_links_add_target`, as `links_add_target()` sets it.
+fn links_add_target_cb(a: &[Value]) -> R {
+    bytes(ask(LinksAddTargetCb {
+        matches: match_list(a),
+        target: global_string("_links_add_target"),
+    })?)
+}
+
+fn wp_pre_kses_less_than_callback(a: &[Value]) -> R {
+    bytes(ask(WpPreKsesLessThanCallback {
+        whole: matched(a, 0),
+    })?)
+}
+
+fn wp_iso_convert(a: &[Value]) -> R {
+    bytes(vec![speedyspec_wp_text::helpers::iso_convert(&matched(
+        a, 1,
+    ))])
 }
 
 /// `$protocols` when the caller passed an array (`is_array()`); anything else means `wp_allowed_protocols()`.
@@ -489,7 +573,7 @@ fn type_error(
         Value::Opaque(_) => {
             let name = speedyspec_php::call_catching(
                 &Value::Str("get_debug_type".into()),
-                &[value.clone()],
+                std::slice::from_ref(value),
             )
             .map_err(|f| native_error(crate::adapters::call_error(f)))?;
             String::from_utf8_lossy(&to_php_string_strict(&name).unwrap_or_default()).into_owned()
@@ -689,9 +773,12 @@ fn links_add_base_url(a: &[Value]) -> R {
     } else {
         vec![b"src".to_vec(), b"href".to_vec()]
     };
+    let base = string(a, 1)?;
+    // WordPress keeps the base in a global for `_links_add_base()`.
+    set_global("_links_add_base", bytes_value(base.clone()))?;
     bytes(ask(LinksAddBaseUrl {
         content: string(a, 0)?,
-        base: string(a, 1)?,
+        base,
         attrs,
     })?)
 }
@@ -702,9 +789,12 @@ fn links_add_target(a: &[Value]) -> R {
     } else {
         vec![b"a".to_vec()]
     };
+    let target = string_or(a, 1, b"_blank")?;
+    // WordPress keeps the target in a global for `_links_add_target()`.
+    set_global("_links_add_target", bytes_value(target.clone()))?;
     bytes(ask(LinksAddTarget {
         content: string(a, 0)?,
-        target: string_or(a, 1, b"_blank")?,
+        target,
         tags,
     })?)
 }
@@ -950,6 +1040,30 @@ fn wp_parse_str(a: &[Value]) -> R {
 pub(crate) fn entries() -> Vec<(&'static str, usize, usize, Native)> {
     vec![
         ("wp_html_split", 1, 1, wp_html_split as Native),
+        (
+            "_autop_newline_preservation_helper",
+            1,
+            1,
+            autop_newline_preservation_helper,
+        ),
+        ("_make_url_clickable_cb", 1, 1, make_url_clickable_cb),
+        (
+            "_make_web_ftp_clickable_cb",
+            1,
+            1,
+            make_web_ftp_clickable_cb,
+        ),
+        ("_make_email_clickable_cb", 1, 1, make_email_clickable_cb),
+        ("_make_clickable_rel_attr", 1, 1, make_clickable_rel_attr),
+        ("_links_add_base", 1, 1, links_add_base),
+        ("_links_add_target", 1, 1, links_add_target_cb),
+        (
+            "wp_pre_kses_less_than_callback",
+            1,
+            1,
+            wp_pre_kses_less_than_callback,
+        ),
+        ("_wp_iso_convert", 1, 1, wp_iso_convert),
         ("wptexturize_primes", 5, 5, wptexturize_primes),
         (
             "_get_wptexturize_split_regex",

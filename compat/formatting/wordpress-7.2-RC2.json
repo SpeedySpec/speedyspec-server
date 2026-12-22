@@ -1,6 +1,96 @@
 {
   "wordpress": "7.2-RC2",
   "results": {
+    "_autop_newline_preservation_helper/literal/captured_0": [
+      {
+        "returned": "<math><mrow><msup><mi>a</mi><mn>2</mn></msup><mo>+</mo><msup><mi>b</mi><mn>2</mn></msup><mo>=</mo><msup><mi>c</mi><mn>2</mn></msup></mrow></math>",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": []
+        }
+      }
+    ],
+    "_autop_newline_preservation_helper/literal/captured_1": [
+      {
+        "returned": "<math display=\"block\"><WPPreserveNewline />\t<mtable><WPPreserveNewline />\t\t<mtr><WPPreserveNewline />\t\t\t<mtd><WPPreserveNewline />\t\t\t\t<msup><mrow><mo>(</mo><mi>a</mi><mo>+</mo><mi>b</mi><mo>)</mo></mrow><mn>2</mn></msup><WPPreserveNewline />\t\t\t</mtd><WPPreserveNewline />\t\t\t<mtd><WPPreserveNewline />\t\t\t\t<mo>=</mo><WPPreserveNewline />\t\t\t</mtd><WPPreserveNewline />\t\t\t<mtd><WPPreserveNewline />\t\t\t\t<msup><mi>c</mi><mn>2</mn></msup><WPPreserveNewline />\t\t\t\t<mo>+</mo><mn>4</mn><mo>⋅</mo><WPPreserveNewline />\t\t\t\t<mo>(</mo><mfrac><mn>1</mn><mn>2</mn></mfrac><mi>a</mi><mi>b</mi><mo>)</mo><WPPreserveNewline />\t\t\t</mtd><WPPreserveNewline />\t\t</mtr><WPPreserveNewline />\t\t<mtr><WPPreserveNewline />\t\t\t<mtd><WPPreserveNewline />\t\t\t\t<msup><mi>a</mi><mn>2</mn></msup><WPPreserveNewline />\t\t\t\t<mo>+</mo><mn>2</mn><mi>a</mi><mi>b</mi><mo>+</mo><WPPreserveNewline />\t\t\t\t<msup><mi>b</mi><mn>2</mn></msup><WPPreserveNewline />\t\t\t</mtd><WPPreserveNewline />\t\t\t<mtd><WPPreserveNewline />\t\t\t\t<mo>=</mo><WPPreserveNewline />\t\t\t</mtd><WPPreserveNewline />\t\t\t<mtd><WPPreserveNewline />\t\t\t\t<msup><mi>c</mi><mn>2</mn></msup><WPPreserveNewline />\t\t\t\t<mo>+</mo><mn>2</mn><mi>a</mi><mi>b</mi><WPPreserveNewline />\t\t\t</mtd><WPPreserveNewline />\t\t</mtr><WPPreserveNewline />\t\t<mtr><WPPreserveNewline />\t\t\t<mtd><msup><mi>a</mi><mn>2</mn></msup><mo>+</mo><msup><mi>b</mi><mn>2</mn></msup></mtd><WPPreserveNewline />\t\t\t<mtd><mo>=</mo></mtd><WPPreserveNewline />\t\t\t<mtd><msup><mi>c</mi><mn>2</mn></msup></mtd><WPPreserveNewline />\t\t</mtr><WPPreserveNewline />\t</mtable><WPPreserveNewline /></math>",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": []
+        }
+      }
+    ],
+    "_autop_newline_preservation_helper/literal/captured_2": [
+      {
+        "returned": "<style>foo</style>",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": []
+        }
+      }
+    ],
+    "_autop_newline_preservation_helper/literal/captured_3": [
+      {
+        "returned": "<style attr='value'>foo</style>",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": []
+        }
+      }
+    ],
+    "_autop_newline_preservation_helper/literal/captured_4": [
+      {
+        "returned": "<svg xmlns=\"http://www.w3.org/2000/svg\"><WPPreserveNewline />\t\t\t\t<circle cx=\"50\" cy=\"50\" r=\"30\" fill=\"blue\"><WPPreserveNewline />\t\t\t\t\t<animateTransform attributeName=\"transform\" type=\"scale\" to=\"1.5\" dur=\"2s\" fill=\"freeze\"/><WPPreserveNewline />\t\t\t\t</circle><WPPreserveNewline />\t\t\t</svg>",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": []
+        }
+      }
+    ],
+    "_autop_newline_preservation_helper/literal/captured_5": [
+      {
+        "returned": "<script type=\"text/javascript\"><WPPreserveNewline />\t\t\t\tvar dummy = 1;<WPPreserveNewline />\t\t\t</script>",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": []
+        }
+      }
+    ],
     "_deep_replace/literal/deep_replace_0": [
       {
         "returned": "a",
@@ -34,6 +124,790 @@
     "_deep_replace/literal/deep_replace_2": [
       {
         "returned": "a",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": []
+        }
+      }
+    ],
+    "_make_clickable_rel_attr/literal/rel_attr_0": [
+      {
+        "returned": "",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": []
+        }
+      }
+    ],
+    "_make_clickable_rel_attr/literal/rel_attr_1": [
+      {
+        "returned": " rel=\"nofollow\"",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": []
+        }
+      }
+    ],
+    "_make_clickable_rel_attr/literal/rel_attr_2": [
+      {
+        "returned": "",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": []
+        }
+      }
+    ],
+    "_make_clickable_rel_attr/literal/rel_attr_3": [
+      {
+        "returned": "",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": []
+        }
+      }
+    ],
+    "_make_clickable_rel_attr/literal/rel_attr_4": [
+      {
+        "returned": " rel=\"nofollow\"",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": []
+        }
+      }
+    ],
+    "_make_clickable_rel_attr/literal/rel_attr_5": [
+      {
+        "returned": "",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": []
+        }
+      }
+    ],
+    "_make_clickable_rel_attr/literal/rel_attr_6": [
+      {
+        "returned": "",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": []
+        }
+      }
+    ],
+    "_make_email_clickable_cb/literal/captured_0": [
+      {
+        "returned": " <a href=\"mailto:foo@example.com\">foo@example.com</a>",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": []
+        }
+      }
+    ],
+    "_make_email_clickable_cb/literal/captured_1": [
+      {
+        "returned": " <a href=\"mailto:foo.bar@example.com\">foo.bar@example.com</a>",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": []
+        }
+      }
+    ],
+    "_make_email_clickable_cb/literal/captured_2": [
+      {
+        "returned": " <a href=\"mailto:Foo.Bar@a.b.c.d.example.com\">Foo.Bar@a.b.c.d.example.com</a>",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": []
+        }
+      }
+    ],
+    "_make_email_clickable_cb/literal/captured_3": [
+      {
+        "returned": " <a href=\"mailto:0@example.com\">0@example.com</a>",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": []
+        }
+      }
+    ],
+    "_make_email_clickable_cb/literal/captured_4": [
+      {
+        "returned": " <a href=\"mailto:foo@example-example.com\">foo@example-example.com</a>",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": []
+        }
+      }
+    ],
+    "_make_email_clickable_cb/literal/captured_5": [
+      {
+        "returned": " <a href=\"mailto:someone@example.com\">someone@example.com</a>",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": []
+        }
+      }
+    ],
+    "_make_email_clickable_cb/literal/email_plain": [
+      {
+        "returned": " <a href=\"mailto:a@b.co\">a@b.co</a>",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": []
+        }
+      }
+    ],
+    "_make_url_clickable_cb/literal/captured_0": [
+      {
+        "returned": " <a href=\"http://wordpress.org/hello.html\" rel=\"nofollow\">http://wordpress.org/hello.html</a>",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": []
+        }
+      }
+    ],
+    "_make_url_clickable_cb/literal/captured_1": [
+      {
+        "returned": "(<a href=\"http://wordpress.org\" rel=\"nofollow\">http://wordpress.org</a>)",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": []
+        }
+      }
+    ],
+    "_make_url_clickable_cb/literal/captured_10": [
+      {
+        "returned": " <a href=\"http://www.cs.virginia.edu/~robins/YouAndYourResearch.html\" rel=\"nofollow\">http://www.cs.virginia.edu/~robins/YouAndYourResearch.html</a>)",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": []
+        }
+      }
+    ],
+    "_make_url_clickable_cb/literal/captured_11": [
+      {
+        "returned": " <a href=\"http://example-(2)-image.jpg\" rel=\"nofollow\">http://example-(2)-image.jpg</a>",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": []
+        }
+      }
+    ],
+    "_make_url_clickable_cb/literal/captured_12": [
+      {
+        "returned": "(<a href=\"http://example.org\">http://example.org</a>)",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": []
+        }
+      }
+    ],
+    "_make_url_clickable_cb/literal/captured_13": [
+      {
+        "returned": "(<a href=\"http://example.com\" rel=\"nofollow\">http://example.com</a>)",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": []
+        }
+      }
+    ],
+    "_make_url_clickable_cb/literal/captured_14": [
+      {
+        "returned": " <a href=\"http://twitter.com/#!/wordpress/status/25907440233\" rel=\"nofollow\">http://twitter.com/#!/wordpress/status/25907440233</a>",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": []
+        }
+      }
+    ],
+    "_make_url_clickable_cb/literal/captured_15": [
+      {
+        "returned": "<<a href=\"http://example.com/\" rel=\"nofollow\">http://example.com/</a>",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": []
+        }
+      }
+    ],
+    "_make_url_clickable_cb/literal/captured_16": [
+      {
+        "returned": " <a href=\"http://example.com/\" rel=\"nofollow\">http://example.com/</a>",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": []
+        }
+      }
+    ],
+    "_make_url_clickable_cb/literal/captured_17": [
+      {
+        "returned": ",<a href=\"http://example.com/\" rel=\"nofollow\">http://example.com/</a>",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": []
+        }
+      }
+    ],
+    "_make_url_clickable_cb/literal/captured_18": [
+      {
+        "returned": ".<a href=\"http://example.com/\" rel=\"nofollow\">http://example.com/</a>",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": []
+        }
+      }
+    ],
+    "_make_url_clickable_cb/literal/captured_19": [
+      {
+        "returned": ";<a href=\"http://example.com/\" rel=\"nofollow\">http://example.com/</a>",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": []
+        }
+      }
+    ],
+    "_make_url_clickable_cb/literal/captured_2": [
+      {
+        "returned": " <a href=\"http://example-image(2).jpg\" rel=\"nofollow\">http://example-image(2).jpg</a>",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": []
+        }
+      }
+    ],
+    "_make_url_clickable_cb/literal/captured_20": [
+      {
+        "returned": ":<a href=\"http://example.com/\" rel=\"nofollow\">http://example.com/</a>",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": []
+        }
+      }
+    ],
+    "_make_url_clickable_cb/literal/captured_21": [
+      {
+        "returned": "!<a href=\"http://example.com/\" rel=\"nofollow\">http://example.com/</a>",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": []
+        }
+      }
+    ],
+    "_make_url_clickable_cb/literal/captured_22": [
+      {
+        "returned": "?<a href=\"http://example.com/\" rel=\"nofollow\">http://example.com/</a>",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": []
+        }
+      }
+    ],
+    "_make_url_clickable_cb/literal/captured_23": [
+      {
+        "returned": " <a href=\"http://trunk.domain/testing#something\" rel=\"nofollow\">http://trunk.domain/testing#something</a>",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": []
+        }
+      }
+    ],
+    "_make_url_clickable_cb/literal/captured_24": [
+      {
+        "returned": " <a href=\"http://example.com\" rel=\"nofollow\">http://example.com</a>",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": []
+        }
+      }
+    ],
+    "_make_url_clickable_cb/literal/captured_25": [
+      {
+        "returned": " <a href=\"http://x.y/z\" rel=\"nofollow\">http://x.y/z</a>",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": []
+        }
+      }
+    ],
+    "_make_url_clickable_cb/literal/captured_26": [
+      {
+        "returned": " <a href=\"http://x.y/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\" rel=\"nofollow\">http://x.y/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb</a>",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": []
+        }
+      }
+    ],
+    "_make_url_clickable_cb/literal/captured_3": [
+      {
+        "returned": " <a href=\"http://wordpress.org\" rel=\"nofollow\">http://wordpress.org</a>",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": []
+        }
+      }
+    ],
+    "_make_url_clickable_cb/literal/captured_4": [
+      {
+        "returned": "(<a href=\"http://wordpress.org\" rel=\"nofollow\">http://wordpress.org</a>)x",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": []
+        }
+      }
+    ],
+    "_make_url_clickable_cb/literal/captured_5": [
+      {
+        "returned": " <a href=\"http://www.詹姆斯.com/\" rel=\"nofollow\">http://www.詹姆斯.com/</a>",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": []
+        }
+      }
+    ],
+    "_make_url_clickable_cb/literal/captured_6": [
+      {
+        "returned": " <a href=\"http://bg.wikipedia.org/Баба\" rel=\"nofollow\">http://bg.wikipedia.org/Баба</a>",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": []
+        }
+      }
+    ],
+    "_make_url_clickable_cb/literal/captured_7": [
+      {
+        "returned": " <a href=\"http://example.com/?a=баба&#038;b=дядо\" rel=\"nofollow\">http://example.com/?a=баба&#038;b=дядо</a>",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": []
+        }
+      }
+    ],
+    "_make_url_clickable_cb/literal/captured_8": [
+      {
+        "returned": " <a href=\"http://en.wikipedia.org/wiki/PC_Tools_(Central_Point_Software)\" rel=\"nofollow\">http://en.wikipedia.org/wiki/PC_Tools_(Central_Point_Software)</a>",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": []
+        }
+      }
+    ],
+    "_make_url_clickable_cb/literal/captured_9": [
+      {
+        "returned": "(<a href=\"http://en.wikipedia.org/wiki/PC_Tools_(Central_Point_Software)\" rel=\"nofollow\">http://en.wikipedia.org/wiki/PC_Tools_(Central_Point_Software)</a>",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": []
+        }
+      }
+    ],
+    "_make_web_ftp_clickable_cb/literal/captured_0": [
+      {
+        "returned": " <a href=\"http://www.wordpress.org\" rel=\"nofollow\">http://www.wordpress.org</a>.",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": []
+        }
+      }
+    ],
+    "_make_web_ftp_clickable_cb/literal/captured_1": [
+      {
+        "returned": " <a href=\"http://www.wordpress.org\" rel=\"nofollow\">http://www.wordpress.org</a>,",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": []
+        }
+      }
+    ],
+    "_make_web_ftp_clickable_cb/literal/captured_2": [
+      {
+        "returned": " <a href=\"http://www.wordpress.org\" rel=\"nofollow\">http://www.wordpress.org</a>;",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": []
+        }
+      }
+    ],
+    "_make_web_ftp_clickable_cb/literal/captured_3": [
+      {
+        "returned": " <a href=\"http://www.wordpress.org\" rel=\"nofollow\">http://www.wordpress.org</a>:",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": []
+        }
+      }
+    ],
+    "_make_web_ftp_clickable_cb/literal/captured_4": [
+      {
+        "returned": " <a href=\"http://www.wordpress.org\" rel=\"nofollow\">http://www.wordpress.org</a>",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": []
+        }
+      }
+    ],
+    "_make_web_ftp_clickable_cb/literal/captured_5": [
+      {
+        "returned": " <a href=\"http://www.example.com\" rel=\"nofollow\">http://www.example.com</a>",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": []
+        }
+      }
+    ],
+    "_wp_iso_convert/literal/captured_0": [
+      {
+        "returned": " ",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": []
+        }
+      }
+    ],
+    "_wp_iso_convert/literal/iso_0": [
+      {
+        "returned": "=",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": []
+        }
+      }
+    ],
+    "_wp_iso_convert/literal/iso_1": [
+      {
+        "returned": {
+          "bytes": "6Q=="
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": []
+        }
+      }
+    ],
+    "_wp_iso_convert/literal/iso_2": [
+      {
+        "returned": {
+          "bytes": "ww=="
+        },
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": []
+        }
+      }
+    ],
+    "_wp_iso_convert/literal/iso_3": [
+      {
+        "returned": "\u0000",
         "invocations": [],
         "globals": {
           "wp_filter": null,
@@ -19059,6 +19933,351 @@
     "speedyspec_convert_smilies_with/capture/test_single_smilies_in_wpsmiliestrans/2": [
       {
         "returned": "<img src=\"https://example.org/wp-includes/images/smilies/simple-smile.png\" alt=\":)\" class=\"wp-smiley\" style=\"height: 1em; max-height: 1em;\" /> <img src=\"https://example.org/wp-includes/images/smilies/simple-smile.png\" alt=\":)\" class=\"wp-smiley\" style=\"height: 1em; max-height: 1em;\" /> <img src=\"https://example.org/wp-includes/images/smilies/simple-smile.png\" alt=\":)\" class=\"wp-smiley\" style=\"height: 1em; max-height: 1em;\" /> <img src=\"https://example.org/wp-includes/images/smilies/simple-smile.png\" alt=\":)\" class=\"wp-smiley\" style=\"height: 1em; max-height: 1em;\" />",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": []
+        }
+      }
+    ],
+    "speedyspec_links_add_base_with/literal/captured_0": [
+      {
+        "returned": "href=\"https://localhost/url\"",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": []
+        }
+      }
+    ],
+    "speedyspec_links_add_base_with/literal/captured_1": [
+      {
+        "returned": "=\"https://localhost/url\"",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": []
+        }
+      }
+    ],
+    "speedyspec_links_add_base_with/literal/captured_10": [
+      {
+        "returned": "href=\":///efoo.html\"",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": []
+        }
+      }
+    ],
+    "speedyspec_links_add_base_with/literal/captured_11": [
+      {
+        "returned": "src=\"mailto:///bq?x=1\"",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": []
+        }
+      }
+    ],
+    "speedyspec_links_add_base_with/literal/captured_2": [
+      {
+        "returned": "href=\"http://localhost/url\"",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": []
+        }
+      }
+    ],
+    "speedyspec_links_add_base_with/literal/captured_3": [
+      {
+        "returned": "href=\"http://localhost/url\"",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": []
+        }
+      }
+    ],
+    "speedyspec_links_add_base_with/literal/captured_4": [
+      {
+        "returned": "=\"https://localhost/_blank\"",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": []
+        }
+      }
+    ],
+    "speedyspec_links_add_base_with/literal/captured_5": [
+      {
+        "returned": "data-url=\"https://localhost/url\"",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": []
+        }
+      }
+    ],
+    "speedyspec_links_add_base_with/literal/captured_6": [
+      {
+        "returned": "href=\"https://localhost/url\"",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": []
+        }
+      }
+    ],
+    "speedyspec_links_add_base_with/literal/captured_7": [
+      {
+        "returned": "src=\"https://localhost/url\"",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": []
+        }
+      }
+    ],
+    "speedyspec_links_add_base_with/literal/captured_8": [
+      {
+        "returned": "href=\"ftp://localhost/url\"",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": []
+        }
+      }
+    ],
+    "speedyspec_links_add_base_with/literal/captured_9": [
+      {
+        "returned": "href=\"ftps://localhost/url\"",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": []
+        }
+      }
+    ],
+    "speedyspec_links_add_target_with/literal/captured_0": [
+      {
+        "returned": "<a href=\"XYZ\" src=\"ABC\" target=\"_blank\">",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": []
+        }
+      }
+    ],
+    "speedyspec_links_add_target_with/literal/captured_1": [
+      {
+        "returned": "<span target=\"_top\">",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": []
+        }
+      }
+    ],
+    "speedyspec_links_add_target_with/literal/captured_10": [
+      {
+        "returned": "<b target=\"_blank\">",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": []
+        }
+      }
+    ],
+    "speedyspec_links_add_target_with/literal/captured_2": [
+      {
+        "returned": "<A href=\"XYZ\" src=\"ABC\" target=\"_blank\">",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": []
+        }
+      }
+    ],
+    "speedyspec_links_add_target_with/literal/captured_3": [
+      {
+        "returned": "<a href=\"XYZ\"   target=\"_blank\">",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": []
+        }
+      }
+    ],
+    "speedyspec_links_add_target_with/literal/captured_4": [
+      {
+        "returned": "<a href=\"XYZ\" src=\"ABC\" target=\"_top\">",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": []
+        }
+      }
+    ],
+    "speedyspec_links_add_target_with/literal/captured_5": [
+      {
+        "returned": "<div target=\"_top\">",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": []
+        }
+      }
+    ],
+    "speedyspec_links_add_target_with/literal/captured_6": [
+      {
+        "returned": "<span target=\"_top\">",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": []
+        }
+      }
+    ],
+    "speedyspec_links_add_target_with/literal/captured_7": [
+      {
+        "returned": "<div target=\"_top\">",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": []
+        }
+      }
+    ],
+    "speedyspec_links_add_target_with/literal/captured_8": [
+      {
+        "returned": "<span target=\"_top\">",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": []
+        }
+      }
+    ],
+    "speedyspec_links_add_target_with/literal/captured_9": [
+      {
+        "returned": "<span src=\"ABC\" target=\"_top\">",
         "invocations": [],
         "globals": {
           "wp_filter": null,
@@ -39739,6 +40958,156 @@
     "wp_pre_kses_less_than/literal/pre_kses_less_than_4": [
       {
         "returned": "x &lt; y &lt; z",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": []
+        }
+      }
+    ],
+    "wp_pre_kses_less_than_callback/literal/captured_0": [
+      {
+        "returned": "&lt; b",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": []
+        }
+      }
+    ],
+    "wp_pre_kses_less_than_callback/literal/captured_1": [
+      {
+        "returned": "<b>",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": []
+        }
+      }
+    ],
+    "wp_pre_kses_less_than_callback/literal/captured_2": [
+      {
+        "returned": "&lt;",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": []
+        }
+      }
+    ],
+    "wp_pre_kses_less_than_callback/literal/captured_3": [
+      {
+        "returned": "&lt;2",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": []
+        }
+      }
+    ],
+    "wp_pre_kses_less_than_callback/literal/captured_4": [
+      {
+        "returned": "&lt;3 ",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": []
+        }
+      }
+    ],
+    "wp_pre_kses_less_than_callback/literal/captured_5": [
+      {
+        "returned": "<p>",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": []
+        }
+      }
+    ],
+    "wp_pre_kses_less_than_callback/literal/captured_6": [
+      {
+        "returned": "</p>",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": []
+        }
+      }
+    ],
+    "wp_pre_kses_less_than_callback/literal/captured_7": [
+      {
+        "returned": "&lt; z",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": []
+        }
+      }
+    ],
+    "wp_pre_kses_less_than_callback/literal/less_than_lone": [
+      {
+        "returned": "&lt; 3",
+        "invocations": [],
+        "globals": {
+          "wp_filter": null,
+          "wp_actions": null,
+          "wp_filters": null,
+          "wp_current_filter": null
+        },
+        "state": {
+          "array": []
+        }
+      }
+    ],
+    "wp_pre_kses_less_than_callback/literal/less_than_tag": [
+      {
+        "returned": "<b>",
         "invocations": [],
         "globals": {
           "wp_filter": null,

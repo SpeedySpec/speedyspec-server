@@ -2745,5 +2745,2101 @@
       "%ffabcdefghijkl",
       14
     ]
+  },
+  {
+    "name": "captured_0",
+    "function": "_autop_newline_preservation_helper",
+    "args": [
+      {
+        "array": [
+          [
+            0,
+            "<math><mrow><msup><mi>a</mi><mn>2</mn></msup><mo>+</mo><msup><mi>b</mi><mn>2</mn></msup><mo>=</mo><msup><mi>c</mi><mn>2</mn></msup></mrow></math>"
+          ],
+          [
+            1,
+            "math"
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "captured_1",
+    "function": "_autop_newline_preservation_helper",
+    "args": [
+      {
+        "array": [
+          [
+            0,
+            "<math display=\"block\">\n\t<mtable>\n\t\t<mtr>\n\t\t\t<mtd>\n\t\t\t\t<msup><mrow><mo>(</mo><mi>a</mi><mo>+</mo><mi>b</mi><mo>)</mo></mrow><mn>2</mn></msup>\n\t\t\t</mtd>\n\t\t\t<mtd>\n\t\t\t\t<mo>=</mo>\n\t\t\t</mtd>\n\t\t\t<mtd>\n\t\t\t\t<msup><mi>c</mi><mn>2</mn></msup>\n\t\t\t\t<mo>+</mo><mn>4</mn><mo>⋅</mo>\n\t\t\t\t<mo>(</mo><mfrac><mn>1</mn><mn>2</mn></mfrac><mi>a</mi><mi>b</mi><mo>)</mo>\n\t\t\t</mtd>\n\t\t</mtr>\n\t\t<mtr>\n\t\t\t<mtd>\n\t\t\t\t<msup><mi>a</mi><mn>2</mn></msup>\n\t\t\t\t<mo>+</mo><mn>2</mn><mi>a</mi><mi>b</mi><mo>+</mo>\n\t\t\t\t<msup><mi>b</mi><mn>2</mn></msup>\n\t\t\t</mtd>\n\t\t\t<mtd>\n\t\t\t\t<mo>=</mo>\n\t\t\t</mtd>\n\t\t\t<mtd>\n\t\t\t\t<msup><mi>c</mi><mn>2</mn></msup>\n\t\t\t\t<mo>+</mo><mn>2</mn><mi>a</mi><mi>b</mi>\n\t\t\t</mtd>\n\t\t</mtr>\n\t\t<mtr>\n\t\t\t<mtd><msup><mi>a</mi><mn>2</mn></msup><mo>+</mo><msup><mi>b</mi><mn>2</mn></msup></mtd>\n\t\t\t<mtd><mo>=</mo></mtd>\n\t\t\t<mtd><msup><mi>c</mi><mn>2</mn></msup></mtd>\n\t\t</mtr>\n\t</mtable>\n</math>"
+          ],
+          [
+            1,
+            "math"
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "captured_2",
+    "function": "_autop_newline_preservation_helper",
+    "args": [
+      {
+        "array": [
+          [
+            0,
+            "<style>foo</style>"
+          ],
+          [
+            1,
+            "style"
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "captured_3",
+    "function": "_autop_newline_preservation_helper",
+    "args": [
+      {
+        "array": [
+          [
+            0,
+            "<style attr='value'>foo</style>"
+          ],
+          [
+            1,
+            "style"
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "captured_4",
+    "function": "_autop_newline_preservation_helper",
+    "args": [
+      {
+        "array": [
+          [
+            0,
+            "<svg xmlns=\"http://www.w3.org/2000/svg\">\n\t\t\t\t<circle cx=\"50\" cy=\"50\" r=\"30\" fill=\"blue\">\n\t\t\t\t\t<animateTransform attributeName=\"transform\" type=\"scale\" to=\"1.5\" dur=\"2s\" fill=\"freeze\"/>\n\t\t\t\t</circle>\n\t\t\t</svg>"
+          ],
+          [
+            1,
+            "svg"
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "captured_5",
+    "function": "_autop_newline_preservation_helper",
+    "args": [
+      {
+        "array": [
+          [
+            0,
+            "<script type=\"text/javascript\">\n\t\t\t\tvar dummy = 1;\n\t\t\t</script>"
+          ],
+          [
+            1,
+            "script"
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "captured_0",
+    "function": "_make_url_clickable_cb",
+    "args": [
+      {
+        "array": [
+          [
+            0,
+            " http://wordpress.org/hello.html"
+          ],
+          [
+            1,
+            " "
+          ],
+          [
+            2,
+            "http://wordpress.org/hello.html"
+          ],
+          [
+            3,
+            ""
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "captured_1",
+    "function": "_make_url_clickable_cb",
+    "args": [
+      {
+        "array": [
+          [
+            0,
+            "(http://wordpress.org)"
+          ],
+          [
+            1,
+            "("
+          ],
+          [
+            2,
+            "http://wordpress.org"
+          ],
+          [
+            3,
+            ")"
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "captured_2",
+    "function": "_make_url_clickable_cb",
+    "args": [
+      {
+        "array": [
+          [
+            0,
+            " http://example-image(2).jpg"
+          ],
+          [
+            1,
+            " "
+          ],
+          [
+            2,
+            "http://example-image(2"
+          ],
+          [
+            3,
+            ")"
+          ],
+          [
+            4,
+            ".jpg"
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "captured_3",
+    "function": "_make_url_clickable_cb",
+    "args": [
+      {
+        "array": [
+          [
+            0,
+            " http://wordpress.org"
+          ],
+          [
+            1,
+            " "
+          ],
+          [
+            2,
+            "http://wordpress.org"
+          ],
+          [
+            3,
+            ""
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "captured_4",
+    "function": "_make_url_clickable_cb",
+    "args": [
+      {
+        "array": [
+          [
+            0,
+            "(http://wordpress.org)x"
+          ],
+          [
+            1,
+            "("
+          ],
+          [
+            2,
+            "http://wordpress.org)x"
+          ],
+          [
+            3,
+            ""
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "captured_5",
+    "function": "_make_url_clickable_cb",
+    "args": [
+      {
+        "array": [
+          [
+            0,
+            " http://www.詹姆斯.com/"
+          ],
+          [
+            1,
+            " "
+          ],
+          [
+            2,
+            "http://www.詹姆斯.com/"
+          ],
+          [
+            3,
+            ""
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "captured_6",
+    "function": "_make_url_clickable_cb",
+    "args": [
+      {
+        "array": [
+          [
+            0,
+            " http://bg.wikipedia.org/Баба"
+          ],
+          [
+            1,
+            " "
+          ],
+          [
+            2,
+            "http://bg.wikipedia.org/Баба"
+          ],
+          [
+            3,
+            ""
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "captured_7",
+    "function": "_make_url_clickable_cb",
+    "args": [
+      {
+        "array": [
+          [
+            0,
+            " http://example.com/?a=баба&b=дядо"
+          ],
+          [
+            1,
+            " "
+          ],
+          [
+            2,
+            "http://example.com/?a=баба&b=дядо"
+          ],
+          [
+            3,
+            ""
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "captured_8",
+    "function": "_make_url_clickable_cb",
+    "args": [
+      {
+        "array": [
+          [
+            0,
+            " http://en.wikipedia.org/wiki/PC_Tools_(Central_Point_Software)"
+          ],
+          [
+            1,
+            " "
+          ],
+          [
+            2,
+            "http://en.wikipedia.org/wiki/PC_Tools_(Central_Point_Software"
+          ],
+          [
+            3,
+            ")"
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "captured_9",
+    "function": "_make_url_clickable_cb",
+    "args": [
+      {
+        "array": [
+          [
+            0,
+            "(http://en.wikipedia.org/wiki/PC_Tools_(Central_Point_Software)"
+          ],
+          [
+            1,
+            "("
+          ],
+          [
+            2,
+            "http://en.wikipedia.org/wiki/PC_Tools_(Central_Point_Software"
+          ],
+          [
+            3,
+            ")"
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "captured_10",
+    "function": "_make_url_clickable_cb",
+    "args": [
+      {
+        "array": [
+          [
+            0,
+            " http://www.cs.virginia.edu/~robins/YouAndYourResearch.html)"
+          ],
+          [
+            1,
+            " "
+          ],
+          [
+            2,
+            "http://www.cs.virginia.edu/~robins/YouAndYourResearch.html"
+          ],
+          [
+            3,
+            ")"
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "captured_11",
+    "function": "_make_url_clickable_cb",
+    "args": [
+      {
+        "array": [
+          [
+            0,
+            " http://example-(2)-image.jpg"
+          ],
+          [
+            1,
+            " "
+          ],
+          [
+            2,
+            "http://example-(2)-image.jpg"
+          ],
+          [
+            3,
+            ""
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "captured_12",
+    "function": "_make_url_clickable_cb",
+    "args": [
+      {
+        "array": [
+          [
+            0,
+            "(http://example.org)"
+          ],
+          [
+            1,
+            "("
+          ],
+          [
+            2,
+            "http://example.org"
+          ],
+          [
+            3,
+            ")"
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "captured_13",
+    "function": "_make_url_clickable_cb",
+    "args": [
+      {
+        "array": [
+          [
+            0,
+            "(http://example.com)"
+          ],
+          [
+            1,
+            "("
+          ],
+          [
+            2,
+            "http://example.com"
+          ],
+          [
+            3,
+            ")"
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "captured_14",
+    "function": "_make_url_clickable_cb",
+    "args": [
+      {
+        "array": [
+          [
+            0,
+            " http://twitter.com/#!/wordpress/status/25907440233"
+          ],
+          [
+            1,
+            " "
+          ],
+          [
+            2,
+            "http://twitter.com/#!/wordpress/status/25907440233"
+          ],
+          [
+            3,
+            ""
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "captured_15",
+    "function": "_make_url_clickable_cb",
+    "args": [
+      {
+        "array": [
+          [
+            0,
+            "<http://example.com/"
+          ],
+          [
+            1,
+            "<"
+          ],
+          [
+            2,
+            "http://example.com/"
+          ],
+          [
+            3,
+            ""
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "captured_16",
+    "function": "_make_url_clickable_cb",
+    "args": [
+      {
+        "array": [
+          [
+            0,
+            " http://example.com/"
+          ],
+          [
+            1,
+            " "
+          ],
+          [
+            2,
+            "http://example.com/"
+          ],
+          [
+            3,
+            ""
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "captured_17",
+    "function": "_make_url_clickable_cb",
+    "args": [
+      {
+        "array": [
+          [
+            0,
+            ",http://example.com/"
+          ],
+          [
+            1,
+            ","
+          ],
+          [
+            2,
+            "http://example.com/"
+          ],
+          [
+            3,
+            ""
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "captured_18",
+    "function": "_make_url_clickable_cb",
+    "args": [
+      {
+        "array": [
+          [
+            0,
+            ".http://example.com/"
+          ],
+          [
+            1,
+            "."
+          ],
+          [
+            2,
+            "http://example.com/"
+          ],
+          [
+            3,
+            ""
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "captured_19",
+    "function": "_make_url_clickable_cb",
+    "args": [
+      {
+        "array": [
+          [
+            0,
+            ";http://example.com/"
+          ],
+          [
+            1,
+            ";"
+          ],
+          [
+            2,
+            "http://example.com/"
+          ],
+          [
+            3,
+            ""
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "captured_20",
+    "function": "_make_url_clickable_cb",
+    "args": [
+      {
+        "array": [
+          [
+            0,
+            ":http://example.com/"
+          ],
+          [
+            1,
+            ":"
+          ],
+          [
+            2,
+            "http://example.com/"
+          ],
+          [
+            3,
+            ""
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "captured_21",
+    "function": "_make_url_clickable_cb",
+    "args": [
+      {
+        "array": [
+          [
+            0,
+            "!http://example.com/"
+          ],
+          [
+            1,
+            "!"
+          ],
+          [
+            2,
+            "http://example.com/"
+          ],
+          [
+            3,
+            ""
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "captured_22",
+    "function": "_make_url_clickable_cb",
+    "args": [
+      {
+        "array": [
+          [
+            0,
+            "?http://example.com/"
+          ],
+          [
+            1,
+            "?"
+          ],
+          [
+            2,
+            "http://example.com/"
+          ],
+          [
+            3,
+            ""
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "captured_23",
+    "function": "_make_url_clickable_cb",
+    "args": [
+      {
+        "array": [
+          [
+            0,
+            " http://trunk.domain/testing#something"
+          ],
+          [
+            1,
+            " "
+          ],
+          [
+            2,
+            "http://trunk.domain/testing#something"
+          ],
+          [
+            3,
+            ""
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "captured_24",
+    "function": "_make_url_clickable_cb",
+    "args": [
+      {
+        "array": [
+          [
+            0,
+            " http://example.com"
+          ],
+          [
+            1,
+            " "
+          ],
+          [
+            2,
+            "http://example.com"
+          ],
+          [
+            3,
+            ""
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "captured_25",
+    "function": "_make_url_clickable_cb",
+    "args": [
+      {
+        "array": [
+          [
+            0,
+            " http://x.y/z"
+          ],
+          [
+            1,
+            " "
+          ],
+          [
+            2,
+            "http://x.y/z"
+          ],
+          [
+            3,
+            ""
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "captured_26",
+    "function": "_make_url_clickable_cb",
+    "args": [
+      {
+        "array": [
+          [
+            0,
+            " http://x.y/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          ],
+          [
+            1,
+            " "
+          ],
+          [
+            2,
+            "http://x.y/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          ],
+          [
+            3,
+            ""
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "captured_0",
+    "function": "_make_web_ftp_clickable_cb",
+    "args": [
+      {
+        "array": [
+          [
+            0,
+            " www.wordpress.org."
+          ],
+          [
+            1,
+            " "
+          ],
+          [
+            2,
+            "www.wordpress.org."
+          ],
+          [
+            3,
+            "www"
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "captured_1",
+    "function": "_make_web_ftp_clickable_cb",
+    "args": [
+      {
+        "array": [
+          [
+            0,
+            " www.wordpress.org,"
+          ],
+          [
+            1,
+            " "
+          ],
+          [
+            2,
+            "www.wordpress.org,"
+          ],
+          [
+            3,
+            "www"
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "captured_2",
+    "function": "_make_web_ftp_clickable_cb",
+    "args": [
+      {
+        "array": [
+          [
+            0,
+            " www.wordpress.org;"
+          ],
+          [
+            1,
+            " "
+          ],
+          [
+            2,
+            "www.wordpress.org;"
+          ],
+          [
+            3,
+            "www"
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "captured_3",
+    "function": "_make_web_ftp_clickable_cb",
+    "args": [
+      {
+        "array": [
+          [
+            0,
+            " www.wordpress.org:"
+          ],
+          [
+            1,
+            " "
+          ],
+          [
+            2,
+            "www.wordpress.org:"
+          ],
+          [
+            3,
+            "www"
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "captured_4",
+    "function": "_make_web_ftp_clickable_cb",
+    "args": [
+      {
+        "array": [
+          [
+            0,
+            " www.wordpress.org"
+          ],
+          [
+            1,
+            " "
+          ],
+          [
+            2,
+            "www.wordpress.org"
+          ],
+          [
+            3,
+            "www"
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "captured_5",
+    "function": "_make_web_ftp_clickable_cb",
+    "args": [
+      {
+        "array": [
+          [
+            0,
+            " www.example.com"
+          ],
+          [
+            1,
+            " "
+          ],
+          [
+            2,
+            "www.example.com"
+          ],
+          [
+            3,
+            "www"
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "captured_0",
+    "function": "_make_email_clickable_cb",
+    "args": [
+      {
+        "array": [
+          [
+            0,
+            " foo@example.com"
+          ],
+          [
+            1,
+            " "
+          ],
+          [
+            2,
+            "foo"
+          ],
+          [
+            3,
+            "example.com"
+          ],
+          [
+            4,
+            "example."
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "captured_1",
+    "function": "_make_email_clickable_cb",
+    "args": [
+      {
+        "array": [
+          [
+            0,
+            " foo.bar@example.com"
+          ],
+          [
+            1,
+            " "
+          ],
+          [
+            2,
+            "foo.bar"
+          ],
+          [
+            3,
+            "example.com"
+          ],
+          [
+            4,
+            "example."
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "captured_2",
+    "function": "_make_email_clickable_cb",
+    "args": [
+      {
+        "array": [
+          [
+            0,
+            " Foo.Bar@a.b.c.d.example.com"
+          ],
+          [
+            1,
+            " "
+          ],
+          [
+            2,
+            "Foo.Bar"
+          ],
+          [
+            3,
+            "a.b.c.d.example.com"
+          ],
+          [
+            4,
+            "example."
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "captured_3",
+    "function": "_make_email_clickable_cb",
+    "args": [
+      {
+        "array": [
+          [
+            0,
+            " 0@example.com"
+          ],
+          [
+            1,
+            " "
+          ],
+          [
+            2,
+            "0"
+          ],
+          [
+            3,
+            "example.com"
+          ],
+          [
+            4,
+            "example."
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "captured_4",
+    "function": "_make_email_clickable_cb",
+    "args": [
+      {
+        "array": [
+          [
+            0,
+            " foo@example-example.com"
+          ],
+          [
+            1,
+            " "
+          ],
+          [
+            2,
+            "foo"
+          ],
+          [
+            3,
+            "example-example.com"
+          ],
+          [
+            4,
+            "example-example."
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "captured_5",
+    "function": "_make_email_clickable_cb",
+    "args": [
+      {
+        "array": [
+          [
+            0,
+            " someone@example.com"
+          ],
+          [
+            1,
+            " "
+          ],
+          [
+            2,
+            "someone"
+          ],
+          [
+            3,
+            "example.com"
+          ],
+          [
+            4,
+            "example."
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "captured_0",
+    "function": "speedyspec_links_add_base_with",
+    "args": [
+      "https://localhost",
+      {
+        "array": [
+          [
+            0,
+            "href=\"url\""
+          ],
+          [
+            1,
+            "href"
+          ],
+          [
+            2,
+            "\""
+          ],
+          [
+            3,
+            "url"
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "captured_1",
+    "function": "speedyspec_links_add_base_with",
+    "args": [
+      "https://localhost",
+      {
+        "array": [
+          [
+            0,
+            "=\"url\""
+          ],
+          [
+            1,
+            ""
+          ],
+          [
+            2,
+            "\""
+          ],
+          [
+            3,
+            "url"
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "captured_2",
+    "function": "speedyspec_links_add_base_with",
+    "args": [
+      "http://localhost",
+      {
+        "array": [
+          [
+            0,
+            "href=\"url\""
+          ],
+          [
+            1,
+            "href"
+          ],
+          [
+            2,
+            "\""
+          ],
+          [
+            3,
+            "url"
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "captured_3",
+    "function": "speedyspec_links_add_base_with",
+    "args": [
+      "http://localhost",
+      {
+        "array": [
+          [
+            0,
+            "href=\"//localhost/url\""
+          ],
+          [
+            1,
+            "href"
+          ],
+          [
+            2,
+            "\""
+          ],
+          [
+            3,
+            "//localhost/url"
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "captured_4",
+    "function": "speedyspec_links_add_base_with",
+    "args": [
+      "https://localhost",
+      {
+        "array": [
+          [
+            0,
+            "=\"_blank\""
+          ],
+          [
+            1,
+            ""
+          ],
+          [
+            2,
+            "\""
+          ],
+          [
+            3,
+            "_blank"
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "captured_5",
+    "function": "speedyspec_links_add_base_with",
+    "args": [
+      "https://localhost",
+      {
+        "array": [
+          [
+            0,
+            "data-url=\"url\""
+          ],
+          [
+            1,
+            "data-url"
+          ],
+          [
+            2,
+            "\""
+          ],
+          [
+            3,
+            "url"
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "captured_6",
+    "function": "speedyspec_links_add_base_with",
+    "args": [
+      "https://localbase",
+      {
+        "array": [
+          [
+            0,
+            "href=\"https://localhost/url\""
+          ],
+          [
+            1,
+            "href"
+          ],
+          [
+            2,
+            "\""
+          ],
+          [
+            3,
+            "https://localhost/url"
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "captured_7",
+    "function": "speedyspec_links_add_base_with",
+    "args": [
+      "https://localhost",
+      {
+        "array": [
+          [
+            0,
+            "src=\"/url\""
+          ],
+          [
+            1,
+            "src"
+          ],
+          [
+            2,
+            "\""
+          ],
+          [
+            3,
+            "/url"
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "captured_8",
+    "function": "speedyspec_links_add_base_with",
+    "args": [
+      "ftp://localhost",
+      {
+        "array": [
+          [
+            0,
+            "href=\"/url\""
+          ],
+          [
+            1,
+            "href"
+          ],
+          [
+            2,
+            "\""
+          ],
+          [
+            3,
+            "/url"
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "captured_9",
+    "function": "speedyspec_links_add_base_with",
+    "args": [
+      "ftps://localhost",
+      {
+        "array": [
+          [
+            0,
+            "href=\"/url\""
+          ],
+          [
+            1,
+            "href"
+          ],
+          [
+            2,
+            "\""
+          ],
+          [
+            3,
+            "/url"
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "captured_10",
+    "function": "speedyspec_links_add_base_with",
+    "args": [
+      "example.com",
+      {
+        "array": [
+          [
+            0,
+            "href=\"foo.html\""
+          ],
+          [
+            1,
+            "href"
+          ],
+          [
+            2,
+            "\""
+          ],
+          [
+            3,
+            "foo.html"
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "captured_11",
+    "function": "speedyspec_links_add_base_with",
+    "args": [
+      "mailto:bob",
+      {
+        "array": [
+          [
+            0,
+            "src=\"q?x=1\""
+          ],
+          [
+            1,
+            "src"
+          ],
+          [
+            2,
+            "\""
+          ],
+          [
+            3,
+            "q?x=1"
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "captured_0",
+    "function": "speedyspec_links_add_target_with",
+    "args": [
+      "_blank",
+      {
+        "array": [
+          [
+            0,
+            "<a href=\"XYZ\" src=\"ABC\">"
+          ],
+          [
+            1,
+            "a"
+          ],
+          [
+            2,
+            " href=\"XYZ\" src=\"ABC\""
+          ],
+          [
+            3,
+            " href=\"XYZ\" src=\"ABC\""
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "captured_1",
+    "function": "speedyspec_links_add_target_with",
+    "args": [
+      "_top",
+      {
+        "array": [
+          [
+            0,
+            "<span>"
+          ],
+          [
+            1,
+            "span"
+          ],
+          [
+            2,
+            ""
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "captured_2",
+    "function": "speedyspec_links_add_target_with",
+    "args": [
+      "_blank",
+      {
+        "array": [
+          [
+            0,
+            "<A href=\"XYZ\" src=\"ABC\">"
+          ],
+          [
+            1,
+            "A"
+          ],
+          [
+            2,
+            " href=\"XYZ\" src=\"ABC\""
+          ],
+          [
+            3,
+            " href=\"XYZ\" src=\"ABC\""
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "captured_3",
+    "function": "speedyspec_links_add_target_with",
+    "args": [
+      "_blank",
+      {
+        "array": [
+          [
+            0,
+            "<a href=\"XYZ\"  >"
+          ],
+          [
+            1,
+            "a"
+          ],
+          [
+            2,
+            " href=\"XYZ\"  "
+          ],
+          [
+            3,
+            " href=\"XYZ\"  "
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "captured_4",
+    "function": "speedyspec_links_add_target_with",
+    "args": [
+      "_top",
+      {
+        "array": [
+          [
+            0,
+            "<a href=\"XYZ\" src=\"ABC\">"
+          ],
+          [
+            1,
+            "a"
+          ],
+          [
+            2,
+            " href=\"XYZ\" src=\"ABC\""
+          ],
+          [
+            3,
+            " href=\"XYZ\" src=\"ABC\""
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "captured_5",
+    "function": "speedyspec_links_add_target_with",
+    "args": [
+      "_top",
+      {
+        "array": [
+          [
+            0,
+            "<div>"
+          ],
+          [
+            1,
+            "div"
+          ],
+          [
+            2,
+            ""
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "captured_6",
+    "function": "speedyspec_links_add_target_with",
+    "args": [
+      "_top",
+      {
+        "array": [
+          [
+            0,
+            "<span target=\"_top\">"
+          ],
+          [
+            1,
+            "span"
+          ],
+          [
+            2,
+            " target=\"_top\""
+          ],
+          [
+            3,
+            " target=\"_top\""
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "captured_7",
+    "function": "speedyspec_links_add_target_with",
+    "args": [
+      "_top",
+      {
+        "array": [
+          [
+            0,
+            "<div target='ABC'>"
+          ],
+          [
+            1,
+            "div"
+          ],
+          [
+            2,
+            " target='ABC'"
+          ],
+          [
+            3,
+            " target='ABC'"
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "captured_8",
+    "function": "speedyspec_links_add_target_with",
+    "args": [
+      "_top",
+      {
+        "array": [
+          [
+            0,
+            "<span target=\"xyz\">"
+          ],
+          [
+            1,
+            "span"
+          ],
+          [
+            2,
+            " target=\"xyz\""
+          ],
+          [
+            3,
+            " target=\"xyz\""
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "captured_9",
+    "function": "speedyspec_links_add_target_with",
+    "args": [
+      "_top",
+      {
+        "array": [
+          [
+            0,
+            "<span target=\"xyz\" src=\"ABC\">"
+          ],
+          [
+            1,
+            "span"
+          ],
+          [
+            2,
+            " target=\"xyz\" src=\"ABC\""
+          ],
+          [
+            3,
+            " target=\"xyz\" src=\"ABC\""
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "captured_10",
+    "function": "speedyspec_links_add_target_with",
+    "args": [
+      "_blank",
+      {
+        "array": [
+          [
+            0,
+            "<b>"
+          ],
+          [
+            1,
+            "b"
+          ],
+          [
+            2,
+            ""
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "captured_0",
+    "function": "wp_pre_kses_less_than_callback",
+    "args": [
+      {
+        "array": [
+          [
+            0,
+            "< b"
+          ],
+          [
+            1,
+            ""
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "captured_1",
+    "function": "wp_pre_kses_less_than_callback",
+    "args": [
+      {
+        "array": [
+          [
+            0,
+            "<b>"
+          ],
+          [
+            1,
+            ">"
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "captured_2",
+    "function": "wp_pre_kses_less_than_callback",
+    "args": [
+      {
+        "array": [
+          [
+            0,
+            "<"
+          ],
+          [
+            1,
+            ""
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "captured_3",
+    "function": "wp_pre_kses_less_than_callback",
+    "args": [
+      {
+        "array": [
+          [
+            0,
+            "<2"
+          ],
+          [
+            1,
+            ""
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "captured_4",
+    "function": "wp_pre_kses_less_than_callback",
+    "args": [
+      {
+        "array": [
+          [
+            0,
+            "<3 "
+          ],
+          [
+            1,
+            ""
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "captured_5",
+    "function": "wp_pre_kses_less_than_callback",
+    "args": [
+      {
+        "array": [
+          [
+            0,
+            "<p>"
+          ],
+          [
+            1,
+            ">"
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "captured_6",
+    "function": "wp_pre_kses_less_than_callback",
+    "args": [
+      {
+        "array": [
+          [
+            0,
+            "</p>"
+          ],
+          [
+            1,
+            ">"
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "captured_7",
+    "function": "wp_pre_kses_less_than_callback",
+    "args": [
+      {
+        "array": [
+          [
+            0,
+            "< z"
+          ],
+          [
+            1,
+            ""
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "captured_0",
+    "function": "_wp_iso_convert",
+    "args": [
+      {
+        "array": [
+          [
+            0,
+            "=20"
+          ],
+          [
+            1,
+            "20"
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "rel_attr_0",
+    "function": "_make_clickable_rel_attr",
+    "args": [
+      "http://example.org/page"
+    ]
+  },
+  {
+    "name": "rel_attr_1",
+    "function": "_make_clickable_rel_attr",
+    "args": [
+      "https://example.com/a?b=c"
+    ]
+  },
+  {
+    "name": "rel_attr_2",
+    "function": "_make_clickable_rel_attr",
+    "args": [
+      "mailto:someone@example.com"
+    ]
+  },
+  {
+    "name": "rel_attr_3",
+    "function": "_make_clickable_rel_attr",
+    "args": [
+      "ftp://files.example.com/x"
+    ]
+  },
+  {
+    "name": "rel_attr_4",
+    "function": "_make_clickable_rel_attr",
+    "args": [
+      "HTTP://EXAMPLE.COM/"
+    ]
+  },
+  {
+    "name": "rel_attr_5",
+    "function": "_make_clickable_rel_attr",
+    "args": [
+      "//example.com/protocol-relative"
+    ]
+  },
+  {
+    "name": "rel_attr_6",
+    "function": "_make_clickable_rel_attr",
+    "args": [
+      ""
+    ]
+  },
+  {
+    "name": "iso_0",
+    "function": "_wp_iso_convert",
+    "args": [
+      {
+        "array": [
+          [
+            0,
+            "=3D"
+          ],
+          [
+            1,
+            "3D"
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "iso_1",
+    "function": "_wp_iso_convert",
+    "args": [
+      {
+        "array": [
+          [
+            0,
+            "=e9"
+          ],
+          [
+            1,
+            "e9"
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "iso_2",
+    "function": "_wp_iso_convert",
+    "args": [
+      {
+        "array": [
+          [
+            0,
+            "=C3"
+          ],
+          [
+            1,
+            "C3"
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "iso_3",
+    "function": "_wp_iso_convert",
+    "args": [
+      {
+        "array": [
+          [
+            0,
+            "=00"
+          ],
+          [
+            1,
+            "00"
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "email_plain",
+    "function": "_make_email_clickable_cb",
+    "args": [
+      {
+        "array": [
+          [
+            0,
+            " a@b.co"
+          ],
+          [
+            1,
+            " "
+          ],
+          [
+            2,
+            "a"
+          ],
+          [
+            3,
+            "b.co"
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "less_than_lone",
+    "function": "wp_pre_kses_less_than_callback",
+    "args": [
+      {
+        "array": [
+          [
+            0,
+            "< 3"
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "less_than_tag",
+    "function": "wp_pre_kses_less_than_callback",
+    "args": [
+      {
+        "array": [
+          [
+            0,
+            "<b>"
+          ]
+        ]
+      }
+    ]
   }
 ]

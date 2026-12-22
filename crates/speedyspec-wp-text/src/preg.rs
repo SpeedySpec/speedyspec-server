@@ -192,6 +192,29 @@ impl Pattern {
     }
 }
 
+/// The groups of one match as a WordPress callback reads them (`$matches[ n ]`): a regex match, or the array a PHP
+/// caller built. A group that took no part, or a key the array lacks, reads as `""`, as PHP prints it.
+pub trait Groups {
+    /// Group `n`'s bytes.
+    fn group(&self, n: usize) -> &[u8];
+}
+
+impl Groups for Captures<'_> {
+    fn group(&self, n: usize) -> &[u8] {
+        self.get(n).unwrap_or_default()
+    }
+}
+
+/// A match as a PHP array gives it: element `n` is group `n` (missing ones empty).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct MatchList(pub Vec<Vec<u8>>);
+
+impl Groups for MatchList {
+    fn group(&self, n: usize) -> &[u8] {
+        self.0.get(n).map_or(&[][..], Vec::as_slice)
+    }
+}
+
 /// One match and its groups.
 pub struct Captures<'a> {
     subject: &'a [u8],

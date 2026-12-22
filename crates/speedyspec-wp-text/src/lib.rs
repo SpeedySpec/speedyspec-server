@@ -39,7 +39,10 @@ mod trim;
 mod unautop;
 
 pub use api::{AutopFn, TextApi, TextDeps, text_error};
-pub use autop::{AutopOptions, wp_replace_in_html_tags, wpautop_reference};
+pub use api_links::email_clickable_cb;
+pub use autop::{
+    AutopOptions, autop_newline_preservation, wp_replace_in_html_tags, wpautop_reference,
+};
 pub use autop_fast::wpautop;
 pub use balance::force_balance_tags;
 pub use messages::register_text_handlers;

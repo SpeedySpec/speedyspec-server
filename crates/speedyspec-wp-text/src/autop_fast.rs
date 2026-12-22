@@ -611,7 +611,7 @@ pub fn wpautop(text: &[u8], options: AutopOptions) -> Cow<'_, [u8]> {
     if options.br {
         if early & PRESERVE != 0 {
             text = match preg_replace_callback(&p.preserve, &text, |m| {
-                replace_one(m.full(), b"\n", b"<WPPreserveNewline />").into_owned()
+                crate::autop::autop_newline_preservation(m.full())
             }) {
                 Ok(Cow::Owned(out)) => out,
                 Ok(Cow::Borrowed(_)) => text,

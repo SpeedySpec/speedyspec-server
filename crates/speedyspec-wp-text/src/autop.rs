@@ -264,7 +264,7 @@ pub fn wpautop_reference(text: &[u8], options: AutopOptions) -> Cow<'_, [u8]> {
 
     if options.br {
         text = match preg_replace_callback(&p.preserve, &text, |m| {
-            replace_one(m.full(), b"\n", b"<WPPreserveNewline />").into_owned()
+            autop_newline_preservation(m.full())
         }) {
             Ok(Cow::Owned(out)) => out,
             Ok(Cow::Borrowed(_)) => text,
@@ -286,4 +286,14 @@ pub fn wpautop_reference(text: &[u8], options: AutopOptions) -> Cow<'_, [u8]> {
         text = WPNL.apply(&text).into_owned();
     }
     Cow::Owned(text)
+}
+
+/// `_autop_newline_preservation_helper( $matches )` for `$matches[0]`: each newline as `<WPPreserveNewline />`.
+///
+/// @param whole
+///     The `script`, `style`, `svg` or `math` element.
+/// @return
+///     It with its newlines marked.
+pub fn autop_newline_preservation(whole: &[u8]) -> Vec<u8> {
+    replace_one(whole, b"\n", b"<WPPreserveNewline />").into_owned()
 }

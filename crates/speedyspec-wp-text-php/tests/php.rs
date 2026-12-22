@@ -218,6 +218,7 @@ fn main() {
 
     natives(&php, &api);
     texturize_internals(&php);
+    callbacks(&php);
     review_fixes(&php, &container);
     swap(&php, &hook_api);
     println!("all text-php native checks passed");
@@ -547,6 +548,34 @@ fn texturize_internals(php: &Php) {
             && 'count(): Argument #1 ($value) must be of type Countable|array, string given' === $count
             && '_wptexturize_pushpop_element(): Argument #2 ($stack) could not be passed by reference' === $literal
             ? true : array($s, $null, $count, $literal);"#,
+    );
+}
+
+/// The callbacks WordPress passes by name, called by name from PHP as a plugin's own `preg_replace_callback()` would.
+/// `compat/formatting` replays RC2's own match arrays through each.
+fn callbacks(php: &Php) {
+    request(php);
+    yes(
+        "callbacks_are_internal",
+        r#"foreach (['_autop_newline_preservation_helper', '_make_url_clickable_cb', '_make_web_ftp_clickable_cb',
+            '_make_email_clickable_cb', '_make_clickable_rel_attr', '_links_add_base', '_links_add_target',
+            'wp_pre_kses_less_than_callback', '_wp_iso_convert'] as $f) {
+            if (! (new ReflectionFunction($f))->isInternal()) { return $f; }
+        }
+        return true;"#,
+    );
+    yes(
+        "callbacks_run_from_preg_replace_callback",
+        r#"$iso = preg_replace_callback('#\=([0-9a-f]{2})#i', '_wp_iso_convert', 'a=3Db=e9');
+        $autop = preg_replace_callback('/<(script|style|svg|math).*?<\/\1>/s', '_autop_newline_preservation_helper', "<script>a\nb</script>");
+        $lt = preg_replace_callback('%<[^>]*?((?=<)|>|$)%', 'wp_pre_kses_less_than_callback', 'a < b <i>c</i>');
+        $email = preg_replace_callback('#([\s>])([.0-9a-z_+-]+)@(([0-9a-z-]+\.)+[0-9a-z]{2,})#i', '_make_email_clickable_cb', ' x@example.com');
+        $GLOBALS['_links_add_target'] = '_top';
+        $target = preg_replace_callback('!<(a)((\s[^>]*)?)>!i', '_links_add_target', '<a href="x" target="y">');
+        return $iso === "a=b\xe9" && $autop === "<script>a<WPPreserveNewline />b</script>"
+            && $lt === 'a &lt; b <i>c</i>' && $email === ' <a href="mailto:x@example.com">x@example.com</a>'
+            && $target === '<a href="x" target="_top">'
+            ? true : array($iso, $autop, $lt, $email, $target);"#,
     );
 }
 

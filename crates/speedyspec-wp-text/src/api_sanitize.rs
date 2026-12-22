@@ -411,19 +411,31 @@ impl TextApi {
     /// @return
     ///     The text with lone `<` escaped.
     pub fn wp_pre_kses_less_than(&self, content: &[u8]) -> Result<Vec<u8>, TextError> {
+        self.pre_kses_less_than_all(content)
+    }
+
+    /// `wp_pre_kses_less_than_callback( $matches )` for `$matches[0]`: kept when it holds a `>`, else through
+    /// `esc_html()`.
+    ///
+    /// @param whole
+    ///     The match.
+    /// @return
+    ///     The match, or it escaped.
+    pub fn pre_kses_less_than_cb(&self, whole: &[u8]) -> Result<Vec<u8>, TextError> {
+        if whole.contains(&b'>') {
+            return Ok(whole.to_vec());
+        }
+        self.d
+            .escape
+            .esc_html(whole)
+            .map(|v| to_php_string(&v).unwrap_or_default())
+    }
+
+    fn pre_kses_less_than_all(&self, content: &[u8]) -> Result<Vec<u8>, TextError> {
         let failure: RefCell<Option<TextError>> = RefCell::new(None);
         let out = crate::preg::preg_replace_callback(&FIELDS.less_than, content, |m| {
-            let whole = m.get(0).unwrap_or_default();
-            if whole.contains(&b'>') {
-                return whole.to_vec();
-            }
-            match self
-                .d
-                .escape
-                .esc_html(whole)
-                .map(|v| to_php_string(&v).unwrap_or_default())
-            {
-                Ok(escaped) => escaped,
+            match self.pre_kses_less_than_cb(m.get(0).unwrap_or_default()) {
+                Ok(kept) => kept,
                 Err(e) => {
                     failure.borrow_mut().get_or_insert(e);
                     Vec::new()

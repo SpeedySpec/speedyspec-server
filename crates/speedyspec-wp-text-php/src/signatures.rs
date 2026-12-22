@@ -14,6 +14,7 @@ type Signature = (
 );
 
 const SIGNATURES: &[Signature] = &[
+    ("_autop_newline_preservation_helper", &[("matches", None)]),
     ("_deep_replace", &[("search", None), ("subject", None)]),
     ("_get_wptexturize_shortcode_regex", &[("tagnames", None)]),
     (
@@ -33,6 +34,13 @@ const SIGNATURES: &[Signature] = &[
             ("double_encode", Some("false")),
         ],
     ),
+    ("_links_add_base", &[("m", None)]),
+    ("_links_add_target", &[("m", None)]),
+    ("_make_clickable_rel_attr", &[("url", None)]),
+    ("_make_email_clickable_cb", &[("matches", None)]),
+    ("_make_url_clickable_cb", &[("matches", None)]),
+    ("_make_web_ftp_clickable_cb", &[("matches", None)]),
+    ("_wp_iso_convert", &[("matches", None)]),
     (
         "antispambot",
         &[("email_address", None), ("hex_encoding", Some("0"))],
@@ -164,6 +172,7 @@ const SIGNATURES: &[Signature] = &[
     ("wp_iso_descrambler", &[("subject", None)]),
     ("wp_make_link_relative", &[("link", None)]),
     ("wp_pre_kses_less_than", &[("content", None)]),
+    ("wp_pre_kses_less_than_callback", &[("matches", None)]),
     ("wp_rel_callback", &[("matches", None), ("rel", None)]),
     ("wp_rel_nofollow", &[("text", None)]),
     ("wp_rel_nofollow_callback", &[("matches", None)]),
