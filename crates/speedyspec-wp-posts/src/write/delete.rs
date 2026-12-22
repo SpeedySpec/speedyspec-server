@@ -27,7 +27,7 @@ impl PostWritesApi {
     ///
     /// - An id of 0 or below is `_doing_it_wrong()` and `false`; no row is `null`.
     /// - A post or page that is not trashed goes to [`PostWritesApi::wp_trash_post`] while `EMPTY_TRASH_DAYS` is set,
-    ///   unless `force`; an attachment goes to `wp_delete_attachment()` (the uploads port). Their answers are
+    ///   unless `force`; an attachment goes to [`PostWritesApi::wp_delete_attachment`]. Their answers are
     ///   returned as they are.
     /// - Otherwise `pre_delete_post` may answer instead; then `before_delete_post`, the trash meta, the terms, the
     ///   children of a hierarchical post (pointed at the post's parent), each revision through
@@ -62,9 +62,7 @@ impl PostWritesApi {
             return self.wp_trash_post(PostArg::Ref(PostRef::Id(pid)));
         }
         if "attachment" == post_type.as_str() {
-            return Ok(PostReturn::Value(
-                self.d.uploads.delete_attachment(pid, force)?,
-            ));
+            return self.wp_delete_attachment(id, force);
         }
 
         let handle = self.d.objects.handle(&object)?;

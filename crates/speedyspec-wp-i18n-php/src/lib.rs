@@ -42,6 +42,7 @@ mod export;
 mod hot;
 mod internal;
 mod loading;
+mod loading_fast;
 mod reader;
 mod registry;
 mod release;
@@ -119,6 +120,7 @@ impl NativeArea for I18nArea {
         f.extend(export::functions());
         f.extend(registry::functions());
         f.extend(loading::functions());
+        f.extend(loading_fast::functions());
         f
     }
 

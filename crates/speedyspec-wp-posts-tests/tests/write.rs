@@ -15,12 +15,11 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use speedyspec_php_serialize::semantics::{key_to_string, to_php_int, to_php_string};
-use speedyspec_php_serialize::{PhpKey, PhpValue, from_hook_value, serialize};
+use speedyspec_php_serialize::{PhpKey, PhpValue, from_hook_value, serialize, to_hook_value};
 use speedyspec_wp_cron_contracts::{CronError, CronResult};
 use speedyspec_wp_hooks::WpHookApi;
 use speedyspec_wp_hooks_contracts::{Callback, HookError, HookName, HookValue};
 use speedyspec_wp_meta::{MetaDeps, MetaKeyRegistry, MetadataApi, UnfilteredProtection};
-use speedyspec_wp_meta_contracts::Metadata;
 use speedyspec_wp_meta_contracts::{
     Installing, MetaKey, MetaRepositories, MetaType, ObjectId, ObjectSubtypes, SerializedValue,
 };
@@ -30,18 +29,18 @@ use speedyspec_wp_options_contracts::{Options, OptionsError};
 use speedyspec_wp_posts::{
     CacheInvalidation, InitialOptions, Microtime, PlainPostObjects, PostEntry, PostStatusRegistry,
     PostTypePorts, PostTypeRegistry, PostWritesApi, PostsApi, PostsDeps, Runtime, Scheduling,
-    SlugContext, SlugSettings, Untranslated, WriteDeps, WriteFormatting, create_initial_post_types,
-    register_future_post_hook, register_post_write_callbacks,
+    SlugContext, SlugSettings, TermRenames, Untranslated, WriteDeps, WriteFormatting,
+    create_initial_post_types, register_future_post_hook, register_post_write_callbacks,
 };
 use speedyspec_wp_posts_contracts::{
-    Charset, Clock, Comments, CurrentPost, LastPostField, MimeFilter, MimeType, PageRow, Post,
-    PostArg, PostDateTime, PostError, PostId, PostObject, PostParent, PostQuery, PostRef,
+    AdminMenu, Charset, Clock, Comments, CurrentPost, LastPostField, MimeFilter, MimeType, PageRow,
+    Post, PostArg, PostDateTime, PostError, PostId, PostObject, PostParent, PostQuery, PostRef,
     PostRepository, PostReturn, PostRow, PostStatusName, PostType, PostTypeName, PostTypeSupports,
     PostTypes, PostWriteError, Revisions, Rewrite, RewriteContext, RowValue, Slug, SlugTruncation,
     Taxonomy, Theme, Timezone, TitleSanitizer, Translator, Uploads, Users, WriteOutcome,
     WriteResult,
 };
-use speedyspec_wp_posts_memory::MemoryPostRepository;
+use speedyspec_wp_posts_memory::{MemoryPostCommentStatuses, MemoryPostRepository};
 
 // ---- the clock: 2026-11-27 12:00:00 GMT, `gmt_offset` 2 ----
 
@@ -240,6 +239,11 @@ impl speedyspec_wp_posts::Users for Admin {
 struct Terms {
     genre: Cell<bool>,
     set: RefCell<Vec<String>>,
+    counted: RefCell<Vec<String>>,
+    lazy: RefCell<Vec<Vec<i64>>>,
+    /// Post 1's post format slug (`post-format-…`), when it has one.
+    format: RefCell<Option<String>>,
+    asked: RefCell<Vec<String>>,
 }
 impl Terms {
     fn on_post(&self, taxonomy: &str) -> bool {
@@ -275,7 +279,7 @@ impl Taxonomy for Terms {
             _ => Vec::new(),
         }))
     }
-    fn set_post_terms(
+    fn set_object_terms(
         &self,
         post: PostId,
         terms: &PhpValue,
@@ -306,10 +310,55 @@ impl Taxonomy for Terms {
     fn assign_terms_cap(&self, taxonomy: &str) -> Result<Option<PhpValue>, PostError> {
         Ok(self.on_post(taxonomy).then(|| s("assign_terms")))
     }
-    fn get_object_terms(&self, _: PostId, _: &str, _: &PhpValue) -> Result<PhpValue, PostError> {
-        Ok(PhpValue::Array(Vec::new()))
+    /// Post 1's category is term taxonomy 7; any other is none.
+    fn get_object_terms(
+        &self,
+        post: PostId,
+        taxonomy: &PhpValue,
+        _: &PhpValue,
+    ) -> Result<PhpValue, PostError> {
+        Ok(PhpValue::Array(
+            if post.0 == 1 && *taxonomy == s("category") {
+                vec![(PhpKey::Int(0), PhpValue::Int(7))]
+            } else {
+                Vec::new()
+            },
+        ))
+    }
+    fn is_taxonomy_hierarchical(&self, taxonomy: &str) -> Result<bool, PostError> {
+        Ok(taxonomy == "category")
+    }
+    fn taxonomy_objects(
+        &self,
+        post_type: &PostTypeName,
+    ) -> Result<Vec<(String, HookValue)>, PostError> {
+        Ok(self
+            .object_taxonomies(post_type)?
+            .into_iter()
+            .map(|name| {
+                let object = HookValue::Str(format!("WP_Taxonomy:{name}"));
+                (name, object)
+            })
+            .collect())
+    }
+    fn update_term_count(&self, tt_ids: &PhpValue, taxonomy: &str) -> Result<(), PostError> {
+        self.counted.borrow_mut().push(format!(
+            "{taxonomy}:{}",
+            String::from_utf8_lossy(&serialize(tt_ids))
+        ));
+        Ok(())
+    }
+    fn lazyload_term_meta(&self, term_ids: &[i64]) -> Result<(), PostError> {
+        self.lazy.borrow_mut().push(term_ids.to_vec());
+        Ok(())
     }
     fn get_the_terms(&self, post: PostId, taxonomy: &str) -> Result<PhpValue, PostError> {
+        if taxonomy == "post_format" {
+            return Ok(match (post.0, self.format.borrow().as_deref()) {
+                (1, Some(slug)) => PhpValue::Array(vec![(PhpKey::Int(0), format_term(slug))]),
+                _ => PhpValue::Bool(false),
+            });
+        }
         Ok(if post.0 == 1 && taxonomy == "post_tag" {
             PhpValue::Array(vec![(
                 PhpKey::Int(0),
@@ -331,6 +380,57 @@ impl Taxonomy for Terms {
     }
     fn delete_object_term_relationships(&self, _: PostId, _: &[String]) -> Result<(), PostError> {
         Ok(())
+    }
+    fn has_term(
+        &self,
+        term: &PhpValue,
+        taxonomy: &str,
+        post: &PhpValue,
+    ) -> Result<bool, PostError> {
+        self.asked.borrow_mut().push(format!(
+            "has {}|{taxonomy}|{}",
+            String::from_utf8_lossy(&serialize(term)),
+            String::from_utf8_lossy(&serialize(post))
+        ));
+        Ok(true)
+    }
+    /// Only `post-format-aside` exists, as term 5.
+    fn term_by(&self, field: &str, value: &[u8], taxonomy: &str) -> Result<PhpValue, PostError> {
+        Ok(
+            if field == "slug" && value == b"post-format-aside" && taxonomy == "post_format" {
+                format_term("post-format-aside")
+            } else {
+                PhpValue::Bool(false)
+            },
+        )
+    }
+    fn term_link(&self, term: &PhpValue) -> Result<PhpValue, PostError> {
+        let slug = match term {
+            PhpValue::Object { properties, .. } => {
+                speedyspec_php_serialize::semantics::get(properties, "slug").map(to_php_string)
+            }
+            _ => None,
+        };
+        Ok(s(&format!(
+            "http://example.org/?post_format={}",
+            String::from_utf8_lossy(&slug.unwrap_or_default())
+        )))
+    }
+    fn taxonomy_object_type(&self, taxonomy: &str) -> Result<Option<PhpValue>, PostError> {
+        Ok((taxonomy == "post_format").then(|| PhpValue::Array(vec![(PhpKey::Int(0), s("post"))])))
+    }
+}
+
+/// A `WP_Term` of `post_format` with `slug`.
+fn format_term(slug: &str) -> PhpValue {
+    PhpValue::Object {
+        class: "WP_Term".into(),
+        properties: vec![
+            (k("term_id"), PhpValue::Int(5)),
+            (k("name"), s(slug)),
+            (k("slug"), s(slug)),
+            (k("taxonomy"), s("post_format")),
+        ],
     }
 }
 impl speedyspec_wp_posts::Taxonomy for Terms {
@@ -355,26 +455,17 @@ impl speedyspec_wp_posts::Taxonomy for Terms {
 }
 
 /// `get_default_comment_status()` as WordPress answers it on the site: `closed` for pages and for types without the
-/// support, else the `default_*_status` option (`open`).
+/// support, else the `default_*_status` option (`open`). The other comment functions are recorded.
 struct DefaultComments {
     types: Rc<Types>,
     calls: RefCell<Vec<String>>,
-    /// The seeded comments' statuses by post (setup.php): post 1 has comments 1 (approved) and 2 (not), post 7
-    /// comment 3 (`post-trashed`).
-    statuses: RefCell<HashMap<u64, Vec<(i64, &'static str)>>>,
-    metadata: Rc<MetadataApi>,
 }
 
 impl DefaultComments {
-    fn new(types: Rc<Types>, metadata: Rc<MetadataApi>) -> Self {
+    fn new(types: Rc<Types>) -> Self {
         DefaultComments {
             types,
             calls: RefCell::default(),
-            statuses: RefCell::new(HashMap::from([
-                (1, vec![(1, "1"), (2, "0")]),
-                (7, vec![(3, "post-trashed")]),
-            ])),
-            metadata,
         }
     }
 }
@@ -397,52 +488,27 @@ impl Comments for DefaultComments {
             "closed"
         }))
     }
-    /// `wp_trash_post_comments()`: the statuses kept in `_wp_trash_meta_comments_status`, then `post-trashed`.
-    fn trash_post_comments(&self, post: PostId) -> Result<(), PostError> {
-        self.calls.borrow_mut().push(format!("trash {}", post.0));
-        let mut statuses = self.statuses.borrow_mut();
-        let Some(comments) = statuses.get_mut(&post.0) else {
-            return Ok(());
-        };
-        let kept = PhpValue::Array(
-            comments
-                .iter()
-                .map(|(id, status)| (PhpKey::Int(*id), s(status)))
-                .collect(),
-        );
-        self.metadata
-            .add(
-                &MetaType::new("post").unwrap(),
-                ObjectId(post.0),
-                &MetaKey::from("_wp_trash_meta_comments_status"),
-                kept,
-                false,
-            )
-            .unwrap();
-        for comment in comments.iter_mut() {
-            comment.1 = "post-trashed";
-        }
+    fn clean_comment_cache(&self, ids: &[i64]) -> Result<(), PostError> {
+        self.calls.borrow_mut().push(format!("clean {ids:?}"));
         Ok(())
     }
-    /// `wp_untrash_post_comments()`: the kept statuses dropped with their meta.
-    fn untrash_post_comments(&self, post: PostId) -> Result<(), PostError> {
-        self.calls.borrow_mut().push(format!("untrash {}", post.0));
-        if self.statuses.borrow().contains_key(&post.0) {
-            self.metadata
-                .delete(
-                    &MetaType::new("post").unwrap(),
-                    ObjectId(post.0),
-                    &MetaKey::from("_wp_trash_meta_comments_status"),
-                    None,
-                    false,
-                )
-                .unwrap();
-        }
+    fn trackback(
+        &self,
+        url: &[u8],
+        title: &[u8],
+        excerpt: &[u8],
+        post_id: i64,
+    ) -> Result<(), PostError> {
+        self.calls.borrow_mut().push(format!(
+            "trackback {}|{}|{}|{post_id}",
+            String::from_utf8_lossy(url),
+            String::from_utf8_lossy(title),
+            String::from_utf8_lossy(excerpt)
+        ));
         Ok(())
     }
     fn delete_post_comments(&self, post: PostId) -> Result<(), PostError> {
         self.calls.borrow_mut().push(format!("delete {}", post.0));
-        self.statuses.borrow_mut().remove(&post.0);
         Ok(())
     }
     fn defer_counting(&self, defer: bool) -> Result<(), PostError> {
@@ -455,6 +521,10 @@ impl Comments for DefaultComments {
 /// registered type that is not built in `get_post_permalink()`'s, anything else a post's.
 struct PlainPermalinks(Rc<MemoryPostRepository>, Rc<Types>);
 impl Rewrite for PlainPermalinks {
+    /// Plain permalinks: no extra permastructs.
+    fn extra_permastruct(&self, _: &str) -> Result<bool, PostError> {
+        Ok(false)
+    }
     fn permalink(&self, post: PostId) -> Result<Option<Vec<u8>>, PostError> {
         let Some(found) = self.0.find(post)? else {
             return Ok(None);
@@ -475,25 +545,129 @@ impl Rewrite for PlainPermalinks {
     }
 }
 
-struct NoUploads;
-impl Uploads for NoUploads {
-    fn insert_attachment(&self, _: PhpValue, _: bool) -> Result<PhpValue, PostError> {
-        panic!("no attachment is updated here")
+/// The media and file functions: an uploads directory (in error until [`FileUploads::at`]), whether
+/// `wp_get_attachment_image()` answers anything, and each file deletion, in order, in a log a test may share.
+struct FileUploads {
+    dir: RefCell<speedyspec_wp_posts_contracts::UploadDir>,
+    image: Cell<bool>,
+    log: Rc<RefCell<Vec<String>>>,
+}
+impl Default for FileUploads {
+    fn default() -> Self {
+        FileUploads {
+            dir: RefCell::new(speedyspec_wp_posts_contracts::UploadDir {
+                error: true,
+                ..Default::default()
+            }),
+            image: Cell::new(true),
+            log: Rc::default(),
+        }
     }
-    fn delete_attachment(&self, _: PostId, _: bool) -> Result<PhpValue, PostError> {
-        panic!("no attachment is deleted here")
+}
+impl FileUploads {
+    fn at(&self, basedir: &str) {
+        *self.dir.borrow_mut() = speedyspec_wp_posts_contracts::UploadDir {
+            basedir: basedir.as_bytes().to_vec(),
+            baseurl: b"http://example.org/wp-content/uploads".to_vec(),
+            error: false,
+        };
     }
-    fn update_attached_file(&self, _: PostId, _: &PhpValue) -> Result<(), PostError> {
+}
+impl Uploads for FileUploads {
+    fn delete_file_from_directory(&self, file: &[u8], directory: &[u8]) -> Result<bool, PostError> {
+        self.log.borrow_mut().push(format!(
+            "{} in {}",
+            String::from_utf8_lossy(file),
+            String::from_utf8_lossy(directory)
+        ));
+        Ok(true)
+    }
+    fn clean_dirsize_cache(&self, path: &[u8]) -> Result<(), PostError> {
+        self.log
+            .borrow_mut()
+            .push(format!("dirsize {}", String::from_utf8_lossy(path)));
         Ok(())
     }
-    fn attachment_is(&self, _: &str, _: PostId) -> Result<bool, PostError> {
+    fn attachment_image(&self, _: i64, _: &PhpValue) -> Result<bool, PostError> {
+        Ok(self.image.get())
+    }
+    fn thumbnail_shared(&self, _: &[u8], _: PostId) -> Result<bool, PostError> {
         Ok(false)
     }
-    fn set_post_thumbnail(&self, _: PostId, _: i64) -> Result<(), PostError> {
-        Ok(())
+    fn upload_dir(&self) -> Result<speedyspec_wp_posts_contracts::UploadDir, PostError> {
+        Ok(self.dir.borrow().clone())
     }
-    fn delete_post_thumbnail(&self, _: PostId) -> Result<(), PostError> {
-        Ok(())
+    fn path_join(&self, base: &[u8], path: &[u8]) -> Result<Vec<u8>, PostError> {
+        Ok(if path.starts_with(b"/") {
+            path.to_vec()
+        } else {
+            [base, b"/", path].concat()
+        })
+    }
+    fn file_extension(&self, _: &[u8]) -> Result<Option<Vec<u8>>, PostError> {
+        Ok(None)
+    }
+    fn audio_extensions(&self) -> Result<PhpValue, PostError> {
+        Ok(PhpValue::Array(Vec::new()))
+    }
+    fn video_extensions(&self) -> Result<PhpValue, PostError> {
+        Ok(PhpValue::Array(Vec::new()))
+    }
+    fn attachment_image_url(&self, _: i64, _: &PhpValue) -> Result<PhpValue, PostError> {
+        Ok(PhpValue::Bool(false))
+    }
+}
+
+/// No site: no SSL, not the admin, no URLs.
+struct NoSite;
+impl speedyspec_wp_posts_contracts::SiteUrls for NoSite {
+    fn is_ssl(&self) -> Result<bool, PostError> {
+        Ok(false)
+    }
+    fn is_admin(&self) -> Result<bool, PostError> {
+        Ok(false)
+    }
+    fn is_multisite(&self) -> Result<bool, PostError> {
+        Ok(false)
+    }
+    fn pagenow(&self) -> Result<Option<Vec<u8>>, PostError> {
+        Ok(None)
+    }
+    fn set_url_scheme(&self, url: &PhpValue) -> Result<PhpValue, PostError> {
+        Ok(url.clone())
+    }
+    fn home_url(&self, _: &[u8]) -> Result<Vec<u8>, PostError> {
+        Ok(Vec::new())
+    }
+    fn includes_url(&self, _: &[u8]) -> Result<Vec<u8>, PostError> {
+        Ok(Vec::new())
+    }
+    fn url_to_postid(&self, _: &[u8]) -> Result<u64, PostError> {
+        Ok(0)
+    }
+    fn the_guid(&self, _: PostId) -> Result<PhpValue, PostError> {
+        Ok(PhpValue::Str(Vec::new()))
+    }
+    /// `$url` with `&key=value` (or `?key=value`) appended.
+    fn add_query_arg(&self, key: &str, value: &[u8], url: &[u8]) -> Result<Vec<u8>, PostError> {
+        let glue = if url.contains(&b'?') { "&" } else { "?" };
+        Ok([url, glue.as_bytes(), key.as_bytes(), b"=", value].concat())
+    }
+    /// `$url` without its query string's `key=` argument.
+    fn remove_query_arg(&self, key: &str, url: &[u8]) -> Result<Vec<u8>, PostError> {
+        let text = String::from_utf8_lossy(url).into_owned();
+        let Some((base, query)) = text.split_once('?') else {
+            return Ok(url.to_vec());
+        };
+        let kept: Vec<&str> = query
+            .split('&')
+            .filter(|pair| pair.split('=').next() != Some(key))
+            .collect();
+        Ok(if kept.is_empty() {
+            base.as_bytes().to_vec()
+        } else {
+            format!("{base}?{}", kept.join("&")).into_bytes()
+        })
     }
 }
 
@@ -552,9 +726,17 @@ impl SlugTruncation for Cut {
     }
 }
 
+thread_local! {
+    /// How many `_x( …, 'Post format' )` calls the fixture's translator has answered on this thread.
+    static POST_FORMAT_LABELS: Cell<u32> = const { Cell::new(0) };
+}
+
 struct English;
 impl Translator for English {
-    fn translate(&self, text: &str, _: Option<&str>) -> Result<String, PostError> {
+    fn translate(&self, text: &str, context: Option<&str>) -> Result<String, PostError> {
+        if context == Some("Post format") {
+            POST_FORMAT_LABELS.with(|n| n.set(n.get() + 1));
+        }
         Ok(text.to_owned())
     }
 }
@@ -562,6 +744,20 @@ impl Translator for English {
 /// `sanitize_title()` with `sanitize_title_with_dashes()` for the ASCII titles the scenarios use.
 struct Titles;
 impl WriteFormatting for Titles {
+    /// Tags dropped: each `<` to its `>`, as `strip_tags()` does for well-formed markup.
+    fn strip_tags(&self, text: &[u8]) -> Result<Vec<u8>, PostError> {
+        let mut out = Vec::with_capacity(text.len());
+        let mut in_tag = false;
+        for &b in text {
+            match b {
+                b'<' => in_tag = true,
+                b'>' if in_tag => in_tag = false,
+                _ if !in_tag => out.push(b),
+                _ => {}
+            }
+        }
+        Ok(out)
+    }
     fn sanitize_title(
         &self,
         title: &PhpValue,
@@ -681,6 +877,7 @@ impl Runtime for Rt {
     fn constant(&self, name: &str) -> Result<Option<PhpValue>, PostError> {
         Ok(match name {
             "EMPTY_TRASH_DAYS" => Some(PhpValue::Int(TRASH_DAYS.with(Cell::get))),
+            "MEDIA_TRASH" => Some(PhpValue::Bool(MEDIA_TRASH.with(Cell::get))),
             _ => None,
         })
     }
@@ -689,6 +886,8 @@ impl Runtime for Rt {
 thread_local! {
     /// `EMPTY_TRASH_DAYS`: 30 on the recorded site; a test sets 0 to turn the trash off.
     static TRASH_DAYS: Cell<i64> = const { Cell::new(30) };
+    /// `MEDIA_TRASH`: false, as default-constants.php defines it; a test sets true to trash attachments.
+    static MEDIA_TRASH: Cell<bool> = const { Cell::new(false) };
 }
 
 /// The site's options as setup.php seeds them (`show_on_front` `page`, `page_on_front` 3, `sticky_posts` holding post
@@ -884,7 +1083,35 @@ struct Fixture {
     options: Rc<SiteOptions>,
     comments: Rc<DefaultComments>,
     revisions: Rc<DeletingRevisions>,
+    uploads: Rc<FileUploads>,
+    statuses: Rc<MemoryPostCommentStatuses>,
+    menu: Rc<Menu>,
     log: support::Invocations,
+}
+
+/// `add_submenu_page()`, recorded.
+#[derive(Default)]
+struct Menu(RefCell<Vec<String>>);
+impl AdminMenu for Menu {
+    fn add_submenu_page(
+        &self,
+        parent_slug: &PhpValue,
+        page_title: &PhpValue,
+        menu_title: &PhpValue,
+        capability: &PhpValue,
+        menu_slug: &[u8],
+    ) -> Result<(), PostError> {
+        let text = |v: &PhpValue| String::from_utf8_lossy(&to_php_string(v)).into_owned();
+        self.0.borrow_mut().push(format!(
+            "{}|{}|{}|{}|{}",
+            text(parent_slug),
+            text(page_title),
+            text(menu_title),
+            text(capability),
+            String::from_utf8_lossy(menu_slug)
+        ));
+        Ok(())
+    }
 }
 
 fn compat(file: &str) -> serde_json::Value {
@@ -1068,8 +1295,16 @@ fn fixture_with(wrap: impl FnOnce(Rc<MemoryPostRepository>) -> Rc<dyn PostReposi
     let global: Rc<Global> = Rc::default();
     let terms: Rc<Terms> = Rc::default();
     let options: Rc<SiteOptions> = Rc::default();
-    let comments = Rc::new(DefaultComments::new(types.clone(), metadata.clone()));
+    let comments = Rc::new(DefaultComments::new(types.clone()));
+    // The seeded comments' statuses (setup.php): post 1 has comments 1 (approved) and 2 (not), post 7 comment 3
+    // (`post-trashed`).
+    let comment_statuses = Rc::new(MemoryPostCommentStatuses::new());
+    comment_statuses.seed(1, PostId(1), "1");
+    comment_statuses.seed(2, PostId(1), "0");
+    comment_statuses.seed(3, PostId(7), "post-trashed");
+    let menu: Rc<Menu> = Rc::default();
     let revisions: Rc<DeletingRevisions> = Rc::default();
+    let uploads: Rc<FileUploads> = Rc::default();
     let posts = PostsApi::new(PostsDeps {
         hooks: hooks.clone(),
         cache,
@@ -1087,6 +1322,9 @@ fn fixture_with(wrap: impl FnOnce(Rc<MemoryPostRepository>) -> Rc<dyn PostReposi
         translator: Rc::new(speedyspec_wp_posts::Untranslated),
         mime_lists: Rc::new(speedyspec_wp_posts::NoMimeLists),
         author_sql: Rc::new(speedyspec_wp_posts::PlainAuthorSql),
+        uploads: uploads.clone(),
+        site: Rc::new(NoSite),
+        media_icons: Rc::new(speedyspec_wp_posts::NoMediaIcons),
     });
     let cron: Rc<Cron> = Rc::default();
     let rewriting: Rc<Rewriting> = Rc::default();
@@ -1099,7 +1337,6 @@ fn fixture_with(wrap: impl FnOnce(Rc<MemoryPostRepository>) -> Rc<dyn PostReposi
         taxonomy: terms.clone(),
         comments: comments.clone(),
         rewrite: Rc::new(PlainPermalinks(repo.clone(), types.clone())),
-        uploads: Rc::new(NoUploads),
         theme: Rc::new(Templates),
         charset: Rc::new(Utf8mb4),
         query: Rc::new(TrashedByName(repo.clone())),
@@ -1112,6 +1349,8 @@ fn fixture_with(wrap: impl FnOnce(Rc<MemoryPostRepository>) -> Rc<dyn PostReposi
         runtime: runtime.clone(),
         revisions: revisions.clone(),
         meta: meta.clone(),
+        comment_statuses: comment_statuses.clone(),
+        admin_menu: menu.clone(),
     });
     *revisions.0.borrow_mut() = Rc::downgrade(&api);
     // setup.php's default filters for the writers, in its order, as Rust callbacks.
@@ -1136,6 +1375,9 @@ fn fixture_with(wrap: impl FnOnce(Rc<MemoryPostRepository>) -> Rc<dyn PostReposi
         options,
         comments,
         revisions,
+        uploads,
+        statuses: comment_statuses,
+        menu,
         log: Rc::default(),
     }
 }
@@ -1480,16 +1722,9 @@ fn recorded_error(state: &serde_json::Value, name: &str) -> String {
     key_to_string(&errors[0].0)
 }
 
-/// The fixture callbacks code that is not ported fires (the comment functions, `wp_delete_attachment()`): the
-/// replay goes through their ports, which fire nothing.
-const FROM_UNPORTED: [&str; 6] = [
-    "rec:delete_comment",
-    "rec:trash_post_comments",
-    "rec:trashed_post_comments",
-    "rec:untrash_post_comments",
-    "rec:untrashed_post_comments",
-    "rec:delete_attachment",
-];
+/// The fixture callbacks code that is not ported fires (`wp_delete_comment()`): the
+/// replay goes through its port, which fires nothing.
+const FROM_UNPORTED: [&str; 1] = ["rec:delete_comment"];
 
 /// A value a step kept with `as`, as the recorder reported it (`None` when it did not change in that step).
 fn kept_value(state: &serde_json::Value, name: &str) -> Option<PhpValue> {
@@ -1925,8 +2160,8 @@ fn set_post_type_replays() {
 
 #[test]
 fn deletes_replay() {
-    // Not replayed: delete-attachments, which goes to `wp_delete_attachment()` (the uploads port, phase 7).
     for name in [
+        "delete-attachments",
         "delete-force",
         "delete-not-forced",
         "delete-children-reparented",
@@ -2251,7 +2486,11 @@ fn unknown_taxonomy_is_doing_it_wrong() {
     );
     let set = f.terms.set.borrow();
     assert!(set.iter().any(|c| c.starts_with("26:category:")));
-    assert!(set.iter().any(|c| c == "26:post_tag:s:4:\"a, b\";:false"));
+    // wp_set_post_terms() splits the string before wp_set_object_terms() gets it.
+    assert!(
+        set.iter()
+            .any(|c| c == r#"26:post_tag:a:2:{i:0;s:1:"a";i:1;s:2:" b";}:false"#)
+    );
 }
 
 /// The default callbacks carry WordPress's function names, so they can be removed as WordPress's are.
@@ -2591,6 +2830,40 @@ fn bad_slug_exception_stops_before_the_slug_filter() {
     assert!(Rc::ptr_eq(e.payload.as_ref().unwrap(), &payload));
     assert_eq!(slug_filter.get(), 0);
     assert!(f.repo.find(PostId(26)).unwrap().is_none());
+}
+
+/// `wp_unique_post_slug()` applies each bad-slug filter before its `if`, so it runs once even when the slug already
+/// conflicts (`embed` is reserved), as WordPress's does.
+#[test]
+fn bad_slug_filters_run_when_the_slug_already_conflicts() {
+    let f = fixture();
+    let flat = count_runs(&f, "wp_unique_post_slug_is_bad_flat_slug");
+    let hierarchical = count_runs(&f, "wp_unique_post_slug_is_bad_hierarchical_slug");
+    let attachment = count_runs(&f, "wp_unique_post_slug_is_bad_attachment_slug");
+    for (post_type, status) in [
+        ("post", "publish"),
+        ("page", "publish"),
+        ("attachment", "inherit"),
+    ] {
+        let inserted = f
+            .api
+            .wp_insert_post(
+                array(vec![
+                    ("post_title", s("Embed")),
+                    ("post_name", s("embed")),
+                    ("post_type", s(post_type)),
+                    ("post_status", s(status)),
+                ]),
+                true,
+                true,
+            )
+            .unwrap();
+        assert!(inserted.is_ok(), "{post_type}: {inserted:?}");
+    }
+    assert_eq!(
+        (flat.get(), hierarchical.get(), attachment.get()),
+        (1, 1, 1)
+    );
 }
 
 /// `_transition_post_status`: a post first published with no GUID takes its permalink; another transition leaves the
@@ -3214,4 +3487,834 @@ fn the_write_contract_and_messages() {
         .unwrap()
         .unwrap();
     assert_eq!(answer, PostReturn::Value(PhpValue::Null));
+}
+
+// ---- query seam phase 3: attachments and thumbnails ----
+
+fn add_post_meta(f: &Fixture, id: u64, key: &str, value: PhpValue) {
+    f.posts
+        .deps()
+        .metadata
+        .add(
+            &speedyspec_wp_meta_contracts::MetaType::new("post").unwrap(),
+            speedyspec_wp_meta_contracts::ObjectId(id),
+            &speedyspec_wp_meta_contracts::MetaKey::new(key.as_bytes().to_vec()),
+            value,
+            false,
+        )
+        .unwrap();
+}
+
+fn post_meta(f: &Fixture, id: u64, key: &str) -> PhpValue {
+    f.posts
+        .deps()
+        .metadata
+        .get(
+            &speedyspec_wp_meta_contracts::MetaType::new("post").unwrap(),
+            speedyspec_wp_meta_contracts::ObjectId(id),
+            Some(&speedyspec_wp_meta_contracts::MetaKey::new(
+                key.as_bytes().to_vec(),
+            )),
+            true,
+        )
+        .unwrap()
+}
+
+#[test]
+fn delete_attachment_non_attachment_is_false_and_silent() {
+    let f = fixture();
+    let action = count_runs(&f, "delete_attachment");
+    let delete = count_runs(&f, "delete_post");
+    let answer = f.api.wp_delete_attachment(1, true).unwrap();
+    assert!(matches!(answer, PostReturn::Value(PhpValue::Bool(false))));
+    assert_eq!((action.get(), delete.get()), (0, 0));
+    assert!(f.repo.find(PostId(1)).unwrap().is_some());
+    // No row at all: null.
+    assert!(matches!(
+        f.api.wp_delete_attachment(999, true).unwrap(),
+        PostReturn::Value(PhpValue::Null)
+    ));
+}
+
+#[test]
+fn delete_attachment_media_trash_trashes() {
+    let f = fixture();
+    MEDIA_TRASH.with(|m| m.set(true));
+    let answer = f.api.wp_delete_attachment(5, false);
+    MEDIA_TRASH.with(|m| m.set(false));
+    assert!(matches!(answer.unwrap(), PostReturn::Post(_)));
+    assert_eq!(
+        f.repo.find(PostId(5)).unwrap().unwrap().status.as_str(),
+        "trash"
+    );
+    // Without MEDIA_TRASH, not forced, it is deleted all the same.
+    let f = fixture();
+    assert!(matches!(
+        f.api.wp_delete_attachment(14, false).unwrap(),
+        PostReturn::Post(_)
+    ));
+    assert!(f.repo.find(PostId(14)).unwrap().is_none());
+}
+
+#[test]
+fn delete_attachment_files_go_after_the_row() {
+    let f = fixture();
+    f.uploads.at("/u");
+    add_post_meta(&f, 14, "_wp_attached_file", s("2026/a.jpg"));
+    let size = PhpValue::Array(vec![(k("file"), s("a-150x150.jpg"))]);
+    let meta = PhpValue::Array(vec![
+        (k("file"), s("2026/a.jpg")),
+        (k("sizes"), PhpValue::Array(vec![(k("thumbnail"), size)])),
+        (k("original_image"), s("a-orig.jpg")),
+    ]);
+    add_post_meta(&f, 14, "_wp_attachment_metadata", meta);
+    let log = f.uploads.log.clone();
+    f.hooks
+        .add_filter(
+            &HookName::from("deleted_post"),
+            Callback::rust("log", move |args: &[HookValue]| {
+                log.borrow_mut().push("deleted_post".into());
+                Ok(args[0].clone())
+            }),
+            &HookValue::Int(10),
+            1,
+        )
+        .unwrap();
+    f.api.wp_delete_attachment(14, true).unwrap();
+    assert_eq!(
+        *f.uploads.log.borrow(),
+        [
+            "deleted_post",
+            "/u/2026/a-150x150.jpg in /u/2026",
+            "/u/2026/a-orig.jpg in /u/2026",
+            "/u/2026/a.jpg in /u",
+        ]
+    );
+    // Its meta went with the row, and `_thumbnail_id` pointing at it from any post.
+    assert_eq!(post_meta(&f, 14, "_wp_attached_file"), s(""));
+}
+
+/// WordPress skips a companion file whose name is empty as `empty()` reads it, so `"0"` deletes nothing.
+#[test]
+fn delete_attachment_skips_a_zero_companion() {
+    let f = fixture();
+    f.uploads.at("/u");
+    add_post_meta(&f, 14, "_wp_attached_file", s("2026/a.jpg"));
+    let meta = PhpValue::Array(vec![
+        (k("file"), s("2026/a.jpg")),
+        (k("source_image"), s("0")),
+        (k("animated_video"), s("a.mp4")),
+    ]);
+    add_post_meta(&f, 14, "_wp_attachment_metadata", meta);
+    f.api.wp_delete_attachment(14, true).unwrap();
+    assert_eq!(
+        *f.uploads.log.borrow(),
+        ["/u/2026/a.mp4 in /u/2026", "/u/2026/a.jpg in /u"]
+    );
+}
+
+/// With a bare file name (an upload dir in error), a thumb or size that resolves to `"0"` is skipped, as WordPress's
+/// `! empty()` skips it. A backup named `"0"` is still deleted: `path_join( '', '0' )` is `/0`, which isn't empty.
+#[test]
+fn delete_attachment_files_skips_zero_names() {
+    let f = fixture();
+    f.uploads.at("/u");
+    let meta = PhpValue::Array(vec![
+        (k("thumb"), s("0")),
+        (
+            k("sizes"),
+            PhpValue::Array(vec![(
+                k("medium"),
+                PhpValue::Array(vec![(k("file"), s("0"))]),
+            )]),
+        ),
+    ]);
+    let backups = PhpValue::Array(vec![(
+        k("full-1"),
+        PhpValue::Array(vec![(k("file"), s("0"))]),
+    )]);
+    f.api
+        .wp_delete_attachment_files(14, &meta, &backups, &s("a.jpg"))
+        .unwrap();
+    assert_eq!(*f.uploads.log.borrow(), ["/0 in /u/", "a.jpg in /u"]);
+}
+
+#[test]
+fn delete_attachment_clears_thumbnail_ids_pointing_at_it() {
+    let f = fixture();
+    add_post_meta(&f, 1, "_thumbnail_id", s("14"));
+    add_post_meta(&f, 2, "_thumbnail_id", s("5"));
+    f.api.wp_delete_attachment(14, true).unwrap();
+    assert_eq!(post_meta(&f, 1, "_thumbnail_id"), s(""));
+    assert_eq!(post_meta(&f, 2, "_thumbnail_id"), s("5"));
+}
+
+#[test]
+fn set_post_thumbnail_requires_an_image() {
+    let f = fixture();
+    let post = || Some(PostRef::Id(PostId(1)));
+    // wp_get_attachment_image() answers something: the meta is written.
+    assert!(matches!(
+        f.posts
+            .set_post_thumbnail(post(), &PhpValue::Int(5))
+            .unwrap(),
+        PhpValue::Int(_)
+    ));
+    assert_eq!(post_meta(&f, 1, "_thumbnail_id"), s("5"));
+    // It answers nothing: the meta is removed instead.
+    f.uploads.image.set(false);
+    assert_eq!(
+        f.posts
+            .set_post_thumbnail(post(), &PhpValue::Int(5))
+            .unwrap(),
+        PhpValue::Bool(true)
+    );
+    assert_eq!(post_meta(&f, 1, "_thumbnail_id"), s(""));
+    // No thumbnail id, no such thumbnail, no post: false.
+    f.uploads.image.set(true);
+    assert_eq!(
+        f.posts
+            .set_post_thumbnail(post(), &PhpValue::Int(0))
+            .unwrap(),
+        PhpValue::Bool(false)
+    );
+    assert_eq!(
+        f.posts
+            .set_post_thumbnail(post(), &PhpValue::Int(999))
+            .unwrap(),
+        PhpValue::Bool(false)
+    );
+    assert_eq!(
+        f.posts.set_post_thumbnail(None, &PhpValue::Int(5)).unwrap(),
+        PhpValue::Bool(false)
+    );
+}
+
+#[test]
+fn delete_post_thumbnail_removes_the_meta() {
+    let f = fixture();
+    add_post_meta(&f, 1, "_thumbnail_id", s("5"));
+    assert!(
+        f.posts
+            .delete_post_thumbnail(Some(PostRef::Id(PostId(1))))
+            .unwrap()
+    );
+    assert_eq!(post_meta(&f, 1, "_thumbnail_id"), s(""));
+    assert!(
+        !f.posts
+            .delete_post_thumbnail(Some(PostRef::Id(PostId(1))))
+            .unwrap()
+    );
+    assert!(!f.posts.delete_post_thumbnail(None).unwrap());
+}
+
+#[test]
+fn insert_attachment_is_an_attachment_under_its_parent() {
+    let f = fixture();
+    let args = array(vec![
+        ("post_title", s("Pic")),
+        ("post_type", s("post")),
+        ("post_mime_type", s("image/png")),
+    ]);
+    let id = write_answer(
+        f.api
+            .wp_insert_attachment(args, s("2026/p.png"), &PhpValue::Int(1), false, true)
+            .unwrap(),
+    )
+    .unwrap();
+    let post = f.repo.find(PostId(id as u64)).unwrap().unwrap();
+    assert_eq!(post.post_type.as_str(), "attachment");
+    assert_eq!(post.parent, PostParent::Int(1));
+    assert_eq!(
+        post_meta(&f, id as u64, "_wp_attached_file"),
+        s("2026/p.png")
+    );
+}
+
+#[test]
+fn clean_attachment_cache_fires_its_action() {
+    let f = fixture();
+    let seen = record_ids(&f, "clean_attachment_cache");
+    f.posts
+        .clean_attachment_cache(&PhpValue::Int(14), false)
+        .unwrap();
+    assert_eq!(*seen.borrow(), [14]);
+}
+
+/// `_thumbnail_id` is `(int)` cast before it is compared with -1 and stored: a string `"-1"` removes the thumbnail.
+/// A revision's meta is its parent's, as `update_post_meta()` keeps it.
+#[test]
+fn insert_post_thumbnail_id_is_cast() {
+    let f = fixture();
+    let args = |id: i64, thumbnail: PhpValue| {
+        array(vec![
+            ("ID", PhpValue::Int(id)),
+            ("post_title", s("R")),
+            ("post_type", s("revision")),
+            ("post_parent", PhpValue::Int(1)),
+            ("_thumbnail_id", thumbnail),
+        ])
+    };
+    let id = write_answer(f.api.wp_insert_post(args(0, s("5")), false, true).unwrap()).unwrap();
+    let stored =
+        speedyspec_php_serialize::semantics::to_php_string(&post_meta(&f, 1, "_thumbnail_id"));
+    assert_eq!(stored, b"5");
+    write_answer(
+        f.api
+            .wp_insert_post(args(id, s("-1")), false, true)
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(post_meta(&f, 1, "_thumbnail_id"), s(""));
+}
+
+// ---- query seam phase 3: the post term wrappers ----
+
+fn last_set(f: &Fixture) -> Option<String> {
+    f.terms.set.borrow().last().cloned()
+}
+
+#[test]
+fn set_post_categories_empty_uses_default() {
+    let f = fixture();
+    let answer = f
+        .api
+        .wp_set_post_categories(1, PhpValue::Array(Vec::new()), true)
+        .unwrap();
+    assert_eq!(answer, PhpValue::Array(Vec::new()));
+    // The default category (the option's "1", intval()ed for a hierarchical taxonomy), and `$append` turned off.
+    assert_eq!(
+        last_set(&f).as_deref(),
+        Some("1:category:a:1:{i:0;i:1;}:false")
+    );
+}
+
+#[test]
+fn set_post_categories_type_without_category_is_true_and_silent() {
+    let f = fixture();
+    // A single empty string: true, nothing set.
+    assert_eq!(
+        f.api.wp_set_post_categories(1, s(""), false).unwrap(),
+        PhpValue::Bool(true)
+    );
+    assert!(f.terms.set.borrow().is_empty());
+    // A page (no category) with none: an empty list is set, not the default.
+    f.api
+        .wp_set_post_categories(3, PhpValue::Array(Vec::new()), false)
+        .unwrap();
+    assert_eq!(last_set(&f).as_deref(), Some("3:category:a:0:{}:false"));
+}
+
+#[test]
+fn set_post_terms_hierarchical_splits_and_absints() {
+    let f = fixture();
+    f.api
+        .wp_set_post_terms(1, s("3, 5,x,3"), "category", true)
+        .unwrap();
+    assert_eq!(
+        last_set(&f).as_deref(),
+        Some("1:category:a:3:{i:0;i:3;i:1;i:5;i:2;i:0;}:true")
+    );
+    // A flat taxonomy keeps each name as explode() splits it, after trim() takes spaces and commas off the ends.
+    f.api.wp_set_post_tags(1, s(" a, b ,"), false).unwrap();
+    assert_eq!(
+        last_set(&f).as_deref(),
+        Some(r#"1:post_tag:a:2:{i:0;s:1:"a";i:1;s:2:" b";}:false"#)
+    );
+    f.api.wp_add_post_tags(1, PhpValue::Bool(false)).unwrap();
+    assert_eq!(last_set(&f).as_deref(), Some("1:post_tag:a:0:{}:true"));
+}
+
+#[test]
+fn set_post_terms_zero_post_is_false() {
+    let f = fixture();
+    assert_eq!(
+        f.api
+            .wp_set_post_terms(0, s("a"), "post_tag", false)
+            .unwrap(),
+        PhpValue::Bool(false)
+    );
+    assert!(f.terms.set.borrow().is_empty());
+}
+
+#[test]
+fn get_post_terms_merges_the_default_fields() {
+    let f = fixture();
+    let terms = f
+        .api
+        .wp_get_post_categories(1, PhpValue::Array(Vec::new()))
+        .unwrap();
+    assert_eq!(
+        terms,
+        PhpValue::Array(vec![(PhpKey::Int(0), PhpValue::Int(7))])
+    );
+}
+
+#[test]
+fn term_counts_update_only_across_the_counted_statuses() {
+    let f = fixture();
+    let row = f.repo.find(PostId(1)).unwrap().unwrap();
+    let post =
+        speedyspec_wp_posts::PostObjects::handle(&PlainPostObjects, &PostObject::new(row)).unwrap();
+    f.api
+        .update_term_count_on_transition_post_status("publish", "publish", &post)
+        .unwrap();
+    f.api
+        .update_term_count_on_transition_post_status("draft", "pending", &post)
+        .unwrap();
+    assert!(f.terms.counted.borrow().is_empty());
+    f.api
+        .update_term_count_on_transition_post_status("publish", "draft", &post)
+        .unwrap();
+    assert_eq!(
+        *f.terms.counted.borrow(),
+        ["category:a:1:{i:0;i:7;}", "post_tag:a:0:{}"]
+    );
+}
+
+#[test]
+fn lazyload_queues_the_cached_term_ids() {
+    let f = fixture();
+    let row = f.repo.find(PostId(1)).unwrap().unwrap();
+    let posts = PhpValue::Array(vec![
+        (
+            PhpKey::Int(0),
+            PostEntry::wp_post(PostEntry::raw_properties(&row)),
+        ),
+        (PhpKey::Int(1), s("not a post")),
+    ]);
+    // Post 1's cached category ids: an int and a numeric string, the same term.
+    let ids = PhpValue::Array(vec![
+        (PhpKey::Int(0), PhpValue::Int(4)),
+        (PhpKey::Int(1), s("4")),
+    ]);
+    f.posts
+        .deps()
+        .cache
+        .set(
+            &HookValue::Int(1),
+            to_hook_value(&ids),
+            &HookValue::Str("category_relationships".into()),
+            0,
+        )
+        .unwrap();
+    f.api.wp_queue_posts_for_term_meta_lazyload(&posts).unwrap();
+    assert_eq!(*f.terms.lazy.borrow(), [vec![4]]);
+}
+
+// ---- query seam phase 3: comments, pings and the admin menu ----
+
+fn id_arg(id: u64) -> PostArg {
+    PostArg::Ref(PostRef::Id(PostId(id)))
+}
+
+/// Records each `hook` firing's arguments.
+fn record_action(f: &Fixture, hook: &str) -> Rc<RefCell<Vec<Vec<PhpValue>>>> {
+    let seen: Rc<RefCell<Vec<Vec<PhpValue>>>> = Rc::default();
+    let into = seen.clone();
+    f.hooks
+        .add_filter(
+            &HookName::from(hook),
+            Callback::rust("record_action", move |args: &[HookValue]| {
+                into.borrow_mut()
+                    .push(args.iter().map(|a| from_hook_value(a).unwrap()).collect());
+                Ok(args.first().cloned().unwrap_or(HookValue::Null))
+            }),
+            &HookValue::Int(10),
+            2,
+        )
+        .unwrap();
+    seen
+}
+
+#[test]
+fn trash_post_comments_keeps_each_status_then_trashes() {
+    let f = fixture();
+    let before = record_action(&f, "trash_post_comments");
+    let after = record_action(&f, "trashed_post_comments");
+    let answer = f
+        .api
+        .wp_trash_post_comments(PostArg::Ref(PostRef::Id(PostId(1))))
+        .unwrap();
+    assert_eq!(answer, PhpValue::Int(2));
+    let kept = PhpValue::Array(vec![(PhpKey::Int(1), s("1")), (PhpKey::Int(2), s("0"))]);
+    assert_eq!(*before.borrow(), [vec![PhpValue::Int(1)]]);
+    assert_eq!(*after.borrow(), [vec![PhpValue::Int(1), kept.clone()]]);
+    assert_eq!(f.meta_of(1, "_wp_trash_meta_comments_status").len(), 1);
+    assert_eq!(
+        f.statuses.status_of(1).as_deref(),
+        Some(&b"post-trashed"[..])
+    );
+    assert_eq!(
+        f.statuses.status_of(2).as_deref(),
+        Some(&b"post-trashed"[..])
+    );
+    assert_eq!(*f.comments.calls.borrow(), ["clean [1, 2]"]);
+    // A post with no comments: null, and nothing kept.
+    assert_eq!(
+        f.api
+            .wp_trash_post_comments(PostArg::Ref(PostRef::Id(PostId(3))))
+            .unwrap(),
+        PhpValue::Null
+    );
+    assert!(f.meta_of(3, "_wp_trash_meta_comments_status").is_empty());
+}
+
+#[test]
+fn untrash_post_comments_restores_each_status() {
+    let f = fixture();
+    f.api
+        .wp_trash_post_comments(PostArg::Ref(PostRef::Id(PostId(1))))
+        .unwrap();
+    let before = record_action(&f, "untrash_post_comments");
+    let after = record_action(&f, "untrashed_post_comments");
+    assert_eq!(
+        f.api
+            .wp_untrash_post_comments(PostArg::Ref(PostRef::Id(PostId(1))))
+            .unwrap(),
+        PhpValue::Null
+    );
+    assert_eq!(f.statuses.status_of(1).as_deref(), Some(&b"1"[..]));
+    assert_eq!(f.statuses.status_of(2).as_deref(), Some(&b"0"[..]));
+    assert!(f.meta_of(1, "_wp_trash_meta_comments_status").is_empty());
+    assert_eq!(*before.borrow(), [vec![PhpValue::Int(1)]]);
+    assert_eq!(*after.borrow(), [vec![PhpValue::Int(1)]]);
+    assert_eq!(*f.comments.calls.borrow(), ["clean [1, 2]", "clean [1, 2]"]);
+}
+
+#[test]
+fn untrash_post_trashed_status_restores_zero() {
+    let f = fixture();
+    // A kept `post-trashed` (WordPress's "this shouldn't happen") is restored as `0`; the other status as it is.
+    let kept = PhpValue::Array(vec![
+        (PhpKey::Int(1), s("post-trashed")),
+        (PhpKey::Int(2), s("1")),
+    ]);
+    add_post_meta(&f, 1, "_wp_trash_meta_comments_status", kept);
+    f.api.wp_untrash_post_comments(id_arg(1)).unwrap();
+    assert_eq!(f.statuses.status_of(1).as_deref(), Some(&b"0"[..]));
+    assert_eq!(f.statuses.status_of(2).as_deref(), Some(&b"1"[..]));
+}
+
+#[test]
+fn untrash_without_meta_is_silent() {
+    let f = fixture();
+    let before = record_action(&f, "untrash_post_comments");
+    assert_eq!(
+        f.api
+            .wp_untrash_post_comments(PostArg::Ref(PostRef::Id(PostId(1))))
+            .unwrap(),
+        PhpValue::Bool(true)
+    );
+    assert!(before.borrow().is_empty());
+    assert_eq!(f.statuses.status_of(1).as_deref(), Some(&b"1"[..]));
+    assert!(f.comments.calls.borrow().is_empty());
+    // No post: null.
+    assert_eq!(
+        f.api
+            .wp_untrash_post_comments(PostArg::Ref(PostRef::Id(PostId(999))))
+            .unwrap(),
+        PhpValue::Null
+    );
+}
+
+#[test]
+fn add_post_type_submenus_only_for_show_in_menu_strings() {
+    let f = fixture();
+    let ui = |show_in_menu: PhpValue| {
+        vec![
+            (k("show_ui"), PhpValue::Bool(true)),
+            (k("show_in_menu"), show_in_menu),
+            (k("rewrite"), PhpValue::Bool(false)),
+            (k("query_var"), PhpValue::Bool(false)),
+        ]
+    };
+    for (name, show_in_menu) in [
+        ("tool", s("tools.php")),
+        ("listed", PhpValue::Bool(true)),
+        ("hidden", PhpValue::Bool(false)),
+    ] {
+        f.types
+            .0
+            .borrow_mut()
+            .register(PostTypeName::new(name), ui(show_in_menu), &ports())
+            .unwrap();
+    }
+    f.api.add_post_type_submenus().unwrap();
+    assert_eq!(
+        *f.menu.0.borrow(),
+        ["tools.php|Posts|All Posts|edit_posts|edit.php?post_type=tool"]
+    );
+}
+
+#[test]
+fn trackback_url_list_trims_each_url_and_forms_the_excerpt() {
+    let f = fixture();
+    // Post 1's excerpt is empty, so the excerpt is its content with the tags stripped.
+    f.api
+        .trackback_url_list(
+            &s(" http://a.example/tb , http://b.example/tb"),
+            id_arg(1),
+            1,
+        )
+        .unwrap();
+    assert_eq!(
+        *f.comments.calls.borrow(),
+        [
+            "trackback http://a.example/tb|Title 1|Content 1|1",
+            "trackback http://b.example/tb|Title 1|Content 1|1",
+        ]
+    );
+    // An empty list, or no post: nothing.
+    f.api.trackback_url_list(&s(""), id_arg(1), 1).unwrap();
+    f.api
+        .trackback_url_list(&s("http://c.example"), id_arg(999), 999)
+        .unwrap();
+    assert_eq!(f.comments.calls.borrow().len(), 2);
+}
+
+#[test]
+fn trackback_excerpt_is_cut_at_252_bytes() {
+    let f = fixture();
+    let long = "x".repeat(300);
+    let id = f
+        .insert(array(vec![
+            ("post_title", s("Long")),
+            ("post_content", s(&format!("<p>{long}</p>"))),
+        ]))
+        .unwrap()
+        .0;
+    f.api
+        .trackback_url_list(&s("http://a.example"), id_arg(id), id as i64)
+        .unwrap();
+    let call = f.comments.calls.borrow()[0].clone();
+    let excerpt = call.split('|').nth(2).unwrap();
+    assert_eq!(excerpt, format!("{}&hellip;", "x".repeat(252)));
+}
+
+// ---- query seam phase 3: post-formats.php ----
+
+#[test]
+fn get_post_format_ignores_theme_support() {
+    let f = fixture();
+    // The fixture's theme supports nothing; post_type_supports( 'post', 'post-formats' ) is all that counts.
+    assert_eq!(
+        f.api.get_post_format(id_arg(1)).unwrap(),
+        PhpValue::Bool(false)
+    );
+    *f.terms.format.borrow_mut() = Some("post-format-aside".into());
+    assert_eq!(f.api.get_post_format(id_arg(1)).unwrap(), s("aside"));
+    // A type without the support, and no post: false.
+    let page = f
+        .insert(array(vec![
+            ("post_type", s("page")),
+            ("post_title", s("P")),
+        ]))
+        .unwrap()
+        .0;
+    assert_eq!(
+        f.api.get_post_format(id_arg(page)).unwrap(),
+        PhpValue::Bool(false)
+    );
+    assert_eq!(
+        f.api.get_post_format(id_arg(999)).unwrap(),
+        PhpValue::Bool(false)
+    );
+}
+
+#[test]
+fn set_post_format_standard_removes_the_term() {
+    let f = fixture();
+    for (given, sent) in [
+        (s("standard"), "a:0:{}"),
+        (s("Aside"), "a:1:{i:0;s:17:\"post-format-aside\";}"),
+        (s("bogus"), "a:0:{}"),
+        (s(""), "a:0:{}"),
+    ] {
+        f.terms.set.borrow_mut().clear();
+        let answer = f.api.set_post_format(id_arg(1), &given).unwrap();
+        assert_eq!(answer, Ok(PhpValue::Array(Vec::new())));
+        assert_eq!(
+            *f.terms.set.borrow(),
+            [format!("1:post_format:{sent}:false")]
+        );
+    }
+    assert_eq!(
+        f.api.set_post_format(id_arg(999), &s("aside")).unwrap(),
+        Err(PostWriteError::InvalidPost)
+    );
+}
+
+#[test]
+fn has_post_format_empty_array_means_any() {
+    let f = fixture();
+    let post = PhpValue::Int(1);
+    assert!(
+        f.api
+            .has_post_format(&PhpValue::Array(Vec::new()), &post)
+            .unwrap()
+    );
+    let list = PhpValue::Array(vec![
+        (PhpKey::Int(0), s("Aside")),
+        (PhpKey::Int(1), s("gal lery")),
+    ]);
+    assert!(f.api.has_post_format(&list, &post).unwrap());
+    assert!(f.api.has_post_format(&s("quote"), &PhpValue::Null).unwrap());
+    assert_eq!(
+        *f.terms.asked.borrow(),
+        [
+            "has a:0:{}|post_format|i:1;",
+            "has a:2:{i:0;s:17:\"post-format-aside\";i:1;s:19:\"post-format-gallery\";}|post_format|i:1;",
+            "has a:1:{i:0;s:17:\"post-format-quote\";}|post_format|N;",
+        ]
+    );
+}
+
+#[test]
+fn post_format_get_terms_renames_only_post_format_terms() {
+    let f = fixture();
+    let category = PhpValue::Object {
+        class: "WP_Term".into(),
+        properties: vec![
+            (k("name"), s("Cat")),
+            (k("slug"), s("cat")),
+            (k("taxonomy"), s("category")),
+        ],
+    };
+    let terms = PhpValue::Array(vec![
+        (PhpKey::Int(0), category),
+        (PhpKey::Int(1), format_term("post-format-gallery")),
+    ]);
+    let both = PhpValue::Array(vec![
+        (PhpKey::Int(0), s("category")),
+        (PhpKey::Int(1), s("post_format")),
+    ]);
+    assert_eq!(
+        f.api
+            .post_format_get_terms(&terms, &both, &PhpValue::Array(Vec::new()))
+            .unwrap(),
+        TermRenames::Objects(vec![(PhpKey::Int(1), s("Gallery"))])
+    );
+    // Not asked for post_format: nothing.
+    assert_eq!(
+        f.api
+            .post_format_get_terms(&terms, &s("category"), &PhpValue::Null)
+            .unwrap(),
+        TermRenames::Unchanged
+    );
+    // `fields => names`: every name becomes its format's string.
+    let names = PhpValue::Array(vec![
+        (PhpKey::Int(0), s("post-format-chat")),
+        (PhpKey::Int(1), s("odd")),
+    ]);
+    let args = PhpValue::Array(vec![(k("fields"), s("names"))]);
+    assert_eq!(
+        f.api
+            .post_format_get_terms(&names, &s("post_format"), &args)
+            .unwrap(),
+        TermRenames::Names(PhpValue::Array(vec![
+            (PhpKey::Int(0), s("Chat")),
+            (PhpKey::Int(1), s(""))
+        ]))
+    );
+    // wp_get_object_terms and get_term share the rule.
+    assert_eq!(
+        f.api.post_format_wp_get_object_terms(&terms).unwrap(),
+        vec![(PhpKey::Int(1), s("Gallery"))]
+    );
+    assert_eq!(
+        f.api
+            .post_format_get_term(&format_term("post-format-aside"))
+            .unwrap(),
+        Some(s("Aside"))
+    );
+    assert_eq!(f.api.post_format_get_term(&s("x")).unwrap(), None);
+}
+
+#[test]
+fn post_format_strings_slugs_and_string() {
+    let f = fixture();
+    let PhpValue::Array(slugs) = f.api.post_format_slugs().unwrap() else {
+        panic!("slugs are an array")
+    };
+    assert_eq!(slugs.len(), 10);
+    assert_eq!(slugs[0], (k("standard"), s("standard")));
+    assert_eq!(
+        f.api.post_format_string(&PhpValue::Bool(false)).unwrap(),
+        s("Standard")
+    );
+    assert_eq!(f.api.post_format_string(&s("video")).unwrap(), s("Video"));
+    assert_eq!(f.api.post_format_string(&s("nope")).unwrap(), s(""));
+}
+
+/// `get_post_format_slugs()` is `array_keys( get_post_format_strings() )`, so it translates the ten labels each call, and
+/// `set_post_format()` (but not for `standard`) and `_post_format_request()` (when `post_format` is set) call it.
+#[test]
+fn post_format_slug_lookups_translate_the_labels_as_wordpress_does() {
+    let f = fixture();
+    let calls = |run: &dyn Fn()| {
+        POST_FORMAT_LABELS.with(|n| n.set(0));
+        run();
+        POST_FORMAT_LABELS.with(Cell::get)
+    };
+    assert_eq!(calls(&|| drop(f.api.post_format_slugs().unwrap())), 10);
+    assert_eq!(
+        calls(&|| drop(f.api.set_post_format(id_arg(1), &s("standard")).unwrap())),
+        0
+    );
+    assert_eq!(
+        calls(&|| drop(f.api.set_post_format(id_arg(1), &s("aside")).unwrap())),
+        10
+    );
+    let request = array(vec![("post_format", s("aside"))]);
+    assert_eq!(
+        calls(&|| drop(f.api.post_format_request(request.clone()).unwrap())),
+        10
+    );
+    let none = array(vec![("p", s("1"))]);
+    assert_eq!(
+        calls(&|| drop(f.api.post_format_request(none.clone()).unwrap())),
+        0
+    );
+}
+
+#[test]
+fn post_format_link_and_its_filters() {
+    let f = fixture();
+    assert_eq!(
+        f.api.get_post_format_link(&s("aside")).unwrap(),
+        s("http://example.org/?post_format=post-format-aside")
+    );
+    assert_eq!(
+        f.api.get_post_format_link(&s("chat")).unwrap(),
+        PhpValue::Bool(false)
+    );
+    // term_link: plain permalinks swap the query argument for the short slug; another taxonomy's link stays.
+    let link = s("http://example.org/?post_format=post-format-aside");
+    assert_eq!(
+        f.api
+            .post_format_link(&link, &format_term("post-format-aside"), &s("post_format"))
+            .unwrap(),
+        s("http://example.org/?post_format=aside")
+    );
+    assert_eq!(
+        f.api
+            .post_format_link(&link, &format_term("post-format-aside"), &s("category"))
+            .unwrap(),
+        link
+    );
+    // request: the short slug is prefixed and, outside the admin, the post types are the taxonomy's.
+    let qvs = PhpValue::Array(vec![(k("post_format"), s("aside"))]);
+    assert_eq!(
+        f.api.post_format_request(qvs).unwrap(),
+        PhpValue::Array(vec![
+            (k("post_format"), s("post-format-aside")),
+            (
+                k("post_type"),
+                PhpValue::Array(vec![(PhpKey::Int(0), s("post"))])
+            ),
+        ])
+    );
+    let none = PhpValue::Array(vec![(k("p"), s("3"))]);
+    assert_eq!(f.api.post_format_request(none.clone()).unwrap(), none);
 }

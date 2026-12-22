@@ -135,6 +135,40 @@ message!(query GetPostsByAuthorSql { post_type: PhpValue, full: bool, post_autho
 message!(query GetPrivatePostsCapSql { post_type: PhpValue } -> R<Vec<u8>>, |a, m| a.get_private_posts_cap_sql(&m.post_type));
 message!(query WpIsPostRevision { post: PostRef } -> R<Option<PostId>>, |a, m| a.wp_is_post_revision(m.post));
 
+message!(query GetAttachedFile { attachment_id: PhpValue, unfiltered: bool } -> R<PhpValue>,
+    |a, m| a.get_attached_file(&m.attachment_id, m.unfiltered));
+message!(command UpdateAttachedFile { post: Option<PostRef>, attachment_id: PhpValue, file: PhpValue } -> R<PhpValue>,
+    |a, m| a.update_attached_file(m.post, &m.attachment_id, m.file));
+message!(query WpRelativeUploadPath { path: PhpValue } -> R<PhpValue>, |a, m| a.wp_relative_upload_path(&m.path));
+message!(query WpGetAttachmentMetadata { attachment_id: PhpValue, unfiltered: bool } -> R<PhpValue>,
+    |a, m| a.wp_get_attachment_metadata(&m.attachment_id, m.unfiltered));
+message!(command WpUpdateAttachmentMetadata { attachment_id: PhpValue, data: PhpValue } -> R<PhpValue>,
+    |a, m| a.wp_update_attachment_metadata(&m.attachment_id, m.data));
+message!(query WpGetAttachmentCaption { post_id: PhpValue } -> R<PhpValue>,
+    |a, m| a.wp_get_attachment_caption(&m.post_id));
+message!(query WpGetEditRootAttachmentId { attachment_id: PhpValue } -> R<i64>,
+    |a, m| a.wp_get_edit_root_attachment_id(&m.attachment_id));
+message!(command WpDeleteEditRootAttachmentId { post_id: PhpValue } -> R<()>,
+    |a, m| a.wp_delete_edit_root_attachment_id(&m.post_id));
+message!(query WpGetAttachmentUrl { attachment_id: PhpValue } -> R<PhpValue>,
+    |a, m| a.wp_get_attachment_url(&m.attachment_id));
+message!(query WpGetAttachmentThumbUrl { post_id: PhpValue } -> R<PhpValue>,
+    |a, m| a.wp_get_attachment_thumb_url(&m.post_id));
+message!(query WpAttachmentIs { kind: PhpValue, post: Option<PostRef> } -> R<bool>,
+    |a, m| a.wp_attachment_is(&m.kind, m.post));
+message!(query WpGetOriginalImagePath { post: Option<PostRef>, attachment_id: PhpValue, unfiltered: bool } -> R<PhpValue>,
+    |a, m| a.wp_get_original_image_path(m.post, &m.attachment_id, m.unfiltered));
+message!(query WpGetOriginalImageUrl { post: Option<PostRef>, attachment_id: PhpValue } -> R<PhpValue>,
+    |a, m| a.wp_get_original_image_url(m.post, &m.attachment_id));
+message!(command SetPostThumbnail { post: Option<PostRef>, thumbnail_id: PhpValue } -> R<PhpValue>,
+    |a, m| a.set_post_thumbnail(m.post, &m.thumbnail_id));
+message!(command DeletePostThumbnail { post: Option<PostRef> } -> R<bool>, |a, m| a.delete_post_thumbnail(m.post));
+message!(command CleanAttachmentCache { id: PhpValue, clean_terms: bool } -> R<()>,
+    |a, m| a.clean_attachment_cache(&m.id, m.clean_terms));
+message!(query IsLocalAttachment { url: PhpValue } -> R<bool>, |a, m| a.is_local_attachment(&m.url));
+message!(query WpMimeTypeIcon { mime: PhpValue, preferred_ext: PhpValue } -> R<PhpValue>,
+    |a, m| a.wp_mime_type_icon(&m.mime, &m.preferred_ext));
+
 macro_rules! bind_all {
     ($container:expr, $api:expr; commands: $($c:ty),*; queries: $($q:ty),*) => {
         $( { let a = $api.clone(); bind_command_handler::<$c>($container, move |_, _| Ok(a.clone())); } )*
@@ -148,12 +182,15 @@ pub fn register_posts_handlers(container: &Container, api: Rc<PostsApi>) {
     bind_all!(container, api;
         commands: UpdatePostCache, UpdatePostCacheObjects, CleanPostCache, UpdatePostCaches, UpdatePostCachesObjects,
             UpdatePostParentCaches, UpdatePostmetaCache, PrimePostCaches, PrimePostCachesGiven, PrimePostParentIdCaches,
-            WpCacheSetPostsLastChanged;
+            WpCacheSetPostsLastChanged, UpdateAttachedFile, WpUpdateAttachmentMetadata, WpDeleteEditRootAttachmentId,
+            SetPostThumbnail, DeletePostThumbnail, CleanAttachmentCache;
         queries: GetPost, GetPostObject, GetPostAncestors, GetPostField, GetPostMimeType, GetPostStatus, GetPostType,
             SanitizePost, SanitizePostField, CountPostsCacheKey, WpCountPosts, WpCountAttachments, GetAllPageIds,
             GetPageByPath, GetPageChildren, GetPageHierarchy, GetPageUri, GetLastPostDate, GetLastPostModified,
             GetLastPostTime, WpGetPostParentId, GetAvailablePostMimeTypes, GetPung, GetToPing, GetEnclosed,
             IsSticky, PageTraverseName, GetExtended, GetPostStatuses, GetPageStatuses, WpPrivacyStatuses,
             GetPostMimeTypes, WpIsPostRevision, GetPostsByAuthorSql, GetPrivatePostsCapSql, WpPostIsset, WpPostGet,
-            WpPostToArray);
+            WpPostToArray, GetAttachedFile, WpRelativeUploadPath, WpGetAttachmentMetadata, WpGetAttachmentCaption,
+            WpGetEditRootAttachmentId, WpGetAttachmentUrl, WpGetAttachmentThumbUrl, WpAttachmentIs,
+            WpGetOriginalImagePath, WpGetOriginalImageUrl, IsLocalAttachment, WpMimeTypeIcon);
 }

@@ -1,12 +1,11 @@
-//! The release copy the native post functions run beside: `post.php` loses the 106 ported functions (the registries,
-//! the readers, the text and status tables, the meta wrappers, the author SQL, the writers with their default
-//! callbacks, and the post callbacks and rules) and keeps the rest (the `WP_Query` callers and the attachment
-//! functions), and it still parses; `class-wp-post.php` and `class-wp-post-type.php` are stubs.
-//! The mirror strips every ported function, the writers included.
+//! The release copy the native post functions run beside: `post.php` loses the 141 ported functions and keeps only
+//! the six the query area declares (`speedyspec-wp-query-php`'s `POST_QUERY_FUNCTIONS`), which its preparation
+//! strips after this one; together the two areas declare all 147, and it still parses. `class-wp-post.php` and
+//! `class-wp-post-type.php` are stubs. The mirror strips every ported function, the writers included.
 
 use speedyspec_wp_posts_php::{
-    CLASS_FILE, CLASS_STUB, PORTED_FUNCTIONS, POST_TYPE_CLASS_FILE, POST_TYPE_CLASS_STUB,
-    prepare_release, strip_ported,
+    CLASS_FILE, CLASS_STUB, FORMAT_FUNCTIONS, FORMATS_FILE, FORMATS_STUB, PORTED_FUNCTIONS,
+    POST_TYPE_CLASS_FILE, POST_TYPE_CLASS_STUB, prepare_release, strip_ported,
 };
 
 fn release() -> std::path::PathBuf {
@@ -14,7 +13,6 @@ fn release() -> std::path::PathBuf {
         .expect("the pinned release")
 }
 
-/// Functions of `post.php` that stay WordPress's own.
 /// The post callbacks and rules that are native (Task 4 of the query seam's phase 2).
 const CALLBACKS: &[&str] = &[
     "is_post_publicly_viewable",
@@ -32,17 +30,8 @@ const CALLBACKS: &[&str] = &[
     "wp_add_trashed_suffix_to_post_name_for_post",
 ];
 
-const KEPT: &[&str] = &[
-    "get_posts",
-    "get_children",
-    "get_pages",
-    "wp_get_recent_posts",
-    "wp_get_post_terms",
-    "wp_get_attachment_metadata",
-    "wp_set_post_categories",
-    "wp_insert_attachment",
-    "wp_delete_attachment",
-];
+/// The functions of `post.php` posts-php's preparation keeps: the query area's.
+const KEPT: [&str; 6] = speedyspec_wp_query_php::POST_QUERY_FUNCTIONS;
 
 /// The writers and their default callbacks, which the release copy must not declare.
 const WRITERS: &[&str] = &[
@@ -72,7 +61,7 @@ fn strips_exactly_the_ported_functions() {
     let release = release();
     let source = std::fs::read_to_string(release.join("wp-includes/post.php")).unwrap();
     let stripped = strip_ported(&source).unwrap();
-    assert_eq!(PORTED_FUNCTIONS.len(), 106);
+    assert_eq!(PORTED_FUNCTIONS.len(), 141);
     for name in WRITERS.iter().chain(CALLBACKS) {
         assert!(PORTED_FUNCTIONS.contains(name), "{name} is not ported");
     }
@@ -82,7 +71,7 @@ fn strips_exactly_the_ported_functions() {
             "{name} is still declared"
         );
     }
-    for name in KEPT {
+    for name in &KEPT {
         assert!(
             stripped.contains(&format!("\nfunction {name}(")),
             "{name} was removed"
@@ -134,7 +123,7 @@ fn preparations_chain_in_one_copy() {
             "the mirror still declares {name}"
         );
     }
-    assert!(post.contains("\nfunction wp_delete_attachment("));
+    assert!(post.contains("\nfunction get_posts("));
 }
 
 #[test]
@@ -152,6 +141,34 @@ fn a_stale_prepared_copy_is_rewritten() {
     );
 }
 
+/// The two areas declare every `post.php` function between them, and after both preparations `post.php` declares
+/// none.
+#[test]
+fn post_php_is_ported_whole() {
+    let release = release();
+    let source = std::fs::read_to_string(release.join("wp-includes/post.php")).unwrap();
+    let declared: Vec<&str> = source
+        .lines()
+        .filter_map(|l| l.strip_prefix("function "))
+        .map(|l| &l[..l.find('(').unwrap()])
+        .collect();
+    assert_eq!(declared.len(), 147);
+    for name in &declared {
+        assert!(
+            PORTED_FUNCTIONS.contains(name) != KEPT.contains(name),
+            "{name} is declared by neither area, or by both"
+        );
+    }
+    let out = tempfile::tempdir().unwrap();
+    let root = prepare_release(&release, &out.path().join("wordpress")).unwrap();
+    let root = speedyspec_wp_query_php::prepare_release(&release, &root).unwrap();
+    let post = std::fs::read_to_string(root.join("wp-includes/post.php")).unwrap();
+    assert!(
+        !post.contains("\nfunction "),
+        "post.php still declares a function"
+    );
+}
+
 /// The facades declare every ported function with WordPress's own parameters and defaults.
 #[test]
 fn facades_declare_every_ported_function() {
@@ -160,6 +177,7 @@ fn facades_declare_every_ported_function() {
         include_str!("../src/posts.php"),
         include_str!("../src/post-writes.php"),
         include_str!("../src/post-meta.php"),
+        include_str!("../src/post-attachments.php"),
     ]
     .concat();
     let source = std::fs::read_to_string(release().join("wp-includes/post.php")).unwrap();
@@ -221,5 +239,45 @@ fn class_file_is_stubbed() {
         lint.status.success(),
         "class-wp-post.php: {}",
         String::from_utf8_lossy(&lint.stdout)
+    );
+}
+
+/// The prepared release stubs `post-formats.php`, whose every function the area declares (post-formats.php) with
+/// WordPress's parameters and defaults.
+#[test]
+fn post_formats_file_is_stubbed_and_declared() {
+    let release = release();
+    let source = std::fs::read_to_string(release.join(FORMATS_FILE)).unwrap();
+    let declared: Vec<&str> = source
+        .lines()
+        .filter_map(|l| l.strip_prefix("function "))
+        .map(|l| &l[..l.find('(').unwrap()])
+        .collect();
+    assert_eq!(declared, FORMAT_FUNCTIONS);
+    let facade = include_str!("../src/post-formats.php");
+    let params = |text: &str, name: &str| -> String {
+        let head = format!("function {name}(");
+        let start = text
+            .find(&head)
+            .unwrap_or_else(|| panic!("{name} is not declared"))
+            + head.len();
+        let end = text[start..].find('\n').unwrap() + start;
+        text[start..end]
+            .trim_end_matches(" {")
+            .trim_end_matches('{')
+            .replace(' ', "")
+    };
+    for name in FORMAT_FUNCTIONS {
+        assert_eq!(
+            params(facade, name),
+            params(&source, name),
+            "{name}'s parameters differ"
+        );
+    }
+    let out = tempfile::tempdir().unwrap();
+    let root = prepare_release(&release, &out.path().join("wordpress")).unwrap();
+    assert_eq!(
+        std::fs::read_to_string(root.join(FORMATS_FILE)).unwrap(),
+        FORMATS_STUB
     );
 }

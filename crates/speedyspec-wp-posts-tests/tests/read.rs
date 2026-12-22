@@ -340,6 +340,9 @@ struct Fixture {
     users: Rc<Reader>,
     terms: Rc<Terms>,
     suspend: Rc<Suspend>,
+    uploads: Rc<FakeUploads>,
+    site: Rc<FakeSite>,
+    icons: Rc<FakeIcons>,
     log: Log,
 }
 
@@ -374,8 +377,12 @@ fn fixture() -> Fixture {
 }
 
 fn fixture_with(posts: Vec<Post>) -> Fixture {
+    fixture_with_cache(posts, WpObjectCache::new(ObjectCachePorts::rust(), None))
+}
+
+fn fixture_with_cache(posts: Vec<Post>, cache: WpObjectCache) -> Fixture {
     let hooks = support::hooks();
-    let cache = Rc::new(WpObjectCache::new(ObjectCachePorts::rust(), None));
+    let cache = Rc::new(cache);
     let repository = MemoryPostRepository::new();
     for p in posts {
         repository
@@ -411,6 +418,9 @@ fn fixture_with(posts: Vec<Post>) -> Fixture {
     let users: Rc<Reader> = Rc::default();
     let terms: Rc<Terms> = Rc::default();
     let suspend: Rc<Suspend> = Rc::default();
+    let uploads: Rc<FakeUploads> = Rc::default();
+    let site: Rc<FakeSite> = Rc::default();
+    let icons: Rc<FakeIcons> = Rc::default();
     let api = PostsApi::new(PostsDeps {
         hooks: hooks.clone(),
         cache: cache.clone(),
@@ -431,6 +441,9 @@ fn fixture_with(posts: Vec<Post>) -> Fixture {
         translator: Rc::new(speedyspec_wp_posts::Untranslated),
         mime_lists: Rc::new(speedyspec_wp_posts::NoMimeLists),
         author_sql: Rc::new(speedyspec_wp_posts::PlainAuthorSql),
+        uploads: uploads.clone(),
+        site: site.clone(),
+        media_icons: icons.clone(),
     });
     Fixture {
         api,
@@ -442,6 +455,9 @@ fn fixture_with(posts: Vec<Post>) -> Fixture {
         users,
         terms,
         suspend,
+        uploads,
+        site,
+        icons,
         log: Rc::default(),
     }
 }
@@ -1869,4 +1885,790 @@ fn warm_read_lends_the_cached_entry() {
         f.api.post_object(PostRef::Id(PostId(1))).unwrap().unwrap(),
         PostObject::Object(_)
     ));
+}
+
+/// The uploads directory `wp_get_upload_dir()` reports: in error until a test sets one.
+struct FakeUploads(RefCell<speedyspec_wp_posts_contracts::UploadDir>);
+impl Default for FakeUploads {
+    fn default() -> Self {
+        FakeUploads(RefCell::new(speedyspec_wp_posts_contracts::UploadDir {
+            error: true,
+            ..Default::default()
+        }))
+    }
+}
+impl FakeUploads {
+    fn at(&self, basedir: &str) {
+        *self.0.borrow_mut() = speedyspec_wp_posts_contracts::UploadDir {
+            basedir: basedir.as_bytes().to_vec(),
+            baseurl: b"http://example.org/wp-content/uploads".to_vec(),
+            error: false,
+        };
+    }
+}
+impl speedyspec_wp_posts_contracts::Uploads for FakeUploads {
+    fn delete_file_from_directory(&self, _: &[u8], _: &[u8]) -> Result<bool, PostError> {
+        panic!("no file is deleted here")
+    }
+    fn clean_dirsize_cache(&self, _: &[u8]) -> Result<(), PostError> {
+        panic!("no directory size is cleaned here")
+    }
+    fn attachment_image(&self, _: i64, _: &PhpValue) -> Result<bool, PostError> {
+        Ok(false)
+    }
+    fn thumbnail_shared(&self, _: &[u8], _: PostId) -> Result<bool, PostError> {
+        Ok(false)
+    }
+    fn upload_dir(&self) -> Result<speedyspec_wp_posts_contracts::UploadDir, PostError> {
+        Ok(self.0.borrow().clone())
+    }
+    fn path_join(&self, base: &[u8], path: &[u8]) -> Result<Vec<u8>, PostError> {
+        Ok(if path.starts_with(b"/") {
+            path.to_vec()
+        } else {
+            [base, b"/", path].concat()
+        })
+    }
+    /// `wp_check_filetype()`'s extension over a short allowed list.
+    fn file_extension(&self, file: &[u8]) -> Result<Option<Vec<u8>>, PostError> {
+        let ext = file
+            .rsplit(|b| *b == b'.')
+            .next()
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        Ok([&b"jpg"[..], b"png", b"mp3", b"mp4", b"psd", b"pdf"]
+            .contains(&ext.as_slice())
+            .then_some(ext))
+    }
+    fn audio_extensions(&self) -> Result<PhpValue, PostError> {
+        Ok(PhpValue::Array(vec![(PhpKey::Int(0), s("mp3"))]))
+    }
+    fn video_extensions(&self) -> Result<PhpValue, PostError> {
+        Ok(PhpValue::Array(vec![(PhpKey::Int(0), s("mp4"))]))
+    }
+    fn attachment_image_url(
+        &self,
+        attachment: i64,
+        size: &PhpValue,
+    ) -> Result<PhpValue, PostError> {
+        Ok(match (attachment, size) {
+            (10, PhpValue::Str(size)) if size == b"thumbnail" => {
+                s("http://example.org/thumb-150x150.jpg")
+            }
+            _ => PhpValue::Bool(false),
+        })
+    }
+}
+
+/// The site functions: `http://example.org`, SSL and the admin as set, `set_url_scheme()` to `https` under SSL.
+#[derive(Default)]
+struct FakeSite {
+    ssl: Cell<bool>,
+    admin: Cell<bool>,
+    pagenow: RefCell<Option<Vec<u8>>>,
+    includes_calls: Cell<u32>,
+    url_ids: RefCell<Vec<(Vec<u8>, u64)>>,
+}
+impl speedyspec_wp_posts_contracts::SiteUrls for FakeSite {
+    fn is_ssl(&self) -> Result<bool, PostError> {
+        Ok(self.ssl.get())
+    }
+    fn is_admin(&self) -> Result<bool, PostError> {
+        Ok(self.admin.get())
+    }
+    fn is_multisite(&self) -> Result<bool, PostError> {
+        Ok(false)
+    }
+    fn pagenow(&self) -> Result<Option<Vec<u8>>, PostError> {
+        Ok(self.pagenow.borrow().clone())
+    }
+    fn set_url_scheme(&self, url: &PhpValue) -> Result<PhpValue, PostError> {
+        let PhpValue::Str(url) = url else {
+            return Ok(url.clone());
+        };
+        Ok(PhpValue::Str(match url.strip_prefix(b"http://") {
+            Some(rest) if self.ssl.get() => [&b"https://"[..], rest].concat(),
+            _ => url.clone(),
+        }))
+    }
+    fn home_url(&self, path: &[u8]) -> Result<Vec<u8>, PostError> {
+        Ok([&b"http://example.org"[..], path].concat())
+    }
+    fn includes_url(&self, path: &[u8]) -> Result<Vec<u8>, PostError> {
+        self.includes_calls.set(self.includes_calls.get() + 1);
+        Ok([&b"http://example.org/wp-includes/"[..], path].concat())
+    }
+    fn url_to_postid(&self, url: &[u8]) -> Result<u64, PostError> {
+        Ok(self
+            .url_ids
+            .borrow()
+            .iter()
+            .find(|(u, _)| u == url)
+            .map_or(0, |(_, id)| *id))
+    }
+    fn the_guid(&self, post: PostId) -> Result<PhpValue, PostError> {
+        Ok(s(&format!("http://example.org/?attachment_id={}", post.0)))
+    }
+    fn add_query_arg(&self, _: &str, _: &[u8], url: &[u8]) -> Result<Vec<u8>, PostError> {
+        Ok(url.to_vec())
+    }
+    fn remove_query_arg(&self, _: &str, url: &[u8]) -> Result<Vec<u8>, PostError> {
+        Ok(url.to_vec())
+    }
+}
+
+/// An icon directory held in memory: `/w/images/media` with the stock names, and `wp_match_mime_types()` as exact
+/// or `type/`-prefix matches.
+/// An icon directory and the files it holds.
+type IconDir = (Vec<u8>, Vec<Vec<u8>>);
+
+#[derive(Default)]
+struct FakeIcons {
+    extra: RefCell<Vec<IconDir>>,
+}
+impl speedyspec_wp_posts::MediaIcons for FakeIcons {
+    fn default_dir(&self) -> Vec<u8> {
+        b"/w/images/media".to_vec()
+    }
+    fn list(&self, dir: &[u8]) -> Option<Vec<Vec<u8>>> {
+        if dir == b"/w/images/media" {
+            return Some(
+                [
+                    ".",
+                    "..",
+                    "default.svg",
+                    "default.png",
+                    "video.svg",
+                    "video.png",
+                    "audio.svg",
+                    "archive.svg",
+                ]
+                .iter()
+                .map(|n| n.as_bytes().to_vec())
+                .collect(),
+            );
+        }
+        self.extra
+            .borrow()
+            .iter()
+            .find(|(d, _)| d == dir)
+            .map(|(_, e)| e.clone())
+    }
+    fn is_dir(&self, path: &[u8]) -> bool {
+        self.extra.borrow().iter().any(|(d, _)| d == path)
+    }
+    fn match_mime_types(
+        &self,
+        wildcard: &PhpValue,
+        real: &PhpValue,
+    ) -> Result<PhpValue, PostError> {
+        let list = |v: &PhpValue| match v {
+            PhpValue::Array(items) => items.iter().map(|(_, v)| v.clone()).collect::<Vec<_>>(),
+            _ => Vec::new(),
+        };
+        let mut out = Vec::new();
+        for wild in list(wildcard) {
+            let PhpValue::Str(w) = &wild else { continue };
+            let hits: Vec<PhpValue> = list(real)
+                .into_iter()
+                .filter(|r| matches!(r, PhpValue::Str(r) if r == w || r.starts_with(&[w.as_slice(), b"/"].concat())))
+                .collect();
+            if !hits.is_empty() {
+                out.push((
+                    PhpKey::Str(w.clone()),
+                    PhpValue::Array(
+                        hits.into_iter()
+                            .enumerate()
+                            .map(|(i, v)| (PhpKey::Int(i as i64), v))
+                            .collect(),
+                    ),
+                ));
+            }
+        }
+        Ok(PhpValue::Array(out))
+    }
+}
+
+fn attachment_fixture() -> Fixture {
+    let mut pic = post(10, "attachment", "pic", 1, "inherit", 1);
+    pic.excerpt = b"A caption".to_vec();
+    fixture_with(vec![post(1, "post", "hello-world", 0, "publish", 1), pic])
+}
+
+fn set_meta(f: &Fixture, id: u64, key: &str, value: PhpValue) {
+    f.metadata
+        .add(
+            &MetaType::new("post").unwrap(),
+            ObjectId(id),
+            &MetaKey::new(key.as_bytes().to_vec()),
+            value,
+            false,
+        )
+        .unwrap();
+}
+
+fn meta_of(f: &Fixture, id: u64, key: &str) -> PhpValue {
+    f.metadata
+        .get(
+            &MetaType::new("post").unwrap(),
+            ObjectId(id),
+            Some(&MetaKey::new(key.as_bytes().to_vec())),
+            true,
+        )
+        .unwrap()
+}
+
+#[test]
+fn attached_file_missing_meta_is_an_empty_string() {
+    let f = attachment_fixture();
+    assert_eq!(
+        f.api.get_attached_file(&PhpValue::Int(10), false).unwrap(),
+        s("")
+    );
+}
+
+#[test]
+fn attached_file_absolute_kept() {
+    let f = attachment_fixture();
+    f.uploads.at("/u");
+    set_meta(&f, 10, "_wp_attached_file", s("/abs/a.jpg"));
+    assert_eq!(
+        f.api.get_attached_file(&PhpValue::Int(10), false).unwrap(),
+        s("/abs/a.jpg")
+    );
+}
+
+#[test]
+fn attached_file_joins_basedir_without_error() {
+    let f = attachment_fixture();
+    f.uploads.at("/u");
+    set_meta(&f, 10, "_wp_attached_file", s("2026/12/a.jpg"));
+    assert_eq!(
+        f.api.get_attached_file(&PhpValue::Int(10), false).unwrap(),
+        s("/u/2026/12/a.jpg")
+    );
+}
+
+#[test]
+fn attached_file_upload_dir_error_keeps_relative() {
+    let f = attachment_fixture();
+    set_meta(&f, 10, "_wp_attached_file", s("2026/12/a.jpg"));
+    assert_eq!(
+        f.api.get_attached_file(&PhpValue::Int(10), true).unwrap(),
+        s("2026/12/a.jpg")
+    );
+}
+
+#[test]
+fn attached_file_non_numeric_id_is_false() {
+    let f = attachment_fixture();
+    assert_eq!(
+        f.api.get_attached_file(&s("pic"), true).unwrap(),
+        PhpValue::Bool(false)
+    );
+}
+
+#[test]
+fn update_attached_file_stores_the_relative_path() {
+    let f = attachment_fixture();
+    f.uploads.at("/u");
+    let id = PhpValue::Int(10);
+    let stored = f
+        .api
+        .update_attached_file(Some(PostRef::Id(PostId(10))), &id, s("/u/2026/a.jpg"))
+        .unwrap();
+    assert!(
+        matches!(stored, PhpValue::Int(_)),
+        "the new meta id, got {stored:?}"
+    );
+    assert_eq!(meta_of(&f, 10, "_wp_attached_file"), s("2026/a.jpg"));
+    // An empty path deletes the meta.
+    let deleted = f
+        .api
+        .update_attached_file(Some(PostRef::Id(PostId(10))), &id, s(""))
+        .unwrap();
+    assert_eq!(deleted, PhpValue::Bool(true));
+    assert_eq!(meta_of(&f, 10, "_wp_attached_file"), s(""));
+    // No post: false.
+    assert_eq!(
+        f.api
+            .update_attached_file(Some(PostRef::Id(PostId(99))), &PhpValue::Int(99), s("x"))
+            .unwrap(),
+        PhpValue::Bool(false)
+    );
+}
+
+#[test]
+fn metadata_non_array_is_false_unless_unfiltered() {
+    let f = attachment_fixture();
+    set_meta(&f, 10, "_wp_attachment_metadata", s("x"));
+    let id = PhpValue::Int(10);
+    assert_eq!(
+        f.api.wp_get_attachment_metadata(&id, false).unwrap(),
+        PhpValue::Bool(false)
+    );
+    assert_eq!(
+        f.api.wp_get_attachment_metadata(&id, true).unwrap(),
+        PhpValue::Bool(false)
+    );
+}
+
+#[test]
+fn metadata_sizes_not_an_array_is_emptied_after_the_filter() {
+    let f = attachment_fixture();
+    let data = PhpValue::Array(vec![
+        (PhpKey::Str(b"width".to_vec()), PhpValue::Int(5)),
+        (PhpKey::Str(b"sizes".to_vec()), s("x")),
+    ]);
+    set_meta(&f, 10, "_wp_attachment_metadata", data.clone());
+    let id = PhpValue::Int(10);
+    assert_eq!(f.api.wp_get_attachment_metadata(&id, true).unwrap(), data);
+    assert_eq!(
+        f.api.wp_get_attachment_metadata(&id, false).unwrap(),
+        PhpValue::Array(vec![
+            (PhpKey::Str(b"width".to_vec()), PhpValue::Int(5)),
+            (PhpKey::Str(b"sizes".to_vec()), PhpValue::Array(Vec::new())),
+        ])
+    );
+}
+
+#[test]
+fn caption_only_for_attachments() {
+    let f = attachment_fixture();
+    assert_eq!(
+        f.api.wp_get_attachment_caption(&PhpValue::Int(10)).unwrap(),
+        s("A caption")
+    );
+    assert_eq!(
+        f.api.wp_get_attachment_caption(&PhpValue::Int(1)).unwrap(),
+        PhpValue::Bool(false)
+    );
+    assert_eq!(
+        f.api.wp_get_attachment_caption(&PhpValue::Int(99)).unwrap(),
+        PhpValue::Bool(false)
+    );
+}
+
+#[test]
+fn edit_root_follows_meta_and_is_deleted_everywhere() {
+    let f = attachment_fixture();
+    set_meta(&f, 10, "_wp_attachment_edit_root_id", s("1"));
+    assert_eq!(
+        f.api
+            .wp_get_edit_root_attachment_id(&PhpValue::Int(10))
+            .unwrap(),
+        1
+    );
+    assert_eq!(
+        f.api
+            .wp_get_edit_root_attachment_id(&PhpValue::Int(1))
+            .unwrap(),
+        0
+    );
+    f.api
+        .wp_delete_edit_root_attachment_id(&PhpValue::Int(1))
+        .unwrap();
+    assert_eq!(
+        f.api
+            .wp_get_edit_root_attachment_id(&PhpValue::Int(10))
+            .unwrap(),
+        0
+    );
+}
+
+fn attachment_with_file(mime: &str, file: &str) -> Fixture {
+    let mut pic = post(10, "attachment", "pic", 1, "inherit", 1);
+    pic.mime_type = speedyspec_wp_posts_contracts::MimeType::from(mime);
+    let f = fixture_with(vec![post(1, "post", "hello-world", 0, "publish", 1), pic]);
+    f.uploads.at("/srv/wp-content/uploads");
+    if !file.is_empty() {
+        set_meta(&f, 10, "_wp_attached_file", s(file));
+    }
+    f
+}
+
+#[test]
+fn url_https_front_end_matching_host() {
+    let f = attachment_with_file("image/jpeg", "2026/01/a.jpg");
+    f.site.ssl.set(true);
+    assert_eq!(
+        f.api.wp_get_attachment_url(&PhpValue::Int(10)).unwrap(),
+        s("https://example.org/wp-content/uploads/2026/01/a.jpg")
+    );
+}
+
+#[test]
+fn url_in_admin_keeps_scheme() {
+    let f = attachment_with_file("image/jpeg", "2026/01/a.jpg");
+    f.site.ssl.set(true);
+    f.site.admin.set(true);
+    assert_eq!(
+        f.api.wp_get_attachment_url(&PhpValue::Int(10)).unwrap(),
+        s("http://example.org/wp-content/uploads/2026/01/a.jpg")
+    );
+    // Nor on the login screen.
+    f.site.admin.set(false);
+    *f.site.pagenow.borrow_mut() = Some(b"wp-login.php".to_vec());
+    assert_eq!(
+        f.api.wp_get_attachment_url(&PhpValue::Int(10)).unwrap(),
+        s("http://example.org/wp-content/uploads/2026/01/a.jpg")
+    );
+}
+
+#[test]
+fn url_without_file_uses_guid() {
+    let f = attachment_with_file("image/jpeg", "");
+    assert_eq!(
+        f.api.wp_get_attachment_url(&PhpValue::Int(10)).unwrap(),
+        s("http://example.org/?attachment_id=10")
+    );
+    // An upload-dir error leaves the URL empty, so the GUID too.
+    let f = attachment_with_file("image/jpeg", "2026/01/a.jpg");
+    *f.uploads.0.borrow_mut() = speedyspec_wp_posts_contracts::UploadDir {
+        error: true,
+        ..Default::default()
+    };
+    assert_eq!(
+        f.api.wp_get_attachment_url(&PhpValue::Int(10)).unwrap(),
+        s("http://example.org/?attachment_id=10")
+    );
+}
+
+#[test]
+fn url_of_a_file_elsewhere_under_uploads() {
+    // Absolute, under another uploads root: the relative path after `wp-content/uploads`, on the base URL.
+    let f = attachment_with_file("image/jpeg", "/old/wp-content/uploads/2007/06/a.jpg");
+    assert_eq!(
+        f.api.wp_get_attachment_url(&PhpValue::Int(10)).unwrap(),
+        s("http://example.org/wp-content/uploads/2007/06/a.jpg")
+    );
+}
+
+#[test]
+fn url_non_attachment_is_false() {
+    let f = attachment_with_file("image/jpeg", "2026/01/a.jpg");
+    assert_eq!(
+        f.api.wp_get_attachment_url(&PhpValue::Int(1)).unwrap(),
+        PhpValue::Bool(false)
+    );
+    assert_eq!(
+        f.api.wp_get_attachment_url(&PhpValue::Int(404)).unwrap(),
+        PhpValue::Bool(false)
+    );
+}
+
+#[test]
+fn url_filter_answering_empty_is_false() {
+    let f = attachment_with_file("image/jpeg", "2026/01/a.jpg");
+    on(&f, "wp_get_attachment_url", |_| {
+        HookValue::Str(String::new())
+    });
+    assert_eq!(
+        f.api.wp_get_attachment_url(&PhpValue::Int(10)).unwrap(),
+        PhpValue::Bool(false)
+    );
+}
+
+#[test]
+fn thumb_url_reads_the_thumbnail_size() {
+    let f = attachment_with_file("image/jpeg", "2026/01/a.jpg");
+    assert_eq!(
+        f.api
+            .wp_get_attachment_thumb_url(&PhpValue::Int(10))
+            .unwrap(),
+        s("http://example.org/thumb-150x150.jpg")
+    );
+    assert_eq!(
+        f.api
+            .wp_get_attachment_thumb_url(&PhpValue::Int(1))
+            .unwrap(),
+        PhpValue::Bool(false)
+    );
+}
+
+#[test]
+fn attachment_is_image_by_extension_then_mime() {
+    let at = |mime: &str, file: &str, kind: &str| {
+        let f = attachment_with_file(mime, file);
+        f.api
+            .wp_attachment_is(&s(kind), Some(PostRef::Id(PostId(10))))
+            .unwrap()
+    };
+    // The MIME type's prefix first.
+    assert!(at("image/jpeg", "2026/01/a.weird", "image"));
+    // Else the checked extension must be the type itself...
+    assert!(!at("application/octet-stream", "2026/01/a.jpg", "image"));
+    assert!(at("application/pdf", "2026/01/a.pdf", "pdf"));
+    // ...unless the MIME type is `import`: then the image, audio and video lists.
+    assert!(at("import", "2026/01/a.jpg", "image"));
+    assert!(at("import", "2026/01/a.mp3", "audio"));
+    assert!(at("import", "2026/01/a.mp4", "video"));
+    assert!(!at("import", "2026/01/a.psd", "image"));
+    // No file, no answer.
+    assert!(!at("image/jpeg", "", "image"));
+    // Not a post.
+    let f = attachment_with_file("image/jpeg", "2026/01/a.jpg");
+    assert!(
+        !f.api
+            .wp_attachment_is(&s("image"), Some(PostRef::Id(PostId(404))))
+            .unwrap()
+    );
+    assert!(!f.api.wp_attachment_is(&s("image"), None).unwrap());
+}
+
+#[test]
+fn original_image_beside_the_scaled_copy() {
+    let f = attachment_with_file("image/jpeg", "2026/01/a-scaled.jpg");
+    set_meta(
+        &f,
+        10,
+        "_wp_attachment_metadata",
+        PhpValue::Array(vec![(PhpKey::Str(b"original_image".to_vec()), s("a.jpg"))]),
+    );
+    let post = Some(PostRef::Id(PostId(10)));
+    assert_eq!(
+        f.api
+            .wp_get_original_image_path(post, &PhpValue::Int(10), false)
+            .unwrap(),
+        s("/srv/wp-content/uploads/2026/01/a.jpg")
+    );
+    assert_eq!(
+        f.api
+            .wp_get_original_image_url(post, &PhpValue::Int(10))
+            .unwrap(),
+        s("http://example.org/wp-content/uploads/2026/01/a.jpg")
+    );
+}
+
+#[test]
+fn original_image_is_the_file_without_meta_and_false_for_non_images() {
+    let f = attachment_with_file("image/jpeg", "2026/01/a.jpg");
+    let post = Some(PostRef::Id(PostId(10)));
+    assert_eq!(
+        f.api
+            .wp_get_original_image_path(post, &PhpValue::Int(10), false)
+            .unwrap(),
+        s("/srv/wp-content/uploads/2026/01/a.jpg")
+    );
+    let f = attachment_with_file("application/pdf", "2026/01/a.pdf");
+    assert_eq!(
+        f.api
+            .wp_get_original_image_path(post, &PhpValue::Int(10), false)
+            .unwrap(),
+        PhpValue::Bool(false)
+    );
+    assert_eq!(
+        f.api
+            .wp_get_original_image_url(post, &PhpValue::Int(10))
+            .unwrap(),
+        PhpValue::Bool(false)
+    );
+}
+
+#[test]
+fn local_attachment_by_query_or_url() {
+    let f = attachment_with_file("image/jpeg", "2026/01/a.jpg");
+    assert!(
+        !f.api
+            .is_local_attachment(&s("http://elsewhere.test/?attachment_id=10"))
+            .unwrap()
+    );
+    assert!(
+        f.api
+            .is_local_attachment(&s("http://example.org/?attachment_id=10"))
+            .unwrap()
+    );
+    f.site
+        .url_ids
+        .borrow_mut()
+        .push((b"http://example.org/pic/".to_vec(), 10));
+    f.site
+        .url_ids
+        .borrow_mut()
+        .push((b"http://example.org/hello/".to_vec(), 1));
+    assert!(
+        f.api
+            .is_local_attachment(&s("http://example.org/pic/"))
+            .unwrap()
+    );
+    assert!(
+        !f.api
+            .is_local_attachment(&s("http://example.org/hello/"))
+            .unwrap()
+    );
+    assert!(
+        !f.api
+            .is_local_attachment(&s("http://example.org/none/"))
+            .unwrap()
+    );
+}
+
+#[test]
+fn mime_type_icon_by_mime_and_by_post() {
+    let f = attachment_with_file("video/mp4", "2026/01/a.mp4");
+    assert_eq!(
+        f.api
+            .wp_mime_type_icon(&s("video/mp4"), &s(".svg"))
+            .unwrap(),
+        s("http://example.org/wp-includes/images/media/video.svg")
+    );
+    // A post id: its file's extension, then its MIME type; the png set when asked.
+    let f = attachment_with_file("video/mp4", "2026/01/a.mp4");
+    assert_eq!(
+        f.api
+            .wp_mime_type_icon(&PhpValue::Int(10), &s("png"))
+            .unwrap(),
+        s("http://example.org/wp-includes/images/media/video.png")
+    );
+    // No match: the default icon.
+    let f = attachment_with_file("video/mp4", "2026/01/a.mp4");
+    assert_eq!(
+        f.api
+            .wp_mime_type_icon(&s("application/x-unknown"), &s(".svg"))
+            .unwrap(),
+        s("http://example.org/wp-includes/images/media/default.svg")
+    );
+}
+
+#[test]
+fn mime_type_icon_static_cache_per_request() {
+    // The icon list is kept (in the object cache, as 7.2 keeps it): the second call scans nothing.
+    let f = attachment_with_file("video/mp4", "2026/01/a.mp4");
+    f.api
+        .wp_mime_type_icon(&s("video/mp4"), &s(".svg"))
+        .unwrap();
+    assert_eq!(f.site.includes_calls.get(), 1);
+    f.api
+        .wp_mime_type_icon(&s("audio/mpeg"), &s(".svg"))
+        .unwrap();
+    assert_eq!(f.site.includes_calls.get(), 1);
+    // The per-type answer is cached too.
+    assert_eq!(
+        cached(&f, hs("mime_type_icon_video/mp4"), ""),
+        Some(s("http://example.org/wp-includes/images/media/video.svg"))
+    );
+}
+
+/// A second-level cache that keeps nothing and records each `add`'s group, key and expiry.
+#[derive(Default)]
+struct RecordingStore {
+    adds: RefCell<Vec<(String, String, Option<std::time::Duration>)>>,
+}
+
+impl speedyspec_cache::CachingStore for RecordingStore {
+    fn name(&self) -> &str {
+        "recording"
+    }
+    fn get(&self, _: &str, _: &str) -> Result<Option<Vec<u8>>, speedyspec_cache::CacheError> {
+        Ok(None)
+    }
+    fn get_many(
+        &self,
+        _: &str,
+        keys: &[&str],
+    ) -> Result<Vec<Option<Vec<u8>>>, speedyspec_cache::CacheError> {
+        Ok(vec![None; keys.len()])
+    }
+    fn set(
+        &self,
+        _: &str,
+        _: &str,
+        _: &[u8],
+        _: Option<std::time::Duration>,
+    ) -> Result<(), speedyspec_cache::CacheError> {
+        Ok(())
+    }
+    fn add(
+        &self,
+        group: &str,
+        key: &str,
+        _: &[u8],
+        expiry: Option<std::time::Duration>,
+    ) -> Result<bool, speedyspec_cache::CacheError> {
+        self.adds
+            .borrow_mut()
+            .push((group.to_owned(), key.to_owned(), expiry));
+        Ok(true)
+    }
+    fn replace(
+        &self,
+        _: &str,
+        _: &str,
+        _: &[u8],
+        _: Option<std::time::Duration>,
+    ) -> Result<bool, speedyspec_cache::CacheError> {
+        Ok(false)
+    }
+    fn delete(&self, _: &str, _: &str) -> Result<bool, speedyspec_cache::CacheError> {
+        Ok(false)
+    }
+    fn increment(
+        &self,
+        _: &str,
+        _: &str,
+        _: i64,
+    ) -> Result<Option<i64>, speedyspec_cache::CacheError> {
+        Ok(None)
+    }
+    fn decrement(
+        &self,
+        _: &str,
+        _: &str,
+        _: i64,
+    ) -> Result<Option<i64>, speedyspec_cache::CacheError> {
+        Ok(None)
+    }
+    fn flush(&self) -> Result<(), speedyspec_cache::CacheError> {
+        Ok(())
+    }
+    fn flush_group(&self, _: &str) -> Result<(), speedyspec_cache::CacheError> {
+        Ok(())
+    }
+}
+
+#[test]
+fn mime_type_icon_files_expire_after_ten_minutes() {
+    // `wp_cache_add( 'icon_files', $icon_files, 'default', 600 )`: a persistent cache rescans after ten minutes.
+    let store = Rc::new(RecordingStore::default());
+    let mut pic = post(10, "attachment", "pic", 1, "inherit", 1);
+    pic.mime_type = speedyspec_wp_posts_contracts::MimeType::from("video/mp4");
+    let f = fixture_with_cache(
+        vec![post(1, "post", "hello-world", 0, "publish", 1), pic],
+        WpObjectCache::new(ObjectCachePorts::rust(), Some(store.clone())),
+    );
+    f.api
+        .wp_mime_type_icon(&s("video/mp4"), &s(".svg"))
+        .unwrap();
+    let adds = store.adds.borrow();
+    let icon = adds
+        .iter()
+        .find(|(_, key, _)| key.contains("icon_files"))
+        .expect("icon_files reaches the second level");
+    assert_eq!(icon.2, Some(std::time::Duration::from_secs(600)));
+}
+
+#[test]
+fn mime_type_icon_dirs_filter_adds_a_directory() {
+    let f = attachment_with_file("video/mp4", "2026/01/a.mp4");
+    f.icons
+        .extra
+        .borrow_mut()
+        .push((b"/theme/icons".to_vec(), vec![b"spreadsheet.svg".to_vec()]));
+    on(&f, "icon_dirs", |args| {
+        let mut dirs = match from_hook_value(&args[0]).unwrap() {
+            PhpValue::Array(items) => items,
+            _ => Vec::new(),
+        };
+        dirs.push((
+            PhpKey::Str(b"/theme/icons".to_vec()),
+            s("http://example.org/theme/icons"),
+        ));
+        to_hook_value(&PhpValue::Array(dirs))
+    });
+    assert_eq!(
+        f.api
+            .wp_mime_type_icon(&s("spreadsheet"), &s(".svg"))
+            .unwrap(),
+        s("http://example.org/theme/icons/spreadsheet.svg")
+    );
 }

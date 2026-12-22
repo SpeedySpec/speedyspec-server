@@ -410,6 +410,27 @@ fn deletes_and_trashes(php: &speedyspec_php::Php, setup: &str) -> bool {
         return $caught === $thrown && '1' === $row && '0' === $meta && '0' === $comments && '0' === $terms
             && 0 === $deleted ? true : [$caught, $row, $meta, $comments, $terms, $deleted];"#,
     );
+    // wp_delete_attachment_files() asks whether another attachment shares the thumbnail with $wpdb->get_row(): a
+    // failed query answers null, so the thumbnail is not shared and the delete finishes (clean_post_cache runs).
+    ok &= yes(
+        php,
+        setup,
+        "shared_thumbnail_query_error_finishes_the_delete",
+        r#"$id = wp_insert_attachment(array('post_mime_type' => 'image/jpeg', 'post_title' => 'bench'), '2026/01/x.jpg');
+        wp_update_attachment_metadata($id, array('file' => '2026/01/x.jpg', 'thumb' => 'x-thumb.jpg'));
+        global $wpdb;
+        $suppressed = $wpdb->suppress_errors(true);
+        $broken = function ($sql) { return str_contains($sql, 'meta_value LIKE') ? 'SELECT meta_id FROM ss_no_such_table' : $sql; };
+        add_filter('query', $broken);
+        $cleaned = 0;
+        $count = function ($post_id) use ($id, &$cleaned) { if ($id === $post_id) { $cleaned++; } };
+        add_action('clean_post_cache', $count);
+        try { $r = wp_delete_attachment($id, true); $caught = null; } catch (Throwable $e) { $r = null; $caught = $e; }
+        remove_filter('query', $broken);
+        remove_action('clean_post_cache', $count);
+        $wpdb->suppress_errors($suppressed);
+        return null === $caught && $r instanceof WP_Post && 1 === $cleaned ? true : [$caught, $r, $cleaned];"#,
+    );
     // pre_trash_post runs first: nothing is written.
     ok &= yes(
         php,

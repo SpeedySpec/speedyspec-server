@@ -35,6 +35,7 @@ impl PostWritesApi {
     /// WordPress passes the object itself where it wants an id (the hooks get it as it is, `add_post_meta()` casts
     /// it to 1 with a warning); here the hooks receive the object and everything else its `ID`.
     pub fn wp_trash_post(&self, post: PostArg) -> Result<PostReturn, PostError> {
+        let comments_arg = post.clone();
         let (arg_id, hook_id) = match &post {
             PostArg::Ref(PostRef::Id(id)) => (*id, None),
             PostArg::Ref(PostRef::Current) => (PostId(0), None),
@@ -85,7 +86,7 @@ impl PostWritesApi {
             return Ok(PostReturn::Value(PhpValue::Bool(false)));
         }
 
-        self.d.comments.trash_post_comments(arg_id)?;
+        self.wp_trash_post_comments(comments_arg)?;
 
         self.action("trashed_post", || {
             vec![id_arg.clone(), HookValue::Str(previous.clone())]
@@ -104,6 +105,7 @@ impl PostWritesApi {
     ///
     /// The answer is the post as it was read: the caller's object when it passed one.
     pub fn wp_untrash_post(&self, post: PostArg) -> Result<PostReturn, PostError> {
+        let comments_arg = post.clone();
         let Some(object) = self.post_arg(post)? else {
             return Ok(PostReturn::Value(PhpValue::Null));
         };
@@ -146,7 +148,7 @@ impl PostWritesApi {
             return Ok(PostReturn::Value(PhpValue::Bool(false)));
         }
 
-        self.d.comments.untrash_post_comments(id)?;
+        self.wp_untrash_post_comments(comments_arg)?;
 
         self.action("untrashed_post", || vec![id_hook(), hv(&previous)])?;
 

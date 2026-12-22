@@ -122,10 +122,9 @@ struct Run {
 ///
 /// - `test_get_page_uri_without_argument`, `test_query_caches_post_filter`: `go_to()`, which needs WordPress's whole
 ///   request (`WP::main()`, the template loader), not loaded.
-/// - `test_get_post_category_property`: `wp_insert_term()` and `wp_set_post_categories()` (taxonomy is not ported).
-/// - `test_get_tags_input_property`: `wp_set_post_tags()` makes terms, whose names default-filters.php's
-///   `pre_term_name` filters trim (taxonomy is not ported, and its filters are not loaded).
-/// - `test_should_return_expected_post_mime_types`: `create_upload_object()` uploads files (media is not loaded).
+/// - `test_get_post_category_property`, `test_get_tags_input_property`: they run in the write runs (a copy of
+///   objects.php there), where the factory saves posts through `wp_insert_post()`, which gives a post its default
+///   category, and default-filters.php's `pre_term_name` sanitizers are loaded; here the factory stores rows.
 /// - `test_get_post_meta_by_id`, `test_delete_meta`, `test_update_meta`: wp-admin/includes/post.php's
 ///   `get_post_meta_by_id()`, `delete_meta()` and `update_meta()` (the admin includes are not loaded).
 /// - `test_funky_post_meta`: the meta area's `add_metadata()` unslashes a copy of the value, while WordPress's
@@ -135,12 +134,15 @@ struct Run {
 ///   area's `update_meta_cache()` fires `update_user_metadata_cache` with all of them; but each later
 ///   `get_user_meta()` in the loop misses the user meta cache and primes it again for its one user, so the filter's
 ///   last ids are one user's. The cache miss is the meta area's; a fix belongs there.
+/// - `test_insert_image_thumb_only`, `test_insert_image_medium_sizes`, `test_insert_image_delete`: the intermediate
+///   sizes `wp_generate_attachment_metadata()` makes through an image editor, which the embedded PHP's GD build does
+///   not produce (media's own code, not the attachment functions).
 const READ_EXCLUDE_FILTER: &str = concat!(
     "/::(test_get_page_uri_without_argument|test_query_caches_post_filter",
     "|test_get_post_category_property|test_get_tags_input_property",
-    "|test_should_return_expected_post_mime_types",
     "|test_get_post_meta_by_id|test_delete_meta|test_update_meta|test_funky_post_meta",
-    "|test_update_post_author_caches)( |$)/"
+    "|test_update_post_author_caches",
+    "|test_insert_image_thumb_only|test_insert_image_medium_sizes|test_insert_image_delete)( |$)/"
 );
 
 const READ: Suite = Suite {
@@ -183,28 +185,28 @@ const RUNS: &[Run] = &[
         suite: &READ,
         multisite: false,
         exclude_groups: &["documented-break", "ms-required"],
-        min_tests: 320,
+        min_tests: 370,
     },
     Run {
         name: "multisite",
         suite: &READ,
         multisite: true,
         exclude_groups: &["documented-break", "ms-excluded"],
-        min_tests: 320,
+        min_tests: 370,
     },
     Run {
         name: "write_single_site",
         suite: &WRITE,
         multisite: false,
         exclude_groups: &["documented-break", "ms-required"],
-        min_tests: 213,
+        min_tests: 280,
     },
     Run {
         name: "write_multisite",
         suite: &WRITE,
         multisite: true,
         exclude_groups: &["documented-break", "ms-excluded"],
-        min_tests: 213,
+        min_tests: 280,
     },
 ];
 
@@ -313,6 +315,10 @@ fn run_one(run: &Run, url: &str) {
     ];
     for group in run.exclude_groups {
         argv.extend(["--exclude-group".to_string(), group.to_string()]);
+    }
+    // A PHPUnit `--filter` for working on one class or test; a filtered run falls short of `min_tests`, so it fails.
+    if let Ok(filter) = std::env::var("SPEEDYSPEC_WORDPRESS_POSTS_FILTER") {
+        argv.extend(["--filter".to_string(), filter]);
     }
     let status = php.run_file(&phar, &argv);
     let log = std::fs::read_to_string(&junit).unwrap_or_default();

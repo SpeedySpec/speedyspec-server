@@ -18,6 +18,8 @@
 
 use std::rc::{Rc, Weak};
 
+use speedyspec_wp_db_contracts::{QueryOutcome, WpDbError, WpValue, Wpdb};
+
 use speedyspec_container::Container;
 use speedyspec_php_ext::{Key, Value};
 use speedyspec_php_serialize::semantics::to_php_string;
@@ -50,6 +52,12 @@ pub const COMMENTS: &str = "SpeedySpec\\WpPosts\\Comments";
 pub const REWRITE: &str = "SpeedySpec\\WpPosts\\Rewrite";
 /// The container key of the uploads port (`SpeedySpec\WpPosts\Uploads`).
 pub const UPLOADS: &str = "SpeedySpec\\WpPosts\\Uploads";
+/// The container key of the admin menu port (`SpeedySpec\WpPosts\AdminMenu`).
+pub const ADMIN_MENU: &str = "SpeedySpec\\WpPosts\\AdminMenu";
+/// The container key of the post comment statuses repository (`SpeedySpec\WpPosts\PostCommentStatuses`).
+pub const COMMENT_STATUSES: &str = "SpeedySpec\\WpPosts\\PostCommentStatuses";
+/// The container key of the site URLs port (`SpeedySpec\WpPosts\SiteUrls`).
+pub const SITE_URLS: &str = "SpeedySpec\\WpPosts\\SiteUrls";
 /// The container key of the `WP_Query` port (`SpeedySpec\WpPosts\PostQuery`).
 pub const POST_QUERY: &str = "SpeedySpec\\WpPosts\\PostQuery";
 /// The container key of the theme port (`SpeedySpec\WpPosts\Theme`).
@@ -151,14 +159,14 @@ impl c::Taxonomy for Resolved<dyn c::Taxonomy> {
         self.get()?.post_term_fields(post, taxonomy, field)
     }
 
-    fn set_post_terms(
+    fn set_object_terms(
         &self,
         post: PostId,
         terms: &PhpValue,
         taxonomy: &str,
         append: bool,
     ) -> Result<PhpValue, PostError> {
-        self.get()?.set_post_terms(post, terms, taxonomy, append)
+        self.get()?.set_object_terms(post, terms, taxonomy, append)
     }
 
     fn object_taxonomies(&self, post_type: &PostTypeName) -> Result<Vec<String>, PostError> {
@@ -176,10 +184,29 @@ impl c::Taxonomy for Resolved<dyn c::Taxonomy> {
     fn get_object_terms(
         &self,
         post: PostId,
-        taxonomy: &str,
+        taxonomies: &PhpValue,
         args: &PhpValue,
     ) -> Result<PhpValue, PostError> {
-        self.get()?.get_object_terms(post, taxonomy, args)
+        self.get()?.get_object_terms(post, taxonomies, args)
+    }
+
+    fn is_taxonomy_hierarchical(&self, taxonomy: &str) -> Result<bool, PostError> {
+        self.get()?.is_taxonomy_hierarchical(taxonomy)
+    }
+
+    fn taxonomy_objects(
+        &self,
+        post_type: &PostTypeName,
+    ) -> Result<Vec<(String, HookValue)>, PostError> {
+        self.get()?.taxonomy_objects(post_type)
+    }
+
+    fn update_term_count(&self, tt_ids: &PhpValue, taxonomy: &str) -> Result<(), PostError> {
+        self.get()?.update_term_count(tt_ids, taxonomy)
+    }
+
+    fn lazyload_term_meta(&self, term_ids: &[i64]) -> Result<(), PostError> {
+        self.get()?.lazyload_term_meta(term_ids)
     }
 
     fn get_the_terms(&self, post: PostId, taxonomy: &str) -> Result<PhpValue, PostError> {
@@ -201,6 +228,27 @@ impl c::Taxonomy for Resolved<dyn c::Taxonomy> {
     ) -> Result<(), PostError> {
         self.get()?
             .delete_object_term_relationships(post, taxonomies)
+    }
+
+    fn has_term(
+        &self,
+        term: &PhpValue,
+        taxonomy: &str,
+        post: &PhpValue,
+    ) -> Result<bool, PostError> {
+        self.get()?.has_term(term, taxonomy, post)
+    }
+
+    fn term_by(&self, field: &str, value: &[u8], taxonomy: &str) -> Result<PhpValue, PostError> {
+        self.get()?.term_by(field, value, taxonomy)
+    }
+
+    fn term_link(&self, term: &PhpValue) -> Result<PhpValue, PostError> {
+        self.get()?.term_link(term)
+    }
+
+    fn taxonomy_object_type(&self, taxonomy: &str) -> Result<Option<PhpValue>, PostError> {
+        self.get()?.taxonomy_object_type(taxonomy)
     }
 }
 
@@ -247,12 +295,18 @@ impl Comments for Resolved<dyn Comments> {
         self.get()?.default_comment_status(post_type, comment_type)
     }
 
-    fn trash_post_comments(&self, post: PostId) -> Result<(), PostError> {
-        self.get()?.trash_post_comments(post)
+    fn clean_comment_cache(&self, ids: &[i64]) -> Result<(), PostError> {
+        self.get()?.clean_comment_cache(ids)
     }
 
-    fn untrash_post_comments(&self, post: PostId) -> Result<(), PostError> {
-        self.get()?.untrash_post_comments(post)
+    fn trackback(
+        &self,
+        url: &[u8],
+        title: &[u8],
+        excerpt: &[u8],
+        post_id: i64,
+    ) -> Result<(), PostError> {
+        self.get()?.trackback(url, title, excerpt, post_id)
     }
 
     fn delete_post_comments(&self, post: PostId) -> Result<(), PostError> {
@@ -278,31 +332,101 @@ impl Rewrite for Resolved<dyn Rewrite> {
     fn permalink(&self, post: PostId) -> Result<Option<Vec<u8>>, PostError> {
         self.get()?.permalink(post)
     }
+
+    fn extra_permastruct(&self, name: &str) -> Result<bool, PostError> {
+        self.get()?.extra_permastruct(name)
+    }
 }
 
 impl Uploads for Resolved<dyn Uploads> {
-    fn insert_attachment(&self, postarr: PhpValue, wp_error: bool) -> Result<PhpValue, PostError> {
-        self.get()?.insert_attachment(postarr, wp_error)
+    fn delete_file_from_directory(&self, file: &[u8], directory: &[u8]) -> Result<bool, PostError> {
+        self.get()?.delete_file_from_directory(file, directory)
     }
 
-    fn delete_attachment(&self, post: PostId, force: bool) -> Result<PhpValue, PostError> {
-        self.get()?.delete_attachment(post, force)
+    fn clean_dirsize_cache(&self, path: &[u8]) -> Result<(), PostError> {
+        self.get()?.clean_dirsize_cache(path)
     }
 
-    fn update_attached_file(&self, post: PostId, file: &PhpValue) -> Result<(), PostError> {
-        self.get()?.update_attached_file(post, file)
+    fn attachment_image(&self, attachment: i64, size: &PhpValue) -> Result<bool, PostError> {
+        self.get()?.attachment_image(attachment, size)
     }
 
-    fn attachment_is(&self, kind: &str, post: PostId) -> Result<bool, PostError> {
-        self.get()?.attachment_is(kind, post)
+    fn thumbnail_shared(&self, thumb: &[u8], except: PostId) -> Result<bool, PostError> {
+        self.get()?.thumbnail_shared(thumb, except)
     }
 
-    fn set_post_thumbnail(&self, post: PostId, thumbnail: i64) -> Result<(), PostError> {
-        self.get()?.set_post_thumbnail(post, thumbnail)
+    fn upload_dir(&self) -> Result<c::UploadDir, PostError> {
+        self.get()?.upload_dir()
     }
 
-    fn delete_post_thumbnail(&self, post: PostId) -> Result<(), PostError> {
-        self.get()?.delete_post_thumbnail(post)
+    fn path_join(&self, base: &[u8], path: &[u8]) -> Result<Vec<u8>, PostError> {
+        self.get()?.path_join(base, path)
+    }
+
+    fn file_extension(&self, file: &[u8]) -> Result<Option<Vec<u8>>, PostError> {
+        self.get()?.file_extension(file)
+    }
+
+    fn audio_extensions(&self) -> Result<PhpValue, PostError> {
+        self.get()?.audio_extensions()
+    }
+
+    fn video_extensions(&self) -> Result<PhpValue, PostError> {
+        self.get()?.video_extensions()
+    }
+
+    fn attachment_image_url(
+        &self,
+        attachment: i64,
+        size: &PhpValue,
+    ) -> Result<PhpValue, PostError> {
+        self.get()?.attachment_image_url(attachment, size)
+    }
+}
+
+impl c::SiteUrls for Resolved<dyn c::SiteUrls> {
+    fn is_ssl(&self) -> Result<bool, PostError> {
+        self.get()?.is_ssl()
+    }
+
+    fn is_admin(&self) -> Result<bool, PostError> {
+        self.get()?.is_admin()
+    }
+
+    fn is_multisite(&self) -> Result<bool, PostError> {
+        self.get()?.is_multisite()
+    }
+
+    fn pagenow(&self) -> Result<Option<Vec<u8>>, PostError> {
+        self.get()?.pagenow()
+    }
+
+    fn set_url_scheme(&self, url: &PhpValue) -> Result<PhpValue, PostError> {
+        self.get()?.set_url_scheme(url)
+    }
+
+    fn home_url(&self, path: &[u8]) -> Result<Vec<u8>, PostError> {
+        self.get()?.home_url(path)
+    }
+
+    fn includes_url(&self, path: &[u8]) -> Result<Vec<u8>, PostError> {
+        self.get()?.includes_url(path)
+    }
+
+    fn url_to_postid(&self, url: &[u8]) -> Result<u64, PostError> {
+        self.get()?.url_to_postid(url)
+    }
+
+    fn the_guid(&self, post: PostId) -> Result<PhpValue, PostError> {
+        self.get()?.the_guid(post)
+    }
+
+    fn add_query_arg(&self, key: &str, value: &[u8], url: &[u8]) -> Result<Vec<u8>, PostError> {
+        self.get()?.add_query_arg(key, value, url)
+    }
+
+    fn remove_query_arg(&self, key: &str, url: &[u8]) -> Result<Vec<u8>, PostError> {
+        self.get()?.remove_query_arg(key, url)
     }
 }
 
@@ -435,7 +559,7 @@ impl c::Taxonomy for PhpTaxonomy {
         speedyspec_wp_posts::Taxonomy::post_term_fields(self, post, taxonomy, field)
     }
 
-    fn set_post_terms(
+    fn set_object_terms(
         &self,
         post: PostId,
         terms: &PhpValue,
@@ -448,7 +572,7 @@ impl c::Taxonomy for PhpTaxonomy {
             word(taxonomy),
             Value::Bool(append),
         ];
-        from_answer(&call("wp_set_post_terms", &args)?)
+        from_answer(&call("wp_set_object_terms", &args)?)
     }
 
     fn object_taxonomies(&self, post_type: &PostTypeName) -> Result<Vec<String>, PostError> {
@@ -471,11 +595,74 @@ impl c::Taxonomy for PhpTaxonomy {
     fn get_object_terms(
         &self,
         post: PostId,
-        taxonomy: &str,
+        taxonomies: &PhpValue,
         args: &PhpValue,
     ) -> Result<PhpValue, PostError> {
-        let args = [int(post), word(taxonomy), into_php(args)?];
+        let args = [int(post), into_php(taxonomies)?, into_php(args)?];
         from_answer(&call("wp_get_object_terms", &args)?)
+    }
+
+    /// `is_taxonomy_hierarchical()`; undeclared (a bare worker), `false`.
+    fn is_taxonomy_hierarchical(&self, taxonomy: &str) -> Result<bool, PostError> {
+        if !exists("is_taxonomy_hierarchical") {
+            return Ok(false);
+        }
+        Ok(truthy(&call(
+            "is_taxonomy_hierarchical",
+            &[word(taxonomy)],
+        )?))
+    }
+
+    /// `get_object_taxonomies( $post_type, 'objects' )`: the `WP_Taxonomy` objects stay the live PHP objects.
+    /// Undeclared (a bare worker), none.
+    fn taxonomy_objects(
+        &self,
+        post_type: &PostTypeName,
+    ) -> Result<Vec<(String, HookValue)>, PostError> {
+        if !exists("get_object_taxonomies") {
+            return Ok(Vec::new());
+        }
+        let answer = call(
+            "get_object_taxonomies",
+            &[word(post_type.as_str()), word("objects")],
+        )?;
+        let Value::Array(items) = answer else {
+            return Ok(Vec::new());
+        };
+        Ok(items
+            .into_iter()
+            .map(|(k, object)| {
+                let name = match k {
+                    Key::Int(i) => i.to_string(),
+                    Key::Str(s) => s,
+                };
+                (name, object)
+            })
+            .collect())
+    }
+
+    /// `wp_update_term_count()`; undeclared (a bare worker), nothing.
+    fn update_term_count(&self, tt_ids: &PhpValue, taxonomy: &str) -> Result<(), PostError> {
+        if !exists("wp_update_term_count") {
+            return Ok(());
+        }
+        call("wp_update_term_count", &[into_php(tt_ids)?, word(taxonomy)])?;
+        Ok(())
+    }
+
+    /// `wp_lazyload_term_meta()`; undeclared (a bare worker, which `WP_Query` reaches through
+    /// `wp_queue_posts_for_term_meta_lazyload()`), nothing.
+    fn lazyload_term_meta(&self, term_ids: &[i64]) -> Result<(), PostError> {
+        if !exists("wp_lazyload_term_meta") {
+            return Ok(());
+        }
+        let ids = term_ids
+            .iter()
+            .enumerate()
+            .map(|(i, id)| (Key::Int(i as i64), Value::Int(*id)))
+            .collect();
+        call("wp_lazyload_term_meta", &[Value::Array(ids)])?;
+        Ok(())
     }
 
     fn get_the_terms(&self, post: PostId, taxonomy: &str) -> Result<PhpValue, PostError> {
@@ -502,6 +689,49 @@ impl c::Taxonomy for PhpTaxonomy {
         )?;
         Ok(())
     }
+
+    /// A bare worker without taxonomy.php has no terms.
+    fn has_term(
+        &self,
+        term: &PhpValue,
+        taxonomy: &str,
+        post: &PhpValue,
+    ) -> Result<bool, PostError> {
+        if !exists("has_term") {
+            return Ok(false);
+        }
+        let answer = call(
+            "has_term",
+            &[into_php(term)?, word(taxonomy), into_php(post)?],
+        )?;
+        Ok(truthy(&answer))
+    }
+
+    fn term_by(&self, field: &str, value: &[u8], taxonomy: &str) -> Result<PhpValue, PostError> {
+        if !exists("get_term_by") {
+            return Ok(PhpValue::Bool(false));
+        }
+        let args = [word(field), crate::codec::string(value), word(taxonomy)];
+        from_answer(&call("get_term_by", &args)?)
+    }
+
+    fn term_link(&self, term: &PhpValue) -> Result<PhpValue, PostError> {
+        from_answer(&call("get_term_link", &[into_php(term)?])?)
+    }
+
+    fn taxonomy_object_type(&self, taxonomy: &str) -> Result<Option<PhpValue>, PostError> {
+        if !exists("get_taxonomy") {
+            return Ok(None);
+        }
+        match from_answer(&call("get_taxonomy", &[word(taxonomy)])?)? {
+            PhpValue::Object { properties, .. } => Ok(Some(
+                speedyspec_php_serialize::semantics::get(&properties, "object_type")
+                    .cloned()
+                    .unwrap_or(PhpValue::Null),
+            )),
+            _ => Ok(None),
+        }
+    }
 }
 
 /// `get_default_comment_status()` and the comment functions the post writers call (comment.php, post.php).
@@ -517,13 +747,33 @@ impl Comments for PhpComments {
         from_answer(&call("get_default_comment_status", &args)?)
     }
 
-    fn trash_post_comments(&self, post: PostId) -> Result<(), PostError> {
-        call("wp_trash_post_comments", &[int(post)])?;
+    /// A bare worker without comment.php has no comment cache to clean.
+    fn clean_comment_cache(&self, ids: &[i64]) -> Result<(), PostError> {
+        if !exists("clean_comment_cache") {
+            return Ok(());
+        }
+        call("clean_comment_cache", &[int_list(ids)])?;
         Ok(())
     }
 
-    fn untrash_post_comments(&self, post: PostId) -> Result<(), PostError> {
-        call("wp_untrash_post_comments", &[int(post)])?;
+    /// A bare worker without comment.php sends no trackback.
+    fn trackback(
+        &self,
+        url: &[u8],
+        title: &[u8],
+        excerpt: &[u8],
+        post_id: i64,
+    ) -> Result<(), PostError> {
+        if !exists("trackback") {
+            return Ok(());
+        }
+        let args = [
+            crate::codec::string(url),
+            crate::codec::string(title),
+            crate::codec::string(excerpt),
+            Value::Int(post_id),
+        ];
+        call("trackback", &args)?;
         Ok(())
     }
 
@@ -538,6 +788,71 @@ impl Comments for PhpComments {
     }
 }
 
+/// `ids` as a PHP list of ints.
+fn int_list(ids: &[i64]) -> Value {
+    Value::Array(
+        ids.iter()
+            .enumerate()
+            .map(|(i, id)| (Key::Int(i as i64), Value::Int(*id)))
+            .collect(),
+    )
+}
+
+/// `add_submenu_page()` (wp-admin/includes/plugin.php). Outside the admin it is not declared, and there is no menu.
+pub struct PhpAdminMenu;
+
+impl c::AdminMenu for PhpAdminMenu {
+    fn add_submenu_page(
+        &self,
+        parent_slug: &PhpValue,
+        page_title: &PhpValue,
+        menu_title: &PhpValue,
+        capability: &PhpValue,
+        menu_slug: &[u8],
+    ) -> Result<(), PostError> {
+        if !exists("add_submenu_page") {
+            return Ok(());
+        }
+        let args = [
+            into_php(parent_slug)?,
+            into_php(page_title)?,
+            into_php(menu_title)?,
+            into_php(capability)?,
+            crate::codec::string(menu_slug),
+        ];
+        call("add_submenu_page", &args)?;
+        Ok(())
+    }
+}
+
+impl c::AdminMenu for Resolved<dyn c::AdminMenu> {
+    fn add_submenu_page(
+        &self,
+        parent_slug: &PhpValue,
+        page_title: &PhpValue,
+        menu_title: &PhpValue,
+        capability: &PhpValue,
+        menu_slug: &[u8],
+    ) -> Result<(), PostError> {
+        self.get()?
+            .add_submenu_page(parent_slug, page_title, menu_title, capability, menu_slug)
+    }
+}
+
+impl c::PostCommentStatuses for Resolved<dyn c::PostCommentStatuses> {
+    fn statuses(&self, post: PostId) -> Result<Vec<(Vec<u8>, Vec<u8>)>, PostError> {
+        self.get()?.statuses(post)
+    }
+
+    fn trash(&self, post: PostId) -> Result<Option<u64>, PostError> {
+        self.get()?.trash(post)
+    }
+
+    fn restore(&self, status: &[u8], ids: &[i64]) -> Result<(), PostError> {
+        self.get()?.restore(status, ids)
+    }
+}
+
 /// `get_permalink()` (link-template.php).
 pub struct PhpRewrite;
 
@@ -548,45 +863,285 @@ impl Rewrite for PhpRewrite {
             other => Some(to_php_string(&other)),
         })
     }
+
+    fn extra_permastruct(&self, name: &str) -> Result<bool, PostError> {
+        let answer =
+            crate::codec::helper("extra_permastruct", &[word(name)]).map_err(thrown_error)?;
+        Ok(truthy(&answer))
+    }
 }
 
-/// The attachment functions the post writers hand over to (post.php, media.php).
-pub struct PhpUploads;
+/// The media and file functions the attachment functions call (functions.php, media.php), and
+/// `wp_delete_attachment_files()`'s query on the post meta table, run through `wpdb`.
+pub struct PhpUploads {
+    wpdb: Rc<dyn Wpdb>,
+}
+
+impl PhpUploads {
+    pub fn new(wpdb: Rc<dyn Wpdb>) -> Self {
+        PhpUploads { wpdb }
+    }
+}
+
+/// `$wpdb->esc_like( $text )`: `addcslashes( $text, '_%\\' )`.
+fn esc_like(text: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(text.len());
+    for &b in text {
+        if matches!(b, b'_' | b'%' | b'\\') {
+            out.push(b'\\');
+        }
+        out.push(b);
+    }
+    out
+}
 
 impl Uploads for PhpUploads {
-    fn insert_attachment(&self, postarr: PhpValue, wp_error: bool) -> Result<PhpValue, PostError> {
+    /// `wp_delete_file_from_directory()`; undeclared (a bare worker), nothing is deleted and the answer is `false`.
+    fn delete_file_from_directory(&self, file: &[u8], directory: &[u8]) -> Result<bool, PostError> {
+        if !exists("wp_delete_file_from_directory") {
+            return Ok(false);
+        }
+        Ok(truthy(&call(
+            "wp_delete_file_from_directory",
+            &[string(file), string(directory)],
+        )?))
+    }
+
+    /// `clean_dirsize_cache()`; undeclared, nothing.
+    fn clean_dirsize_cache(&self, path: &[u8]) -> Result<(), PostError> {
+        if exists("clean_dirsize_cache") {
+            call("clean_dirsize_cache", &[string(path)])?;
+        }
+        Ok(())
+    }
+
+    /// Whether `wp_get_attachment_image()` answers a non-empty string; undeclared, `false`.
+    fn attachment_image(&self, attachment: i64, size: &PhpValue) -> Result<bool, PostError> {
+        if !exists("wp_get_attachment_image") {
+            return Ok(false);
+        }
+        Ok(truthy(&call(
+            "wp_get_attachment_image",
+            &[Value::Int(attachment), into_php(size)?],
+        )?))
+    }
+
+    /// `$wpdb->get_row( $wpdb->prepare( "SELECT meta_id FROM $wpdb->postmeta WHERE meta_key =
+    /// '_wp_attachment_metadata' AND meta_value LIKE %s AND post_id <> %d", '%' . $wpdb->esc_like( $thumb ) . '%',
+    /// $post_id ) )`: whether a row came back. A failed query is `get_row()`'s `null`, so the thumbnail counts as not
+    /// shared and the delete goes on; a `query` callback's exception still stops it.
+    fn thumbnail_shared(&self, thumb: &[u8], except: PostId) -> Result<bool, PostError> {
+        let template = format!(
+            "SELECT meta_id FROM {} WHERE meta_key = '_wp_attachment_metadata' AND meta_value LIKE %s \
+             AND post_id <> %d",
+            self.wpdb.table_name("postmeta")
+        );
+        let pattern = [b"%".as_slice(), &esc_like(thumb), b"%"].concat();
         let args = [
-            into_php(&postarr)?,
-            Value::Bool(false),
-            Value::Int(0),
-            Value::Bool(wp_error),
+            match String::from_utf8(pattern) {
+                Ok(text) => WpValue::Str(text),
+                Err(e) => WpValue::Bytes(e.into_bytes()),
+            },
+            WpValue::Int(i64::try_from(except.0).unwrap_or(i64::MAX)),
         ];
-        from_answer(&call("wp_insert_attachment", &args)?)
+        let Some(sql) = self.wpdb.prepare(Some(template.as_bytes()), &args) else {
+            return Ok(false);
+        };
+        match self.wpdb.query_bytes(&sql) {
+            Ok(QueryOutcome::Rows(rows)) => Ok(!rows.is_empty()),
+            Err(WpDbError::Hook(e)) => Err(PostError::Hook(e)),
+            Ok(_) | Err(_) => Ok(false),
+        }
     }
 
-    /// The answer is carried as PHP gave it: the `WP_Post` stays the very object `deleted_post` received.
-    fn delete_attachment(&self, post: PostId, force: bool) -> Result<PhpValue, PostError> {
-        let answer = call("wp_delete_attachment", &[int(post), Value::Bool(force)])?;
-        from_php(&answer).map_err(thrown_error)
+    /// `wp_get_upload_dir()`; with it undeclared (a bare worker), an uploads directory in error, so no path is
+    /// joined to it.
+    fn upload_dir(&self) -> Result<c::UploadDir, PostError> {
+        if !exists("wp_get_upload_dir") {
+            return Ok(c::UploadDir {
+                error: true,
+                ..c::UploadDir::default()
+            });
+        }
+        Ok(upload_dir_from(&from_answer(&call(
+            "wp_get_upload_dir",
+            &[],
+        )?)?))
     }
 
-    fn update_attached_file(&self, post: PostId, file: &PhpValue) -> Result<(), PostError> {
-        call("update_attached_file", &[int(post), into_php(file)?])?;
-        Ok(())
+    /// `path_join()`; undeclared, `$base/$path` unless `$path` is absolute.
+    fn path_join(&self, base: &[u8], path: &[u8]) -> Result<Vec<u8>, PostError> {
+        if !exists("path_join") {
+            return Ok(if path.starts_with(b"/") {
+                path.to_vec()
+            } else {
+                [base, b"/", path].concat()
+            });
+        }
+        Ok(to_php_string(&from_answer(&call(
+            "path_join",
+            &[string(base), string(path)],
+        )?)?))
     }
 
-    fn attachment_is(&self, kind: &str, post: PostId) -> Result<bool, PostError> {
-        Ok(truthy(&call("wp_attachment_is", &[word(kind), int(post)])?))
+    /// `wp_check_filetype( $file )['ext']`; undeclared, no extension.
+    fn file_extension(&self, file: &[u8]) -> Result<Option<Vec<u8>>, PostError> {
+        if !exists("wp_check_filetype") {
+            return Ok(None);
+        }
+        let PhpValue::Array(items) = from_answer(&call("wp_check_filetype", &[string(file)])?)?
+        else {
+            return Ok(None);
+        };
+        Ok(
+            match speedyspec_php_serialize::semantics::get(&items, "ext") {
+                None | Some(PhpValue::Bool(false)) => None,
+                Some(ext) => Some(to_php_string(ext)),
+            },
+        )
     }
 
-    fn set_post_thumbnail(&self, post: PostId, thumbnail: i64) -> Result<(), PostError> {
-        call("set_post_thumbnail", &[int(post), Value::Int(thumbnail)])?;
-        Ok(())
+    fn audio_extensions(&self) -> Result<PhpValue, PostError> {
+        extensions("wp_get_audio_extensions")
     }
 
-    fn delete_post_thumbnail(&self, post: PostId) -> Result<(), PostError> {
-        call("delete_post_thumbnail", &[int(post)])?;
-        Ok(())
+    fn video_extensions(&self) -> Result<PhpValue, PostError> {
+        extensions("wp_get_video_extensions")
+    }
+
+    /// `wp_get_attachment_image_url()`; undeclared, `false`.
+    fn attachment_image_url(
+        &self,
+        attachment: i64,
+        size: &PhpValue,
+    ) -> Result<PhpValue, PostError> {
+        if !exists("wp_get_attachment_image_url") {
+            return Ok(PhpValue::Bool(false));
+        }
+        from_answer(&call(
+            "wp_get_attachment_image_url",
+            &[Value::Int(attachment), into_php(size)?],
+        )?)
+    }
+}
+
+/// A media.php extension list; undeclared, none.
+fn extensions(name: &str) -> Result<PhpValue, PostError> {
+    if !exists(name) {
+        return Ok(PhpValue::Array(Vec::new()));
+    }
+    from_answer(&call(name, &[])?)
+}
+
+/// The site and request functions the attachment functions call (load.php, link-template.php, rewrite.php,
+/// post-template.php); each undeclared one (a bare worker) answers neutrally: no SSL, not the admin, no URL, post 0.
+pub struct PhpSiteUrls;
+
+impl c::SiteUrls for PhpSiteUrls {
+    fn is_ssl(&self) -> Result<bool, PostError> {
+        Ok(exists("is_ssl") && truthy(&call("is_ssl", &[])?))
+    }
+
+    fn is_admin(&self) -> Result<bool, PostError> {
+        Ok(exists("is_admin") && truthy(&call("is_admin", &[])?))
+    }
+
+    fn is_multisite(&self) -> Result<bool, PostError> {
+        Ok(exists("is_multisite") && truthy(&call("is_multisite", &[])?))
+    }
+
+    /// `$GLOBALS['pagenow']`.
+    fn pagenow(&self) -> Result<Option<Vec<u8>>, PostError> {
+        Ok(
+            match speedyspec_php::global("pagenow").map(|v| v.read().into_owned()) {
+                None | Some(Value::Null) => None,
+                Some(value) => Some(to_php_string(&from_php(&value).map_err(thrown_error)?)),
+            },
+        )
+    }
+
+    fn set_url_scheme(&self, url: &PhpValue) -> Result<PhpValue, PostError> {
+        if !exists("set_url_scheme") {
+            return Ok(url.clone());
+        }
+        from_answer(&call("set_url_scheme", &[into_php(url)?])?)
+    }
+
+    fn home_url(&self, path: &[u8]) -> Result<Vec<u8>, PostError> {
+        if !exists("home_url") {
+            return Ok(Vec::new());
+        }
+        Ok(to_php_string(&from_answer(&call(
+            "home_url",
+            &[string(path)],
+        )?)?))
+    }
+
+    fn includes_url(&self, path: &[u8]) -> Result<Vec<u8>, PostError> {
+        if !exists("includes_url") {
+            return Ok(Vec::new());
+        }
+        Ok(to_php_string(&from_answer(&call(
+            "includes_url",
+            &[string(path)],
+        )?)?))
+    }
+
+    fn url_to_postid(&self, url: &[u8]) -> Result<u64, PostError> {
+        if !exists("url_to_postid") {
+            return Ok(0);
+        }
+        let id = speedyspec_php_serialize::semantics::to_php_int(&from_answer(&call(
+            "url_to_postid",
+            &[string(url)],
+        )?)?);
+        Ok(u64::try_from(id).unwrap_or(0))
+    }
+
+    fn the_guid(&self, post: PostId) -> Result<PhpValue, PostError> {
+        if !exists("get_the_guid") {
+            return Ok(PhpValue::Str(Vec::new()));
+        }
+        from_answer(&call("get_the_guid", &[int(post)])?)
+    }
+
+    fn add_query_arg(&self, key: &str, value: &[u8], url: &[u8]) -> Result<Vec<u8>, PostError> {
+        let args = [
+            word(key),
+            crate::codec::string(value),
+            crate::codec::string(url),
+        ];
+        bytes(&call("add_query_arg", &args)?)
+    }
+
+    fn remove_query_arg(&self, key: &str, url: &[u8]) -> Result<Vec<u8>, PostError> {
+        bytes(&call(
+            "remove_query_arg",
+            &[word(key), crate::codec::string(url)],
+        )?)
+    }
+}
+
+/// The fields of a `wp_get_upload_dir()` answer the attachment functions read: `error` is anything but `false`.
+pub(crate) fn upload_dir_from(answer: &PhpValue) -> c::UploadDir {
+    let PhpValue::Array(items) = answer else {
+        return c::UploadDir {
+            error: true,
+            ..c::UploadDir::default()
+        };
+    };
+    let field = |name: &str| {
+        speedyspec_php_serialize::semantics::get(items, name)
+            .map(to_php_string)
+            .unwrap_or_default()
+    };
+    c::UploadDir {
+        basedir: field("basedir"),
+        baseurl: field("baseurl"),
+        error: !matches!(
+            speedyspec_php_serialize::semantics::get(items, "error"),
+            Some(PhpValue::Bool(false))
+        ),
     }
 }
 
@@ -707,6 +1262,10 @@ impl WriteFormatting for PhpWriteFormatting {
 
     fn encode_emoji(&self, content: &PhpValue) -> Result<PhpValue, PostError> {
         from_answer(&call("wp_encode_emoji", &[into_php(content)?])?)
+    }
+
+    fn strip_tags(&self, text: &[u8]) -> Result<Vec<u8>, PostError> {
+        bytes(&call("strip_tags", &[crate::codec::string(text)])?)
     }
 }
 

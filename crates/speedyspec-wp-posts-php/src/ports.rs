@@ -630,6 +630,60 @@ impl speedyspec_wp_posts::MimeLists for PhpMimeLists {
     }
 }
 
+/// `wp_mime_type_icon()`'s directory reads, in Rust over the filesystem (`opendir()`/`readdir()` and `is_dir()` on a
+/// local path), and `wp_match_mime_types()` through PHP (native since phase 2, so a plugin's replacement holds).
+pub struct PhpMediaIcons;
+
+impl speedyspec_wp_posts::MediaIcons for PhpMediaIcons {
+    /// `ABSPATH . WPINC . '/images/media'`; empty when either constant is undefined.
+    fn default_dir(&self) -> Vec<u8> {
+        let constant = |name: &str| -> Option<Vec<u8>> {
+            let defined = call("defined", &[Value::Str(name.into())]).ok()?;
+            if !truthy(&defined) {
+                return None;
+            }
+            let value = call("constant", &[Value::Str(name.into())]).ok()?;
+            Some(speedyspec_php_serialize::semantics::to_php_string(
+                &from_answer(&value).ok()?,
+            ))
+        };
+        match (constant("ABSPATH"), constant("WPINC")) {
+            (Some(root), Some(inc)) => [root.as_slice(), &inc, b"/images/media"].concat(),
+            _ => Vec::new(),
+        }
+    }
+
+    fn list(&self, dir: &[u8]) -> Option<Vec<Vec<u8>>> {
+        use std::os::unix::ffi::{OsStrExt, OsStringExt};
+        let entries = std::fs::read_dir(std::ffi::OsStr::from_bytes(dir)).ok()?;
+        Some(
+            entries
+                .filter_map(|e| e.ok())
+                .map(|e| e.file_name().into_vec())
+                .collect(),
+        )
+    }
+
+    fn is_dir(&self, path: &[u8]) -> bool {
+        use std::os::unix::ffi::OsStrExt;
+        std::path::Path::new(std::ffi::OsStr::from_bytes(path)).is_dir()
+    }
+
+    fn match_mime_types(
+        &self,
+        wildcard: &PhpValue,
+        real: &PhpValue,
+    ) -> Result<PhpValue, PostError> {
+        if !exists("wp_match_mime_types") {
+            return Ok(PhpValue::Array(Vec::new()));
+        }
+        from_answer(&call(
+            "wp_match_mime_types",
+            &[into_php(wildcard)?, into_php(real)?],
+        )?)
+    }
+}
+
 /// `get_posts_by_author_sql()`'s deprecated filter and `$wpdb->prepare()`, WordPress's own: `_deprecated_hook()`
 /// is functions.php's and the `%d` placeholder `wpdb`'s.
 pub struct PhpAuthorSql;

@@ -10,6 +10,10 @@
 //! update, and an update counts the rows it changed. `NOW()` is the
 //! system clock in UTC.
 
+mod comments;
+
+pub use comments::MemoryPostCommentStatuses;
+
 use std::cell::RefCell;
 use std::time::{SystemTime, UNIX_EPOCH};
 

@@ -90,12 +90,12 @@ pub(crate) fn functions() -> Vec<FunctionBuilder<'static>> {
             load_textdomain_just_in_time,
         ),
         native::function_with_params(
-            "get_translations_for_domain",
+            crate::loading_fast::GET_TRANSLATIONS,
             &[req("domain")],
             get_translations_for_domain,
         ),
         native::function_with_params(
-            "is_textdomain_loaded",
+            crate::loading_fast::IS_LOADED,
             &[req("domain")],
             is_textdomain_loaded,
         ),
@@ -206,6 +206,26 @@ fn offset(v: &Value) -> Result<ArrayKey, NativeError> {
             return Err(NativeError::throw("TypeError", "Illegal offset type"));
         }
     })
+}
+
+/// `$domain` as the key of an `isset( $a[ $domain ] )`: an array or object is PHP 8.3's `TypeError` for an `isset()`
+/// offset, which names the value's type (an object's class).
+fn isset_offset(v: &Value) -> Result<ArrayKey, NativeError> {
+    match v {
+        Value::Array(_) => Err(isset_offset_error("array")),
+        Value::Opaque(_) => {
+            let class = php("get_debug_type", std::slice::from_ref(v))?;
+            Err(isset_offset_error(&php_string(&class)))
+        }
+        other => offset(other),
+    }
+}
+
+fn isset_offset_error(type_name: &str) -> NativeError {
+    NativeError::throw(
+        "TypeError",
+        format!("Cannot access offset of type {type_name} in isset or empty"),
+    )
 }
 
 fn state() -> Result<Rc<Shared>, NativeError> {
@@ -669,7 +689,7 @@ fn load_textdomain_just_in_time(args: &[Value]) -> R {
     cast_unloaded()?;
 
     // Short-circuit if domain is 'default' which is reserved for core.
-    if matches!(&domain, Value::Str(d) if d == "default") || is_unloaded(&offset(&domain)?) {
+    if matches!(&domain, Value::Str(d) if d == "default") || is_unloaded(&isset_offset(&domain)?) {
         return Ok(Value::Bool(false));
     }
 
@@ -738,7 +758,7 @@ fn load_textdomain_just_in_time(args: &[Value]) -> R {
 fn get_translations_for_domain(args: &[Value]) -> R {
     required(args, "get_translations_for_domain", 1, 1)?;
     let domain = arg(args, 0);
-    let key = offset(&domain)?;
+    let key = isset_offset(&domain)?;
     if let Some(entry) = l10n_get(&key) {
         return Ok(entry);
     }
@@ -759,7 +779,7 @@ fn get_translations_for_domain(args: &[Value]) -> R {
 /// `is_textdomain_loaded( $domain )`.
 fn is_textdomain_loaded(args: &[Value]) -> R {
     required(args, "is_textdomain_loaded", 1, 1)?;
-    let loaded = match l10n_get(&offset(&arg(args, 0))?) {
+    let loaded = match l10n_get(&isset_offset(&arg(args, 0))?) {
         Some(entry) => !instance_of(&entry, "NOOP_Translations")?,
         None => false,
     };
@@ -977,30 +997,15 @@ fn wp_get_pomo_file_data(args: &[Value]) -> R {
     })))
 }
 
-/// A PHP single-quoted string literal of `s`.
-fn php_literal(s: &str) -> String {
-    format!("'{}'", s.replace('\\', "\\\\").replace('\'', "\\'"))
-}
-
 /// `wp_get_l10n_php_file_data( $php_file )`: the file `include`d by PHP in a function scope of its own, as
 /// WordPress reads it.
 fn wp_get_l10n_php_file_data(args: &[Value]) -> R {
     required(args, "wp_get_l10n_php_file_data", 1, 1)?;
     let file = php_string(&string_cast(arg(args, 0))?);
-    let included = speedyspec_php::eval(
-        "speedyspec://wp-i18n/l10n-php-file-data",
-        // A static closure: the file sees only `$php_file`, never the calling function's variables or `$this`.
-        &format!(
-            "return (static function ($php_file) {{ return include $php_file; }})({});",
-            php_literal(&file)
-        ),
-    )
-    .map_err(|e| match e {
-        speedyspec_php::PhpError::Exception { class, message, .. } => {
-            NativeError::throw(&class, message)
-        }
-        other => NativeError::throw("Error", other.to_string()),
-    })?;
+    let included = php(
+        "SpeedySpec\\WpI18n\\include_l10n_php_file",
+        &[Value::Str(file)],
+    )?;
     // (array) include $php_file;
     let data = match included {
         Value::Array(_) => included,

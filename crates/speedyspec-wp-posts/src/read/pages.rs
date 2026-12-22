@@ -122,7 +122,7 @@ impl PostsApi {
                 .map(|(i, v)| (PhpKey::Int(i as i64), v.clone()))
                 .collect(),
         );
-        self.cache_add(&key, &list, "posts")?;
+        self.cache_add(&key, &list, "posts", 0)?;
         Ok(ids)
     }
 

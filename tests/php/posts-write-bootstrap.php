@@ -61,6 +61,21 @@ require_once ABSPATH . WPINC . '/class-wp-comment.php';
 require_once ABSPATH . WPINC . '/class-wp-comment-query.php';
 require_once ABSPATH . WPINC . '/deprecated.php';
 require_once ABSPATH . 'wp-admin/includes/post.php';
+// The post thumbnail tests: post-thumbnail-template.php's template tags, theme.php's current_theme_supports() (the
+// theme port wp_insert_post() asks before it sets a thumbnail), and block-template-utils.php's header area, which
+// wp_get_loading_optimization_attributes() reads.
+require_once ABSPATH . WPINC . '/theme.php';
+require_once ABSPATH . WPINC . '/post-thumbnail-template.php';
+if (!defined('WP_TEMPLATE_PART_AREA_HEADER')) {
+    define('WP_TEMPLATE_PART_AREA_HEADER', 'header');
+}
+// The tests' default theme (tests/phpunit/data/themedir1/default/functions.php) supports post thumbnails.
+add_theme_support('post-thumbnails');
+// default-filters.php's post thumbnail hooks: the `wp-post-image` class and the `the_post_thumbnail` context.
+add_action('begin_fetch_post_thumbnail_html', '_wp_post_thumbnail_class_filter_add');
+add_action('end_fetch_post_thumbnail_html', '_wp_post_thumbnail_class_filter_remove');
+add_action('begin_fetch_post_thumbnail_html', '_wp_post_thumbnail_context_filter_add');
+add_action('end_fetch_post_thumbnail_html', '_wp_post_thumbnail_context_filter_remove');
 // default-constants.php's wp_functionality_constants(): revisions are kept.
 if (!defined('WP_POST_REVISIONS'))
 {
@@ -85,3 +100,29 @@ function rand_str($length = 32)
 }
 
 require __DIR__ . '/includes/post-write-filters.php';
+// The install's ten posts a page, which WP_Query reads (query/lazyLoadTermMeta.php queries three posts).
+update_option('posts_per_page', 10);
+// create_initial_taxonomies()'s post_format taxonomy, as WordPress's test case registers it after `init` (its
+// tear_down() re-runs create_initial_taxonomies()), with its `type` rewrite base; and default-filters.php's five
+// post format callbacks, which call the native post-formats.php functions by name.
+register_taxonomy(
+    'post_format',
+    'post',
+    [
+        'public'            => true,
+        'hierarchical'      => false,
+        'labels'            => ['name' => 'Formats', 'singular_name' => 'Format'],
+        'query_var'         => true,
+        'rewrite'           => ['slug' => apply_filters('post_format_rewrite_base', 'type')],
+        'show_ui'           => false,
+        '_builtin'          => true,
+        'show_in_nav_menus' => false,
+    ]
+);
+// Each test starts from the bootstrap's taxonomies (speedyspec_doubles_snapshot()), post_format now among them.
+$GLOBALS['speedyspec_taxonomies'] = array_map(static fn ($taxonomy) => clone $taxonomy, $GLOBALS['wp_taxonomies']);
+add_filter('request', '_post_format_request');
+add_filter('term_link', '_post_format_link', 10, 3);
+add_filter('get_post_format', '_post_format_get_term');
+add_filter('get_terms', '_post_format_get_terms', 10, 3);
+add_filter('wp_get_object_terms', '_post_format_wp_get_object_terms');

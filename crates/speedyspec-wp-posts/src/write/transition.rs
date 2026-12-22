@@ -425,6 +425,22 @@ pub fn register_post_write_callbacks(
         &HookValue::Int(5),
         3,
     )?;
+    hooks.add_filter(
+        &HookName::from("transition_post_status"),
+        callback(
+            "_update_term_count_on_transition_post_status",
+            me.clone(),
+            |api, args| {
+                let new = args.first().map(text_arg).transpose()?.unwrap_or_default();
+                let old = args.get(1).map(text_arg).transpose()?.unwrap_or_default();
+                let post = args.get(2).cloned().unwrap_or(HookValue::Null);
+                api.update_term_count_on_transition_post_status(&new, &old, &post)?;
+                Ok(HookValue::Null)
+            },
+        ),
+        &HookValue::Int(10),
+        3,
+    )?;
     let front_page = |me: Weak<PostWritesApi>| {
         callback("_reset_front_page_settings_for_post", me, |api, args| {
             api.reset_front_page_settings_for_post(&value_of(api, args.first())?)?;

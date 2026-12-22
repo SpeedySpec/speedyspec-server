@@ -685,6 +685,41 @@ fn loading_cases(php: &Php) {
         &r,
     );
 
+    // The cases get_translations_for_domain() and is_textdomain_loaded() serve without converting, and the ones they
+    // hand to the full natives: a numeric domain (PHP's integer key), entries that aren't translations, a subclass of
+    // NOOP_Translations, $l10n that isn't an array, and an offset PHP refuses.
+    let r = eval(
+        "loading-fast-paths",
+        "class SpeedySpec_Noop_Child extends NOOP_Translations {}
+         $saved = $GLOBALS['l10n'];
+         $GLOBALS['l10n']['fast-text'] = 'plain';
+         $GLOBALS['l10n']['fast-null'] = null;
+         $GLOBALS['l10n']['fast-child'] = new SpeedySpec_Noop_Child();
+         $GLOBALS['l10n']['fast-object'] = new stdClass();
+         $GLOBALS['l10n'][42] = new stdClass();
+         $out = array(
+             get_translations_for_domain('fast-text'), is_textdomain_loaded('fast-text'),
+             is_textdomain_loaded('fast-null'), get_class(get_translations_for_domain('fast-null')),
+             is_textdomain_loaded('fast-child'), is_textdomain_loaded('fast-object'),
+             is_textdomain_loaded('42'), get_class(get_translations_for_domain('42')),
+             is_textdomain_loaded('fast-missing'),
+         );
+         try { get_translations_for_domain(array()); $out[] = 'no error'; }
+         catch (TypeError $e) { $out[] = get_class($e) . ': ' . $e->getMessage(); }
+         try { is_textdomain_loaded(new stdClass()); $out[] = 'no error'; }
+         catch (TypeError $e) { $out[] = get_class($e) . ': ' . $e->getMessage(); }
+         $GLOBALS['l10n'] = 'not an array';
+         $out[] = is_textdomain_loaded('fast-text');
+         $GLOBALS['l10n'] = $saved;
+         return json_encode($out);",
+    );
+    check(
+        "loading_fast_paths_answer_as_wordpress",
+        text(&r)
+            == r#"["plain",true,false,"NOOP_Translations",false,true,true,"stdClass",false,"TypeError: Cannot access offset of type array in isset or empty","TypeError: Cannot access offset of type stdClass in isset or empty",false]"#,
+        &r,
+    );
+
     let r = eval(
         "loading-noop-shared",
         "unset($GLOBALS['l10n']['none'], $GLOBALS['l10n']['other']);
@@ -910,6 +945,22 @@ fn loading_cases(php: &Php) {
         "available_languages_and_l10n_php_data_match_wordpress",
         text(&r)
             == r#"[true,true,["POT-Creation-Date","PO-Revision-Date","Project-Id-Version","X-Generator"],true,true]"#,
+        &r,
+    );
+
+    // Reading a .l10n.php file keeps nothing once it returns: a closure declared in evaluated code per call would stay
+    // until the request ends.
+    let r = eval(
+        "loading-l10n-php-memory",
+        "$file = WP_LANG_DIR . '/plugins/internationalized-plugin-2-de_DE.l10n.php';
+         wp_get_l10n_php_file_data($file);
+         $before = memory_get_usage();
+         for ($i = 0; $i < 1000; $i++) { wp_get_l10n_php_file_data($file); }
+         return (string) (memory_get_usage() - $before);",
+    );
+    check(
+        "l10n_php_file_data_keeps_no_memory",
+        text(&r).parse::<i64>().is_ok_and(|grew| grew <= 0),
         &r,
     );
 }

@@ -28,6 +28,8 @@ pub trait WriteFormatting {
     ) -> Result<PhpValue, PostError>;
     /// `wp_encode_emoji( $content )`, for a column whose charset is `utf8` or `utf8mb3`.
     fn encode_emoji(&self, content: &PhpValue) -> Result<PhpValue, PostError>;
+    /// PHP's `strip_tags( $text )`, which `trackback_url_list()` forms its excerpt with.
+    fn strip_tags(&self, text: &[u8]) -> Result<Vec<u8>, PostError>;
 }
 
 /// The cron functions the post functions call (cron.php). The Rust adapter is `speedyspec-wp-cron`'s scheduling core
