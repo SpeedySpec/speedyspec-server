@@ -947,6 +947,22 @@ fn loading_cases(php: &Php) {
             == r#"[true,true,["POT-Creation-Date","PO-Revision-Date","Project-Id-Version","X-Generator"],true,true]"#,
         &r,
     );
+
+    // Reading a .l10n.php file keeps nothing once it returns: a closure declared in evaluated code per call would stay
+    // until the request ends.
+    let r = eval(
+        "loading-l10n-php-memory",
+        "$file = WP_LANG_DIR . '/plugins/internationalized-plugin-2-de_DE.l10n.php';
+         wp_get_l10n_php_file_data($file);
+         $before = memory_get_usage();
+         for ($i = 0; $i < 1000; $i++) { wp_get_l10n_php_file_data($file); }
+         return (string) (memory_get_usage() - $before);",
+    );
+    check(
+        "l10n_php_file_data_keeps_no_memory",
+        text(&r).parse::<i64>().is_ok_and(|grew| grew <= 0),
+        &r,
+    );
 }
 
 /// A `LoadContext` whose `WP_LANG_DIR` is another directory.
