@@ -13,7 +13,7 @@ mod tables;
 
 pub use hand::HandTexturizer;
 pub use pcre::{PcreTexturizer, texturize_split_regex};
-pub use primes::wptexturize_primes_with;
+pub use primes::{PrimesError, wptexturize_primes_with};
 pub use tables::TexturizeTables;
 
 /// What one `wptexturize()` call reads besides its text: the filtered lists of elements and shortcodes to leave

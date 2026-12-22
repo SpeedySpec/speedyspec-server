@@ -79,3 +79,20 @@ fn pushpop_matches_wordpress() {
         assert_eq!(stack, strings(&case["result"]), "{case}");
     }
 }
+
+/// An empty `$open_quote` is `explode()`'s empty separator: WordPress throws a `ValueError`; it must never loop.
+#[test]
+fn primes_with_an_empty_open_quote_is_an_error() {
+    let out = speedyspec_wp_text::wptexturize_primes_with(
+        b"it's",
+        b"'",
+        b"&#8242;",
+        b"",
+        b"&#8217;",
+        b"[\\r\\n\\t ]",
+    );
+    assert!(matches!(
+        out,
+        Err(speedyspec_wp_text::PrimesError::EmptyOpenQuote)
+    ));
+}

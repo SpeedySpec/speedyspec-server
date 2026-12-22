@@ -134,7 +134,11 @@ const REPORT: &[(&str, &str, Inputs)] = &[
     // Phase 1: eligible once the callbacks and helpers they reach are native.
     ("wpautop", "", Inputs::Corpus),
     ("wp_iso_descrambler", "{F}(...$d)", Inputs::Corpus),
-    ("_autop_newline_preservation_helper", "{F}(...$d)", Inputs::Corpus),
+    (
+        "_autop_newline_preservation_helper",
+        "{F}(...$d)",
+        Inputs::Corpus,
+    ),
     ("_make_email_clickable_cb", "{F}(...$d)", Inputs::Corpus),
     ("_wp_iso_convert", "{F}(...$d)", Inputs::Corpus),
     ("_get_wptexturize_split_regex", "{F}()", Inputs::Fixed),

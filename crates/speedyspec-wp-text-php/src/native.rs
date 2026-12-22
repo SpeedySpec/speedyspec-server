@@ -217,6 +217,9 @@ fn matched(args: &[Value], i: usize) -> Vec<u8> {
     }
 }
 
+/// The highest group any callback reads (`_make_url_clickable_cb()`'s `$matches[4]`).
+const MAX_GROUP: usize = 4;
+
 /// `$matches` (argument 0) as WordPress's callbacks index it: element `n` is group `n`; a missing key reads `""`.
 fn match_list(args: &[Value]) -> MatchList {
     let Value::Array(items) = arg(args, 0) else {
@@ -226,6 +229,9 @@ fn match_list(args: &[Value]) -> MatchList {
     for (key, value) in &items {
         let Key::Int(n) = key else { continue };
         let Ok(n) = usize::try_from(*n) else { continue };
+        if n > MAX_GROUP {
+            continue;
+        }
         if n >= groups.len() {
             groups.resize(n + 1, Vec::new());
         }
@@ -456,7 +462,15 @@ fn wptexturize_primes(a: &[Value]) -> R {
         &string(a, 4)?,
         &spaces,
     )
-    .map_err(|e| NativeError::throw("Error", format!("wptexturize_primes(): {e}")))?;
+    .map_err(|e| match e {
+        speedyspec_wp_text::PrimesError::EmptyOpenQuote => NativeError::throw(
+            "ValueError",
+            "explode(): Argument #1 ($separator) cannot be empty",
+        ),
+        speedyspec_wp_text::PrimesError::Preg(e) => {
+            NativeError::throw("Error", format!("wptexturize_primes(): {e}"))
+        }
+    })?;
     bytes(primed)
 }
 
@@ -1282,4 +1296,22 @@ pub(crate) fn functions() -> Vec<FunctionBuilder<'static>> {
         )))
         .chain(crate::fast::functions())
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A plugin's `$matches` with a huge integer key must not size anything by that key.
+    #[test]
+    fn match_list_ignores_keys_no_callback_reads() {
+        let matches = Value::Array(vec![
+            (Key::Int(1), Value::Str("a".into())),
+            (Key::Int(1_000_000), Value::Str("x".into())),
+            (Key::Int(-1), Value::Str("y".into())),
+        ]);
+        let list = match_list(&[matches]);
+        assert!(list.0.len() <= MAX_GROUP + 1, "{} groups", list.0.len());
+        assert_eq!(list.0[1], b"a");
+    }
 }

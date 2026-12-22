@@ -65,7 +65,9 @@ pub(crate) fn wptexturize_primes(
     let needle = &patterns.needle[..];
     let mut sentences: Vec<Vec<u8>> = Vec::new();
     let mut rest = haystack;
-    while let Some(at) = memmem::find(rest, open_quote) {
+    // An empty separator would match forever; the public entry rejects it, as explode() does.
+    debug_assert!(!open_quote.is_empty());
+    while let Some(at) = memmem::find(rest, open_quote).filter(|_| !open_quote.is_empty()) {
         sentences.push(rest[..at].to_vec());
         rest = &rest[at + open_quote.len()..];
     }
@@ -136,7 +138,21 @@ pub fn wptexturize_primes_with(
     open_quote: &[u8],
     close_quote: &[u8],
     spaces: &[u8],
-) -> Result<Vec<u8>, PregError> {
-    let patterns = PrimePatterns::new(needle, spaces)?;
+) -> Result<Vec<u8>, PrimesError> {
+    // explode( $open_quote, $haystack ) rejects an empty separator before anything else runs.
+    if open_quote.is_empty() {
+        return Err(PrimesError::EmptyOpenQuote);
+    }
+    let patterns = PrimePatterns::new(needle, spaces).map_err(PrimesError::Preg)?;
     wptexturize_primes(haystack, &patterns, prime, open_quote, close_quote)
+        .map_err(PrimesError::Preg)
+}
+
+/// Why `wptexturize_primes_with()` failed.
+#[derive(Debug)]
+pub enum PrimesError {
+    /// `$open_quote` was empty: WordPress's `explode()` throws a `ValueError`.
+    EmptyOpenQuote,
+    /// A pattern built from `$needle` did not compile, or PCRE failed.
+    Preg(PregError),
 }

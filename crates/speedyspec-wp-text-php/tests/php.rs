@@ -607,6 +607,16 @@ fn callbacks(php: &Php) {
         return true;"#,
     );
     yes(
+        "primes_with_an_empty_open_quote_throws_value_error",
+        r#"try { wptexturize_primes("it's", "'", '&#8242;', '', '&#8217;'); return 'no error'; }
+        catch (ValueError $e) { return $e->getMessage() === 'explode(): Argument #1 ($separator) cannot be empty' ? true : $e->getMessage(); }"#,
+    );
+    yes(
+        "callbacks_ignore_huge_match_keys",
+        r#"return _make_email_clickable_cb([1 => ' ', 2 => 'a', 3 => 'b.co', 3000000000 => 'x'])
+            === ' <a href="mailto:a@b.co">a@b.co</a>';"#,
+    );
+    yes(
         "callbacks_run_from_preg_replace_callback",
         r#"$iso = preg_replace_callback('#\=([0-9a-f]{2})#i', '_wp_iso_convert', 'a=3Db=e9');
         $autop = preg_replace_callback('/<(script|style|svg|math).*?<\/\1>/s', '_autop_newline_preservation_helper', "<script>a\nb</script>");
