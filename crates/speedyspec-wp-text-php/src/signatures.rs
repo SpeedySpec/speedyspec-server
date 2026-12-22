@@ -197,6 +197,7 @@ const SIGNATURES: &[Signature] = &[
     ),
     ("wp_targeted_link_rel", &[("text", None)]),
     ("wp_init_targeted_link_rel_filters", &[]),
+    ("esc_sql", &[("data", None)]),
     ("wp_remove_targeted_link_rel_filters", &[]),
     ("wp_targeted_link_rel_callback", &[("matches", None)]),
     (

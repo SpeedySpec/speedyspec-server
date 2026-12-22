@@ -219,6 +219,7 @@ fn main() {
     natives(&php, &api);
     texturize_internals(&php);
     callbacks(&php);
+    esc_sql(&php);
     review_fixes(&php, &container);
     swap(&php, &hook_api);
     println!("all text-php native checks passed");
@@ -548,6 +549,47 @@ fn texturize_internals(php: &Php) {
             && 'count(): Argument #1 ($value) must be of type Countable|array, string given' === $count
             && '_wptexturize_pushpop_element(): Argument #2 ($stack) could not be passed by reference' === $literal
             ? true : array($s, $null, $count, $literal);"#,
+    );
+}
+
+/// `esc_sql()` hands its data to `$wpdb->_escape()`, so a `db.php` drop-in's override is used; with no `$wpdb` it
+/// fails as WordPress does.
+fn esc_sql(php: &Php) {
+    request(php);
+    yes(
+        "esc_sql_is_internal",
+        "return (new ReflectionFunction('esc_sql'))->isInternal();",
+    );
+    yes(
+        "esc_sql_calls_wpdb_escape",
+        r#"if (! class_exists('SpeedySpecEscSqlDb')) {
+            eval('class SpeedySpecEscSqlDb { public $seen = []; public function _escape($data) { $this->seen[] = $data; return is_array($data) ? array_map(fn ($v) => "<$v>", $data) : "[$data]"; } }');
+        }
+        $saved = $GLOBALS['wpdb'] ?? null;
+        $GLOBALS['wpdb'] = new SpeedySpecEscSqlDb();
+        try {
+            $one = esc_sql("o'k");
+            $many = esc_sql(['a' => 'x', 'b' => 'y']);
+            $seen = $GLOBALS['wpdb']->seen;
+        } finally {
+            $GLOBALS['wpdb'] = $saved;
+        }
+        return $one === "[o'k]" && $many === ['a' => '<x>', 'b' => '<y>'] && $seen === ["o'k", ['a' => 'x', 'b' => 'y']]
+            ? true : [$one, $many, $seen];"#,
+    );
+    yes(
+        "esc_sql_without_wpdb",
+        r#"$saved = $GLOBALS['wpdb'] ?? null;
+        unset($GLOBALS['wpdb']);
+        try {
+            esc_sql('x');
+            $message = 'no error';
+        } catch (Error $e) {
+            $message = get_class($e) . ': ' . $e->getMessage();
+        } finally {
+            $GLOBALS['wpdb'] = $saved;
+        }
+        return $message === 'Error: Call to a member function _escape() on null' ? true : $message;"#,
     );
 }
 

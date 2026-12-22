@@ -8389,8 +8389,9 @@ dependencies = [
 [[package]]
 name = "speedyspec-wp-text-contracts"
 version = "0.6.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4282f1fe84e452793f052ea8f3b97032d53180a2cbe80e6e14004bdf793e6c20"
+dependencies = [
+ "speedyspec-hooks",
+]
 
 [[package]]
 name = "speedyspec-wp-text-corpus"
@@ -8483,6 +8484,7 @@ dependencies = [
 name = "speedyspec-wp-text-memory"
 version = "0.6.0"
 dependencies = [
+ "speedyspec-hooks",
  "speedyspec-wp-shortcode-contracts",
  "speedyspec-wp-text-contracts",
 ]

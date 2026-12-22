@@ -906,6 +906,10 @@ fn sanitize_text_field(a: &[Value]) -> R {
     ask(SanitizeTextField { value: arg(a, 0) })
 }
 
+fn esc_sql(a: &[Value]) -> R {
+    ask(speedyspec_wp_text::EscSql { data: arg(a, 0) })
+}
+
 fn sanitize_text_fields(a: &[Value]) -> R {
     bytes(ask(SanitizeTextFields {
         value: arg(a, 0),
@@ -1194,6 +1198,7 @@ pub(crate) fn entries() -> Vec<(&'static str, usize, usize, Native)> {
         ("sanitize_locale_name", 1, 1, sanitize_locale_name),
         ("sanitize_text_field", 1, 1, sanitize_text_field),
         ("_sanitize_text_fields", 1, 2, sanitize_text_fields),
+        ("esc_sql", 1, 1, esc_sql),
         ("sanitize_textarea_field", 1, 1, sanitize_textarea_field),
         ("sanitize_email", 1, 1, sanitize_email),
         ("is_email", 1, 2, is_email),

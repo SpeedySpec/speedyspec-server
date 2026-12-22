@@ -22,7 +22,9 @@ use speedyspec_php::NativeArea;
 use speedyspec_php::ext_php_rs::builders::FunctionBuilder;
 use speedyspec_wp_hooks::WpHookApi;
 use speedyspec_wp_kses::KsesApi;
-use speedyspec_wp_text::{TextApi, TextDeps, register_text_handlers};
+use speedyspec_wp_text::{
+    SqlEscaping, TextApi, TextDeps, register_sql_escaping, register_text_handlers,
+};
 use speedyspec_wp_text_escape::{EscapeApi, register_escape_handlers};
 
 pub use release::{PORTED_FUNCTIONS, prepare_release, strip_ported};
@@ -89,6 +91,10 @@ impl TextArea {
         }));
         register_escape_handlers(&container, escape.clone());
         register_text_handlers(&container, api.clone());
+        register_sql_escaping(
+            &container,
+            Rc::new(SqlEscaping::new(Rc::new(adapters::PhpDatabase))),
+        );
         swap::install(&container, Rc::new(swap::NativeTable::new()));
         let shared = Rc::new(native::Shared::new(container, api.clone()));
         native::SHARED.with(|s| *s.borrow_mut() = Some(shared));
