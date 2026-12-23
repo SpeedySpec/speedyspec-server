@@ -6165,7 +6165,7 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-pcre2-link-test"
-version = "0.1.13"
+version = "0.1.14"
 dependencies = [
  "speedyspec-hooks",
  "speedyspec-hooks-memory",
@@ -6230,7 +6230,7 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-php-runtime"
-version = "2.2.0"
+version = "2.2.1"
 dependencies = [
  "base64 0.23.1",
  "bytes",
@@ -6972,7 +6972,7 @@ checksum = "8b8707255ea528b010182789d5388c40e0eba1659821a7708f1dea056e1b2059"
 
 [[package]]
 name = "speedyspec-wp-crypto-php"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "base64 0.23.1",
  "serde_json",
@@ -7263,7 +7263,7 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-wp-i18n-php"
-version = "0.10.0"
+version = "0.10.1"
 dependencies = [
  "criterion",
  "foldhash",
@@ -7352,7 +7352,7 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-wp-kses-php"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "indexmap",
  "serde_json",
@@ -7928,7 +7928,7 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-wp-posts"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "hex",
  "indexmap",
@@ -7962,7 +7962,7 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-wp-posts-memory"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "speedyspec-php-serialize",
  "speedyspec-wp-posts-contracts",
@@ -7970,7 +7970,7 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-wp-posts-php"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "criterion",
  "serde_json",
@@ -8010,7 +8010,7 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-wp-posts-sql"
-version = "0.6.2"
+version = "0.7.0"
 dependencies = [
  "hex",
  "indexmap",
@@ -8033,7 +8033,7 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-wp-posts-tests"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "md-5",
  "serde_json",
@@ -8273,7 +8273,7 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-wp-shortcode-php"
-version = "0.6.1"
+version = "0.6.2"
 dependencies = [
  "serde_json",
  "sha2 0.11.3",
@@ -8330,7 +8330,7 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-wp-taxonomy-php"
-version = "0.6.2"
+version = "0.6.3"
 dependencies = [
  "serde_json",
  "sha2 0.11.3",
@@ -8363,7 +8363,7 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-wp-text"
-version = "0.4.2"
+version = "0.5.0"
 dependencies = [
  "aho-corasick",
  "criterion",
@@ -8402,7 +8402,7 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-wp-text-corpus"
-version = "0.6.1"
+version = "0.6.2"
 dependencies = [
  "base64 0.23.1",
  "criterion",
@@ -8466,7 +8466,7 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-wp-text-escape"
-version = "0.7.1"
+version = "0.7.2"
 dependencies = [
  "aho-corasick",
  "criterion",
@@ -8489,7 +8489,7 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-wp-text-memory"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "speedyspec-hooks",
  "speedyspec-wp-shortcode-contracts",
@@ -8498,7 +8498,7 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-wp-text-php"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "memchr",
  "serde_json",
@@ -8699,7 +8699,7 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-wp-users-php"
-version = "0.9.1"
+version = "0.9.2"
 dependencies = [
  "serde_json",
  "sha2 0.11.3",
@@ -8765,7 +8765,7 @@ dependencies = [
 
 [[package]]
 name = "speedyspec-wp-users-tests"
-version = "0.1.9"
+version = "0.1.10"
 dependencies = [
  "base64 0.23.1",
  "serde_json",
