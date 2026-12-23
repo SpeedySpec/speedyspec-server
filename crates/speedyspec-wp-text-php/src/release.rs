@@ -7,6 +7,9 @@ use speedyspec_compat::ReleaseMirror;
 /// Every function of `wp-includes/formatting.php` this crate provides natively (the names `native_names()` returns).
 pub const PORTED_FUNCTIONS: &[&str] = &[
     "wp_html_split",
+    "wptexturize_primes",
+    "_get_wptexturize_split_regex",
+    "_get_wptexturize_shortcode_regex",
     "get_html_split_regex",
     "_wp_specialchars",
     "wp_specialchars_decode",
@@ -85,6 +88,20 @@ pub const PORTED_FUNCTIONS: &[&str] = &[
     "untrailingslashit",
     "wp_basename",
     "wp_iso_descrambler",
+    "_autop_newline_preservation_helper",
+    "_make_url_clickable_cb",
+    "_make_web_ftp_clickable_cb",
+    "_make_email_clickable_cb",
+    "_make_clickable_rel_attr",
+    "_links_add_base",
+    "_links_add_target",
+    "wp_pre_kses_less_than_callback",
+    "_wp_iso_convert",
+    "_wptexturize_pushpop_element",
+    "_sanitize_text_fields",
+    "esc_sql",
+    "wp_init_targeted_link_rel_filters",
+    "wp_remove_targeted_link_rel_filters",
     "wp_parse_str",
 ];
 

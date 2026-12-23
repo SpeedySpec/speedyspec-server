@@ -206,8 +206,8 @@ impl TexturizeTables {
         Ok(TexturizeTables {
             en_dash,
             em_dash,
-            single_primes: PrimePatterns::new(b'\'', sp)?,
-            double_primes: PrimePatterns::new(b'"', sp)?,
+            single_primes: PrimePatterns::new(b"'", sp)?,
+            double_primes: PrimePatterns::new(b"\"", sp)?,
             opening_quote,
             closing_quote,
             apos,

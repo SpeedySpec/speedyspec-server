@@ -110,10 +110,8 @@ pub fn wp_iso_descrambler(subject: &[u8]) -> Cow<'_, [u8]> {
         return Cow::Borrowed(subject);
     };
     let spaced = replace_one(found.get(2).unwrap_or_default(), b"_", b" ").into_owned();
-    // _wp_iso_convert(): chr( hexdec( strtolower( $matches[1] ) ) ).
     let decoded = preg_replace_callback(escape, &spaced, |m| {
-        let hex = m.get(1).unwrap_or_default();
-        vec![u8::from_str_radix(std::str::from_utf8(hex).unwrap_or("0"), 16).unwrap_or(0)]
+        vec![iso_convert(m.get(1).unwrap_or_default())]
     });
     Cow::Owned(decoded.map_or(spaced.clone(), Cow::into_owned))
 }
@@ -337,4 +335,17 @@ pub fn antispambot_core(
         at += scan.invalid_length;
     }
     replace_one(&out, b"@", b"&#64;").into_owned()
+}
+
+/// `_wp_iso_convert( $matches )` for `$matches[1]`: `chr( hexdec( strtolower( $hex ) ) )`. `hexdec()` skips anything
+/// that is not a hex digit; `chr()` keeps the value modulo 256.
+///
+/// @param hex
+///     The hex digits.
+/// @return
+///     The byte.
+pub fn iso_convert(hex: &[u8]) -> u8 {
+    hex.iter()
+        .filter_map(|c| (*c as char).to_digit(16))
+        .fold(0u8, |n, d| n.wrapping_mul(16).wrapping_add(d as u8))
 }

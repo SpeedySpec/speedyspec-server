@@ -30,6 +30,23 @@ static TIMES_PROBE: LazyLock<Pattern> = LazyLock::new(|| Pattern::php(r"/(?<=\d)
 pub(crate) static TIMES: LazyLock<Pattern> =
     LazyLock::new(|| Pattern::php(r"/\b(\d(?(?<=0)[\d\.,]+|[\d\.,]*))x(\d[\d\.,]*)\b/"));
 
+/// `_get_wptexturize_split_regex( $shortcode_regex )`: the pattern (with delimiters) that splits text into elements,
+/// comments and, when `shortcode_regex` is not empty, shortcodes.
+///
+/// @param shortcode_regex
+///     `_get_wptexturize_shortcode_regex()`'s pattern, or empty (WordPress's `empty()`: `''` or `'0'`).
+/// @return
+///     The pattern source.
+pub fn texturize_split_regex(shortcode_regex: &[u8]) -> Vec<u8> {
+    let mut regex = format!("/({HTML_REGEX}").into_bytes();
+    if !(shortcode_regex.is_empty() || shortcode_regex == b"0") {
+        regex.push(b'|');
+        regex.extend_from_slice(shortcode_regex);
+    }
+    regex.extend_from_slice(b")/");
+    regex
+}
+
 /// The split and match patterns for one set of shortcode names.
 struct ShortcodePatterns {
     split: Pattern,
@@ -52,7 +69,7 @@ impl PcreTexturizer {
         }
         let regex_str = String::from_utf8_lossy(&regex).into_owned();
         let patterns = Rc::new(ShortcodePatterns {
-            split: Pattern::try_php(format!("/({HTML_REGEX}|{regex_str})/").as_bytes())
+            split: Pattern::try_php(&texturize_split_regex(&regex))
                 .unwrap_or_else(|e| panic!("the texturize split pattern: {e}")),
             whole: Pattern::try_php(format!("/^{regex_str}$/").as_bytes())
                 .unwrap_or_else(|e| panic!("the texturize shortcode pattern: {e}")),

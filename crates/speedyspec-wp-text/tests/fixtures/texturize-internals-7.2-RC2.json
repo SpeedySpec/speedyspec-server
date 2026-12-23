@@ -1,0 +1,198 @@
+{
+    "split_empty": "/(<(?(?=!--)!(?:-(?!->)[^\\-]*+)*+(?:-->)?|[^>]*>?))/",
+    "split_zero": "/(<(?(?=!--)!(?:-(?!->)[^\\-]*+)*+(?:-->)?|[^>]*>?))/",
+    "shortcode_names": [
+        "gallery",
+        "a.b",
+        "x#y",
+        "caption"
+    ],
+    "shortcode": "\\[[\\/\\[]?(?:gallery|a\\.b|x\\#y|caption)(?=[\\s\\]\\/])(?:[^\\[\\]<>]+|<[^\\[\\]>]*>)*+\\]\\]?",
+    "split_sc": "/(<(?(?=!--)!(?:-(?!->)[^\\-]*+)*+(?:-->)?|[^>]*>?)|\\[[\\/\\[]?(?:gallery|a\\.b|x\\#y|caption)(?=[\\s\\]\\/])(?:[^\\[\\]<>]+|<[^\\[\\]>]*>)*+\\]\\]?)/",
+    "split_empty_again": "/(<(?(?=!--)!(?:-(?!->)[^\\-]*+)*+(?:-->)?|[^>]*>?))/",
+    "primes": [
+        {
+            "args": [
+                "'Hello,' she said. 'I'm 5'10\" tall.'",
+                "'",
+                "&#8242;",
+                "&#8216;",
+                "&#8217;"
+            ],
+            "result": "'Hello,&#8217; she said. 'I'm 5&#8242;10\" tall.&#8217;"
+        },
+        {
+            "args": [
+                "He said \"9\" is 9\" long.\"",
+                "\"",
+                "&#8243;",
+                "&#8220;",
+                "&#8221;"
+            ],
+            "result": "He said &#8221;9&#8243; is 9&#8243; long.&#8221;"
+        },
+        {
+            "args": [
+                "&#8216;a 5' b' c 6'.' d",
+                "'",
+                "&#8242;",
+                "&#8216;",
+                "&#8217;"
+            ],
+            "result": "&#8216;a 5&#8242; b&#8217; c 6&#8242;.&#8217; d"
+        },
+        {
+            "args": [
+                "&#8216;a 5' b' c 6' d",
+                "'",
+                "&#8242;",
+                "&#8216;",
+                "&#8217;"
+            ],
+            "result": "&#8216;a 5&#8242; b&#8217; c 6&#8242; d"
+        },
+        {
+            "args": [
+                "&#8216;a 5'. b 6'. c",
+                "'",
+                "&#8242;",
+                "&#8216;",
+                "&#8217;"
+            ],
+            "result": "&#8216;a 5&#8242;. b 6&#8217;. c"
+        },
+        {
+            "args": [
+                "no quotes",
+                "'",
+                "P",
+                "O",
+                "C"
+            ],
+            "result": "no quotes"
+        },
+        {
+            "args": [
+                "x'y z'",
+                "'",
+                "P",
+                "x",
+                "C"
+            ],
+            "result": "x'y zC"
+        }
+    ],
+    "stacks": [
+        {
+            "text": "<code>",
+            "stack": [],
+            "disabled": [
+                "code",
+                "pre"
+            ],
+            "result": [
+                "code"
+            ]
+        },
+        {
+            "text": "<code class=\"x\">",
+            "stack": [
+                "pre"
+            ],
+            "disabled": [
+                "code",
+                "pre"
+            ],
+            "result": [
+                "pre",
+                "code"
+            ]
+        },
+        {
+            "text": "</code>",
+            "stack": [
+                "pre",
+                "code"
+            ],
+            "disabled": [
+                "code",
+                "pre"
+            ],
+            "result": [
+                "pre"
+            ]
+        },
+        {
+            "text": "</pre>",
+            "stack": [
+                "pre",
+                "code"
+            ],
+            "disabled": [
+                "code",
+                "pre"
+            ],
+            "result": [
+                "pre",
+                "code"
+            ]
+        },
+        {
+            "text": "</code>",
+            "stack": [],
+            "disabled": [
+                "code"
+            ],
+            "result": []
+        },
+        {
+            "text": "<b>",
+            "stack": [],
+            "disabled": [
+                "code"
+            ],
+            "result": []
+        },
+        {
+            "text": "[x]",
+            "stack": [],
+            "disabled": [
+                "x"
+            ],
+            "result": [
+                "x"
+            ]
+        },
+        {
+            "text": "[/x]",
+            "stack": [
+                "x"
+            ],
+            "disabled": [
+                "x"
+            ],
+            "result": []
+        },
+        {
+            "text": "<",
+            "stack": [],
+            "disabled": [
+                ""
+            ],
+            "result": []
+        },
+        {
+            "text": "</ code>",
+            "stack": [
+                "code"
+            ],
+            "disabled": [
+                "code",
+                " code"
+            ],
+            "result": [
+                "code"
+            ]
+        }
+    ]
+}

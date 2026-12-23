@@ -75,6 +75,18 @@ const PORTED: &[&str] = &[
     "speedyspec_make_clickable_in_comment_text",
     "convert_smilies",
     "speedyspec_convert_smilies_with",
+    "_autop_newline_preservation_helper",
+    "_make_url_clickable_cb",
+    "_make_web_ftp_clickable_cb",
+    "_make_email_clickable_cb",
+    "_make_clickable_rel_attr",
+    "speedyspec_links_add_base_with",
+    "speedyspec_links_add_target_with",
+    "wp_pre_kses_less_than_callback",
+    "_wp_iso_convert",
+    "_sanitize_text_fields",
+    "wp_init_targeted_link_rel_filters",
+    "wp_remove_targeted_link_rel_filters",
 ];
 
 /// What plans 1 and 2 port (html-split and text-escape), which their own crates check.

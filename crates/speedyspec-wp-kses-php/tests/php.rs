@@ -54,6 +54,25 @@ fn request(php: &Php, root: &std::path::Path, before: &str) {
     );
 }
 
+/// The parameter list WordPress declares for `function <name>(...)` in `text`, as written.
+fn declared_params(text: &str, name: &str) -> Option<String> {
+    let start = text.find(&format!("function {name}("))? + "function ".len() + name.len() + 1;
+    let mut depth = 1;
+    for (i, c) in text[start..].char_indices() {
+        match c {
+            '(' => depth += 1,
+            ')' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(text[start..start + i].to_string());
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
 fn main() {
     let release = speedyspec_compat::wordpress_release(&speedyspec_compat::area_wordpress("kses"))
         .expect("the pinned release");
@@ -79,12 +98,104 @@ fn main() {
     .expect("PHP boots");
 
     request(&php, &root, "");
+    let ported = speedyspec_wp_kses_php::PORTED_FUNCTIONS
+        .iter()
+        .map(|f| format!("'{f}'"))
+        .collect::<Vec<_>>()
+        .join(", ");
     yes(
-        "functions_are_native",
-        r#"foreach (['wp_kses', 'wp_kses_post', 'wp_allowed_protocols', 'safecss_filter_attr'] as $f) {
-            if ((new ReflectionFunction($f))->getFileName() !== 'speedyspec://wp-kses') { return $f; }
-        }
-        return true;"#,
+        "kses_functions_are_internal",
+        &format!(
+            r#"foreach ([{ported}] as $f) {{
+                if (! (new ReflectionFunction($f))->isInternal()) {{ return $f; }}
+            }}
+            return true;"#
+        ),
+    );
+    let kses = std::fs::read_to_string(root.join("wp-includes/kses.php")).unwrap_or_default();
+    let stock = std::fs::read_to_string(release.join("wp-includes/kses.php")).unwrap();
+    let functions = std::fs::read_to_string(release.join("wp-includes/functions.php")).unwrap();
+    assert!(
+        !kses.contains("function wp_kses("),
+        "prepare_release strips kses.php"
+    );
+    for (i, name) in speedyspec_wp_kses_php::PORTED_FUNCTIONS.iter().enumerate() {
+        let source = if *name == "wp_allowed_protocols" {
+            &functions
+        } else {
+            &stock
+        };
+        let params =
+            declared_params(source, name).unwrap_or_else(|| panic!("{name} in the release"));
+        yes(
+            &format!("kses_signature_matches_wordpress[{name}]"),
+            &format!(
+                r#"eval('function ss_twin_{i}({}) {{}}');
+                $shape = function ($f) {{
+                    $r = new ReflectionFunction($f);
+                    $out = array($r->getNumberOfRequiredParameters());
+                    foreach ($r->getParameters() as $p) {{
+                        $out[] = array($p->getName(), $p->isOptional(), $p->isPassedByReference(),
+                            $p->isDefaultValueAvailable() ? var_export($p->getDefaultValue(), true) : '-');
+                    }}
+                    return $out;
+                }};
+                return $shape('{name}') === $shape('ss_twin_{i}') ? true : array($shape('{name}'), $shape('ss_twin_{i}'));"#,
+                params.replace('\\', "\\\\").replace('\'', "\\'")
+            ),
+        );
+    }
+    yes(
+        "kses_attr_check_writes_by_reference",
+        r#"$allowed = array('a' => array('href' => true));
+        $n = 'HREF'; $v = 'x'; $w = 'HREF="x"';
+        $kept = wp_kses_attr_check($n, $v, $w, 'n', 'a', $allowed);
+        $n2 = 'onclick'; $v2 = 'x'; $w2 = 'onclick="x"';
+        $denied = wp_kses_attr_check($n2, $v2, $w2, 'n', 'a', $allowed);
+        // WordPress lowercases a copy: an allowed attribute keeps its name as written.
+        return true === $kept && 'HREF' === $n && 'x' === $v && 'HREF="x"' === $w
+            && false === $denied && '' === $n2 && '' === $v2 && '' === $w2;"#,
+    );
+    yes(
+        "kses_attr_check_needs_variables",
+        r#"$f = 'wp_kses_attr_check';
+        try { $f('a', $v, $w, 'n', 'a', array()); return 'no error'; }
+        catch (Error $e) { return 'wp_kses_attr_check(): Argument #1 ($name) could not be passed by reference' === $e->getMessage(); }"#,
+    );
+    yes(
+        "kses_attr_check_creates_undefined_variables",
+        r#"$kept = wp_kses_attr_check($n, $v, $w, 'y', 'a', array('a' => array('' => true)));
+        return array($kept, $n, $v, $w) === array(false, '', '', '');"#,
+    );
+    yes(
+        "kses_split_sets_the_pass_globals",
+        r#"$ran = 0;
+        $cb = function ($value) use (&$ran) { ++$ran; return true; };
+        $allowed = array('a' => array('title' => array('value_callback' => $cb)));
+        $out = wp_kses_split('<a title="t">x</a>', $allowed, array('http'));
+        $same = $GLOBALS['pass_allowed_html'] === $allowed && $GLOBALS['pass_allowed_protocols'] === array('http');
+        $before = $ran;
+        $again = preg_replace_callback('%(<[^>]*>)%', '_wp_kses_split_callback', '<a title="t">');
+        return $same && $out === '<a title="t">x</a>' && $again === '<a title="t">' && $ran === $before + 1
+            ? true : array($same, $out, $again, $ran, $before);"#,
+    );
+    yes(
+        "kses_arity_matches_wordpress",
+        r#"$f = 'wp_kses';
+        try { $f('x'); return 'no error'; }
+        catch (ArgumentCountError $e) { return 'Too few arguments to function wp_kses(), 1 passed and at least 2 expected' === $e->getMessage() ? true : $e->getMessage(); }"#,
+    );
+    yes(
+        "safecss_deprecated_argument_notices",
+        r#"if (! defined('WP_DEBUG')) { define('WP_DEBUG', false); }
+        $seen = array();
+        $f = function ($function, $message, $version) use (&$seen) { $seen[] = array($function, $version); };
+        add_action('deprecated_argument_run', $f, 10, 3);
+        add_filter('deprecated_argument_trigger_error', '__return_false');
+        $css = safecss_filter_attr('color: red', 'x');
+        safecss_filter_attr('color: red');
+        remove_action('deprecated_argument_run', $f, 10);
+        return 'color: red' === $css && $seen === array(array('safecss_filter_attr', '2.8.1')) ? true : $seen;"#,
     );
     for (i, post) in speedyspec_wp_kses_testkit::posts().iter().enumerate() {
         speedyspec_php::set_global("test_post", &Value::Bytes(post.clone())).unwrap();

@@ -13,10 +13,42 @@ use speedyspec_wp_hooks_contracts::{HasFilterResult, HookName};
 use speedyspec_wp_shortcode_contracts::{ShortcodeTagNames, TagName};
 use speedyspec_wp_text::strings::to_php_string;
 use speedyspec_wp_text_contracts::{
-    Diagnostics, ErrorLevel, LinkContext, Locale, MimePairs, MimeTypes, RandomSource,
+    Database, Diagnostics, ErrorLevel, LinkContext, Locale, MimePairs, MimeTypes, RandomSource,
     ReplacementPairs, SiteSettings, Smilies, TextError, TexturizeOverrides, Translator,
     WordCountType,
 };
+
+/// `$wpdb->_escape()`, called on whatever `$wpdb` holds when `esc_sql()` runs, so a `db.php` drop-in's override is
+/// used.
+pub struct PhpDatabase;
+
+impl Database for PhpDatabase {
+    fn escape(&self, data: &Value) -> Result<Value, TextError> {
+        let wpdb = speedyspec_php::global("wpdb")
+            .map(|v| v.read().into_owned())
+            .unwrap_or(Value::Null);
+        let on = match &wpdb {
+            Value::Opaque(_) => None,
+            Value::Null => Some("null"),
+            Value::Bool(_) => Some("bool"),
+            Value::Int(_) => Some("int"),
+            Value::Float(_) => Some("float"),
+            Value::Str(_) | Value::Bytes(_) => Some("string"),
+            Value::Array(_) => Some("array"),
+        };
+        if let Some(on) = on {
+            // What PHP raises for `$wpdb->_escape()` when `$wpdb` is not an object.
+            return Err(TextError::message(format!(
+                "Call to a member function _escape() on {on}"
+            )));
+        }
+        let method = Value::Array(vec![
+            (Key::Int(0), wpdb),
+            (Key::Int(1), Value::Str("_escape".into())),
+        ]);
+        speedyspec_php::call_catching(&method, std::slice::from_ref(data)).map_err(call_error)
+    }
+}
 
 /// Marks a failure raised because PHP is unwinding (a fatal error or `exit()`): nothing is rethrown.
 pub struct Unwinding;

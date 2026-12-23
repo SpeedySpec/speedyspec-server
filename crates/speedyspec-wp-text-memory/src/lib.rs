@@ -5,6 +5,10 @@
 
 use std::cell::RefCell;
 
+mod database;
+
+pub use database::MemoryDatabase;
+
 use speedyspec_wp_text_contracts::{
     Diagnostics, ErrorLevel, Locale, ReplacementPairs, SiteSettings, TextError, TexturizeOverrides,
     Translator, WordCountType,

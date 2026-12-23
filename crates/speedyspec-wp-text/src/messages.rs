@@ -10,6 +10,7 @@ use speedyspec_wp_kses_contracts::Protocols;
 use speedyspec_wp_text_contracts::TextError;
 
 use crate::api::TextApi;
+use crate::preg::MatchList;
 use crate::title::SanitizeContext;
 
 macro_rules! message {
@@ -76,6 +77,15 @@ message!(SanitizeEmail { email: Vec<u8> } -> R<HookValue>, |a, m| a.sanitize_ema
 message!(WpParseStr { input: HookValue } -> R<HookValue>, |a, m| a.wp_parse_str(&m.input));
 message!(SanitizeTrackbackUrls { to_ping: Vec<u8> } -> R<HookValue>, |a, m| a.sanitize_trackback_urls(&m.to_ping));
 message!(MakeClickable { text: Vec<u8> } -> R<Vec<u8>>, |a, m| a.make_clickable(&m.text));
+message!(MakeUrlClickableCb { matches: MatchList } -> R<Vec<u8>>, |a, m| a.url_clickable_cb(&m.matches));
+message!(MakeWebFtpClickableCb { matches: MatchList } -> R<Vec<u8>>, |a, m| a.web_ftp_clickable_cb(&m.matches));
+message!(MakeClickableRelAttr { url: Vec<u8> } -> R<Vec<u8>>, |a, m| a.clickable_rel_attr(&m.url));
+message!(LinksAddBaseCb { matches: MatchList, base: Vec<u8> } -> R<Vec<u8>>, |a, m| a.links_add_base_cb(&m.matches, &m.base));
+message!(LinksAddTargetCb { matches: MatchList, target: Vec<u8> } -> R<Vec<u8>>, |a, m| a.links_add_target_cb(&m.matches, &m.target));
+message!(WpPreKsesLessThanCallback { whole: Vec<u8> } -> R<Vec<u8>>, |a, m| a.pre_kses_less_than_cb(&m.whole));
+message!(SanitizeTextFields { value: HookValue, keep_newlines: bool } -> R<Vec<u8>>, |a, m| a.sanitize_text_fields(&m.value, m.keep_newlines));
+message!(WpInitTargetedLinkRelFilters {} -> R<()>, |a, m| a.wp_init_targeted_link_rel_filters());
+message!(WpRemoveTargetedLinkRelFilters {} -> R<()>, |a, m| a.wp_remove_targeted_link_rel_filters());
 message!(WpRelCallback { inner: Vec<u8>, rel: Vec<u8> } -> R<Vec<u8>>, |a, m| a.wp_rel_callback(&m.inner, &m.rel));
 message!(WpRelNofollowCallback { inner: Vec<u8> } -> R<Vec<u8>>, |a, m| a.wp_rel_nofollow_callback(&m.inner));
 message!(WpRelNofollow { text: Vec<u8> } -> R<Vec<u8>>, |a, m| a.wp_rel_nofollow(&m.text));
@@ -114,5 +124,7 @@ pub fn register_text_handlers(container: &Container, api: Rc<TextApi>) {
         EscUrl, EscUrlRaw, SanitizeUrl, WpPreKsesLessThan, SanitizeTextField, SanitizeTextareaField, FormatToEdit, IsEmail,
         SanitizeEmail, WpParseStr, SanitizeTrackbackUrls, MakeClickable, WpRelCallback, WpRelNofollowCallback, WpRelNofollow,
         WpRelUgc, WpTargetedLinkRelCallback, WpTargetedLinkRel, LinksAddBaseUrl, LinksAddTarget, TranslateSmiley,
-        ConvertSmilies);
+        ConvertSmilies, MakeUrlClickableCb, MakeWebFtpClickableCb, MakeClickableRelAttr, LinksAddBaseCb,
+        LinksAddTargetCb, WpPreKsesLessThanCallback, SanitizeTextFields, WpInitTargetedLinkRelFilters,
+        WpRemoveTargetedLinkRelFilters);
 }

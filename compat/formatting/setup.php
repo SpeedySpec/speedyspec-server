@@ -1227,6 +1227,40 @@ if (true) {
         }
     }
     /**
+     * _links_add_base() as links_add_base_url() reaches it: with `$_links_add_base` set to the base URL.
+     *
+     * @param string $base
+     *     The base URL.
+     * @param array $m
+     *     The match: attribute name, quote, URL.
+     * @return string
+     *     The attribute.
+     */
+    function speedyspec_links_add_base_with($base, $m)
+    {
+        global $_links_add_base;
+        $_links_add_base = $base;
+        return _links_add_base($m);
+    }
+
+    /**
+     * _links_add_target() as links_add_target() reaches it: with `$_links_add_target` set to the target.
+     *
+     * @param string $target
+     *     The target.
+     * @param array $m
+     *     The match: tag name, attributes.
+     * @return string
+     *     The tag.
+     */
+    function speedyspec_links_add_target_with($target, $m)
+    {
+        global $_links_add_target;
+        $_links_add_target = $target;
+        return _links_add_target($m);
+    }
+
+    /**
      * wp_parse_str()'s result, which it hands back by reference.
      *
      * @param mixed $input

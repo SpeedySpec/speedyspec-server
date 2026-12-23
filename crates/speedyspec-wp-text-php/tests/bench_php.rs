@@ -3,7 +3,7 @@
 //! `SPEEDYSPEC_TEXT_BENCH=1 cargo test --release -p speedyspec-wp-text-php --test bench_php` (add
 //! `SPEEDYSPEC_TEXT_BENCH_ONLY=<function>` to time one function).
 //!
-//! `SPEEDYSPEC_BENCH_REPORT=<path>` also writes a JSON report (`speedyspec_wp_text_corpus::BenchReport`) of the 33
+//! `SPEEDYSPEC_BENCH_REPORT=<path>` also writes a JSON report (`speedyspec_wp_text_corpus::BenchReport`) of the 42
 //! formatting.php symbols in `REPORT`, each timed against WordPress's own PHP on the corpus's inputs (the full
 //! recorded arguments; five symbols the corpus never calls use fixed arguments). Rows of symbols with no gate are
 //! report-only and never fail the run; a symbol whose results differ keeps its row with `agree: false`. The gates
@@ -86,7 +86,7 @@ enum Inputs {
     Fixed,
 }
 
-/// The 33 formatting.php symbols the report covers (of the 59 eligible: a symbol is reported only when everything it
+/// The 42 formatting.php symbols the report covers (of the 68 eligible: a symbol is reported only when everything it
 /// reaches, including string callbacks and default-filters.php hook callbacks, is native). The ones also in `FUNCTIONS` are timed on that gate's inputs;
 /// the rest by their template (`{F}` is the function, native or `Legacy\`, `$d` an input).
 const REPORT: &[(&str, &str, Inputs)] = &[
@@ -131,6 +131,32 @@ const REPORT: &[(&str, &str, Inputs)] = &[
     ("sanitize_hex_color", "{F}(...$d)", Inputs::Corpus),
     ("sanitize_hex_color_no_hash", "{F}(...$d)", Inputs::Corpus),
     ("maybe_hash_hex_color", "{F}(...$d)", Inputs::Corpus),
+    // Phase 1: eligible once the callbacks and helpers they reach are native.
+    ("wpautop", "", Inputs::Corpus),
+    ("wp_iso_descrambler", "{F}(...$d)", Inputs::Corpus),
+    (
+        "_autop_newline_preservation_helper",
+        "{F}(...$d)",
+        Inputs::Corpus,
+    ),
+    ("_make_email_clickable_cb", "{F}(...$d)", Inputs::Corpus),
+    ("_wp_iso_convert", "{F}(...$d)", Inputs::Corpus),
+    ("_get_wptexturize_split_regex", "{F}()", Inputs::Fixed),
+    (
+        "_get_wptexturize_shortcode_regex",
+        "{F}(['caption', 'gallery', 'embed'])",
+        Inputs::Fixed,
+    ),
+    (
+        "_wptexturize_pushpop_element",
+        "[$s = ['pre'], {F}('</pre>', $s, ['pre', 'code']), {F}('<code>', $s, ['pre', 'code']), $s][3]",
+        Inputs::Fixed,
+    ),
+    (
+        "wptexturize_primes",
+        "{F}(\"He said '5'' and 'six' at 9' \", \"'\", '&#8242;', '&#8216;', '&#8217;')",
+        Inputs::Fixed,
+    ),
 ];
 
 /// Whether a recorded value can be passed back to PHP as an argument.

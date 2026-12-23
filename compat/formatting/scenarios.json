@@ -23276,6 +23276,2685 @@
           "call": "wp_truncate_slug"
         }
       ]
+    },
+    {
+      "name": "_autop_newline_preservation_helper/literal/captured_0",
+      "steps": [
+        {
+          "args": [
+            {
+              "array": [
+                [
+                  0,
+                  "<math><mrow><msup><mi>a</mi><mn>2</mn></msup><mo>+</mo><msup><mi>b</mi><mn>2</mn></msup><mo>=</mo><msup><mi>c</mi><mn>2</mn></msup></mrow></math>"
+                ],
+                [
+                  1,
+                  "math"
+                ]
+              ]
+            }
+          ],
+          "call": "_autop_newline_preservation_helper"
+        }
+      ]
+    },
+    {
+      "name": "_autop_newline_preservation_helper/literal/captured_1",
+      "steps": [
+        {
+          "args": [
+            {
+              "array": [
+                [
+                  0,
+                  "<math display=\"block\">\n\t<mtable>\n\t\t<mtr>\n\t\t\t<mtd>\n\t\t\t\t<msup><mrow><mo>(</mo><mi>a</mi><mo>+</mo><mi>b</mi><mo>)</mo></mrow><mn>2</mn></msup>\n\t\t\t</mtd>\n\t\t\t<mtd>\n\t\t\t\t<mo>=</mo>\n\t\t\t</mtd>\n\t\t\t<mtd>\n\t\t\t\t<msup><mi>c</mi><mn>2</mn></msup>\n\t\t\t\t<mo>+</mo><mn>4</mn><mo>⋅</mo>\n\t\t\t\t<mo>(</mo><mfrac><mn>1</mn><mn>2</mn></mfrac><mi>a</mi><mi>b</mi><mo>)</mo>\n\t\t\t</mtd>\n\t\t</mtr>\n\t\t<mtr>\n\t\t\t<mtd>\n\t\t\t\t<msup><mi>a</mi><mn>2</mn></msup>\n\t\t\t\t<mo>+</mo><mn>2</mn><mi>a</mi><mi>b</mi><mo>+</mo>\n\t\t\t\t<msup><mi>b</mi><mn>2</mn></msup>\n\t\t\t</mtd>\n\t\t\t<mtd>\n\t\t\t\t<mo>=</mo>\n\t\t\t</mtd>\n\t\t\t<mtd>\n\t\t\t\t<msup><mi>c</mi><mn>2</mn></msup>\n\t\t\t\t<mo>+</mo><mn>2</mn><mi>a</mi><mi>b</mi>\n\t\t\t</mtd>\n\t\t</mtr>\n\t\t<mtr>\n\t\t\t<mtd><msup><mi>a</mi><mn>2</mn></msup><mo>+</mo><msup><mi>b</mi><mn>2</mn></msup></mtd>\n\t\t\t<mtd><mo>=</mo></mtd>\n\t\t\t<mtd><msup><mi>c</mi><mn>2</mn></msup></mtd>\n\t\t</mtr>\n\t</mtable>\n</math>"
+                ],
+                [
+                  1,
+                  "math"
+                ]
+              ]
+            }
+          ],
+          "call": "_autop_newline_preservation_helper"
+        }
+      ]
+    },
+    {
+      "name": "_autop_newline_preservation_helper/literal/captured_2",
+      "steps": [
+        {
+          "args": [
+            {
+              "array": [
+                [
+                  0,
+                  "<style>foo</style>"
+                ],
+                [
+                  1,
+                  "style"
+                ]
+              ]
+            }
+          ],
+          "call": "_autop_newline_preservation_helper"
+        }
+      ]
+    },
+    {
+      "name": "_autop_newline_preservation_helper/literal/captured_3",
+      "steps": [
+        {
+          "args": [
+            {
+              "array": [
+                [
+                  0,
+                  "<style attr='value'>foo</style>"
+                ],
+                [
+                  1,
+                  "style"
+                ]
+              ]
+            }
+          ],
+          "call": "_autop_newline_preservation_helper"
+        }
+      ]
+    },
+    {
+      "name": "_autop_newline_preservation_helper/literal/captured_4",
+      "steps": [
+        {
+          "args": [
+            {
+              "array": [
+                [
+                  0,
+                  "<svg xmlns=\"http://www.w3.org/2000/svg\">\n\t\t\t\t<circle cx=\"50\" cy=\"50\" r=\"30\" fill=\"blue\">\n\t\t\t\t\t<animateTransform attributeName=\"transform\" type=\"scale\" to=\"1.5\" dur=\"2s\" fill=\"freeze\"/>\n\t\t\t\t</circle>\n\t\t\t</svg>"
+                ],
+                [
+                  1,
+                  "svg"
+                ]
+              ]
+            }
+          ],
+          "call": "_autop_newline_preservation_helper"
+        }
+      ]
+    },
+    {
+      "name": "_autop_newline_preservation_helper/literal/captured_5",
+      "steps": [
+        {
+          "args": [
+            {
+              "array": [
+                [
+                  0,
+                  "<script type=\"text/javascript\">\n\t\t\t\tvar dummy = 1;\n\t\t\t</script>"
+                ],
+                [
+                  1,
+                  "script"
+                ]
+              ]
+            }
+          ],
+          "call": "_autop_newline_preservation_helper"
+        }
+      ]
+    },
+    {
+      "name": "_make_url_clickable_cb/literal/captured_0",
+      "steps": [
+        {
+          "args": [
+            {
+              "array": [
+                [
+                  0,
+                  " http://wordpress.org/hello.html"
+                ],
+                [
+                  1,
+                  " "
+                ],
+                [
+                  2,
+                  "http://wordpress.org/hello.html"
+                ],
+                [
+                  3,
+                  ""
+                ]
+              ]
+            }
+          ],
+          "call": "_make_url_clickable_cb"
+        }
+      ]
+    },
+    {
+      "name": "_make_url_clickable_cb/literal/captured_1",
+      "steps": [
+        {
+          "args": [
+            {
+              "array": [
+                [
+                  0,
+                  "(http://wordpress.org)"
+                ],
+                [
+                  1,
+                  "("
+                ],
+                [
+                  2,
+                  "http://wordpress.org"
+                ],
+                [
+                  3,
+                  ")"
+                ]
+              ]
+            }
+          ],
+          "call": "_make_url_clickable_cb"
+        }
+      ]
+    },
+    {
+      "name": "_make_url_clickable_cb/literal/captured_2",
+      "steps": [
+        {
+          "args": [
+            {
+              "array": [
+                [
+                  0,
+                  " http://example-image(2).jpg"
+                ],
+                [
+                  1,
+                  " "
+                ],
+                [
+                  2,
+                  "http://example-image(2"
+                ],
+                [
+                  3,
+                  ")"
+                ],
+                [
+                  4,
+                  ".jpg"
+                ]
+              ]
+            }
+          ],
+          "call": "_make_url_clickable_cb"
+        }
+      ]
+    },
+    {
+      "name": "_make_url_clickable_cb/literal/captured_3",
+      "steps": [
+        {
+          "args": [
+            {
+              "array": [
+                [
+                  0,
+                  " http://wordpress.org"
+                ],
+                [
+                  1,
+                  " "
+                ],
+                [
+                  2,
+                  "http://wordpress.org"
+                ],
+                [
+                  3,
+                  ""
+                ]
+              ]
+            }
+          ],
+          "call": "_make_url_clickable_cb"
+        }
+      ]
+    },
+    {
+      "name": "_make_url_clickable_cb/literal/captured_4",
+      "steps": [
+        {
+          "args": [
+            {
+              "array": [
+                [
+                  0,
+                  "(http://wordpress.org)x"
+                ],
+                [
+                  1,
+                  "("
+                ],
+                [
+                  2,
+                  "http://wordpress.org)x"
+                ],
+                [
+                  3,
+                  ""
+                ]
+              ]
+            }
+          ],
+          "call": "_make_url_clickable_cb"
+        }
+      ]
+    },
+    {
+      "name": "_make_url_clickable_cb/literal/captured_5",
+      "steps": [
+        {
+          "args": [
+            {
+              "array": [
+                [
+                  0,
+                  " http://www.詹姆斯.com/"
+                ],
+                [
+                  1,
+                  " "
+                ],
+                [
+                  2,
+                  "http://www.詹姆斯.com/"
+                ],
+                [
+                  3,
+                  ""
+                ]
+              ]
+            }
+          ],
+          "call": "_make_url_clickable_cb"
+        }
+      ]
+    },
+    {
+      "name": "_make_url_clickable_cb/literal/captured_6",
+      "steps": [
+        {
+          "args": [
+            {
+              "array": [
+                [
+                  0,
+                  " http://bg.wikipedia.org/Баба"
+                ],
+                [
+                  1,
+                  " "
+                ],
+                [
+                  2,
+                  "http://bg.wikipedia.org/Баба"
+                ],
+                [
+                  3,
+                  ""
+                ]
+              ]
+            }
+          ],
+          "call": "_make_url_clickable_cb"
+        }
+      ]
+    },
+    {
+      "name": "_make_url_clickable_cb/literal/captured_7",
+      "steps": [
+        {
+          "args": [
+            {
+              "array": [
+                [
+                  0,
+                  " http://example.com/?a=баба&b=дядо"
+                ],
+                [
+                  1,
+                  " "
+                ],
+                [
+                  2,
+                  "http://example.com/?a=баба&b=дядо"
+                ],
+                [
+                  3,
+                  ""
+                ]
+              ]
+            }
+          ],
+          "call": "_make_url_clickable_cb"
+        }
+      ]
+    },
+    {
+      "name": "_make_url_clickable_cb/literal/captured_8",
+      "steps": [
+        {
+          "args": [
+            {
+              "array": [
+                [
+                  0,
+                  " http://en.wikipedia.org/wiki/PC_Tools_(Central_Point_Software)"
+                ],
+                [
+                  1,
+                  " "
+                ],
+                [
+                  2,
+                  "http://en.wikipedia.org/wiki/PC_Tools_(Central_Point_Software"
+                ],
+                [
+                  3,
+                  ")"
+                ]
+              ]
+            }
+          ],
+          "call": "_make_url_clickable_cb"
+        }
+      ]
+    },
+    {
+      "name": "_make_url_clickable_cb/literal/captured_9",
+      "steps": [
+        {
+          "args": [
+            {
+              "array": [
+                [
+                  0,
+                  "(http://en.wikipedia.org/wiki/PC_Tools_(Central_Point_Software)"
+                ],
+                [
+                  1,
+                  "("
+                ],
+                [
+                  2,
+                  "http://en.wikipedia.org/wiki/PC_Tools_(Central_Point_Software"
+                ],
+                [
+                  3,
+                  ")"
+                ]
+              ]
+            }
+          ],
+          "call": "_make_url_clickable_cb"
+        }
+      ]
+    },
+    {
+      "name": "_make_url_clickable_cb/literal/captured_10",
+      "steps": [
+        {
+          "args": [
+            {
+              "array": [
+                [
+                  0,
+                  " http://www.cs.virginia.edu/~robins/YouAndYourResearch.html)"
+                ],
+                [
+                  1,
+                  " "
+                ],
+                [
+                  2,
+                  "http://www.cs.virginia.edu/~robins/YouAndYourResearch.html"
+                ],
+                [
+                  3,
+                  ")"
+                ]
+              ]
+            }
+          ],
+          "call": "_make_url_clickable_cb"
+        }
+      ]
+    },
+    {
+      "name": "_make_url_clickable_cb/literal/captured_11",
+      "steps": [
+        {
+          "args": [
+            {
+              "array": [
+                [
+                  0,
+                  " http://example-(2)-image.jpg"
+                ],
+                [
+                  1,
+                  " "
+                ],
+                [
+                  2,
+                  "http://example-(2)-image.jpg"
+                ],
+                [
+                  3,
+                  ""
+                ]
+              ]
+            }
+          ],
+          "call": "_make_url_clickable_cb"
+        }
+      ]
+    },
+    {
+      "name": "_make_url_clickable_cb/literal/captured_12",
+      "steps": [
+        {
+          "args": [
+            {
+              "array": [
+                [
+                  0,
+                  "(http://example.org)"
+                ],
+                [
+                  1,
+                  "("
+                ],
+                [
+                  2,
+                  "http://example.org"
+                ],
+                [
+                  3,
+                  ")"
+                ]
+              ]
+            }
+          ],
+          "call": "_make_url_clickable_cb"
+        }
+      ]
+    },
+    {
+      "name": "_make_url_clickable_cb/literal/captured_13",
+      "steps": [
+        {
+          "args": [
+            {
+              "array": [
+                [
+                  0,
+                  "(http://example.com)"
+                ],
+                [
+                  1,
+                  "("
+                ],
+                [
+                  2,
+                  "http://example.com"
+                ],
+                [
+                  3,
+                  ")"
+                ]
+              ]
+            }
+          ],
+          "call": "_make_url_clickable_cb"
+        }
+      ]
+    },
+    {
+      "name": "_make_url_clickable_cb/literal/captured_14",
+      "steps": [
+        {
+          "args": [
+            {
+              "array": [
+                [
+                  0,
+                  " http://twitter.com/#!/wordpress/status/25907440233"
+                ],
+                [
+                  1,
+                  " "
+                ],
+                [
+                  2,
+                  "http://twitter.com/#!/wordpress/status/25907440233"
+                ],
+                [
+                  3,
+                  ""
+                ]
+              ]
+            }
+          ],
+          "call": "_make_url_clickable_cb"
+        }
+      ]
+    },
+    {
+      "name": "_make_url_clickable_cb/literal/captured_15",
+      "steps": [
+        {
+          "args": [
+            {
+              "array": [
+                [
+                  0,
+                  "<http://example.com/"
+                ],
+                [
+                  1,
+                  "<"
+                ],
+                [
+                  2,
+                  "http://example.com/"
+                ],
+                [
+                  3,
+                  ""
+                ]
+              ]
+            }
+          ],
+          "call": "_make_url_clickable_cb"
+        }
+      ]
+    },
+    {
+      "name": "_make_url_clickable_cb/literal/captured_16",
+      "steps": [
+        {
+          "args": [
+            {
+              "array": [
+                [
+                  0,
+                  " http://example.com/"
+                ],
+                [
+                  1,
+                  " "
+                ],
+                [
+                  2,
+                  "http://example.com/"
+                ],
+                [
+                  3,
+                  ""
+                ]
+              ]
+            }
+          ],
+          "call": "_make_url_clickable_cb"
+        }
+      ]
+    },
+    {
+      "name": "_make_url_clickable_cb/literal/captured_17",
+      "steps": [
+        {
+          "args": [
+            {
+              "array": [
+                [
+                  0,
+                  ",http://example.com/"
+                ],
+                [
+                  1,
+                  ","
+                ],
+                [
+                  2,
+                  "http://example.com/"
+                ],
+                [
+                  3,
+                  ""
+                ]
+              ]
+            }
+          ],
+          "call": "_make_url_clickable_cb"
+        }
+      ]
+    },
+    {
+      "name": "_make_url_clickable_cb/literal/captured_18",
+      "steps": [
+        {
+          "args": [
+            {
+              "array": [
+                [
+                  0,
+                  ".http://example.com/"
+                ],
+                [
+                  1,
+                  "."
+                ],
+                [
+                  2,
+                  "http://example.com/"
+                ],
+                [
+                  3,
+                  ""
+                ]
+              ]
+            }
+          ],
+          "call": "_make_url_clickable_cb"
+        }
+      ]
+    },
+    {
+      "name": "_make_url_clickable_cb/literal/captured_19",
+      "steps": [
+        {
+          "args": [
+            {
+              "array": [
+                [
+                  0,
+                  ";http://example.com/"
+                ],
+                [
+                  1,
+                  ";"
+                ],
+                [
+                  2,
+                  "http://example.com/"
+                ],
+                [
+                  3,
+                  ""
+                ]
+              ]
+            }
+          ],
+          "call": "_make_url_clickable_cb"
+        }
+      ]
+    },
+    {
+      "name": "_make_url_clickable_cb/literal/captured_20",
+      "steps": [
+        {
+          "args": [
+            {
+              "array": [
+                [
+                  0,
+                  ":http://example.com/"
+                ],
+                [
+                  1,
+                  ":"
+                ],
+                [
+                  2,
+                  "http://example.com/"
+                ],
+                [
+                  3,
+                  ""
+                ]
+              ]
+            }
+          ],
+          "call": "_make_url_clickable_cb"
+        }
+      ]
+    },
+    {
+      "name": "_make_url_clickable_cb/literal/captured_21",
+      "steps": [
+        {
+          "args": [
+            {
+              "array": [
+                [
+                  0,
+                  "!http://example.com/"
+                ],
+                [
+                  1,
+                  "!"
+                ],
+                [
+                  2,
+                  "http://example.com/"
+                ],
+                [
+                  3,
+                  ""
+                ]
+              ]
+            }
+          ],
+          "call": "_make_url_clickable_cb"
+        }
+      ]
+    },
+    {
+      "name": "_make_url_clickable_cb/literal/captured_22",
+      "steps": [
+        {
+          "args": [
+            {
+              "array": [
+                [
+                  0,
+                  "?http://example.com/"
+                ],
+                [
+                  1,
+                  "?"
+                ],
+                [
+                  2,
+                  "http://example.com/"
+                ],
+                [
+                  3,
+                  ""
+                ]
+              ]
+            }
+          ],
+          "call": "_make_url_clickable_cb"
+        }
+      ]
+    },
+    {
+      "name": "_make_url_clickable_cb/literal/captured_23",
+      "steps": [
+        {
+          "args": [
+            {
+              "array": [
+                [
+                  0,
+                  " http://trunk.domain/testing#something"
+                ],
+                [
+                  1,
+                  " "
+                ],
+                [
+                  2,
+                  "http://trunk.domain/testing#something"
+                ],
+                [
+                  3,
+                  ""
+                ]
+              ]
+            }
+          ],
+          "call": "_make_url_clickable_cb"
+        }
+      ]
+    },
+    {
+      "name": "_make_url_clickable_cb/literal/captured_24",
+      "steps": [
+        {
+          "args": [
+            {
+              "array": [
+                [
+                  0,
+                  " http://example.com"
+                ],
+                [
+                  1,
+                  " "
+                ],
+                [
+                  2,
+                  "http://example.com"
+                ],
+                [
+                  3,
+                  ""
+                ]
+              ]
+            }
+          ],
+          "call": "_make_url_clickable_cb"
+        }
+      ]
+    },
+    {
+      "name": "_make_url_clickable_cb/literal/captured_25",
+      "steps": [
+        {
+          "args": [
+            {
+              "array": [
+                [
+                  0,
+                  " http://x.y/z"
+                ],
+                [
+                  1,
+                  " "
+                ],
+                [
+                  2,
+                  "http://x.y/z"
+                ],
+                [
+                  3,
+                  ""
+                ]
+              ]
+            }
+          ],
+          "call": "_make_url_clickable_cb"
+        }
+      ]
+    },
+    {
+      "name": "_make_url_clickable_cb/literal/captured_26",
+      "steps": [
+        {
+          "args": [
+            {
+              "array": [
+                [
+                  0,
+                  " http://x.y/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+                ],
+                [
+                  1,
+                  " "
+                ],
+                [
+                  2,
+                  "http://x.y/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+                ],
+                [
+                  3,
+                  ""
+                ]
+              ]
+            }
+          ],
+          "call": "_make_url_clickable_cb"
+        }
+      ]
+    },
+    {
+      "name": "_make_web_ftp_clickable_cb/literal/captured_0",
+      "steps": [
+        {
+          "args": [
+            {
+              "array": [
+                [
+                  0,
+                  " www.wordpress.org."
+                ],
+                [
+                  1,
+                  " "
+                ],
+                [
+                  2,
+                  "www.wordpress.org."
+                ],
+                [
+                  3,
+                  "www"
+                ]
+              ]
+            }
+          ],
+          "call": "_make_web_ftp_clickable_cb"
+        }
+      ]
+    },
+    {
+      "name": "_make_web_ftp_clickable_cb/literal/captured_1",
+      "steps": [
+        {
+          "args": [
+            {
+              "array": [
+                [
+                  0,
+                  " www.wordpress.org,"
+                ],
+                [
+                  1,
+                  " "
+                ],
+                [
+                  2,
+                  "www.wordpress.org,"
+                ],
+                [
+                  3,
+                  "www"
+                ]
+              ]
+            }
+          ],
+          "call": "_make_web_ftp_clickable_cb"
+        }
+      ]
+    },
+    {
+      "name": "_make_web_ftp_clickable_cb/literal/captured_2",
+      "steps": [
+        {
+          "args": [
+            {
+              "array": [
+                [
+                  0,
+                  " www.wordpress.org;"
+                ],
+                [
+                  1,
+                  " "
+                ],
+                [
+                  2,
+                  "www.wordpress.org;"
+                ],
+                [
+                  3,
+                  "www"
+                ]
+              ]
+            }
+          ],
+          "call": "_make_web_ftp_clickable_cb"
+        }
+      ]
+    },
+    {
+      "name": "_make_web_ftp_clickable_cb/literal/captured_3",
+      "steps": [
+        {
+          "args": [
+            {
+              "array": [
+                [
+                  0,
+                  " www.wordpress.org:"
+                ],
+                [
+                  1,
+                  " "
+                ],
+                [
+                  2,
+                  "www.wordpress.org:"
+                ],
+                [
+                  3,
+                  "www"
+                ]
+              ]
+            }
+          ],
+          "call": "_make_web_ftp_clickable_cb"
+        }
+      ]
+    },
+    {
+      "name": "_make_web_ftp_clickable_cb/literal/captured_4",
+      "steps": [
+        {
+          "args": [
+            {
+              "array": [
+                [
+                  0,
+                  " www.wordpress.org"
+                ],
+                [
+                  1,
+                  " "
+                ],
+                [
+                  2,
+                  "www.wordpress.org"
+                ],
+                [
+                  3,
+                  "www"
+                ]
+              ]
+            }
+          ],
+          "call": "_make_web_ftp_clickable_cb"
+        }
+      ]
+    },
+    {
+      "name": "_make_web_ftp_clickable_cb/literal/captured_5",
+      "steps": [
+        {
+          "args": [
+            {
+              "array": [
+                [
+                  0,
+                  " www.example.com"
+                ],
+                [
+                  1,
+                  " "
+                ],
+                [
+                  2,
+                  "www.example.com"
+                ],
+                [
+                  3,
+                  "www"
+                ]
+              ]
+            }
+          ],
+          "call": "_make_web_ftp_clickable_cb"
+        }
+      ]
+    },
+    {
+      "name": "_make_email_clickable_cb/literal/captured_0",
+      "steps": [
+        {
+          "args": [
+            {
+              "array": [
+                [
+                  0,
+                  " foo@example.com"
+                ],
+                [
+                  1,
+                  " "
+                ],
+                [
+                  2,
+                  "foo"
+                ],
+                [
+                  3,
+                  "example.com"
+                ],
+                [
+                  4,
+                  "example."
+                ]
+              ]
+            }
+          ],
+          "call": "_make_email_clickable_cb"
+        }
+      ]
+    },
+    {
+      "name": "_make_email_clickable_cb/literal/captured_1",
+      "steps": [
+        {
+          "args": [
+            {
+              "array": [
+                [
+                  0,
+                  " foo.bar@example.com"
+                ],
+                [
+                  1,
+                  " "
+                ],
+                [
+                  2,
+                  "foo.bar"
+                ],
+                [
+                  3,
+                  "example.com"
+                ],
+                [
+                  4,
+                  "example."
+                ]
+              ]
+            }
+          ],
+          "call": "_make_email_clickable_cb"
+        }
+      ]
+    },
+    {
+      "name": "_make_email_clickable_cb/literal/captured_2",
+      "steps": [
+        {
+          "args": [
+            {
+              "array": [
+                [
+                  0,
+                  " Foo.Bar@a.b.c.d.example.com"
+                ],
+                [
+                  1,
+                  " "
+                ],
+                [
+                  2,
+                  "Foo.Bar"
+                ],
+                [
+                  3,
+                  "a.b.c.d.example.com"
+                ],
+                [
+                  4,
+                  "example."
+                ]
+              ]
+            }
+          ],
+          "call": "_make_email_clickable_cb"
+        }
+      ]
+    },
+    {
+      "name": "_make_email_clickable_cb/literal/captured_3",
+      "steps": [
+        {
+          "args": [
+            {
+              "array": [
+                [
+                  0,
+                  " 0@example.com"
+                ],
+                [
+                  1,
+                  " "
+                ],
+                [
+                  2,
+                  "0"
+                ],
+                [
+                  3,
+                  "example.com"
+                ],
+                [
+                  4,
+                  "example."
+                ]
+              ]
+            }
+          ],
+          "call": "_make_email_clickable_cb"
+        }
+      ]
+    },
+    {
+      "name": "_make_email_clickable_cb/literal/captured_4",
+      "steps": [
+        {
+          "args": [
+            {
+              "array": [
+                [
+                  0,
+                  " foo@example-example.com"
+                ],
+                [
+                  1,
+                  " "
+                ],
+                [
+                  2,
+                  "foo"
+                ],
+                [
+                  3,
+                  "example-example.com"
+                ],
+                [
+                  4,
+                  "example-example."
+                ]
+              ]
+            }
+          ],
+          "call": "_make_email_clickable_cb"
+        }
+      ]
+    },
+    {
+      "name": "_make_email_clickable_cb/literal/captured_5",
+      "steps": [
+        {
+          "args": [
+            {
+              "array": [
+                [
+                  0,
+                  " someone@example.com"
+                ],
+                [
+                  1,
+                  " "
+                ],
+                [
+                  2,
+                  "someone"
+                ],
+                [
+                  3,
+                  "example.com"
+                ],
+                [
+                  4,
+                  "example."
+                ]
+              ]
+            }
+          ],
+          "call": "_make_email_clickable_cb"
+        }
+      ]
+    },
+    {
+      "name": "speedyspec_links_add_base_with/literal/captured_0",
+      "steps": [
+        {
+          "args": [
+            "https://localhost",
+            {
+              "array": [
+                [
+                  0,
+                  "href=\"url\""
+                ],
+                [
+                  1,
+                  "href"
+                ],
+                [
+                  2,
+                  "\""
+                ],
+                [
+                  3,
+                  "url"
+                ]
+              ]
+            }
+          ],
+          "call": "speedyspec_links_add_base_with"
+        }
+      ]
+    },
+    {
+      "name": "speedyspec_links_add_base_with/literal/captured_1",
+      "steps": [
+        {
+          "args": [
+            "https://localhost",
+            {
+              "array": [
+                [
+                  0,
+                  "=\"url\""
+                ],
+                [
+                  1,
+                  ""
+                ],
+                [
+                  2,
+                  "\""
+                ],
+                [
+                  3,
+                  "url"
+                ]
+              ]
+            }
+          ],
+          "call": "speedyspec_links_add_base_with"
+        }
+      ]
+    },
+    {
+      "name": "speedyspec_links_add_base_with/literal/captured_2",
+      "steps": [
+        {
+          "args": [
+            "http://localhost",
+            {
+              "array": [
+                [
+                  0,
+                  "href=\"url\""
+                ],
+                [
+                  1,
+                  "href"
+                ],
+                [
+                  2,
+                  "\""
+                ],
+                [
+                  3,
+                  "url"
+                ]
+              ]
+            }
+          ],
+          "call": "speedyspec_links_add_base_with"
+        }
+      ]
+    },
+    {
+      "name": "speedyspec_links_add_base_with/literal/captured_3",
+      "steps": [
+        {
+          "args": [
+            "http://localhost",
+            {
+              "array": [
+                [
+                  0,
+                  "href=\"//localhost/url\""
+                ],
+                [
+                  1,
+                  "href"
+                ],
+                [
+                  2,
+                  "\""
+                ],
+                [
+                  3,
+                  "//localhost/url"
+                ]
+              ]
+            }
+          ],
+          "call": "speedyspec_links_add_base_with"
+        }
+      ]
+    },
+    {
+      "name": "speedyspec_links_add_base_with/literal/captured_4",
+      "steps": [
+        {
+          "args": [
+            "https://localhost",
+            {
+              "array": [
+                [
+                  0,
+                  "=\"_blank\""
+                ],
+                [
+                  1,
+                  ""
+                ],
+                [
+                  2,
+                  "\""
+                ],
+                [
+                  3,
+                  "_blank"
+                ]
+              ]
+            }
+          ],
+          "call": "speedyspec_links_add_base_with"
+        }
+      ]
+    },
+    {
+      "name": "speedyspec_links_add_base_with/literal/captured_5",
+      "steps": [
+        {
+          "args": [
+            "https://localhost",
+            {
+              "array": [
+                [
+                  0,
+                  "data-url=\"url\""
+                ],
+                [
+                  1,
+                  "data-url"
+                ],
+                [
+                  2,
+                  "\""
+                ],
+                [
+                  3,
+                  "url"
+                ]
+              ]
+            }
+          ],
+          "call": "speedyspec_links_add_base_with"
+        }
+      ]
+    },
+    {
+      "name": "speedyspec_links_add_base_with/literal/captured_6",
+      "steps": [
+        {
+          "args": [
+            "https://localbase",
+            {
+              "array": [
+                [
+                  0,
+                  "href=\"https://localhost/url\""
+                ],
+                [
+                  1,
+                  "href"
+                ],
+                [
+                  2,
+                  "\""
+                ],
+                [
+                  3,
+                  "https://localhost/url"
+                ]
+              ]
+            }
+          ],
+          "call": "speedyspec_links_add_base_with"
+        }
+      ]
+    },
+    {
+      "name": "speedyspec_links_add_base_with/literal/captured_7",
+      "steps": [
+        {
+          "args": [
+            "https://localhost",
+            {
+              "array": [
+                [
+                  0,
+                  "src=\"/url\""
+                ],
+                [
+                  1,
+                  "src"
+                ],
+                [
+                  2,
+                  "\""
+                ],
+                [
+                  3,
+                  "/url"
+                ]
+              ]
+            }
+          ],
+          "call": "speedyspec_links_add_base_with"
+        }
+      ]
+    },
+    {
+      "name": "speedyspec_links_add_base_with/literal/captured_8",
+      "steps": [
+        {
+          "args": [
+            "ftp://localhost",
+            {
+              "array": [
+                [
+                  0,
+                  "href=\"/url\""
+                ],
+                [
+                  1,
+                  "href"
+                ],
+                [
+                  2,
+                  "\""
+                ],
+                [
+                  3,
+                  "/url"
+                ]
+              ]
+            }
+          ],
+          "call": "speedyspec_links_add_base_with"
+        }
+      ]
+    },
+    {
+      "name": "speedyspec_links_add_base_with/literal/captured_9",
+      "steps": [
+        {
+          "args": [
+            "ftps://localhost",
+            {
+              "array": [
+                [
+                  0,
+                  "href=\"/url\""
+                ],
+                [
+                  1,
+                  "href"
+                ],
+                [
+                  2,
+                  "\""
+                ],
+                [
+                  3,
+                  "/url"
+                ]
+              ]
+            }
+          ],
+          "call": "speedyspec_links_add_base_with"
+        }
+      ]
+    },
+    {
+      "name": "speedyspec_links_add_base_with/literal/captured_10",
+      "steps": [
+        {
+          "args": [
+            "example.com",
+            {
+              "array": [
+                [
+                  0,
+                  "href=\"foo.html\""
+                ],
+                [
+                  1,
+                  "href"
+                ],
+                [
+                  2,
+                  "\""
+                ],
+                [
+                  3,
+                  "foo.html"
+                ]
+              ]
+            }
+          ],
+          "call": "speedyspec_links_add_base_with"
+        }
+      ]
+    },
+    {
+      "name": "speedyspec_links_add_base_with/literal/captured_11",
+      "steps": [
+        {
+          "args": [
+            "mailto:bob",
+            {
+              "array": [
+                [
+                  0,
+                  "src=\"q?x=1\""
+                ],
+                [
+                  1,
+                  "src"
+                ],
+                [
+                  2,
+                  "\""
+                ],
+                [
+                  3,
+                  "q?x=1"
+                ]
+              ]
+            }
+          ],
+          "call": "speedyspec_links_add_base_with"
+        }
+      ]
+    },
+    {
+      "name": "speedyspec_links_add_target_with/literal/captured_0",
+      "steps": [
+        {
+          "args": [
+            "_blank",
+            {
+              "array": [
+                [
+                  0,
+                  "<a href=\"XYZ\" src=\"ABC\">"
+                ],
+                [
+                  1,
+                  "a"
+                ],
+                [
+                  2,
+                  " href=\"XYZ\" src=\"ABC\""
+                ],
+                [
+                  3,
+                  " href=\"XYZ\" src=\"ABC\""
+                ]
+              ]
+            }
+          ],
+          "call": "speedyspec_links_add_target_with"
+        }
+      ]
+    },
+    {
+      "name": "speedyspec_links_add_target_with/literal/captured_1",
+      "steps": [
+        {
+          "args": [
+            "_top",
+            {
+              "array": [
+                [
+                  0,
+                  "<span>"
+                ],
+                [
+                  1,
+                  "span"
+                ],
+                [
+                  2,
+                  ""
+                ]
+              ]
+            }
+          ],
+          "call": "speedyspec_links_add_target_with"
+        }
+      ]
+    },
+    {
+      "name": "speedyspec_links_add_target_with/literal/captured_2",
+      "steps": [
+        {
+          "args": [
+            "_blank",
+            {
+              "array": [
+                [
+                  0,
+                  "<A href=\"XYZ\" src=\"ABC\">"
+                ],
+                [
+                  1,
+                  "A"
+                ],
+                [
+                  2,
+                  " href=\"XYZ\" src=\"ABC\""
+                ],
+                [
+                  3,
+                  " href=\"XYZ\" src=\"ABC\""
+                ]
+              ]
+            }
+          ],
+          "call": "speedyspec_links_add_target_with"
+        }
+      ]
+    },
+    {
+      "name": "speedyspec_links_add_target_with/literal/captured_3",
+      "steps": [
+        {
+          "args": [
+            "_blank",
+            {
+              "array": [
+                [
+                  0,
+                  "<a href=\"XYZ\"  >"
+                ],
+                [
+                  1,
+                  "a"
+                ],
+                [
+                  2,
+                  " href=\"XYZ\"  "
+                ],
+                [
+                  3,
+                  " href=\"XYZ\"  "
+                ]
+              ]
+            }
+          ],
+          "call": "speedyspec_links_add_target_with"
+        }
+      ]
+    },
+    {
+      "name": "speedyspec_links_add_target_with/literal/captured_4",
+      "steps": [
+        {
+          "args": [
+            "_top",
+            {
+              "array": [
+                [
+                  0,
+                  "<a href=\"XYZ\" src=\"ABC\">"
+                ],
+                [
+                  1,
+                  "a"
+                ],
+                [
+                  2,
+                  " href=\"XYZ\" src=\"ABC\""
+                ],
+                [
+                  3,
+                  " href=\"XYZ\" src=\"ABC\""
+                ]
+              ]
+            }
+          ],
+          "call": "speedyspec_links_add_target_with"
+        }
+      ]
+    },
+    {
+      "name": "speedyspec_links_add_target_with/literal/captured_5",
+      "steps": [
+        {
+          "args": [
+            "_top",
+            {
+              "array": [
+                [
+                  0,
+                  "<div>"
+                ],
+                [
+                  1,
+                  "div"
+                ],
+                [
+                  2,
+                  ""
+                ]
+              ]
+            }
+          ],
+          "call": "speedyspec_links_add_target_with"
+        }
+      ]
+    },
+    {
+      "name": "speedyspec_links_add_target_with/literal/captured_6",
+      "steps": [
+        {
+          "args": [
+            "_top",
+            {
+              "array": [
+                [
+                  0,
+                  "<span target=\"_top\">"
+                ],
+                [
+                  1,
+                  "span"
+                ],
+                [
+                  2,
+                  " target=\"_top\""
+                ],
+                [
+                  3,
+                  " target=\"_top\""
+                ]
+              ]
+            }
+          ],
+          "call": "speedyspec_links_add_target_with"
+        }
+      ]
+    },
+    {
+      "name": "speedyspec_links_add_target_with/literal/captured_7",
+      "steps": [
+        {
+          "args": [
+            "_top",
+            {
+              "array": [
+                [
+                  0,
+                  "<div target='ABC'>"
+                ],
+                [
+                  1,
+                  "div"
+                ],
+                [
+                  2,
+                  " target='ABC'"
+                ],
+                [
+                  3,
+                  " target='ABC'"
+                ]
+              ]
+            }
+          ],
+          "call": "speedyspec_links_add_target_with"
+        }
+      ]
+    },
+    {
+      "name": "speedyspec_links_add_target_with/literal/captured_8",
+      "steps": [
+        {
+          "args": [
+            "_top",
+            {
+              "array": [
+                [
+                  0,
+                  "<span target=\"xyz\">"
+                ],
+                [
+                  1,
+                  "span"
+                ],
+                [
+                  2,
+                  " target=\"xyz\""
+                ],
+                [
+                  3,
+                  " target=\"xyz\""
+                ]
+              ]
+            }
+          ],
+          "call": "speedyspec_links_add_target_with"
+        }
+      ]
+    },
+    {
+      "name": "speedyspec_links_add_target_with/literal/captured_9",
+      "steps": [
+        {
+          "args": [
+            "_top",
+            {
+              "array": [
+                [
+                  0,
+                  "<span target=\"xyz\" src=\"ABC\">"
+                ],
+                [
+                  1,
+                  "span"
+                ],
+                [
+                  2,
+                  " target=\"xyz\" src=\"ABC\""
+                ],
+                [
+                  3,
+                  " target=\"xyz\" src=\"ABC\""
+                ]
+              ]
+            }
+          ],
+          "call": "speedyspec_links_add_target_with"
+        }
+      ]
+    },
+    {
+      "name": "speedyspec_links_add_target_with/literal/captured_10",
+      "steps": [
+        {
+          "args": [
+            "_blank",
+            {
+              "array": [
+                [
+                  0,
+                  "<b>"
+                ],
+                [
+                  1,
+                  "b"
+                ],
+                [
+                  2,
+                  ""
+                ]
+              ]
+            }
+          ],
+          "call": "speedyspec_links_add_target_with"
+        }
+      ]
+    },
+    {
+      "name": "wp_pre_kses_less_than_callback/literal/captured_0",
+      "steps": [
+        {
+          "args": [
+            {
+              "array": [
+                [
+                  0,
+                  "< b"
+                ],
+                [
+                  1,
+                  ""
+                ]
+              ]
+            }
+          ],
+          "call": "wp_pre_kses_less_than_callback"
+        }
+      ]
+    },
+    {
+      "name": "wp_pre_kses_less_than_callback/literal/captured_1",
+      "steps": [
+        {
+          "args": [
+            {
+              "array": [
+                [
+                  0,
+                  "<b>"
+                ],
+                [
+                  1,
+                  ">"
+                ]
+              ]
+            }
+          ],
+          "call": "wp_pre_kses_less_than_callback"
+        }
+      ]
+    },
+    {
+      "name": "wp_pre_kses_less_than_callback/literal/captured_2",
+      "steps": [
+        {
+          "args": [
+            {
+              "array": [
+                [
+                  0,
+                  "<"
+                ],
+                [
+                  1,
+                  ""
+                ]
+              ]
+            }
+          ],
+          "call": "wp_pre_kses_less_than_callback"
+        }
+      ]
+    },
+    {
+      "name": "wp_pre_kses_less_than_callback/literal/captured_3",
+      "steps": [
+        {
+          "args": [
+            {
+              "array": [
+                [
+                  0,
+                  "<2"
+                ],
+                [
+                  1,
+                  ""
+                ]
+              ]
+            }
+          ],
+          "call": "wp_pre_kses_less_than_callback"
+        }
+      ]
+    },
+    {
+      "name": "wp_pre_kses_less_than_callback/literal/captured_4",
+      "steps": [
+        {
+          "args": [
+            {
+              "array": [
+                [
+                  0,
+                  "<3 "
+                ],
+                [
+                  1,
+                  ""
+                ]
+              ]
+            }
+          ],
+          "call": "wp_pre_kses_less_than_callback"
+        }
+      ]
+    },
+    {
+      "name": "wp_pre_kses_less_than_callback/literal/captured_5",
+      "steps": [
+        {
+          "args": [
+            {
+              "array": [
+                [
+                  0,
+                  "<p>"
+                ],
+                [
+                  1,
+                  ">"
+                ]
+              ]
+            }
+          ],
+          "call": "wp_pre_kses_less_than_callback"
+        }
+      ]
+    },
+    {
+      "name": "wp_pre_kses_less_than_callback/literal/captured_6",
+      "steps": [
+        {
+          "args": [
+            {
+              "array": [
+                [
+                  0,
+                  "</p>"
+                ],
+                [
+                  1,
+                  ">"
+                ]
+              ]
+            }
+          ],
+          "call": "wp_pre_kses_less_than_callback"
+        }
+      ]
+    },
+    {
+      "name": "wp_pre_kses_less_than_callback/literal/captured_7",
+      "steps": [
+        {
+          "args": [
+            {
+              "array": [
+                [
+                  0,
+                  "< z"
+                ],
+                [
+                  1,
+                  ""
+                ]
+              ]
+            }
+          ],
+          "call": "wp_pre_kses_less_than_callback"
+        }
+      ]
+    },
+    {
+      "name": "_wp_iso_convert/literal/captured_0",
+      "steps": [
+        {
+          "args": [
+            {
+              "array": [
+                [
+                  0,
+                  "=20"
+                ],
+                [
+                  1,
+                  "20"
+                ]
+              ]
+            }
+          ],
+          "call": "_wp_iso_convert"
+        }
+      ]
+    },
+    {
+      "name": "_make_clickable_rel_attr/literal/rel_attr_0",
+      "steps": [
+        {
+          "args": [
+            "http://example.org/page"
+          ],
+          "call": "_make_clickable_rel_attr"
+        }
+      ]
+    },
+    {
+      "name": "_make_clickable_rel_attr/literal/rel_attr_1",
+      "steps": [
+        {
+          "args": [
+            "https://example.com/a?b=c"
+          ],
+          "call": "_make_clickable_rel_attr"
+        }
+      ]
+    },
+    {
+      "name": "_make_clickable_rel_attr/literal/rel_attr_2",
+      "steps": [
+        {
+          "args": [
+            "mailto:someone@example.com"
+          ],
+          "call": "_make_clickable_rel_attr"
+        }
+      ]
+    },
+    {
+      "name": "_make_clickable_rel_attr/literal/rel_attr_3",
+      "steps": [
+        {
+          "args": [
+            "ftp://files.example.com/x"
+          ],
+          "call": "_make_clickable_rel_attr"
+        }
+      ]
+    },
+    {
+      "name": "_make_clickable_rel_attr/literal/rel_attr_4",
+      "steps": [
+        {
+          "args": [
+            "HTTP://EXAMPLE.COM/"
+          ],
+          "call": "_make_clickable_rel_attr"
+        }
+      ]
+    },
+    {
+      "name": "_make_clickable_rel_attr/literal/rel_attr_5",
+      "steps": [
+        {
+          "args": [
+            "//example.com/protocol-relative"
+          ],
+          "call": "_make_clickable_rel_attr"
+        }
+      ]
+    },
+    {
+      "name": "_make_clickable_rel_attr/literal/rel_attr_6",
+      "steps": [
+        {
+          "args": [
+            ""
+          ],
+          "call": "_make_clickable_rel_attr"
+        }
+      ]
+    },
+    {
+      "name": "_wp_iso_convert/literal/iso_0",
+      "steps": [
+        {
+          "args": [
+            {
+              "array": [
+                [
+                  0,
+                  "=3D"
+                ],
+                [
+                  1,
+                  "3D"
+                ]
+              ]
+            }
+          ],
+          "call": "_wp_iso_convert"
+        }
+      ]
+    },
+    {
+      "name": "_wp_iso_convert/literal/iso_1",
+      "steps": [
+        {
+          "args": [
+            {
+              "array": [
+                [
+                  0,
+                  "=e9"
+                ],
+                [
+                  1,
+                  "e9"
+                ]
+              ]
+            }
+          ],
+          "call": "_wp_iso_convert"
+        }
+      ]
+    },
+    {
+      "name": "_wp_iso_convert/literal/iso_2",
+      "steps": [
+        {
+          "args": [
+            {
+              "array": [
+                [
+                  0,
+                  "=C3"
+                ],
+                [
+                  1,
+                  "C3"
+                ]
+              ]
+            }
+          ],
+          "call": "_wp_iso_convert"
+        }
+      ]
+    },
+    {
+      "name": "_wp_iso_convert/literal/iso_3",
+      "steps": [
+        {
+          "args": [
+            {
+              "array": [
+                [
+                  0,
+                  "=00"
+                ],
+                [
+                  1,
+                  "00"
+                ]
+              ]
+            }
+          ],
+          "call": "_wp_iso_convert"
+        }
+      ]
+    },
+    {
+      "name": "_make_email_clickable_cb/literal/email_plain",
+      "steps": [
+        {
+          "args": [
+            {
+              "array": [
+                [
+                  0,
+                  " a@b.co"
+                ],
+                [
+                  1,
+                  " "
+                ],
+                [
+                  2,
+                  "a"
+                ],
+                [
+                  3,
+                  "b.co"
+                ]
+              ]
+            }
+          ],
+          "call": "_make_email_clickable_cb"
+        }
+      ]
+    },
+    {
+      "name": "wp_pre_kses_less_than_callback/literal/less_than_lone",
+      "steps": [
+        {
+          "args": [
+            {
+              "array": [
+                [
+                  0,
+                  "< 3"
+                ]
+              ]
+            }
+          ],
+          "call": "wp_pre_kses_less_than_callback"
+        }
+      ]
+    },
+    {
+      "name": "wp_pre_kses_less_than_callback/literal/less_than_tag",
+      "steps": [
+        {
+          "args": [
+            {
+              "array": [
+                [
+                  0,
+                  "<b>"
+                ]
+              ]
+            }
+          ],
+          "call": "wp_pre_kses_less_than_callback"
+        }
+      ]
+    },
+    {
+      "name": "_sanitize_text_fields/literal/sanitize_0",
+      "steps": [
+        {
+          "args": [
+            "a  b\n c"
+          ],
+          "call": "_sanitize_text_fields"
+        }
+      ]
+    },
+    {
+      "name": "_sanitize_text_fields/literal/sanitize_1",
+      "steps": [
+        {
+          "args": [
+            "a  b\n c",
+            false
+          ],
+          "call": "_sanitize_text_fields"
+        }
+      ]
+    },
+    {
+      "name": "_sanitize_text_fields/literal/sanitize_2",
+      "steps": [
+        {
+          "args": [
+            "a\n\tb  c",
+            true
+          ],
+          "call": "_sanitize_text_fields"
+        }
+      ]
+    },
+    {
+      "name": "_sanitize_text_fields/literal/sanitize_3",
+      "steps": [
+        {
+          "args": [
+            "<b>x</b> %41y"
+          ],
+          "call": "_sanitize_text_fields"
+        }
+      ]
+    },
+    {
+      "name": "_sanitize_text_fields/literal/sanitize_4",
+      "steps": [
+        {
+          "args": [
+            "a <\nb",
+            true
+          ],
+          "call": "_sanitize_text_fields"
+        }
+      ]
+    },
+    {
+      "name": "_sanitize_text_fields/literal/sanitize_5",
+      "steps": [
+        {
+          "args": [
+            "a < b"
+          ],
+          "call": "_sanitize_text_fields"
+        }
+      ]
+    },
+    {
+      "name": "_sanitize_text_fields/literal/sanitize_6",
+      "steps": [
+        {
+          "args": [
+            "  %2f%2F x %zz "
+          ],
+          "call": "_sanitize_text_fields"
+        }
+      ]
+    },
+    {
+      "name": "_sanitize_text_fields/literal/sanitize_7",
+      "steps": [
+        {
+          "args": [
+            "%4%41"
+          ],
+          "call": "_sanitize_text_fields"
+        }
+      ]
+    },
+    {
+      "name": "_sanitize_text_fields/literal/sanitize_8",
+      "steps": [
+        {
+          "args": [
+            {
+              "array": [
+                [
+                  0,
+                  "x"
+                ]
+              ]
+            }
+          ],
+          "call": "_sanitize_text_fields"
+        }
+      ]
+    },
+    {
+      "name": "_sanitize_text_fields/literal/sanitize_9",
+      "steps": [
+        {
+          "args": [
+            5
+          ],
+          "call": "_sanitize_text_fields"
+        }
+      ]
+    },
+    {
+      "name": "_sanitize_text_fields/literal/sanitize_10",
+      "steps": [
+        {
+          "args": [
+            null
+          ],
+          "call": "_sanitize_text_fields"
+        }
+      ]
+    },
+    {
+      "name": "_sanitize_text_fields/literal/sanitize_11",
+      "steps": [
+        {
+          "args": [
+            1.5
+          ],
+          "call": "_sanitize_text_fields"
+        }
+      ]
+    },
+    {
+      "name": "_sanitize_text_fields/literal/sanitize_12",
+      "steps": [
+        {
+          "args": [
+            true
+          ],
+          "call": "_sanitize_text_fields"
+        }
+      ]
+    },
+    {
+      "name": "_sanitize_text_fields/literal/sanitize_13",
+      "steps": [
+        {
+          "args": [
+            "café  x"
+          ],
+          "call": "_sanitize_text_fields"
+        }
+      ]
+    },
+    {
+      "name": "_sanitize_text_fields/literal/sanitize_14",
+      "steps": [
+        {
+          "args": [
+            "<script>x</script>y",
+            true
+          ],
+          "call": "_sanitize_text_fields"
+        }
+      ]
+    },
+    {
+      "name": "_sanitize_text_fields/literal/sanitize_15",
+      "steps": [
+        {
+          "args": [
+            "\r\n line\r\n",
+            true
+          ],
+          "call": "_sanitize_text_fields"
+        }
+      ]
+    },
+    {
+      "name": "_sanitize_text_fields/literal/invalid_utf8",
+      "steps": [
+        {
+          "args": [
+            {
+              "bytes": "YYBi"
+            }
+          ],
+          "call": "_sanitize_text_fields"
+        }
+      ]
+    },
+    {
+      "name": "wp_init_targeted_link_rel_filters/literal/deprecated",
+      "steps": [
+        {
+          "args": [],
+          "call": "wp_init_targeted_link_rel_filters"
+        }
+      ]
+    },
+    {
+      "name": "wp_remove_targeted_link_rel_filters/literal/deprecated",
+      "steps": [
+        {
+          "args": [],
+          "call": "wp_remove_targeted_link_rel_filters"
+        }
+      ]
     }
   ]
 }

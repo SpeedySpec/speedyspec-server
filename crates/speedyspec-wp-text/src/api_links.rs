@@ -16,7 +16,7 @@ use crate::links::{
     is_serialized, make_absolute_url, may_link, opens, split_str_by_whitespace, tag_starts_with_url,
 };
 use crate::preg::{
-    Captures, Pattern, SplitFlags, preg_match, preg_match_all_group, preg_replace,
+    Groups, Pattern, SplitFlags, preg_match, preg_match_all_group, preg_replace,
     preg_replace_callback, preg_split,
 };
 use crate::strings::{PHP_TRIM_DEFAULT, bytes_value, php_trim, to_php_string};
@@ -131,8 +131,14 @@ impl TextApi {
         self.escaped(self.esc_url(url, None, b"display"))
     }
 
-    /// `_make_clickable_rel_attr( $url )`.
-    fn clickable_rel_attr(&self, url: &[u8]) -> Result<Vec<u8>, TextError> {
+    /// `_make_clickable_rel_attr( $url )`: ` rel="nofollow"` for an external `http(s)` link, `ugc` added while
+    /// `comment_text` runs, after the `make_clickable_rel` filter; empty when the filtered value is empty.
+    ///
+    /// @param url
+    ///     The escaped URL.
+    /// @return
+    ///     The attribute, with its leading space, or nothing.
+    pub fn clickable_rel_attr(&self, url: &[u8]) -> Result<Vec<u8>, TextError> {
         let scheme = wp_parse_url(url)
             .and_then(|p| p.scheme)
             .unwrap_or_default()
@@ -163,11 +169,16 @@ impl TextApi {
         })
     }
 
-    /// `_make_url_clickable_cb( $matches )`.
-    fn url_clickable_cb(&self, m: &Captures<'_>) -> Result<Vec<u8>, TextError> {
-        let whole = m.get(0).unwrap_or_default();
-        let mut url = m.get(2).unwrap_or_default().to_vec();
-        let close = m.get(3).unwrap_or_default();
+    /// `_make_url_clickable_cb( $matches )`: one plain URL as a link, with trailing unpaired `)` left outside.
+    ///
+    /// @param m
+    ///     The match: leading character, URL, closing character, the rest of the URL.
+    /// @return
+    ///     The link, or the match as it was when `esc_url()` empties the URL.
+    pub fn url_clickable_cb(&self, m: &dyn Groups) -> Result<Vec<u8>, TextError> {
+        let whole = m.group(0);
+        let mut url = m.group(2).to_vec();
+        let close = m.group(3);
         let mut suffix = Vec::new();
         // strpos( $url, '(' ) is truthy only past offset 0.
         if close == b")" && url.iter().position(|&b| b == b'(').is_some_and(|at| at > 0) {
@@ -175,7 +186,7 @@ impl TextApi {
         } else {
             suffix.extend_from_slice(close);
         }
-        if let Some(ext) = m.get(4).filter(|e| truthy(e)) {
+        if let Some(ext) = Some(m.group(4)).filter(|e| truthy(e)) {
             url.extend_from_slice(ext);
         }
         let count = |u: &[u8], c: u8| u.iter().filter(|&&b| b == c).count();
@@ -190,7 +201,7 @@ impl TextApi {
         }
         let rel = self.clickable_rel_attr(&url)?;
         Ok([
-            m.get(1).unwrap_or_default(),
+            m.group(1),
             b"<a href=\"",
             &url,
             b"\"",
@@ -203,9 +214,14 @@ impl TextApi {
         .concat())
     }
 
-    /// `_make_web_ftp_clickable_cb( $matches )`.
-    fn web_ftp_clickable_cb(&self, m: &Captures<'_>) -> Result<Vec<u8>, TextError> {
-        let mut dest = [&b"http://"[..], m.get(2).unwrap_or_default()].concat();
+    /// `_make_web_ftp_clickable_cb( $matches )`: one `www.` or `ftp.` host as an `http://` link.
+    ///
+    /// @param m
+    ///     The match: leading character, host and path.
+    /// @return
+    ///     The link, or the match as it was when `esc_url()` empties the URL.
+    pub fn web_ftp_clickable_cb(&self, m: &dyn Groups) -> Result<Vec<u8>, TextError> {
+        let mut dest = [&b"http://"[..], m.group(2)].concat();
         let mut ret = Vec::new();
         if let Some(&last) = dest
             .last()
@@ -216,11 +232,11 @@ impl TextApi {
         }
         let dest = self.url(&dest)?;
         if !truthy(&dest) {
-            return Ok(m.get(0).unwrap_or_default().to_vec());
+            return Ok(m.group(0).to_vec());
         }
         let rel = self.clickable_rel_attr(&dest)?;
         Ok([
-            m.get(1).unwrap_or_default(),
+            m.group(1),
             b"<a href=\"",
             &dest,
             b"\"",
@@ -291,21 +307,7 @@ impl TextApi {
                 failure.keep(self.web_ftp_clickable_cb(m), Vec::new())
             }));
             let ret = replaced(preg_replace_callback(&p.email, &ret, |m| {
-                let email = [
-                    m.get(2).unwrap_or_default(),
-                    b"@",
-                    m.get(3).unwrap_or_default(),
-                ]
-                .concat();
-                [
-                    m.get(1).unwrap_or_default(),
-                    b"<a href=\"mailto:",
-                    &email,
-                    b"\">",
-                    &email,
-                    b"</a>",
-                ]
-                .concat()
+                email_clickable_cb(m)
             }));
             failure.finish(())?;
             // substr( $ret, 1, -1 ).
@@ -431,6 +433,22 @@ impl TextApi {
     ///     Slashed HTML with `rel="nofollow ugc"` (`ugc` alone on internal links).
     pub fn wp_rel_ugc(&self, text: &[u8]) -> Result<Vec<u8>, TextError> {
         self.rel_links(text, b"nofollow ugc")
+    }
+
+    /// `wp_init_targeted_link_rel_filters()` (deprecated in 6.7.0): reports the deprecation; WordPress no longer
+    /// adds the filters.
+    pub fn wp_init_targeted_link_rel_filters(&self) -> Result<(), TextError> {
+        self.d
+            .diagnostics
+            .deprecated_function("wp_init_targeted_link_rel_filters", "6.7.0", "")
+    }
+
+    /// `wp_remove_targeted_link_rel_filters()` (deprecated in 6.7.0): reports the deprecation; there are no filters
+    /// to remove.
+    pub fn wp_remove_targeted_link_rel_filters(&self) -> Result<(), TextError> {
+        self.d
+            .diagnostics
+            .deprecated_function("wp_remove_targeted_link_rel_filters", "6.7.0", "")
     }
 
     /// `wp_targeted_link_rel_callback( $matches )` (deprecated in 6.7.0).
@@ -563,30 +581,42 @@ impl TextApi {
         };
         let failure = Failure::new();
         let out = replaced(preg_replace_callback(&pattern, content, |m| {
-            let value = m.get(3).unwrap_or_default();
-            let quote = m.get(2).unwrap_or_default();
-            let kept = match preg_match(&LINKS.protocol, value) {
-                Ok(Some(found)) => {
-                    let scheme = found.get(1).unwrap_or_default();
-                    failure.keep(
-                        self.d
-                            .kses
-                            .allowed_protocols()
-                            .map_err(kses_error)
-                            .map(|p| p.0.iter().any(|q| &**q == scheme)),
-                        false,
-                    )
-                }
-                _ => false,
-            };
-            let url = if kept {
-                value.to_vec()
-            } else {
-                make_absolute_url(value, base)
-            };
-            [m.get(1).unwrap_or_default(), b"=", quote, &url, quote].concat()
+            failure.keep(self.links_add_base_cb(m, base), Vec::new())
         }));
         failure.finish(out)
+    }
+
+    /// `_links_add_base( $m )` with `$_links_add_base` as `base`: one attribute's URL made absolute, unless it
+    /// starts with an allowed protocol.
+    ///
+    /// @param m
+    ///     The match: attribute name, quote, URL.
+    /// @param base
+    ///     The base URL.
+    /// @return
+    ///     The attribute.
+    pub fn links_add_base_cb(&self, m: &dyn Groups, base: &[u8]) -> Result<Vec<u8>, TextError> {
+        let value = m.group(3);
+        let quote = m.group(2);
+        let kept = match preg_match(&LINKS.protocol, value) {
+            Ok(Some(found)) => {
+                let scheme = found.get(1).unwrap_or_default();
+                self.d
+                    .kses
+                    .allowed_protocols()
+                    .map_err(kses_error)?
+                    .0
+                    .iter()
+                    .any(|q| &**q == scheme)
+            }
+            _ => false,
+        };
+        let url = if kept {
+            value.to_vec()
+        } else {
+            make_absolute_url(value, base)
+        };
+        Ok([m.group(1), b"=", quote, &url, quote].concat())
     }
 
     /// `links_add_target( $content, $target, $tags )`: sets `target` on the named tags.
@@ -611,21 +641,49 @@ impl TextApi {
         };
         let failure = Failure::new();
         let out = replaced(preg_replace_callback(&pattern, content, |m| {
-            let link = replaced(
-                preg_replace(&LINKS.target_attr, m.get(2).unwrap_or_default(), b"", None)
-                    .map(|(o, _)| o),
-            );
-            let escaped = failure.keep(self.attr(target), Vec::new());
-            [
-                &b"<"[..],
-                m.get(1).unwrap_or_default(),
-                &link,
-                b" target=\"",
-                &escaped,
-                b"\">",
-            ]
-            .concat()
+            failure.keep(self.links_add_target_cb(m, target), Vec::new())
         }));
         failure.finish(out)
     }
+
+    /// `_links_add_target( $m )` with `$_links_add_target` as `target`: one tag with its `target` replaced.
+    ///
+    /// @param m
+    ///     The match: tag name, attributes.
+    /// @param target
+    ///     The target.
+    /// @return
+    ///     The tag.
+    pub fn links_add_target_cb(&self, m: &dyn Groups, target: &[u8]) -> Result<Vec<u8>, TextError> {
+        let link =
+            replaced(preg_replace(&LINKS.target_attr, m.group(2), b"", None).map(|(o, _)| o));
+        Ok([
+            &b"<"[..],
+            m.group(1),
+            &link,
+            b" target=\"",
+            &self.attr(target)?,
+            b"\">",
+        ]
+        .concat())
+    }
+}
+
+/// `_make_email_clickable_cb( $matches )`: one email address as a `mailto:` link.
+///
+/// @param m
+///     The match: leading character, local part, domain.
+/// @return
+///     The link.
+pub fn email_clickable_cb(m: &dyn Groups) -> Vec<u8> {
+    let email = [m.group(2), b"@", m.group(3)].concat();
+    [
+        m.group(1),
+        b"<a href=\"mailto:",
+        &email,
+        b"\">",
+        &email,
+        b"</a>",
+    ]
+    .concat()
 }

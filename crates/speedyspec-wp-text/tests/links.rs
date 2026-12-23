@@ -60,6 +60,16 @@ fn link_corpora_through_text_api() {
         let target = args.get(1).map_or(&b"_blank"[..], text);
         Php::Str(api.links_add_target(text(&args[0]), target, &tags).unwrap())
     });
+    assert_corpus_reporting("wp_init_targeted_link_rel_filters", |_| {
+        h.diagnostics.taken();
+        api.wp_init_targeted_link_rel_filters().unwrap();
+        (Php::Null, diagnostics(&h.diagnostics.taken()))
+    });
+    assert_corpus_reporting("wp_remove_targeted_link_rel_filters", |_| {
+        h.diagnostics.taken();
+        api.wp_remove_targeted_link_rel_filters().unwrap();
+        (Php::Null, diagnostics(&h.diagnostics.taken()))
+    });
     assert_corpus_reporting("wp_targeted_link_rel", |args| {
         h.diagnostics.taken();
         let out = Php::Str(api.wp_targeted_link_rel(text(&args[0])).unwrap());

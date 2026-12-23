@@ -14,7 +14,17 @@ type Signature = (
 );
 
 const SIGNATURES: &[Signature] = &[
+    ("_autop_newline_preservation_helper", &[("matches", None)]),
+    (
+        "_sanitize_text_fields",
+        &[("str", None), ("keep_newlines", Some("false"))],
+    ),
     ("_deep_replace", &[("search", None), ("subject", None)]),
+    ("_get_wptexturize_shortcode_regex", &[("tagnames", None)]),
+    (
+        "_get_wptexturize_split_regex",
+        &[("shortcode_regex", Some("''"))],
+    ),
     (
         "_split_str_by_whitespace",
         &[("text", None), ("goal", None)],
@@ -28,6 +38,13 @@ const SIGNATURES: &[Signature] = &[
             ("double_encode", Some("false")),
         ],
     ),
+    ("_links_add_base", &[("m", None)]),
+    ("_links_add_target", &[("m", None)]),
+    ("_make_clickable_rel_attr", &[("url", None)]),
+    ("_make_email_clickable_cb", &[("matches", None)]),
+    ("_make_url_clickable_cb", &[("matches", None)]),
+    ("_make_web_ftp_clickable_cb", &[("matches", None)]),
+    ("_wp_iso_convert", &[("matches", None)]),
     (
         "antispambot",
         &[("email_address", None), ("hex_encoding", Some("0"))],
@@ -159,6 +176,7 @@ const SIGNATURES: &[Signature] = &[
     ("wp_iso_descrambler", &[("subject", None)]),
     ("wp_make_link_relative", &[("link", None)]),
     ("wp_pre_kses_less_than", &[("content", None)]),
+    ("wp_pre_kses_less_than_callback", &[("matches", None)]),
     ("wp_rel_callback", &[("matches", None), ("rel", None)]),
     ("wp_rel_nofollow", &[("text", None)]),
     ("wp_rel_nofollow_callback", &[("matches", None)]),
@@ -178,6 +196,9 @@ const SIGNATURES: &[Signature] = &[
         &[("text", None), ("remove_breaks", Some("false"))],
     ),
     ("wp_targeted_link_rel", &[("text", None)]),
+    ("wp_init_targeted_link_rel_filters", &[]),
+    ("esc_sql", &[("data", None)]),
+    ("wp_remove_targeted_link_rel_filters", &[]),
     ("wp_targeted_link_rel_callback", &[("matches", None)]),
     (
         "wp_trim_words",
@@ -194,6 +215,16 @@ const SIGNATURES: &[Signature] = &[
     ("wp_unslash", &[("value", None)]),
     ("wpautop", &[("text", None), ("br", Some("true"))]),
     ("wptexturize", &[("text", None), ("reset", Some("false"))]),
+    (
+        "wptexturize_primes",
+        &[
+            ("haystack", None),
+            ("needle", None),
+            ("prime", None),
+            ("open_quote", None),
+            ("close_quote", None),
+        ],
+    ),
     ("zeroise", &[("number", None), ("threshold", None)]),
 ];
 
