@@ -1,5 +1,7 @@
 # Changelog
 
+## [2.2.1](https://github.com/SpeedySpec/speedyspec-server/compare/speedyspec-php-runtime-v2.2.0...speedyspec-php-runtime-v2.2.1) (2026-12-23)
+
 ## [2.2.0](https://github.com/SpeedySpec/speedyspec-server/compare/speedyspec-php-runtime-v2.1.1...speedyspec-php-runtime-v2.2.0) (2026-12-21)
 
 
